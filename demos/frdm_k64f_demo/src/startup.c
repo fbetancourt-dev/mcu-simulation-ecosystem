@@ -28,6 +28,11 @@ void PendSV_Handler(void)     __attribute__((weak, alias("Default_Handler")));
 void SysTick_Handler(void)    __attribute__((weak, alias("Default_Handler")));
 void UART0_RX_TX_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 
+void I2C0_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+void SPI0_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+void CAN0_ORed_Message_buffer_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+void CAN0_Bus_Off_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+
 /* Vector Table */
 __attribute__((section(".vectors"), used))
 void (* const g_pfnVectors[])(void) = {
@@ -51,8 +56,13 @@ void (* const g_pfnVectors[])(void) = {
     Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 12..15 */
     Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 16..19 */
     Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 20..23 */
-    Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 24..27 */
-    Default_Handler, Default_Handler, Default_Handler,                  /* 28..30 */
+    I2C0_IRQHandler,                                                   /* IRQ 24: I2C0 */
+    Default_Handler,                                                   /* IRQ 25: I2C1 */
+    SPI0_IRQHandler,                                                   /* IRQ 26: DSPI0 */
+    Default_Handler,                                                   /* IRQ 27: DSPI1 */
+    Default_Handler,                                                   /* IRQ 28 */
+    CAN0_ORed_Message_buffer_IRQHandler,                               /* IRQ 29: CAN0 MB 0-15 */
+    CAN0_Bus_Off_IRQHandler,                                           /* IRQ 30: CAN0 Bus Off */
     UART0_RX_TX_IRQHandler                                             /* IRQ 31: UART0 Status & Error */
 };
 

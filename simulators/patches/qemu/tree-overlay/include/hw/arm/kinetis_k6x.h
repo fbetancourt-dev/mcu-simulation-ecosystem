@@ -13,6 +13,9 @@
 #include "hw/arm/kinetis_gpio.h"
 #include "hw/arm/kinetis_uart.h"
 #include "hw/arm/kinetis_ftm.h"
+#include "hw/arm/kinetis_spi.h"
+#include "hw/arm/kinetis_i2c.h"
+#include "hw/arm/kinetis_flexcan.h"
 #include "qom/object.h"
 
 #define TYPE_KINETIS_K6X_SOC "kinetis-k6x-soc"
@@ -25,6 +28,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_SRAM_U_BASE    0x20000000
 
 /* Peripherals */
+#define KINETIS_FLEXCAN0_BASE  0x40024000
+#define KINETIS_SPI0_BASE      0x4002C000
 #define KINETIS_FTM0_BASE      0x40038000
 #define KINETIS_SIM_BASE       0x40047000
 #define KINETIS_PORTA_BASE     0x40049000
@@ -34,6 +39,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_PORTE_BASE     0x4004D000
 #define KINETIS_WDOG_BASE      0x40052000
 #define KINETIS_MCG_BASE       0x40064000
+#define KINETIS_I2C0_BASE      0x40066000
 #define KINETIS_UART0_BASE     0x4006A000
 
 #define KINETIS_GPIOA_BASE     0x400FF000
@@ -43,6 +49,10 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_GPIOE_BASE     0x400FF100
 
 /* IRQ Numbers */
+#define KINETIS_I2C0_IRQ       24
+#define KINETIS_SPI0_IRQ       26
+#define KINETIS_FLEXCAN0_MB_IRQ 29
+#define KINETIS_FLEXCAN0_BO_IRQ 30
 #define KINETIS_UART0_IRQ      31
 #define KINETIS_FTM0_IRQ       42
 #define KINETIS_PORTA_IRQ      59
@@ -80,6 +90,9 @@ struct KinetisK6xSoCState {
 
     KinetisUartState uart0;
     KinetisFtmState ftm0;
+    KinetisSpiState spi0;
+    KinetisI2cState i2c0;
+    KinetisFlexcanState flexcan0;
 
     Clock *sysclk;
 

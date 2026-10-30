@@ -48,3 +48,21 @@ gpio: Python.PythonPeripheral @ sysbus 0x400FF000
     size: 0x200
     initable: true
     filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/kinetis_gpio.py"
+
+// DSPI0 (0x4002C000)
+spi0: Python.PythonPeripheral @ sysbus 0x4002C000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/kinetis_spi.py"
+
+// I2C0 (0x40066000)
+i2c0: Python.PythonPeripheral @ sysbus 0x40066000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/kinetis_i2c.py"
+
+// FlexCAN0 (0x40024000)
+flexcan0: Python.PythonPeripheral @ sysbus 0x40024000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/kinetis_flexcan.py"

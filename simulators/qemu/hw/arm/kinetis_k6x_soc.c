@@ -214,6 +214,9 @@ static void kinetis_k6x_soc_init(Object *obj)
 
     object_initialize_child(obj, "uart0", &s->uart0, TYPE_KINETIS_UART);
     object_initialize_child(obj, "ftm0", &s->ftm0, TYPE_KINETIS_FTM);
+    object_initialize_child(obj, "spi0", &s->spi0, TYPE_KINETIS_SPI);
+    object_initialize_child(obj, "i2c0", &s->i2c0, TYPE_KINETIS_I2C);
+    object_initialize_child(obj, "flexcan0", &s->flexcan0, TYPE_KINETIS_FLEXCAN);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 
@@ -310,6 +313,28 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     sysbus_realize(sbd, &error_fatal);
     sysbus_mmio_map(sbd, 0, KINETIS_FTM0_BASE);
     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_FTM0_IRQ));
+
+    /* Configure SPI0 */
+    qdev_prop_set_string(DEVICE(&s->spi0), "name", "SPI0");
+    sbd = SYS_BUS_DEVICE(&s->spi0);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_SPI0_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_SPI0_IRQ));
+
+    /* Configure I2C0 */
+    qdev_prop_set_string(DEVICE(&s->i2c0), "name", "I2C0");
+    sbd = SYS_BUS_DEVICE(&s->i2c0);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_I2C0_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_I2C0_IRQ));
+
+    /* Configure FlexCAN0 */
+    qdev_prop_set_string(DEVICE(&s->flexcan0), "name", "FlexCAN0");
+    sbd = SYS_BUS_DEVICE(&s->flexcan0);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_FLEXCAN0_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_FLEXCAN0_MB_IRQ));
+    sysbus_connect_irq(sbd, 1, qdev_get_gpio_in(armv7m, KINETIS_FLEXCAN0_BO_IRQ));
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)

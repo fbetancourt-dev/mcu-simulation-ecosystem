@@ -1,1646 +1,854 @@
 diff --git a/simulators/qemu/hw/arm/Kconfig b/simulators/qemu/hw/arm/Kconfig
-index bc50341e2..f79df8d81 100644
+index f79df8d81..3158bb524 100644
 --- a/simulators/qemu/hw/arm/Kconfig
 +++ b/simulators/qemu/hw/arm/Kconfig
-@@ -750,3 +750,31 @@ config SAM_E70_XPLAINED
-     depends on TCG && ARM
-     select ATSAME70_SOC
+@@ -762,6 +762,15 @@ config KINETIS_UART
+ config KINETIS_FTM
+     bool
  
-+config KINETIS_PORT
++config KINETIS_SPI
 +    bool
 +
-+config KINETIS_GPIO
++config KINETIS_I2C
 +    bool
 +
-+config KINETIS_UART
++config KINETIS_FLEXCAN
 +    bool
 +
-+config KINETIS_FTM
-+    bool
-+
-+config KINETIS_K6X_SOC
-+    bool
-+    select ARM_V7M
-+    select KINETIS_PORT
-+    select KINETIS_GPIO
-+    select KINETIS_UART
-+    select KINETIS_FTM
-+    select UNIMP
-+
-+config FRDM_K64F
-+    bool
-+    default y
-+    depends on TCG && ARM
-+    select KINETIS_K6X_SOC
-+
-+
-diff --git a/simulators/qemu/hw/arm/frdm_k64f.c b/simulators/qemu/hw/arm/frdm_k64f.c
+ config KINETIS_K6X_SOC
+     bool
+     select ARM_V7M
+@@ -769,6 +778,9 @@ config KINETIS_K6X_SOC
+     select KINETIS_GPIO
+     select KINETIS_UART
+     select KINETIS_FTM
++    select KINETIS_SPI
++    select KINETIS_I2C
++    select KINETIS_FLEXCAN
+     select UNIMP
+ 
+ config FRDM_K64F
+diff --git a/simulators/qemu/hw/arm/kinetis_flexcan.c b/simulators/qemu/hw/arm/kinetis_flexcan.c
 new file mode 100644
-index 000000000..2e177fb34
+index 000000000..6d2faed1b
 --- /dev/null
-+++ b/simulators/qemu/hw/arm/frdm_k64f.c
-@@ -0,0 +1,100 @@
++++ b/simulators/qemu/hw/arm/kinetis_flexcan.c
+@@ -0,0 +1,230 @@
 +/*
-+ * NXP FRDM-K64F / MK64F12 / MK65 / MK66 Board Model for QEMU
++ * NXP Kinetis FlexCAN Controller Implementation for QEMU
++ *
++ * Features:
++ * - 16 Message Buffers (Standard 11-bit & Extended 29-bit frames)
++ * - Internal Loop Back Mode (CTRL1_LPB)
++ * - Interrupt Flag Management (IFLAG1 with W1C)
++ * - Deterministic Zero-Host-Jitter execution
 + *
 + * Copyright (c) 2026 Francisco Betancourt
 + */
 +
 +#include "qemu/osdep.h"
-+#include "qapi/error.h"
-+#include "hw/core/boards.h"
-+#include "hw/arm/boot.h"
-+#include "hw/arm/kinetis_k6x.h"
-+#include "hw/core/qdev-clock.h"
-+#include "hw/arm/machines-qom.h"
-+#include "hw/core/qdev-properties-system.h"
-+#include "chardev/char-serial.h"
-+#include "system/system.h"
-+
-+/* Default 120 MHz CPU Clock for K64, 180 MHz for K65/K66 */
-+#define K64F_CPU_FREQ 120000000ULL
-+#define K66F_CPU_FREQ 180000000ULL
-+
-+static void frdm_k64f_init_common(MachineState *machine, uint32_t flash_size,
-+                                  uint32_t sram_u_size, uint64_t cpu_freq)
-+{
-+    DeviceState *dev;
-+    Clock *sysclk;
-+    KinetisK6xSoCState *soc;
-+
-+    sysclk = clock_new(OBJECT(machine), "SYSCLK");
-+    clock_set_hz(sysclk, cpu_freq);
-+
-+    dev = qdev_new(TYPE_KINETIS_K6X_SOC);
-+    soc = KINETIS_K6X_SOC(dev);
-+    qdev_prop_set_uint32(dev, "flash-size", flash_size);
-+    qdev_prop_set_uint32(dev, "sram-u-size", sram_u_size);
-+    qdev_connect_clock_in(dev, "sysclk", sysclk);
-+
-+    /* Connect serial_hd(0) to UART0 */
-+    if (serial_hd(0)) {
-+        qdev_prop_set_chr(DEVICE(&soc->uart0), "chardev", serial_hd(0));
-+    }
-+
-+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
-+
-+    /* Load firmware kernel */
-+    armv7m_load_kernel(soc->armv7m.cpu, machine->kernel_filename,
-+                       KINETIS_FLASH_BASE, flash_size);
-+}
-+
-+static void frdm_k64f_init(MachineState *machine)
-+{
-+    frdm_k64f_init_common(machine, 1024 * 1024, 192 * 1024, K64F_CPU_FREQ);
-+}
-+
-+static void mk65_init(MachineState *machine)
-+{
-+    frdm_k64f_init_common(machine, 2048 * 1024, 256 * 1024, K66F_CPU_FREQ);
-+}
-+
-+static void mk66fn2m0_init(MachineState *machine)
-+{
-+    frdm_k64f_init_common(machine, 2048 * 1024, 256 * 1024, K66F_CPU_FREQ);
-+}
-+
-+static void frdm_k64f_machine_init(MachineClass *mc)
-+{
-+    mc->desc = "NXP Freedom Development Platform for Kinetis K64F (FRDM-K64F)";
-+    mc->init = frdm_k64f_init;
-+    mc->default_cpu_type = ARM_CPU_TYPE_NAME("cortex-m4");
-+    mc->default_ram_size = 256 * 1024;
-+}
-+
-+static void mk64f12_machine_init(MachineClass *mc)
-+{
-+    mc->desc = "NXP Kinetis MK64FN1M0VLL12 MCU (Cortex-M4F 120MHz, 1MB Flash)";
-+    mc->init = frdm_k64f_init;
-+    mc->default_cpu_type = ARM_CPU_TYPE_NAME("cortex-m4");
-+    mc->default_ram_size = 256 * 1024;
-+}
-+
-+static void mk65_machine_init(MachineClass *mc)
-+{
-+    mc->desc = "NXP Kinetis MK65FN2M0VMD18 MCU (Cortex-M4F 180MHz, 2MB Flash)";
-+    mc->init = mk65_init;
-+    mc->default_cpu_type = ARM_CPU_TYPE_NAME("cortex-m4");
-+    mc->default_ram_size = 320 * 1024;
-+}
-+
-+static void mk66fn2m0_machine_init(MachineClass *mc)
-+{
-+    mc->desc = "NXP Kinetis MK66FN2M0VMD18 MCU (Cortex-M4F 180MHz, 2MB Flash)";
-+    mc->init = mk66fn2m0_init;
-+    mc->default_cpu_type = ARM_CPU_TYPE_NAME("cortex-m4");
-+    mc->default_ram_size = 320 * 1024;
-+}
-+
-+DEFINE_MACHINE_ARM("frdm-k64f", frdm_k64f_machine_init)
-+DEFINE_MACHINE_ARM("mk64f12", mk64f12_machine_init)
-+DEFINE_MACHINE_ARM("mk65", mk65_machine_init)
-+DEFINE_MACHINE_ARM("mk66fn2m0", mk66fn2m0_machine_init)
-diff --git a/simulators/qemu/hw/arm/kinetis_ftm.c b/simulators/qemu/hw/arm/kinetis_ftm.c
-new file mode 100644
-index 000000000..8aad1f394
---- /dev/null
-+++ b/simulators/qemu/hw/arm/kinetis_ftm.c
-@@ -0,0 +1,247 @@
-+/*
-+ * NXP Kinetis FlexTimer Module (FTM) Model for QEMU
-+ *
-+ * Copyright (c) 2026 Francisco Betancourt
-+ */
-+
-+#include "qemu/osdep.h"
-+#include "hw/arm/kinetis_ftm.h"
++#include "hw/arm/kinetis_flexcan.h"
 +#include "hw/core/irq.h"
++#include "hw/core/qdev-properties.h"
 +#include "migration/vmstate.h"
 +#include "qemu/log.h"
 +#include "qemu/module.h"
 +
-+#define FTM_SC        0x00
-+#define FTM_CNT       0x04
-+#define FTM_MOD       0x08
-+#define FTM_CNTIN     0x4C
-+#define FTM_STATUS    0x50
-+#define FTM_MODE      0x54
-+#define FTM_SYNC      0x58
-+#define FTM_OUTINIT   0x5C
-+#define FTM_OUTMASK   0x60
-+#define FTM_COMBINE   0x64
-+#define FTM_DEADTIME  0x68
-+#define FTM_EXTTRIG   0x6C
-+#define FTM_POL       0x70
-+#define FTM_FMS       0x74
-+#define FTM_FILTER    0x78
-+#define FTM_FLTCTRL   0x7C
-+#define FTM_CONF      0x84
-+#define FTM_PWMLOAD   0x98
++#define CAN_MCR    0x00
++#define CAN_CTRL1  0x04
++#define CAN_TIMER  0x08
++#define CAN_ECR    0x1C
++#define CAN_ESR1   0x20
++#define CAN_IMASK1 0x28
++#define CAN_IFLAG1 0x30
 +
-+#define SC_CLKS_MASK  (0x3 << 3)
-+#define SC_TOIE       (1U << 6)
-+#define SC_TOF        (1U << 7)
++#define CAN_MB_BASE 0x80
++#define CAN_MB_SIZE 0x10
 +
-+static void kinetis_ftm_timer_cb(void *opaque)
++/* MCR Bits */
++#define MCR_MDIS    (1U << 31)
++#define MCR_FRZ     (1U << 30)
++#define MCR_HALT    (1U << 28)
++#define MCR_NOTRDY  (1U << 27)
++#define MCR_SOFTRST (1U << 25)
++
++/* CTRL1 Bits */
++#define CTRL1_LPB   (1U << 12) /* Loop Back Mode */
++
++static void kinetis_flexcan_update_irq(KinetisFlexcanState *s)
 +{
-+    KinetisFtmState *s = opaque;
++    bool mb_irq = (s->iflag1 & s->imask1) != 0;
++    qemu_set_irq(s->irq_mb, mb_irq ? 1 : 0);
++}
 +
-+    /* Advance counter */
-+    if (s->sc & SC_CLKS_MASK) {
-+        s->cnt++;
-+        if (s->mod > 0 && s->cnt >= s->mod) {
-+            s->cnt = s->cntin;
-+            s->sc |= SC_TOF;
-+            if (s->sc & SC_TOIE) {
-+                qemu_set_irq(s->irq, 1);
-+            }
++static uint64_t kinetis_flexcan_read(void *opaque, hwaddr offset, unsigned size)
++{
++    KinetisFlexcanState *s = opaque;
++
++    if (offset >= CAN_MB_BASE && offset < (CAN_MB_BASE + KINETIS_FLEXCAN_NUM_MB * CAN_MB_SIZE)) {
++        int mb_idx = (offset - CAN_MB_BASE) / CAN_MB_SIZE;
++        int word_idx = ((offset - CAN_MB_BASE) % CAN_MB_SIZE) / 4;
++        switch (word_idx) {
++        case 0: return s->mb[mb_idx].cs;
++        case 1: return s->mb[mb_idx].id;
++        case 2: return s->mb[mb_idx].data[0];
++        case 3: return s->mb[mb_idx].data[1];
++        default: return 0;
 +        }
++    }
 +
-+        /* Periodic PWM duty cycle telemetry for Channel 0 */
-+        if (s->mod > 0 && s->channels[0].cv > 0) {
-+            uint32_t duty = (s->channels[0].cv * 100ULL) / s->mod;
-+            if (duty > 100) {
-+                duty = 100;
-+            }
-+            if (duty != s->last_reported_duty) {
-+                s->last_reported_duty = duty;
-+                printf("\n>>> [QEMU FTM0] Channel 0 PWM Duty Cycle -> %u%% (CV=%u, MOD=%u)\n",
-+                       duty, s->channels[0].cv, s->mod);
++    switch (offset) {
++    case CAN_MCR:    return s->mcr;
++    case CAN_CTRL1:  return s->ctrl1;
++    case CAN_TIMER:  return s->timer++;
++    case CAN_ECR:    return s->ecr;
++    case CAN_ESR1:   return s->esr1;
++    case CAN_IMASK1: return s->imask1;
++    case CAN_IFLAG1: return s->iflag1;
++    default:         return 0;
++    }
++}
++
++static void kinetis_flexcan_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
++{
++    KinetisFlexcanState *s = opaque;
++    uint32_t val32 = (uint32_t)value;
++
++    if (offset >= CAN_MB_BASE && offset < (CAN_MB_BASE + KINETIS_FLEXCAN_NUM_MB * CAN_MB_SIZE)) {
++        int mb_idx = (offset - CAN_MB_BASE) / CAN_MB_SIZE;
++        int word_idx = ((offset - CAN_MB_BASE) % CAN_MB_SIZE) / 4;
++
++        switch (word_idx) {
++        case 0: { /* CS Register write */
++            s->mb[mb_idx].cs = val32;
++            uint8_t code = (val32 >> 24) & 0x0F;
++            uint8_t dlc = (val32 >> 16) & 0x0F;
++
++            /* Code 0x0C = TX Data Frame Transmission */
++            if (code == 0x0C) {
++                uint32_t tx_id = (s->mb[mb_idx].id >> 18) & 0x7FF; /* Standard 11-bit ID */
++                printf("\n>>> [QEMU %s] CAN TX Frame MB%d: ID=0x%03X, DLC=%d, Payload=0x%08X %08X\n",
++                       s->name ? s->name : "FlexCAN0", mb_idx, tx_id, dlc,
++                       s->mb[mb_idx].data[0], s->mb[mb_idx].data[1]);
 +                fflush(stdout);
++
++                /* MB0 transmission done flag */
++                s->iflag1 |= (1U << mb_idx);
++                s->mb[mb_idx].cs = (s->mb[mb_idx].cs & ~(0x0F << 24)) | (0x08 << 24); /* Code 0x8 = Inactive */
++
++                /* If Loopback enabled -> route into MB1 (RX buffer) */
++                if (s->ctrl1 & CTRL1_LPB) {
++                    s->mb[1].id = s->mb[mb_idx].id;
++                    s->mb[1].data[0] = s->mb[mb_idx].data[0];
++                    s->mb[1].data[1] = s->mb[mb_idx].data[1];
++                    s->mb[1].cs = (0x02 << 24) | (dlc << 16); /* Code 0x2 = FULL */
++                    s->iflag1 |= (1U << 1); /* MB1 RX Flag */
++
++                    printf(">>> [QEMU %s] CAN RX Loopback into MB1: ID=0x%03X, DLC=%d (IFLAG1=0x%02X)\n",
++                           s->name ? s->name : "FlexCAN0", tx_id, dlc, s->iflag1);
++                    fflush(stdout);
++                }
++                kinetis_flexcan_update_irq(s);
 +            }
++            break;
 +        }
-+
-+        /* Reschedule every 1ms for emulation */
-+        timer_mod(s->timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 1000000ULL);
-+    }
-+}
-+
-+static uint64_t kinetis_ftm_read(void *opaque, hwaddr offset, unsigned size)
-+{
-+    KinetisFtmState *s = opaque;
-+    uint32_t val = 0;
-+
-+    if (offset >= 0x0C && offset < 0x4C) {
-+        int ch = (offset - 0x0C) / 8;
-+        int reg = ((offset - 0x0C) % 8) / 4;
-+        if (ch < KINETIS_FTM_MAX_CHANNELS) {
-+            return reg == 0 ? s->channels[ch].csc : s->channels[ch].cv;
-+        }
-+    }
-+
-+    switch (offset) {
-+    case FTM_SC:
-+        val = s->sc;
-+        break;
-+    case FTM_CNT:
-+        val = s->cnt;
-+        break;
-+    case FTM_MOD:
-+        val = s->mod;
-+        break;
-+    case FTM_CNTIN:
-+        val = s->cntin;
-+        break;
-+    case FTM_STATUS:
-+        val = s->status;
-+        break;
-+    case FTM_MODE:
-+        val = s->mode;
-+        break;
-+    case FTM_SYNC:
-+        val = s->sync;
-+        break;
-+    case FTM_OUTINIT:
-+        val = s->outinit;
-+        break;
-+    case FTM_OUTMASK:
-+        val = s->outmask;
-+        break;
-+    case FTM_CONF:
-+        val = s->conf;
-+        break;
-+    default:
-+        break;
-+    }
-+    return val;
-+}
-+
-+static void kinetis_ftm_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-+{
-+    KinetisFtmState *s = opaque;
-+    uint32_t val32 = value;
-+
-+    if (offset >= 0x0C && offset < 0x4C) {
-+        int ch = (offset - 0x0C) / 8;
-+        int reg = ((offset - 0x0C) % 8) / 4;
-+        if (ch < KINETIS_FTM_MAX_CHANNELS) {
-+            if (reg == 0) {
-+                s->channels[ch].csc = val32;
-+            } else {
-+                s->channels[ch].cv = val32;
-+            }
++        case 1:
++            s->mb[mb_idx].id = val32;
++            break;
++        case 2:
++            s->mb[mb_idx].data[0] = val32;
++            break;
++        case 3:
++            s->mb[mb_idx].data[1] = val32;
++            break;
++        default:
++            break;
 +        }
 +        return;
 +    }
 +
 +    switch (offset) {
-+    case FTM_SC:
-+        /* Writing 0 to TOF clears it */
-+        if (!(val32 & SC_TOF)) {
-+            s->sc &= ~SC_TOF;
-+            qemu_set_irq(s->irq, 0);
++    case CAN_MCR:
++        s->mcr = val32;
++        if (val32 & MCR_SOFTRST) {
++            s->mcr &= ~MCR_SOFTRST;
 +        }
-+        s->sc = (s->sc & SC_TOF) | (val32 & ~SC_TOF);
-+        if (s->sc & SC_CLKS_MASK) {
-+            timer_mod(s->timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 1000000ULL);
-+        } else {
-+            timer_del(s->timer);
++        if (val32 & MCR_MDIS) {
++            s->mcr |= (1U << 24); /* Low-power acknowledge (LPMACK) */
 +        }
 +        break;
-+    case FTM_CNT:
-+        /* Any write to CNT resets it to CNTIN */
-+        s->cnt = s->cntin;
++    case CAN_CTRL1:
++        s->ctrl1 = val32;
 +        break;
-+    case FTM_MOD:
-+        s->mod = val32;
++    case CAN_TIMER:
++        s->timer = val32;
 +        break;
-+    case FTM_CNTIN:
-+        s->cntin = val32;
++    case CAN_ECR:
++        s->ecr = val32;
 +        break;
-+    case FTM_STATUS:
-+        s->status = val32;
++    case CAN_ESR1:
++        s->esr1 &= ~val32; /* W1C */
 +        break;
-+    case FTM_MODE:
-+        s->mode = val32;
++    case CAN_IMASK1:
++        s->imask1 = val32;
++        kinetis_flexcan_update_irq(s);
 +        break;
-+    case FTM_SYNC:
-+        s->sync = val32;
-+        break;
-+    case FTM_OUTINIT:
-+        s->outinit = val32;
-+        break;
-+    case FTM_OUTMASK:
-+        s->outmask = val32;
-+        break;
-+    case FTM_CONF:
-+        s->conf = val32;
++    case CAN_IFLAG1:
++        s->iflag1 &= ~val32; /* W1C */
++        kinetis_flexcan_update_irq(s);
 +        break;
 +    default:
 +        break;
 +    }
 +}
 +
-+static const MemoryRegionOps kinetis_ftm_ops = {
-+    .read = kinetis_ftm_read,
-+    .write = kinetis_ftm_write,
++static const MemoryRegionOps kinetis_flexcan_ops = {
++    .read = kinetis_flexcan_read,
++    .write = kinetis_flexcan_write,
 +    .endianness = DEVICE_LITTLE_ENDIAN,
-+    .valid = {
-+        .min_access_size = 1,
-+        .max_access_size = 4,
-+    },
++    .valid = { .min_access_size = 1, .max_access_size = 4 },
 +};
 +
-+static void kinetis_ftm_init(Object *obj)
++static void kinetis_flexcan_reset(DeviceState *dev)
 +{
-+    KinetisFtmState *s = KINETIS_FTM(obj);
++    KinetisFlexcanState *s = KINETIS_FLEXCAN(dev);
++
++    s->mcr = 0xD890000F; /* Reset default: Freeze, Halt, 16 MBs */
++    s->ctrl1 = 0;
++    s->timer = 0;
++    s->ecr = 0;
++    s->esr1 = 0;
++    s->imask1 = 0;
++    s->iflag1 = 0;
++
++    memset(s->mb, 0, sizeof(s->mb));
++    qemu_set_irq(s->irq_mb, 0);
++    qemu_set_irq(s->irq_busoff, 0);
++}
++
++static void kinetis_flexcan_init(Object *obj)
++{
++    KinetisFlexcanState *s = KINETIS_FLEXCAN(obj);
 +    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
 +
-+    memory_region_init_io(&s->iomem, obj, &kinetis_ftm_ops, s,
-+                          "kinetis.ftm", 0x1000);
++    memory_region_init_io(&s->iomem, obj, &kinetis_flexcan_ops, s,
++                          "kinetis-flexcan", 0x1000);
 +    sysbus_init_mmio(sbd, &s->iomem);
-+    sysbus_init_irq(sbd, &s->irq);
-+
-+    s->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, kinetis_ftm_timer_cb, s);
-+    s->last_reported_duty = 0xFFFFFFFF;
++    sysbus_init_irq(sbd, &s->irq_mb);
++    sysbus_init_irq(sbd, &s->irq_busoff);
 +}
 +
-+static void kinetis_ftm_reset(DeviceState *dev)
-+{
-+    KinetisFtmState *s = KINETIS_FTM(dev);
-+    timer_del(s->timer);
-+    s->sc = 0;
-+    s->cnt = 0;
-+    s->mod = 0;
-+    s->cntin = 0;
-+    s->status = 0;
-+    s->mode = 0;
-+    s->sync = 0;
-+    s->outinit = 0;
-+    s->outmask = 0;
-+    s->conf = 0;
-+    s->last_reported_duty = 0xFFFFFFFF;
-+    memset(s->channels, 0, sizeof(s->channels));
-+}
-+
-+static void kinetis_ftm_class_init(ObjectClass *klass, const void *data)
-+{
-+    DeviceClass *dc = DEVICE_CLASS(klass);
-+    device_class_set_legacy_reset(dc, kinetis_ftm_reset);
-+}
-+
-+static const TypeInfo kinetis_ftm_info = {
-+    .name          = TYPE_KINETIS_FTM,
-+    .parent        = TYPE_SYS_BUS_DEVICE,
-+    .instance_size = sizeof(KinetisFtmState),
-+    .instance_init = kinetis_ftm_init,
-+    .class_init    = kinetis_ftm_class_init,
++static const Property kinetis_flexcan_properties[] = {
++    DEFINE_PROP_STRING("name", KinetisFlexcanState, name),
 +};
 +
-+static void kinetis_ftm_register_types(void)
++static void kinetis_flexcan_class_init(ObjectClass *klass, const void *data)
 +{
-+    type_register_static(&kinetis_ftm_info);
++    DeviceClass *dc = DEVICE_CLASS(klass);
++
++    device_class_set_legacy_reset(dc, kinetis_flexcan_reset);
++    device_class_set_props(dc, kinetis_flexcan_properties);
 +}
 +
-+type_init(kinetis_ftm_register_types)
-diff --git a/simulators/qemu/hw/arm/kinetis_gpio.c b/simulators/qemu/hw/arm/kinetis_gpio.c
++static const TypeInfo kinetis_flexcan_info = {
++    .name          = TYPE_KINETIS_FLEXCAN,
++    .parent        = TYPE_SYS_BUS_DEVICE,
++    .instance_size = sizeof(KinetisFlexcanState),
++    .instance_init = kinetis_flexcan_init,
++    .class_init    = kinetis_flexcan_class_init,
++};
++
++static void kinetis_flexcan_register_types(void)
++{
++    type_register_static(&kinetis_flexcan_info);
++}
++
++type_init(kinetis_flexcan_register_types)
+diff --git a/simulators/qemu/hw/arm/kinetis_i2c.c b/simulators/qemu/hw/arm/kinetis_i2c.c
 new file mode 100644
-index 000000000..abc96e5ed
+index 000000000..b4f680a19
 --- /dev/null
-+++ b/simulators/qemu/hw/arm/kinetis_gpio.c
-@@ -0,0 +1,231 @@
++++ b/simulators/qemu/hw/arm/kinetis_i2c.c
+@@ -0,0 +1,175 @@
 +/*
-+ * NXP Kinetis General Purpose Input/Output (GPIO) Model for QEMU
++ * NXP Kinetis I2C Peripheral Implementation for QEMU
++ * Emulates Master mode and responds with an onboard virtual sensor (FXOS8700CQ @ 0x1D)
 + *
 + * Copyright (c) 2026 Francisco Betancourt
 + */
 +
 +#include "qemu/osdep.h"
-+#include "hw/arm/kinetis_gpio.h"
++#include "hw/arm/kinetis_i2c.h"
 +#include "hw/core/irq.h"
 +#include "hw/core/qdev-properties.h"
 +#include "migration/vmstate.h"
 +#include "qemu/log.h"
 +#include "qemu/module.h"
 +
-+#define GPIO_PDOR 0x00
-+#define GPIO_PSOR 0x04
-+#define GPIO_PCOR 0x08
-+#define GPIO_PTOR 0x0C
-+#define GPIO_PDIR 0x10
-+#define GPIO_PDDR 0x14
++#define I2C_A1 0x00
++#define I2C_F  0x01
++#define I2C_C1 0x02
++#define I2C_S  0x03
++#define I2C_D  0x04
++#define I2C_C2 0x05
 +
-+static void kinetis_gpio_update_pins(KinetisGpioState *s)
++/* Status Flags */
++#define S_TCF  (1U << 7)
++#define S_IAAS (1U << 6)
++#define S_BUSY (1U << 5)
++#define S_ARBL (1U << 4)
++#define S_IICIF (1U << 1)
++#define S_RXAK (1U << 0)
++
++static uint64_t kinetis_i2c_read(void *opaque, hwaddr offset, unsigned size)
 +{
-+    uint32_t active_outputs = s->pddr;
-+    uint32_t old_pdir = s->pdir;
-+
-+    /* Update PDIR for pins configured as output to reflect PDOR */
-+    s->pdir = (s->pdir & ~active_outputs) | (s->pdor & active_outputs);
-+
-+    /* Telemetry for FRDM-K64F & FRDM-K66F RGB LEDs (Active Low) */
-+    if (s->port_name && strcmp(s->port_name, "PORTB") == 0) {
-+        /* K64F Red: PTB22 */
-+        if ((active_outputs & (1U << 22)) && ((old_pdir ^ s->pdir) & (1U << 22))) {
-+            bool led_on = !(s->pdir & (1U << 22));
-+            printf("\n>>> [QEMU %s] RED LED (PTB22) -> %s (level=%d)\n",
-+                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 22) & 1);
-+            fflush(stdout);
-+        }
-+        /* K64F Blue: PTB21 */
-+        if ((active_outputs & (1U << 21)) && ((old_pdir ^ s->pdir) & (1U << 21))) {
-+            bool led_on = !(s->pdir & (1U << 21));
-+            printf("\n>>> [QEMU %s] BLUE LED (PTB21) -> %s (level=%d)\n",
-+                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 21) & 1);
-+            fflush(stdout);
-+        }
-+    } else if (s->port_name && strcmp(s->port_name, "PORTC") == 0) {
-+        /* K66F Red: PTC9 */
-+        if ((active_outputs & (1U << 9)) && ((old_pdir ^ s->pdir) & (1U << 9))) {
-+            bool led_on = !(s->pdir & (1U << 9));
-+            printf("\n>>> [QEMU %s] RED LED (PTC9) -> %s (level=%d)\n",
-+                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 9) & 1);
-+            fflush(stdout);
-+        }
-+    } else if (s->port_name && strcmp(s->port_name, "PORTA") == 0) {
-+        /* K66F Blue: PTA11 */
-+        if ((active_outputs & (1U << 11)) && ((old_pdir ^ s->pdir) & (1U << 11))) {
-+            bool led_on = !(s->pdir & (1U << 11));
-+            printf("\n>>> [QEMU %s] BLUE LED (PTA11) -> %s (level=%d)\n",
-+                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 11) & 1);
-+            fflush(stdout);
-+        }
-+    } else if (s->port_name && strcmp(s->port_name, "PORTE") == 0) {
-+        /* K64F Green: PTE26 */
-+        if ((active_outputs & (1U << 26)) && ((old_pdir ^ s->pdir) & (1U << 26))) {
-+            bool led_on = !(s->pdir & (1U << 26));
-+            printf("\n>>> [QEMU %s] GREEN LED (PTE26) -> %s (level=%d)\n",
-+                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 26) & 1);
-+            fflush(stdout);
-+        }
-+        /* K66F Green: PTE6 */
-+        if ((active_outputs & (1U << 6)) && ((old_pdir ^ s->pdir) & (1U << 6))) {
-+            bool led_on = !(s->pdir & (1U << 6));
-+            printf("\n>>> [QEMU %s] GREEN LED (PTE6) -> %s (level=%d)\n",
-+                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 6) & 1);
-+            fflush(stdout);
-+        }
-+    }
-+
-+    for (int i = 0; i < KINETIS_GPIO_PIN_COUNT; i++) {
-+        if (active_outputs & (1U << i)) {
-+            qemu_set_irq(s->pin_out[i], (s->pdir >> i) & 1);
-+        }
-+    }
-+}
-+
-+static void kinetis_gpio_set_input_pin(void *opaque, int pin, int level)
-+{
-+    KinetisGpioState *s = opaque;
-+    if (pin < 0 || pin >= KINETIS_GPIO_PIN_COUNT) {
-+        return;
-+    }
-+
-+    /* Only update if configured as input */
-+    if (!(s->pddr & (1U << pin))) {
-+        if (level) {
-+            s->pdir |= (1U << pin);
-+        } else {
-+            s->pdir &= ~(1U << pin);
-+        }
-+
-+        /* Telemetry for FRDM-K64F Buttons (Active Low) */
-+        if (s->port_name && strcmp(s->port_name, "PORTC") == 0 && pin == 6) {
-+            bool pressed = !(s->pdir & (1U << 6));
-+            printf("\n>>> [QEMU %s] User Button SW2 (PTC6) -> %s (level=%d)\n",
-+                   s->port_name, pressed ? "PRESSED (Active Low)" : "RELEASED",
-+                   (s->pdir >> 6) & 1);
-+            fflush(stdout);
-+        } else if (s->port_name && strcmp(s->port_name, "PORTA") == 0 && pin == 4) {
-+            bool pressed = !(s->pdir & (1U << 4));
-+            printf("\n>>> [QEMU %s] User Button SW3 (PTA4/NMI) -> %s (level=%d)\n",
-+                   s->port_name, pressed ? "PRESSED (Active Low)" : "RELEASED",
-+                   (s->pdir >> 4) & 1);
-+            fflush(stdout);
-+        }
-+    }
-+}
-+
-+static uint64_t kinetis_gpio_read(void *opaque, hwaddr offset, unsigned size)
-+{
-+    KinetisGpioState *s = opaque;
-+    uint32_t val = 0;
++    KinetisI2cState *s = opaque;
 +
 +    switch (offset) {
-+    case GPIO_PDOR:
-+        val = s->pdor;
-+        break;
-+    case GPIO_PDIR:
-+        val = s->pdir;
-+        break;
-+    case GPIO_PDDR:
-+        val = s->pddr;
-+        break;
-+    default:
-+        break;
-+    }
-+    return val;
-+}
-+
-+static void kinetis_gpio_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-+{
-+    KinetisGpioState *s = opaque;
-+    uint32_t val32 = value;
-+
-+    switch (offset) {
-+    case GPIO_PDOR:
-+        s->pdor = val32;
-+        kinetis_gpio_update_pins(s);
-+        break;
-+    case GPIO_PSOR:
-+        s->pdor |= val32;
-+        kinetis_gpio_update_pins(s);
-+        break;
-+    case GPIO_PCOR:
-+        s->pdor &= ~val32;
-+        kinetis_gpio_update_pins(s);
-+        break;
-+    case GPIO_PTOR:
-+        s->pdor ^= val32;
-+        kinetis_gpio_update_pins(s);
-+        break;
-+    case GPIO_PDDR:
-+        s->pddr = val32;
-+        kinetis_gpio_update_pins(s);
-+        break;
-+    default:
-+        break;
-+    }
-+}
-+
-+static const MemoryRegionOps kinetis_gpio_ops = {
-+    .read = kinetis_gpio_read,
-+    .write = kinetis_gpio_write,
-+    .endianness = DEVICE_LITTLE_ENDIAN,
-+    .valid = {
-+        .min_access_size = 1,
-+        .max_access_size = 4,
-+    },
-+};
-+
-+static void kinetis_gpio_init(Object *obj)
-+{
-+    KinetisGpioState *s = KINETIS_GPIO(obj);
-+    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
-+
-+    memory_region_init_io(&s->iomem, obj, &kinetis_gpio_ops, s,
-+                          "kinetis.gpio", 0x40);
-+    sysbus_init_mmio(sbd, &s->iomem);
-+
-+    qdev_init_gpio_in(DEVICE(s), kinetis_gpio_set_input_pin, KINETIS_GPIO_PIN_COUNT);
-+    qdev_init_gpio_out(DEVICE(s), s->pin_out, KINETIS_GPIO_PIN_COUNT);
-+
-+    /* Default inputs high with pull-ups */
-+    s->pdir = 0xFFFFFFFF;
-+    s->pdor = 0x00000000;
-+    s->pddr = 0x00000000;
-+}
-+
-+static void kinetis_gpio_reset(DeviceState *dev)
-+{
-+    KinetisGpioState *s = KINETIS_GPIO(dev);
-+    s->pdir = 0xFFFFFFFF;
-+    s->pdor = 0x00000000;
-+    s->pddr = 0x00000000;
-+}
-+
-+static const Property kinetis_gpio_properties[] = {
-+    DEFINE_PROP_STRING("port-name", KinetisGpioState, port_name),
-+};
-+
-+static void kinetis_gpio_class_init(ObjectClass *klass, const void *data)
-+{
-+    DeviceClass *dc = DEVICE_CLASS(klass);
-+
-+    device_class_set_legacy_reset(dc, kinetis_gpio_reset);
-+    device_class_set_props(dc, kinetis_gpio_properties);
-+}
-+
-+static const TypeInfo kinetis_gpio_info = {
-+    .name          = TYPE_KINETIS_GPIO,
-+    .parent        = TYPE_SYS_BUS_DEVICE,
-+    .instance_size = sizeof(KinetisGpioState),
-+    .instance_init = kinetis_gpio_init,
-+    .class_init    = kinetis_gpio_class_init,
-+};
-+
-+static void kinetis_gpio_register_types(void)
-+{
-+    type_register_static(&kinetis_gpio_info);
-+}
-+
-+type_init(kinetis_gpio_register_types)
-diff --git a/simulators/qemu/hw/arm/kinetis_k6x_soc.c b/simulators/qemu/hw/arm/kinetis_k6x_soc.c
-new file mode 100644
-index 000000000..27649b982
---- /dev/null
-+++ b/simulators/qemu/hw/arm/kinetis_k6x_soc.c
-@@ -0,0 +1,364 @@
-+/*
-+ * NXP Kinetis K64 / K65 / K66 SoC Model for QEMU
-+ *
-+ * Copyright (c) 2026 Francisco Betancourt
-+ */
-+
-+#include "qemu/osdep.h"
-+#include "qapi/error.h"
-+#include "system/address-spaces.h"
-+#include "hw/arm/kinetis_k6x.h"
-+#include "hw/arm/boot.h"
-+#include "hw/core/qdev-properties.h"
-+#include "hw/core/qdev-clock.h"
-+#include "hw/core/sysbus.h"
-+#include "migration/vmstate.h"
-+#include "system/system.h"
-+
-+/* SIM Register Offsets from 0x40047000 */
-+#define SIM_SOPT1_OFF    0x0000
-+#define SIM_SOPT2_OFF    0x1004
-+#define SIM_SDID_OFF     0x1024
-+#define SIM_SCGC4_OFF    0x1034
-+#define SIM_SCGC5_OFF    0x1038
-+#define SIM_SCGC6_OFF    0x103C
-+#define SIM_CLKDIV1_OFF  0x1044
-+
-+static uint64_t kinetis_sim_read(void *opaque, hwaddr offset, unsigned size)
-+{
-+    KinetisK6xSoCState *s = opaque;
-+
-+    switch (offset) {
-+    case SIM_SOPT1_OFF:
-+        return s->sim_sopt1;
-+    case SIM_SOPT2_OFF:
-+        return s->sim_sopt2;
-+    case SIM_SDID_OFF:
-+        return s->sim_sdid;
-+    case SIM_SCGC4_OFF:
-+        return s->sim_scgc4;
-+    case SIM_SCGC5_OFF:
-+        return s->sim_scgc5;
-+    case SIM_SCGC6_OFF:
-+        return s->sim_scgc6;
-+    case SIM_CLKDIV1_OFF:
-+        return s->sim_clkdiv1;
-+    default:
-+        return 0;
-+    }
-+}
-+
-+static void kinetis_sim_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-+{
-+    KinetisK6xSoCState *s = opaque;
-+    uint32_t val32 = value;
-+
-+    switch (offset) {
-+    case SIM_SOPT1_OFF:
-+        s->sim_sopt1 = val32;
-+        break;
-+    case SIM_SOPT2_OFF:
-+        s->sim_sopt2 = val32;
-+        break;
-+    case SIM_SCGC4_OFF:
-+        s->sim_scgc4 = val32;
-+        break;
-+    case SIM_SCGC5_OFF:
-+        s->sim_scgc5 = val32;
-+        break;
-+    case SIM_SCGC6_OFF:
-+        s->sim_scgc6 = val32;
-+        break;
-+    case SIM_CLKDIV1_OFF:
-+        s->sim_clkdiv1 = val32;
-+        break;
-+    default:
-+        break;
-+    }
-+}
-+
-+static const MemoryRegionOps kinetis_sim_ops = {
-+    .read = kinetis_sim_read,
-+    .write = kinetis_sim_write,
-+    .endianness = DEVICE_LITTLE_ENDIAN,
-+    .valid = {
-+        .min_access_size = 1,
-+        .max_access_size = 4,
-+    },
-+};
-+
-+/* WDOG Register Offsets from 0x40052000 */
-+#define WDOG_STCTRLH_OFF 0x00
-+#define WDOG_UNLOCK_OFF  0x0E
-+
-+static uint64_t kinetis_wdog_read(void *opaque, hwaddr offset, unsigned size)
-+{
-+    KinetisK6xSoCState *s = opaque;
-+
-+    switch (offset) {
-+    case WDOG_STCTRLH_OFF:
-+        return s->wdog_stctrlh;
-+    case WDOG_UNLOCK_OFF:
-+        return s->wdog_unlock_seq;
-+    default:
-+        return 0;
-+    }
-+}
-+
-+static void kinetis_wdog_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-+{
-+    KinetisK6xSoCState *s = opaque;
-+    uint16_t val16 = value & 0xFFFF;
-+
-+    switch (offset) {
-+    case WDOG_UNLOCK_OFF:
-+        if (val16 == 0xC520) {
-+            s->wdog_unlock_seq = 0xC520;
-+        } else if (val16 == 0xD928 && s->wdog_unlock_seq == 0xC520) {
-+            s->wdog_unlocked = true;
-+            s->wdog_unlock_seq = 0;
-+        } else {
-+            s->wdog_unlock_seq = 0;
++    case I2C_A1: return s->a1;
++    case I2C_F:  return s->f;
++    case I2C_C1: return s->c1;
++    case I2C_S:  return s->s;
++    case I2C_D: {
++        uint8_t val = s->d;
++        /* If reading from FXOS8700CQ WHO_AM_I register (0x0D) -> return 0xC7 */
++        if (s->slave_addr == 0x1D && s->reg_addr == 0x0D) {
++            val = 0xC7;
 +        }
-+        break;
-+    case WDOG_STCTRLH_OFF:
-+        if (s->wdog_unlocked) {
-+            s->wdog_stctrlh = val16;
-+            s->wdog_unlocked = false;
-+        }
-+        break;
-+    default:
-+        break;
++        s->s |= S_TCF;
++        s->s &= ~S_IICIF;
++        qemu_set_irq(s->irq, 0);
++        return val;
++    }
++    case I2C_C2: return s->c2;
++    default:     return 0;
 +    }
 +}
 +
-+static const MemoryRegionOps kinetis_wdog_ops = {
-+    .read = kinetis_wdog_read,
-+    .write = kinetis_wdog_write,
-+    .endianness = DEVICE_LITTLE_ENDIAN,
-+    .valid = {
-+        .min_access_size = 1,
-+        .max_access_size = 4,
-+    },
-+};
-+
-+/* MCG Register Offsets from 0x40064000 */
-+#define MCG_C1_OFF 0x00
-+#define MCG_C2_OFF 0x01
-+#define MCG_S_OFF  0x06
-+
-+static uint64_t kinetis_mcg_read(void *opaque, hwaddr offset, unsigned size)
++static void kinetis_i2c_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 +{
-+    KinetisK6xSoCState *s = opaque;
++    KinetisI2cState *s = opaque;
++    uint8_t val8 = (uint8_t)value;
 +
 +    switch (offset) {
-+    case MCG_C1_OFF:
-+        return s->mcg_c1;
-+    case MCG_C2_OFF:
-+        return s->mcg_c2;
-+    case MCG_S_OFF:
-+        /* Return FEI mode and oscillator ready / lock */
-+        return s->mcg_s | 0x40; /* Bit 6: LOCK0 */
-+    default:
-+        return 0;
-+    }
-+}
-+
-+static void kinetis_mcg_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-+{
-+    KinetisK6xSoCState *s = opaque;
-+    uint8_t val8 = value & 0xFF;
-+
-+    switch (offset) {
-+    case MCG_C1_OFF:
-+        s->mcg_c1 = val8;
++    case I2C_A1:
++        s->a1 = val8;
 +        break;
-+    case MCG_C2_OFF:
-+        s->mcg_c2 = val8;
++    case I2C_F:
++        s->f = val8;
 +        break;
-+    case MCG_S_OFF:
-+        /* Read-only / status */
-+        break;
-+    default:
-+        break;
-+    }
-+}
-+
-+static const MemoryRegionOps kinetis_mcg_ops = {
-+    .read = kinetis_mcg_read,
-+    .write = kinetis_mcg_write,
-+    .endianness = DEVICE_LITTLE_ENDIAN,
-+    .valid = {
-+        .min_access_size = 1,
-+        .max_access_size = 4,
-+    },
-+};
-+
-+static void kinetis_k6x_soc_init(Object *obj)
-+{
-+    KinetisK6xSoCState *s = KINETIS_K6X_SOC(obj);
-+
-+    object_initialize_child(obj, "armv7m", &s->armv7m, TYPE_ARMV7M);
-+
-+    object_initialize_child(obj, "porta", &s->porta, TYPE_KINETIS_PORT);
-+    object_initialize_child(obj, "portb", &s->portb, TYPE_KINETIS_PORT);
-+    object_initialize_child(obj, "portc", &s->portc, TYPE_KINETIS_PORT);
-+    object_initialize_child(obj, "portd", &s->portd, TYPE_KINETIS_PORT);
-+    object_initialize_child(obj, "porte", &s->porte, TYPE_KINETIS_PORT);
-+
-+    object_initialize_child(obj, "gpioa", &s->gpioa, TYPE_KINETIS_GPIO);
-+    object_initialize_child(obj, "gpiob", &s->gpiob, TYPE_KINETIS_GPIO);
-+    object_initialize_child(obj, "gpioc", &s->gpioc, TYPE_KINETIS_GPIO);
-+    object_initialize_child(obj, "gpiod", &s->gpiod, TYPE_KINETIS_GPIO);
-+    object_initialize_child(obj, "gpioe", &s->gpioe, TYPE_KINETIS_GPIO);
-+
-+    object_initialize_child(obj, "uart0", &s->uart0, TYPE_KINETIS_UART);
-+    object_initialize_child(obj, "ftm0", &s->ftm0, TYPE_KINETIS_FTM);
-+
-+    s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
-+
-+    /* Default sizes for K64F */
-+    s->flash_size = 1024 * 1024; /* 1MB */
-+    s->sram_u_size = 192 * 1024; /* 192KB */
-+}
-+
-+static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
-+{
-+    KinetisK6xSoCState *s = KINETIS_K6X_SOC(dev);
-+    MemoryRegion *system_memory = get_system_memory();
-+    SysBusDevice *sbd;
-+    DeviceState *armv7m;
-+
-+    /* Initialize Memories */
-+    memory_region_init_rom(&s->flash, OBJECT(dev), "kinetis.flash",
-+                           s->flash_size, &error_fatal);
-+    memory_region_add_subregion(system_memory, KINETIS_FLASH_BASE, &s->flash);
-+
-+    memory_region_init_ram(&s->sram_l, OBJECT(dev), "kinetis.sram_l",
-+                           KINETIS_SRAM_L_SIZE, &error_fatal);
-+    memory_region_add_subregion(system_memory, KINETIS_SRAM_L_BASE, &s->sram_l);
-+
-+    memory_region_init_ram(&s->sram_u, OBJECT(dev), "kinetis.sram_u",
-+                           s->sram_u_size, &error_fatal);
-+    memory_region_add_subregion(system_memory, KINETIS_SRAM_U_BASE, &s->sram_u);
-+
-+    /* Initialize SIM, WDOG, MCG */
-+    memory_region_init_io(&s->sim_iomem, OBJECT(dev), &kinetis_sim_ops, s,
-+                          "kinetis.sim", 0x2000);
-+    memory_region_add_subregion(system_memory, KINETIS_SIM_BASE, &s->sim_iomem);
-+
-+    memory_region_init_io(&s->wdog_iomem, OBJECT(dev), &kinetis_wdog_ops, s,
-+                          "kinetis.wdog", 0x1000);
-+    memory_region_add_subregion(system_memory, KINETIS_WDOG_BASE, &s->wdog_iomem);
-+
-+    memory_region_init_io(&s->mcg_iomem, OBJECT(dev), &kinetis_mcg_ops, s,
-+                          "kinetis.mcg", 0x1000);
-+    memory_region_add_subregion(system_memory, KINETIS_MCG_BASE, &s->mcg_iomem);
-+
-+    /* Configure ARMv7-M (Cortex-M4F) */
-+    armv7m = DEVICE(&s->armv7m);
-+    qdev_prop_set_uint32(armv7m, "num-irq", 120);
-+    qdev_prop_set_string(armv7m, "cpu-type",
-+                         s->cpu_type ? s->cpu_type : ARM_CPU_TYPE_NAME("cortex-m4"));
-+    qdev_prop_set_bit(armv7m, "enable-bitband", true);
-+    qdev_connect_clock_in(armv7m, "cpuclk", s->sysclk);
-+    qdev_connect_clock_in(armv7m, "refclk", s->sysclk);
-+    object_property_set_link(OBJECT(&s->armv7m), "memory",
-+                             OBJECT(system_memory), &error_abort);
-+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->armv7m), errp)) {
-+        return;
-+    }
-+
-+    /* Configure Ports and GPIOs */
-+    struct {
-+        KinetisPortState *port;
-+        KinetisGpioState *gpio;
-+        const char *name;
-+        hwaddr port_base;
-+        hwaddr gpio_base;
-+        int irq;
-+    } ports[5] = {
-+        { &s->porta, &s->gpioa, "PORTA", KINETIS_PORTA_BASE, KINETIS_GPIOA_BASE, KINETIS_PORTA_IRQ },
-+        { &s->portb, &s->gpiob, "PORTB", KINETIS_PORTB_BASE, KINETIS_GPIOB_BASE, KINETIS_PORTB_IRQ },
-+        { &s->portc, &s->gpioc, "PORTC", KINETIS_PORTC_BASE, KINETIS_GPIOC_BASE, KINETIS_PORTC_IRQ },
-+        { &s->portd, &s->gpiod, "PORTD", KINETIS_PORTD_BASE, KINETIS_GPIOD_BASE, KINETIS_PORTD_IRQ },
-+        { &s->porte, &s->gpioe, "PORTE", KINETIS_PORTE_BASE, KINETIS_GPIOE_BASE, KINETIS_PORTE_IRQ },
-+    };
-+
-+    for (int i = 0; i < 5; i++) {
-+        qdev_prop_set_string(DEVICE(ports[i].port), "port-name", ports[i].name);
-+        sbd = SYS_BUS_DEVICE(ports[i].port);
-+        sysbus_realize(sbd, &error_fatal);
-+        sysbus_mmio_map(sbd, 0, ports[i].port_base);
-+        sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, ports[i].irq));
-+
-+        qdev_prop_set_string(DEVICE(ports[i].gpio), "port-name", ports[i].name);
-+        sbd = SYS_BUS_DEVICE(ports[i].gpio);
-+        sysbus_realize(sbd, &error_fatal);
-+        sysbus_mmio_map(sbd, 0, ports[i].gpio_base);
-+    }
-+
-+    /* Configure UART0 */
-+    qdev_prop_set_string(DEVICE(&s->uart0), "name", "UART0");
-+    sbd = SYS_BUS_DEVICE(&s->uart0);
-+    sysbus_realize(sbd, &error_fatal);
-+    sysbus_mmio_map(sbd, 0, KINETIS_UART0_BASE);
-+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_UART0_IRQ));
-+
-+    /* Configure FTM0 */
-+    sbd = SYS_BUS_DEVICE(&s->ftm0);
-+    sysbus_realize(sbd, &error_fatal);
-+    sysbus_mmio_map(sbd, 0, KINETIS_FTM0_BASE);
-+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_FTM0_IRQ));
-+}
-+
-+static void kinetis_k6x_soc_reset(DeviceState *dev)
-+{
-+    KinetisK6xSoCState *s = KINETIS_K6X_SOC(dev);
-+
-+    s->sim_sopt1 = 0;
-+    s->sim_sopt2 = 0;
-+    s->sim_sdid = 0x00000180; /* Kinetis K Family ID */
-+    s->sim_scgc4 = 0;
-+    s->sim_scgc5 = 0;
-+    s->sim_scgc6 = 0;
-+    s->sim_clkdiv1 = 0x00010000;
-+
-+    s->wdog_stctrlh = 0x01D3; /* WDOGEN active */
-+    s->wdog_unlock_seq = 0;
-+    s->wdog_unlocked = false;
-+
-+    s->mcg_c1 = 0x00;
-+    s->mcg_c2 = 0x00;
-+    s->mcg_s = 0x06; /* FEI Mode */
-+}
-+
-+static const Property kinetis_k6x_soc_properties[] = {
-+    DEFINE_PROP_UINT32("flash-size", KinetisK6xSoCState, flash_size, 1024 * 1024),
-+    DEFINE_PROP_UINT32("sram-u-size", KinetisK6xSoCState, sram_u_size, 192 * 1024),
-+    DEFINE_PROP_STRING("cpu-type", KinetisK6xSoCState, cpu_type),
-+};
-+
-+static void kinetis_k6x_soc_class_init(ObjectClass *klass, const void *data)
-+{
-+    DeviceClass *dc = DEVICE_CLASS(klass);
-+
-+    dc->realize = kinetis_k6x_soc_realize;
-+    device_class_set_legacy_reset(dc, kinetis_k6x_soc_reset);
-+    device_class_set_props(dc, kinetis_k6x_soc_properties);
-+}
-+
-+static const TypeInfo kinetis_k6x_soc_info = {
-+    .name          = TYPE_KINETIS_K6X_SOC,
-+    .parent        = TYPE_SYS_BUS_DEVICE,
-+    .instance_size = sizeof(KinetisK6xSoCState),
-+    .instance_init = kinetis_k6x_soc_init,
-+    .class_init    = kinetis_k6x_soc_class_init,
-+};
-+
-+static void kinetis_k6x_soc_register_types(void)
-+{
-+    type_register_static(&kinetis_k6x_soc_info);
-+}
-+
-+type_init(kinetis_k6x_soc_register_types)
-diff --git a/simulators/qemu/hw/arm/kinetis_port.c b/simulators/qemu/hw/arm/kinetis_port.c
-new file mode 100644
-index 000000000..4c43b3612
---- /dev/null
-+++ b/simulators/qemu/hw/arm/kinetis_port.c
-@@ -0,0 +1,115 @@
-+/*
-+ * NXP Kinetis Port Control and Interrupts (PORT) Model for QEMU
-+ *
-+ * Copyright (c) 2026 Francisco Betancourt
-+ */
-+
-+#include "qemu/osdep.h"
-+#include "hw/arm/kinetis_port.h"
-+#include "hw/core/irq.h"
-+#include "hw/core/qdev-properties.h"
-+#include "migration/vmstate.h"
-+#include "qemu/log.h"
-+#include "qemu/module.h"
-+
-+#define PORT_PCR_BASE   0x00
-+#define PORT_ISFR       0xA0
-+
-+static uint64_t kinetis_port_read(void *opaque, hwaddr offset, unsigned size)
-+{
-+    KinetisPortState *s = opaque;
-+
-+    if (offset < 0x80 && (offset % 4 == 0)) {
-+        int pin = offset / 4;
-+        return s->pcr[pin];
-+    }
-+
-+    if (offset == PORT_ISFR) {
-+        return s->isfr;
-+    }
-+
-+    return 0;
-+}
-+
-+static void kinetis_port_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-+{
-+    KinetisPortState *s = opaque;
-+    uint32_t val32 = value;
-+
-+    if (offset < 0x80 && (offset % 4 == 0)) {
-+        int pin = offset / 4;
-+        s->pcr[pin] = val32;
-+        /* If ISF bit 24 is written with 1, clear it */
-+        if (val32 & (1U << 24)) {
-+            s->isfr &= ~(1U << pin);
-+            if (s->isfr == 0) {
-+                qemu_set_irq(s->irq, 0);
-+            }
-+        }
-+        return;
-+    }
-+
-+    if (offset == PORT_ISFR) {
-+        /* W1C: writing 1 clears corresponding bit */
-+        s->isfr &= ~val32;
-+        if (s->isfr == 0) {
-+            qemu_set_irq(s->irq, 0);
-+        }
-+        return;
-+    }
-+}
-+
-+static const MemoryRegionOps kinetis_port_ops = {
-+    .read = kinetis_port_read,
-+    .write = kinetis_port_write,
-+    .endianness = DEVICE_LITTLE_ENDIAN,
-+    .valid = {
-+        .min_access_size = 1,
-+        .max_access_size = 4,
-+    },
-+};
-+
-+static void kinetis_port_init(Object *obj)
-+{
-+    KinetisPortState *s = KINETIS_PORT(obj);
-+    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
-+
-+    memory_region_init_io(&s->iomem, obj, &kinetis_port_ops, s,
-+                          "kinetis.port", 0x1000);
-+    sysbus_init_mmio(sbd, &s->iomem);
-+    sysbus_init_irq(sbd, &s->irq);
-+}
-+
-+static void kinetis_port_reset(DeviceState *dev)
-+{
-+    KinetisPortState *s = KINETIS_PORT(dev);
-+    memset(s->pcr, 0, sizeof(s->pcr));
-+    s->isfr = 0;
-+}
-+
-+static const Property kinetis_port_properties[] = {
-+    DEFINE_PROP_STRING("port-name", KinetisPortState, port_name),
-+};
-+
-+static void kinetis_port_class_init(ObjectClass *klass, const void *data)
-+{
-+    DeviceClass *dc = DEVICE_CLASS(klass);
-+
-+    device_class_set_legacy_reset(dc, kinetis_port_reset);
-+    device_class_set_props(dc, kinetis_port_properties);
-+}
-+
-+static const TypeInfo kinetis_port_info = {
-+    .name          = TYPE_KINETIS_PORT,
-+    .parent        = TYPE_SYS_BUS_DEVICE,
-+    .instance_size = sizeof(KinetisPortState),
-+    .instance_init = kinetis_port_init,
-+    .class_init    = kinetis_port_class_init,
-+};
-+
-+static void kinetis_port_register_types(void)
-+{
-+    type_register_static(&kinetis_port_info);
-+}
-+
-+type_init(kinetis_port_register_types)
-diff --git a/simulators/qemu/hw/arm/kinetis_uart.c b/simulators/qemu/hw/arm/kinetis_uart.c
-new file mode 100644
-index 000000000..89f10cb99
---- /dev/null
-+++ b/simulators/qemu/hw/arm/kinetis_uart.c
-@@ -0,0 +1,255 @@
-+/*
-+ * NXP Kinetis Universal Asynchronous Receiver/Transmitter (UART) Model for QEMU
-+ *
-+ * Copyright (c) 2026 Francisco Betancourt
-+ */
-+
-+#include "qemu/osdep.h"
-+#include "hw/arm/kinetis_uart.h"
-+#include "hw/core/irq.h"
-+#include "hw/core/qdev-properties.h"
-+#include "hw/core/qdev-properties-system.h"
-+#include "migration/vmstate.h"
-+#include "qemu/log.h"
-+#include "qemu/module.h"
-+
-+#define UART_BDH   0x00
-+#define UART_BDL   0x01
-+#define UART_C1    0x02
-+#define UART_C2    0x03
-+#define UART_S1    0x04
-+#define UART_S2    0x05
-+#define UART_C3    0x06
-+#define UART_D     0x07
-+#define UART_C4    0x0A
-+
-+/* S1 Flags */
-+#define S1_TDRE    (1U << 7)
-+#define S1_TC      (1U << 6)
-+#define S1_RDRF    (1U << 5)
-+
-+/* C2 Flags */
-+#define C2_TIE     (1U << 7)
-+#define C2_TCIE    (1U << 6)
-+#define C2_RIE     (1U << 5)
-+#define C2_TE      (1U << 3)
-+#define C2_RE      (1U << 2)
-+
-+static void kinetis_uart_update_irq(KinetisUartState *s)
-+{
-+    bool level = false;
-+
-+    if ((s->c2 & C2_TIE) && (s->s1 & S1_TDRE)) {
-+        level = true;
-+    }
-+    if ((s->c2 & C2_TCIE) && (s->s1 & S1_TC)) {
-+        level = true;
-+    }
-+    if ((s->c2 & C2_RIE) && (s->s1 & S1_RDRF)) {
-+        level = true;
-+    }
-+
-+    qemu_set_irq(s->irq, level ? 1 : 0);
-+}
-+
-+static uint64_t kinetis_uart_read(void *opaque, hwaddr offset, unsigned size)
-+{
-+    KinetisUartState *s = opaque;
-+    uint8_t val = 0;
-+
-+    switch (offset) {
-+    case UART_BDH:
-+        val = s->bdh;
-+        break;
-+    case UART_BDL:
-+        val = s->bdl;
-+        break;
-+    case UART_C1:
-+        val = s->c1;
-+        break;
-+    case UART_C2:
-+        val = s->c2;
-+        break;
-+    case UART_S1:
-+        val = s->s1;
-+        break;
-+    case UART_S2:
-+        val = s->s2;
-+        break;
-+    case UART_C3:
-+        val = s->c3;
-+        break;
-+    case UART_D:
-+        if (s->rx_count > 0) {
-+            val = s->rx_fifo[s->rx_tail];
-+            s->rx_tail = (s->rx_tail + 1) % KINETIS_UART_RX_FIFO_SIZE;
-+            s->rx_count--;
-+            if (s->rx_count == 0) {
-+                s->s1 &= ~S1_RDRF;
-+            }
-+            kinetis_uart_update_irq(s);
-+            qemu_chr_fe_accept_input(&s->chr);
-+        } else {
-+            val = s->d;
-+            s->s1 &= ~S1_RDRF;
-+            kinetis_uart_update_irq(s);
-+        }
-+        break;
-+    case UART_C4:
-+        val = s->c4;
-+        break;
-+    default:
-+        break;
-+    }
-+    return val;
-+}
-+
-+static void kinetis_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-+{
-+    KinetisUartState *s = opaque;
-+    uint8_t val8 = value & 0xFF;
-+
-+    switch (offset) {
-+    case UART_BDH:
-+        s->bdh = val8;
-+        break;
-+    case UART_BDL:
-+        s->bdl = val8;
-+        break;
-+    case UART_C1:
++    case I2C_C1:
 +        s->c1 = val8;
-+        break;
-+    case UART_C2:
-+        s->c2 = val8;
-+        kinetis_uart_update_irq(s);
-+        break;
-+    case UART_S1:
-+        /* Most S1 flags are read-only or cleared by read S1 then access D */
-+        break;
-+    case UART_S2:
-+        s->s2 = val8;
-+        break;
-+    case UART_C3:
-+        s->c3 = val8;
-+        break;
-+    case UART_D:
-+        s->d = val8;
-+        if (s->c2 & C2_TE) {
-+            if (qemu_chr_fe_backend_connected(&s->chr)) {
-+                qemu_chr_fe_write_all(&s->chr, &val8, 1);
-+            }
++        if (val8 & (1U << 5)) { /* MST (Start condition) */
++            s->s |= S_BUSY;
++            s->addressing = true;
++        } else {
++            s->s &= ~S_BUSY;
 +        }
-+        s->s1 |= S1_TDRE | S1_TC;
-+        kinetis_uart_update_irq(s);
 +        break;
-+    case UART_C4:
-+        s->c4 = val8;
++    case I2C_S:
++        /* W1C for IICIF */
++        if (val8 & S_IICIF) {
++            s->s &= ~S_IICIF;
++            qemu_set_irq(s->irq, 0);
++        }
++        break;
++    case I2C_D: {
++        s->d = val8;
++        if (s->addressing) {
++            s->slave_addr = (val8 >> 1) & 0x7F;
++            s->addressing = false;
++            /* Respond with ACK (RXAK=0) for onboard FXOS8700CQ @ 0x1D */
++            s->s &= ~S_RXAK;
++            s->s |= S_TCF | S_IICIF;
++            printf("\n>>> [QEMU %s] I2C Start Address: 0x%02X (%s) -> ACK\n",
++                   s->name ? s->name : "I2C0", s->slave_addr, (val8 & 1) ? "READ" : "WRITE");
++            fflush(stdout);
++        } else {
++            s->reg_addr = val8;
++            s->s &= ~S_RXAK; /* ACK */
++            s->s |= S_TCF | S_IICIF;
++            printf(">>> [QEMU %s] I2C Register Selected: 0x%02X -> ACK\n",
++                   s->name ? s->name : "I2C0", s->reg_addr);
++            fflush(stdout);
++        }
++        if (s->c1 & (1U << 6)) { /* IICIE */
++            qemu_set_irq(s->irq, 1);
++        }
++        break;
++    }
++    case I2C_C2:
++        s->c2 = val8;
 +        break;
 +    default:
 +        break;
 +    }
 +}
 +
-+static int kinetis_uart_can_receive(void *opaque)
-+{
-+    KinetisUartState *s = opaque;
-+    return s->rx_count < KINETIS_UART_RX_FIFO_SIZE;
-+}
-+
-+static void kinetis_uart_receive(void *opaque, const uint8_t *buf, int size)
-+{
-+    KinetisUartState *s = opaque;
-+
-+    if (!(s->c2 & C2_RE)) {
-+        return;
-+    }
-+
-+    for (int i = 0; i < size; i++) {
-+        if (s->rx_count < KINETIS_UART_RX_FIFO_SIZE) {
-+            s->rx_fifo[s->rx_head] = buf[i];
-+            s->rx_head = (s->rx_head + 1) % KINETIS_UART_RX_FIFO_SIZE;
-+            s->rx_count++;
-+            s->s1 |= S1_RDRF;
-+        }
-+    }
-+
-+    kinetis_uart_update_irq(s);
-+}
-+
-+static const MemoryRegionOps kinetis_uart_ops = {
-+    .read = kinetis_uart_read,
-+    .write = kinetis_uart_write,
++static const MemoryRegionOps kinetis_i2c_ops = {
++    .read = kinetis_i2c_read,
++    .write = kinetis_i2c_write,
 +    .endianness = DEVICE_LITTLE_ENDIAN,
-+    .valid = {
-+        .min_access_size = 1,
-+        .max_access_size = 4,
-+    },
++    .valid = { .min_access_size = 1, .max_access_size = 4 },
 +};
 +
-+static void kinetis_uart_init(Object *obj)
++static void kinetis_i2c_reset(DeviceState *dev)
 +{
-+    KinetisUartState *s = KINETIS_UART(obj);
++    KinetisI2cState *s = KINETIS_I2C(dev);
++
++    s->a1 = 0;
++    s->f = 0;
++    s->c1 = 0;
++    s->s = S_TCF;
++    s->d = 0;
++    s->c2 = 0;
++    s->slave_addr = 0;
++    s->reg_addr = 0;
++    s->addressing = false;
++    qemu_set_irq(s->irq, 0);
++}
++
++static void kinetis_i2c_init(Object *obj)
++{
++    KinetisI2cState *s = KINETIS_I2C(obj);
 +    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
 +
-+    memory_region_init_io(&s->iomem, obj, &kinetis_uart_ops, s,
-+                          "kinetis.uart", 0x1000);
++    memory_region_init_io(&s->iomem, obj, &kinetis_i2c_ops, s,
++                          "kinetis-i2c", 0x1000);
 +    sysbus_init_mmio(sbd, &s->iomem);
 +    sysbus_init_irq(sbd, &s->irq);
-+
-+    s->s1 = S1_TDRE | S1_TC;
-+    s->bdl = 0x04;
 +}
 +
-+static void kinetis_uart_realize(DeviceState *dev, Error **errp)
-+{
-+    KinetisUartState *s = KINETIS_UART(dev);
-+    qemu_chr_fe_set_handlers(&s->chr, kinetis_uart_can_receive,
-+                             kinetis_uart_receive, NULL, NULL,
-+                             s, NULL, true);
-+}
-+
-+static void kinetis_uart_reset(DeviceState *dev)
-+{
-+    KinetisUartState *s = KINETIS_UART(dev);
-+    s->bdh = 0;
-+    s->bdl = 0x04;
-+    s->c1 = 0;
-+    s->c2 = 0;
-+    s->s1 = S1_TDRE | S1_TC;
-+    s->s2 = 0;
-+    s->c3 = 0;
-+    s->d = 0;
-+    s->c4 = 0;
-+    s->rx_head = 0;
-+    s->rx_tail = 0;
-+    s->rx_count = 0;
-+}
-+
-+static const Property kinetis_uart_properties[] = {
-+    DEFINE_PROP_CHR("chardev", KinetisUartState, chr),
-+    DEFINE_PROP_STRING("name", KinetisUartState, name),
++static const Property kinetis_i2c_properties[] = {
++    DEFINE_PROP_STRING("name", KinetisI2cState, name),
 +};
 +
-+static void kinetis_uart_class_init(ObjectClass *klass, const void *data)
++static void kinetis_i2c_class_init(ObjectClass *klass, const void *data)
 +{
 +    DeviceClass *dc = DEVICE_CLASS(klass);
 +
-+    dc->realize = kinetis_uart_realize;
-+    device_class_set_legacy_reset(dc, kinetis_uart_reset);
-+    device_class_set_props(dc, kinetis_uart_properties);
++    device_class_set_legacy_reset(dc, kinetis_i2c_reset);
++    device_class_set_props(dc, kinetis_i2c_properties);
 +}
 +
-+static const TypeInfo kinetis_uart_info = {
-+    .name          = TYPE_KINETIS_UART,
++static const TypeInfo kinetis_i2c_info = {
++    .name          = TYPE_KINETIS_I2C,
 +    .parent        = TYPE_SYS_BUS_DEVICE,
-+    .instance_size = sizeof(KinetisUartState),
-+    .instance_init = kinetis_uart_init,
-+    .class_init    = kinetis_uart_class_init,
++    .instance_size = sizeof(KinetisI2cState),
++    .instance_init = kinetis_i2c_init,
++    .class_init    = kinetis_i2c_class_init,
 +};
 +
-+static void kinetis_uart_register_types(void)
++static void kinetis_i2c_register_types(void)
 +{
-+    type_register_static(&kinetis_uart_info);
++    type_register_static(&kinetis_i2c_info);
 +}
 +
-+type_init(kinetis_uart_register_types)
++type_init(kinetis_i2c_register_types)
+diff --git a/simulators/qemu/hw/arm/kinetis_k6x_soc.c b/simulators/qemu/hw/arm/kinetis_k6x_soc.c
+index 27649b982..f2f81b798 100644
+--- a/simulators/qemu/hw/arm/kinetis_k6x_soc.c
++++ b/simulators/qemu/hw/arm/kinetis_k6x_soc.c
+@@ -214,6 +214,9 @@ static void kinetis_k6x_soc_init(Object *obj)
+ 
+     object_initialize_child(obj, "uart0", &s->uart0, TYPE_KINETIS_UART);
+     object_initialize_child(obj, "ftm0", &s->ftm0, TYPE_KINETIS_FTM);
++    object_initialize_child(obj, "spi0", &s->spi0, TYPE_KINETIS_SPI);
++    object_initialize_child(obj, "i2c0", &s->i2c0, TYPE_KINETIS_I2C);
++    object_initialize_child(obj, "flexcan0", &s->flexcan0, TYPE_KINETIS_FLEXCAN);
+ 
+     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
+ 
+@@ -310,6 +313,28 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
+     sysbus_realize(sbd, &error_fatal);
+     sysbus_mmio_map(sbd, 0, KINETIS_FTM0_BASE);
+     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_FTM0_IRQ));
++
++    /* Configure SPI0 */
++    qdev_prop_set_string(DEVICE(&s->spi0), "name", "SPI0");
++    sbd = SYS_BUS_DEVICE(&s->spi0);
++    sysbus_realize(sbd, &error_fatal);
++    sysbus_mmio_map(sbd, 0, KINETIS_SPI0_BASE);
++    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_SPI0_IRQ));
++
++    /* Configure I2C0 */
++    qdev_prop_set_string(DEVICE(&s->i2c0), "name", "I2C0");
++    sbd = SYS_BUS_DEVICE(&s->i2c0);
++    sysbus_realize(sbd, &error_fatal);
++    sysbus_mmio_map(sbd, 0, KINETIS_I2C0_BASE);
++    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_I2C0_IRQ));
++
++    /* Configure FlexCAN0 */
++    qdev_prop_set_string(DEVICE(&s->flexcan0), "name", "FlexCAN0");
++    sbd = SYS_BUS_DEVICE(&s->flexcan0);
++    sysbus_realize(sbd, &error_fatal);
++    sysbus_mmio_map(sbd, 0, KINETIS_FLEXCAN0_BASE);
++    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_FLEXCAN0_MB_IRQ));
++    sysbus_connect_irq(sbd, 1, qdev_get_gpio_in(armv7m, KINETIS_FLEXCAN0_BO_IRQ));
+ }
+ 
+ static void kinetis_k6x_soc_reset(DeviceState *dev)
+diff --git a/simulators/qemu/hw/arm/kinetis_spi.c b/simulators/qemu/hw/arm/kinetis_spi.c
+new file mode 100644
+index 000000000..7d4302669
+--- /dev/null
++++ b/simulators/qemu/hw/arm/kinetis_spi.c
+@@ -0,0 +1,170 @@
++/*
++ * NXP Kinetis DSPI (SPI) Peripheral Implementation for QEMU
++ *
++ * Copyright (c) 2026 Francisco Betancourt
++ */
++
++#include "qemu/osdep.h"
++#include "hw/arm/kinetis_spi.h"
++#include "hw/core/irq.h"
++#include "hw/core/qdev-properties.h"
++#include "migration/vmstate.h"
++#include "qemu/log.h"
++#include "qemu/module.h"
++
++#define DSPI_MCR   0x00
++#define DSPI_TCR   0x08
++#define DSPI_CTAR0 0x0C
++#define DSPI_CTAR1 0x10
++#define DSPI_SR    0x2C
++#define DSPI_RSER  0x30
++#define DSPI_PUSHR 0x34
++#define DSPI_POPR  0x38
++
++/* SR Bits */
++#define SR_TCF     (1U << 31)
++#define SR_TXRXS   (1U << 30)
++#define SR_EOQF    (1U << 28)
++#define SR_TFFF    (1U << 25)
++#define SR_RFDF    (1U << 17)
++
++static uint64_t kinetis_spi_read(void *opaque, hwaddr offset, unsigned size)
++{
++    KinetisSpiState *s = opaque;
++
++    switch (offset) {
++    case DSPI_MCR:
++        return s->mcr;
++    case DSPI_TCR:
++        return s->tcr;
++    case DSPI_CTAR0:
++        return s->ctar[0];
++    case DSPI_CTAR1:
++        return s->ctar[1];
++    case DSPI_SR:
++        return s->sr;
++    case DSPI_RSER:
++        return s->rser;
++    case DSPI_PUSHR:
++        return s->pushr;
++    case DSPI_POPR: {
++        uint32_t val = s->popr;
++        s->sr &= ~SR_RFDF; /* Reading POPR clears RFDF */
++        return val;
++    }
++    default:
++        return 0;
++    }
++}
++
++static void kinetis_spi_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
++{
++    KinetisSpiState *s = opaque;
++    uint32_t val32 = (uint32_t)value;
++
++    switch (offset) {
++    case DSPI_MCR:
++        s->mcr = val32;
++        if (val32 & (1U << 11)) { /* CLR_TXF */
++            s->sr |= SR_TFFF;
++        }
++        if (val32 & (1U << 10)) { /* CLR_RXF */
++            s->sr &= ~SR_RFDF;
++        }
++        break;
++    case DSPI_TCR:
++        s->tcr = val32;
++        break;
++    case DSPI_CTAR0:
++        s->ctar[0] = val32;
++        break;
++    case DSPI_CTAR1:
++        s->ctar[1] = val32;
++        break;
++    case DSPI_SR:
++        /* W1C for status flags */
++        s->sr &= ~val32;
++        break;
++    case DSPI_RSER:
++        s->rser = val32;
++        break;
++    case DSPI_PUSHR: {
++        s->pushr = val32;
++        uint8_t tx_data = (uint8_t)(val32 & 0xFF);
++        /* In Loopback / Virtual SPI: loop back or return echo */
++        s->popr = tx_data;
++        s->sr |= SR_TCF | SR_RFDF | SR_TFFF;
++
++        printf("\n>>> [QEMU %s] SPI Transfer: TX=0x%02X -> RX=0x%02X (TCF=1, RFDF=1)\n",
++               s->name ? s->name : "SPI0", tx_data, s->popr);
++        fflush(stdout);
++
++        if (s->rser & (SR_TCF | SR_RFDF)) {
++            qemu_set_irq(s->irq, 1);
++        }
++        break;
++    }
++    default:
++        break;
++    }
++}
++
++static const MemoryRegionOps kinetis_spi_ops = {
++    .read = kinetis_spi_read,
++    .write = kinetis_spi_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 1, .max_access_size = 4 },
++};
++
++static void kinetis_spi_reset(DeviceState *dev)
++{
++    KinetisSpiState *s = KINETIS_SPI(dev);
++
++    s->mcr = 0x4001; /* MDIS=0, HALT=1 */
++    s->tcr = 0;
++    s->ctar[0] = 0x78000000; /* 8-bit frame */
++    s->ctar[1] = 0x78000000;
++    s->sr = SR_TFFF; /* TX FIFO empty / ready */
++    s->rser = 0;
++    s->pushr = 0;
++    s->popr = 0;
++    qemu_set_irq(s->irq, 0);
++}
++
++static void kinetis_spi_init(Object *obj)
++{
++    KinetisSpiState *s = KINETIS_SPI(obj);
++    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
++
++    memory_region_init_io(&s->iomem, obj, &kinetis_spi_ops, s,
++                          "kinetis-spi", 0x1000);
++    sysbus_init_mmio(sbd, &s->iomem);
++    sysbus_init_irq(sbd, &s->irq);
++}
++
++static const Property kinetis_spi_properties[] = {
++    DEFINE_PROP_STRING("name", KinetisSpiState, name),
++};
++
++static void kinetis_spi_class_init(ObjectClass *klass, const void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(klass);
++
++    device_class_set_legacy_reset(dc, kinetis_spi_reset);
++    device_class_set_props(dc, kinetis_spi_properties);
++}
++
++static const TypeInfo kinetis_spi_info = {
++    .name          = TYPE_KINETIS_SPI,
++    .parent        = TYPE_SYS_BUS_DEVICE,
++    .instance_size = sizeof(KinetisSpiState),
++    .instance_init = kinetis_spi_init,
++    .class_init    = kinetis_spi_class_init,
++};
++
++static void kinetis_spi_register_types(void)
++{
++    type_register_static(&kinetis_spi_info);
++}
++
++type_init(kinetis_spi_register_types)
 diff --git a/simulators/qemu/hw/arm/meson.build b/simulators/qemu/hw/arm/meson.build
-index bc10c0654..22ce34bc9 100644
+index 22ce34bc9..a125471f2 100644
 --- a/simulators/qemu/hw/arm/meson.build
 +++ b/simulators/qemu/hw/arm/meson.build
-@@ -42,6 +42,12 @@ arm_common_ss.add(when: 'CONFIG_SAM_UART', if_true: files('sam_uart.c'))
- arm_common_ss.add(when: 'CONFIG_SAM_PWM', if_true: files('sam_pwm.c'))
- arm_common_ss.add(when: 'CONFIG_ATSAME70_SOC', if_true: files('atsame70_soc.c'))
- arm_common_ss.add(when: 'CONFIG_SAM_E70_XPLAINED', if_true: files('sam_e70_xplained.c'))
-+arm_common_ss.add(when: 'CONFIG_KINETIS_PORT', if_true: files('kinetis_port.c'))
-+arm_common_ss.add(when: 'CONFIG_KINETIS_GPIO', if_true: files('kinetis_gpio.c'))
-+arm_common_ss.add(when: 'CONFIG_KINETIS_UART', if_true: files('kinetis_uart.c'))
-+arm_common_ss.add(when: 'CONFIG_KINETIS_FTM', if_true: files('kinetis_ftm.c'))
-+arm_common_ss.add(when: 'CONFIG_KINETIS_K6X_SOC', if_true: files('kinetis_k6x_soc.c'))
-+arm_common_ss.add(when: 'CONFIG_FRDM_K64F', if_true: files('frdm_k64f.c'))
+@@ -46,6 +46,9 @@ arm_common_ss.add(when: 'CONFIG_KINETIS_PORT', if_true: files('kinetis_port.c'))
+ arm_common_ss.add(when: 'CONFIG_KINETIS_GPIO', if_true: files('kinetis_gpio.c'))
+ arm_common_ss.add(when: 'CONFIG_KINETIS_UART', if_true: files('kinetis_uart.c'))
+ arm_common_ss.add(when: 'CONFIG_KINETIS_FTM', if_true: files('kinetis_ftm.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_SPI', if_true: files('kinetis_spi.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_I2C', if_true: files('kinetis_i2c.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_FLEXCAN', if_true: files('kinetis_flexcan.c'))
+ arm_common_ss.add(when: 'CONFIG_KINETIS_K6X_SOC', if_true: files('kinetis_k6x_soc.c'))
+ arm_common_ss.add(when: 'CONFIG_FRDM_K64F', if_true: files('frdm_k64f.c'))
  arm_common_ss.add(when: 'CONFIG_XLNX_ZYNQMP_ARM', if_true: files('xlnx-zynqmp.c', 'xlnx-zcu102.c'))
- arm_common_ss.add(when: 'CONFIG_XLNX_VERSAL', if_true: files('xlnx-versal.c', 'xlnx-versal-virt.c'))
- arm_common_ss.add(when: 'CONFIG_FSL_IMX25', if_true: files('fsl-imx25.c', 'imx25_pdk.c'))
-diff --git a/simulators/qemu/include/hw/arm/kinetis_ftm.h b/simulators/qemu/include/hw/arm/kinetis_ftm.h
+diff --git a/simulators/qemu/include/hw/arm/kinetis_flexcan.h b/simulators/qemu/include/hw/arm/kinetis_flexcan.h
 new file mode 100644
-index 000000000..8029eb3be
+index 000000000..8572c6372
 --- /dev/null
-+++ b/simulators/qemu/include/hw/arm/kinetis_ftm.h
-@@ -0,0 +1,57 @@
++++ b/simulators/qemu/include/hw/arm/kinetis_flexcan.h
+@@ -0,0 +1,46 @@
 +/*
-+ * NXP Kinetis FlexTimer Module (FTM) Model for QEMU
++ * NXP Kinetis FlexCAN Controller Model for QEMU
 + *
 + * Copyright (c) 2026 Francisco Betancourt
 + */
 +
-+#ifndef HW_ARM_KINETIS_FTM_H
-+#define HW_ARM_KINETIS_FTM_H
++#ifndef HW_ARM_KINETIS_FLEXCAN_H
++#define HW_ARM_KINETIS_FLEXCAN_H
 +
 +#include "hw/core/sysbus.h"
-+#include "qemu/timer.h"
 +#include "qom/object.h"
 +
-+#define TYPE_KINETIS_FTM "kinetis-ftm"
-+OBJECT_DECLARE_SIMPLE_TYPE(KinetisFtmState, KINETIS_FTM)
++#define TYPE_KINETIS_FLEXCAN "kinetis-flexcan"
++OBJECT_DECLARE_SIMPLE_TYPE(KinetisFlexcanState, KINETIS_FLEXCAN)
 +
-+#define KINETIS_FTM_MAX_CHANNELS 8
++#define KINETIS_FLEXCAN_NUM_MB 16
 +
-+typedef struct {
-+    uint32_t csc;
-+    uint32_t cv;
-+} KinetisFtmChannel;
++typedef struct KinetisMessageBuffer {
++    uint32_t cs;
++    uint32_t id;
++    uint32_t data[2];
++} KinetisMessageBuffer;
 +
-+struct KinetisFtmState {
++struct KinetisFlexcanState {
++    /*< private >*/
++    SysBusDevice parent_obj;
++
++    /*< public >*/
++    MemoryRegion iomem;
++    qemu_irq irq_mb;
++    qemu_irq irq_busoff;
++
++    uint32_t mcr;
++    uint32_t ctrl1;
++    uint32_t timer;
++    uint32_t ecr;
++    uint32_t esr1;
++    uint32_t imask1;
++    uint32_t iflag1;
++
++    KinetisMessageBuffer mb[KINETIS_FLEXCAN_NUM_MB];
++
++    char *name;
++};
++
++#endif
+diff --git a/simulators/qemu/include/hw/arm/kinetis_i2c.h b/simulators/qemu/include/hw/arm/kinetis_i2c.h
+new file mode 100644
+index 000000000..0b87cd20c
+--- /dev/null
++++ b/simulators/qemu/include/hw/arm/kinetis_i2c.h
+@@ -0,0 +1,39 @@
++/*
++ * NXP Kinetis I2C Peripheral Model for QEMU
++ *
++ * Copyright (c) 2026 Francisco Betancourt
++ */
++
++#ifndef HW_ARM_KINETIS_I2C_H
++#define HW_ARM_KINETIS_I2C_H
++
++#include "hw/core/sysbus.h"
++#include "qom/object.h"
++
++#define TYPE_KINETIS_I2C "kinetis-i2c"
++OBJECT_DECLARE_SIMPLE_TYPE(KinetisI2cState, KINETIS_I2C)
++
++struct KinetisI2cState {
 +    /*< private >*/
 +    SysBusDevice parent_obj;
 +
 +    /*< public >*/
 +    MemoryRegion iomem;
 +    qemu_irq irq;
-+    QEMUTimer *timer;
 +
-+    uint32_t sc;
-+    uint32_t cnt;
-+    uint32_t mod;
-+    uint32_t cntin;
-+    uint32_t status;
-+    uint32_t mode;
-+    uint32_t sync;
-+    uint32_t outinit;
-+    uint32_t outmask;
-+    uint32_t combine;
-+    uint32_t deadtime;
-+    uint32_t exttrig;
-+    uint32_t pol;
-+    uint32_t fms;
-+    uint32_t filter;
-+    uint32_t fltctrl;
-+    uint32_t conf;
-+    uint32_t pwmload;
++    uint8_t a1;
++    uint8_t f;
++    uint8_t c1;
++    uint8_t s;
++    uint8_t d;
++    uint8_t c2;
 +
-+    KinetisFtmChannel channels[KINETIS_FTM_MAX_CHANNELS];
++    /* Virtual Sensor State (FXOS8700CQ Accelerometer @ 0x1D) */
++    uint8_t slave_addr;
++    uint8_t reg_addr;
++    bool addressing;
 +
-+    uint32_t last_reported_duty;
-+};
-+
-+#endif
-diff --git a/simulators/qemu/include/hw/arm/kinetis_gpio.h b/simulators/qemu/include/hw/arm/kinetis_gpio.h
-new file mode 100644
-index 000000000..08b58315c
---- /dev/null
-+++ b/simulators/qemu/include/hw/arm/kinetis_gpio.h
-@@ -0,0 +1,32 @@
-+/*
-+ * NXP Kinetis General Purpose Input/Output (GPIO) Model for QEMU
-+ *
-+ * Copyright (c) 2026 Francisco Betancourt
-+ */
-+
-+#ifndef HW_ARM_KINETIS_GPIO_H
-+#define HW_ARM_KINETIS_GPIO_H
-+
-+#include "hw/core/sysbus.h"
-+#include "qom/object.h"
-+
-+#define TYPE_KINETIS_GPIO "kinetis-gpio"
-+OBJECT_DECLARE_SIMPLE_TYPE(KinetisGpioState, KINETIS_GPIO)
-+
-+#define KINETIS_GPIO_PIN_COUNT 32
-+
-+struct KinetisGpioState {
-+    /*< private >*/
-+    SysBusDevice parent_obj;
-+
-+    /*< public >*/
-+    MemoryRegion iomem;
-+    qemu_irq pin_out[KINETIS_GPIO_PIN_COUNT];
-+    char *port_name;
-+
-+    uint32_t pdor; /* Port Data Output Register */
-+    uint32_t pdir; /* Port Data Input Register */
-+    uint32_t pddr; /* Port Data Direction Register (1=out, 0=in) */
++    char *name;
 +};
 +
 +#endif
 diff --git a/simulators/qemu/include/hw/arm/kinetis_k6x.h b/simulators/qemu/include/hw/arm/kinetis_k6x.h
-new file mode 100644
-index 000000000..9d54d8309
---- /dev/null
+index 9d54d8309..4cb978ad5 100644
+--- a/simulators/qemu/include/hw/arm/kinetis_k6x.h
 +++ b/simulators/qemu/include/hw/arm/kinetis_k6x.h
-@@ -0,0 +1,111 @@
-+/*
-+ * NXP Kinetis K64 / K65 / K66 SoC Model for QEMU
-+ *
-+ * Copyright (c) 2026 Francisco Betancourt
-+ */
-+
-+#ifndef HW_ARM_KINETIS_K6X_H
-+#define HW_ARM_KINETIS_K6X_H
-+
-+#include "hw/core/sysbus.h"
-+#include "hw/arm/armv7m.h"
-+#include "hw/arm/kinetis_port.h"
-+#include "hw/arm/kinetis_gpio.h"
-+#include "hw/arm/kinetis_uart.h"
-+#include "hw/arm/kinetis_ftm.h"
-+#include "qom/object.h"
-+
-+#define TYPE_KINETIS_K6X_SOC "kinetis-k6x-soc"
-+OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
-+
-+/* Memory Map */
-+#define KINETIS_FLASH_BASE     0x00000000
-+#define KINETIS_SRAM_L_BASE    0x1FFF0000
-+#define KINETIS_SRAM_L_SIZE    (64 * 1024)   /* 64 KB */
-+#define KINETIS_SRAM_U_BASE    0x20000000
-+
-+/* Peripherals */
-+#define KINETIS_FTM0_BASE      0x40038000
-+#define KINETIS_SIM_BASE       0x40047000
-+#define KINETIS_PORTA_BASE     0x40049000
-+#define KINETIS_PORTB_BASE     0x4004A000
-+#define KINETIS_PORTC_BASE     0x4004B000
-+#define KINETIS_PORTD_BASE     0x4004C000
-+#define KINETIS_PORTE_BASE     0x4004D000
-+#define KINETIS_WDOG_BASE      0x40052000
-+#define KINETIS_MCG_BASE       0x40064000
-+#define KINETIS_UART0_BASE     0x4006A000
-+
-+#define KINETIS_GPIOA_BASE     0x400FF000
-+#define KINETIS_GPIOB_BASE     0x400FF040
-+#define KINETIS_GPIOC_BASE     0x400FF080
-+#define KINETIS_GPIOD_BASE     0x400FF0C0
-+#define KINETIS_GPIOE_BASE     0x400FF100
-+
-+/* IRQ Numbers */
-+#define KINETIS_UART0_IRQ      31
-+#define KINETIS_FTM0_IRQ       42
-+#define KINETIS_PORTA_IRQ      59
-+#define KINETIS_PORTB_IRQ      60
-+#define KINETIS_PORTC_IRQ      61
-+#define KINETIS_PORTD_IRQ      62
-+#define KINETIS_PORTE_IRQ      63
-+
-+struct KinetisK6xSoCState {
-+    /*< private >*/
-+    SysBusDevice parent_obj;
-+
-+    /*< public >*/
-+    ARMv7MState armv7m;
-+
-+    MemoryRegion flash;
-+    MemoryRegion sram_l;
-+    MemoryRegion sram_u;
-+
-+    MemoryRegion sim_iomem;
-+    MemoryRegion wdog_iomem;
-+    MemoryRegion mcg_iomem;
-+
-+    KinetisPortState porta;
-+    KinetisPortState portb;
-+    KinetisPortState portc;
-+    KinetisPortState portd;
-+    KinetisPortState porte;
-+
-+    KinetisGpioState gpioa;
-+    KinetisGpioState gpiob;
-+    KinetisGpioState gpioc;
-+    KinetisGpioState gpiod;
-+    KinetisGpioState gpioe;
-+
-+    KinetisUartState uart0;
-+    KinetisFtmState ftm0;
-+
-+    Clock *sysclk;
-+
-+    /* Configuration */
-+    uint32_t flash_size;
-+    uint32_t sram_u_size;
-+    char *cpu_type;
-+
-+    /* SIM Registers */
-+    uint32_t sim_sopt1;
-+    uint32_t sim_sopt2;
-+    uint32_t sim_sdid;
-+    uint32_t sim_scgc4;
-+    uint32_t sim_scgc5;
-+    uint32_t sim_scgc6;
-+    uint32_t sim_clkdiv1;
-+
-+    /* WDOG Registers */
-+    uint16_t wdog_stctrlh;
-+    uint16_t wdog_unlock_seq;
-+    bool wdog_unlocked;
-+
-+    /* MCG Registers */
-+    uint8_t mcg_c1;
-+    uint8_t mcg_c2;
-+    uint8_t mcg_s;
-+};
-+
-+#endif
-diff --git a/simulators/qemu/include/hw/arm/kinetis_port.h b/simulators/qemu/include/hw/arm/kinetis_port.h
+@@ -13,6 +13,9 @@
+ #include "hw/arm/kinetis_gpio.h"
+ #include "hw/arm/kinetis_uart.h"
+ #include "hw/arm/kinetis_ftm.h"
++#include "hw/arm/kinetis_spi.h"
++#include "hw/arm/kinetis_i2c.h"
++#include "hw/arm/kinetis_flexcan.h"
+ #include "qom/object.h"
+ 
+ #define TYPE_KINETIS_K6X_SOC "kinetis-k6x-soc"
+@@ -25,6 +28,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
+ #define KINETIS_SRAM_U_BASE    0x20000000
+ 
+ /* Peripherals */
++#define KINETIS_FLEXCAN0_BASE  0x40024000
++#define KINETIS_SPI0_BASE      0x4002C000
+ #define KINETIS_FTM0_BASE      0x40038000
+ #define KINETIS_SIM_BASE       0x40047000
+ #define KINETIS_PORTA_BASE     0x40049000
+@@ -34,6 +39,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
+ #define KINETIS_PORTE_BASE     0x4004D000
+ #define KINETIS_WDOG_BASE      0x40052000
+ #define KINETIS_MCG_BASE       0x40064000
++#define KINETIS_I2C0_BASE      0x40066000
+ #define KINETIS_UART0_BASE     0x4006A000
+ 
+ #define KINETIS_GPIOA_BASE     0x400FF000
+@@ -43,6 +49,10 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
+ #define KINETIS_GPIOE_BASE     0x400FF100
+ 
+ /* IRQ Numbers */
++#define KINETIS_I2C0_IRQ       24
++#define KINETIS_SPI0_IRQ       26
++#define KINETIS_FLEXCAN0_MB_IRQ 29
++#define KINETIS_FLEXCAN0_BO_IRQ 30
+ #define KINETIS_UART0_IRQ      31
+ #define KINETIS_FTM0_IRQ       42
+ #define KINETIS_PORTA_IRQ      59
+@@ -80,6 +90,9 @@ struct KinetisK6xSoCState {
+ 
+     KinetisUartState uart0;
+     KinetisFtmState ftm0;
++    KinetisSpiState spi0;
++    KinetisI2cState i2c0;
++    KinetisFlexcanState flexcan0;
+ 
+     Clock *sysclk;
+ 
+diff --git a/simulators/qemu/include/hw/arm/kinetis_spi.h b/simulators/qemu/include/hw/arm/kinetis_spi.h
 new file mode 100644
-index 000000000..53999c5d1
+index 000000000..4625d9f18
 --- /dev/null
-+++ b/simulators/qemu/include/hw/arm/kinetis_port.h
-@@ -0,0 +1,31 @@
++++ b/simulators/qemu/include/hw/arm/kinetis_spi.h
+@@ -0,0 +1,35 @@
 +/*
-+ * NXP Kinetis Port Control and Interrupts (PORT) Model for QEMU
++ * NXP Kinetis DSPI (SPI) Peripheral Model for QEMU
 + *
 + * Copyright (c) 2026 Francisco Betancourt
 + */
 +
-+#ifndef HW_ARM_KINETIS_PORT_H
-+#define HW_ARM_KINETIS_PORT_H
++#ifndef HW_ARM_KINETIS_SPI_H
++#define HW_ARM_KINETIS_SPI_H
 +
 +#include "hw/core/sysbus.h"
 +#include "qom/object.h"
 +
-+#define TYPE_KINETIS_PORT "kinetis-port"
-+OBJECT_DECLARE_SIMPLE_TYPE(KinetisPortState, KINETIS_PORT)
++#define TYPE_KINETIS_SPI "kinetis-spi"
++OBJECT_DECLARE_SIMPLE_TYPE(KinetisSpiState, KINETIS_SPI)
 +
-+#define KINETIS_PORT_PIN_COUNT 32
-+
-+struct KinetisPortState {
++struct KinetisSpiState {
 +    /*< private >*/
 +    SysBusDevice parent_obj;
 +
@@ -1648,59 +856,13 @@ index 000000000..53999c5d1
 +    MemoryRegion iomem;
 +    qemu_irq irq;
 +
-+    char *port_name;
-+    uint32_t pcr[KINETIS_PORT_PIN_COUNT];
-+    uint32_t isfr;
-+};
-+
-+#endif
-diff --git a/simulators/qemu/include/hw/arm/kinetis_uart.h b/simulators/qemu/include/hw/arm/kinetis_uart.h
-new file mode 100644
-index 000000000..5208970b8
---- /dev/null
-+++ b/simulators/qemu/include/hw/arm/kinetis_uart.h
-@@ -0,0 +1,46 @@
-+/*
-+ * NXP Kinetis Universal Asynchronous Receiver/Transmitter (UART) Model for QEMU
-+ *
-+ * Copyright (c) 2026 Francisco Betancourt
-+ */
-+
-+#ifndef HW_ARM_KINETIS_UART_H
-+#define HW_ARM_KINETIS_UART_H
-+
-+#include "hw/core/sysbus.h"
-+#include "chardev/char-fe.h"
-+#include "qom/object.h"
-+
-+#define TYPE_KINETIS_UART "kinetis-uart"
-+OBJECT_DECLARE_SIMPLE_TYPE(KinetisUartState, KINETIS_UART)
-+
-+#define KINETIS_UART_RX_FIFO_SIZE 16
-+
-+struct KinetisUartState {
-+    /*< private >*/
-+    SysBusDevice parent_obj;
-+
-+    /*< public >*/
-+    MemoryRegion iomem;
-+    qemu_irq irq;
-+    CharFrontend chr;
-+
-+    uint8_t bdh;
-+    uint8_t bdl;
-+    uint8_t c1;
-+    uint8_t c2;
-+    uint8_t s1;
-+    uint8_t s2;
-+    uint8_t c3;
-+    uint8_t d;
-+    uint8_t c4;
-+
-+    uint8_t rx_fifo[KINETIS_UART_RX_FIFO_SIZE];
-+    uint32_t rx_head;
-+    uint32_t rx_tail;
-+    uint32_t rx_count;
++    uint32_t mcr;
++    uint32_t tcr;
++    uint32_t ctar[2];
++    uint32_t sr;
++    uint32_t rser;
++    uint32_t pushr;
++    uint32_t popr;
 +
 +    char *name;
 +};
