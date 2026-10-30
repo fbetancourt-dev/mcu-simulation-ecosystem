@@ -1,0 +1,231 @@
+/*
+ * Microchip SAM Pulse Width Modulation (PWM) Controller Model for QEMU
+ *
+ * Compatible with PWM0 on ATSAME70Q21B.
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#include "qemu/osdep.h"
+#include "hw/arm/sam_pwm.h"
+#include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
+#include "migration/vmstate.h"
+#include "qemu/log.h"
+#include "qemu/module.h"
+
+/* Global Registers */
+#define PWM_CLK   0x00
+#define PWM_ENA   0x04
+#define PWM_DIS   0x08
+#define PWM_SR    0x0C
+#define PWM_IER1  0x10
+#define PWM_IDR1  0x14
+#define PWM_IMR1  0x18
+#define PWM_ISR1  0x1C
+
+/* Channel Offsets */
+#define PWM_CH_BASE 0x200
+#define PWM_CH_SIZE 0x20
+
+#define CH_CMR      0x00
+#define CH_CDTY     0x04
+#define CH_CDTYUPD  0x08
+#define CH_CPRD     0x0C
+#define CH_CPRDUPD  0x10
+#define CH_CCNT     0x14
+#define CH_DT       0x18
+#define CH_DTUPD    0x1C
+
+static void sam_pwm_log_channel(SamPwmState *s, int ch)
+{
+    uint32_t cprd = s->channels[ch].cprd;
+    uint32_t cdty = s->channels[ch].cdty;
+    float duty_pct = 0.0f;
+
+    if (cprd > 0) {
+        duty_pct = ((float)cdty / (float)cprd) * 100.0f;
+    }
+
+    printf("\n>>> [QEMU PWM0] Channel %d Active -> CPRD=%u, CDTY=%u (Duty: %.1f%%)\n",
+           ch, cprd, cdty, duty_pct);
+    fflush(stdout);
+}
+
+static uint64_t sam_pwm_read(void *opaque, hwaddr offset, unsigned size)
+{
+    SamPwmState *s = opaque;
+    uint32_t val = 0;
+
+    if (offset < PWM_CH_BASE) {
+        switch (offset) {
+        case PWM_CLK:
+            val = s->clk;
+            break;
+        case PWM_SR:
+            val = s->sr;
+            break;
+        case PWM_IMR1:
+            val = s->imr1;
+            break;
+        case PWM_ISR1:
+            val = s->isr1;
+            break;
+        default:
+            break;
+        }
+    } else {
+        int ch = (offset - PWM_CH_BASE) / PWM_CH_SIZE;
+        hwaddr ch_offset = (offset - PWM_CH_BASE) % PWM_CH_SIZE;
+
+        if (ch >= 0 && ch < 4) {
+            switch (ch_offset) {
+            case CH_CMR:
+                val = s->channels[ch].cmr;
+                break;
+            case CH_CDTY:
+                val = s->channels[ch].cdty;
+                break;
+            case CH_CPRD:
+                val = s->channels[ch].cprd;
+                break;
+            case CH_CCNT:
+                val = s->channels[ch].ccnt;
+                break;
+            case CH_DT:
+                val = s->channels[ch].dt;
+                break;
+            default:
+                break;
+            }
+        }
+    }
+
+    return val;
+}
+
+static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    SamPwmState *s = opaque;
+    uint32_t val32 = value;
+
+    if (offset < PWM_CH_BASE) {
+        switch (offset) {
+        case PWM_CLK:
+            s->clk = val32;
+            break;
+        case PWM_ENA:
+            s->sr |= val32;
+            for (int i = 0; i < 4; i++) {
+                if (val32 & (1U << i)) {
+                    sam_pwm_log_channel(s, i);
+                }
+            }
+            break;
+        case PWM_DIS:
+            s->sr &= ~val32;
+            break;
+        case PWM_IER1:
+            s->imr1 |= val32;
+            break;
+        case PWM_IDR1:
+            s->imr1 &= ~val32;
+            break;
+        default:
+            break;
+        }
+    } else {
+        int ch = (offset - PWM_CH_BASE) / PWM_CH_SIZE;
+        hwaddr ch_offset = (offset - PWM_CH_BASE) % PWM_CH_SIZE;
+
+        if (ch >= 0 && ch < 4) {
+            switch (ch_offset) {
+            case CH_CMR:
+                s->channels[ch].cmr = val32;
+                break;
+            case CH_CDTY:
+                s->channels[ch].cdty = val32;
+                if (s->sr & (1U << ch)) {
+                    sam_pwm_log_channel(s, ch);
+                }
+                break;
+            case CH_CDTYUPD:
+                s->channels[ch].cdty = val32;
+                if (s->sr & (1U << ch)) {
+                    sam_pwm_log_channel(s, ch);
+                }
+                break;
+            case CH_CPRD:
+                s->channels[ch].cprd = val32;
+                if (s->sr & (1U << ch)) {
+                    sam_pwm_log_channel(s, ch);
+                }
+                break;
+            case CH_CPRDUPD:
+                s->channels[ch].cprd = val32;
+                if (s->sr & (1U << ch)) {
+                    sam_pwm_log_channel(s, ch);
+                }
+                break;
+            case CH_DT:
+                s->channels[ch].dt = val32;
+                break;
+            default:
+                break;
+            }
+        }
+    }
+}
+
+static const MemoryRegionOps sam_pwm_ops = {
+    .read = sam_pwm_read,
+    .write = sam_pwm_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 4,
+        .max_access_size = 4,
+    },
+};
+
+static void sam_pwm_reset(DeviceState *dev)
+{
+    SamPwmState *s = SAM_PWM(dev);
+    s->clk = 0;
+    s->sr = 0;
+    s->imr1 = 0;
+    s->isr1 = 0;
+    memset(s->channels, 0, sizeof(s->channels));
+    qemu_set_irq(s->irq, 0);
+}
+
+static void sam_pwm_init(Object *obj)
+{
+    SamPwmState *s = SAM_PWM(obj);
+    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
+
+    memory_region_init_io(&s->iomem, obj, &sam_pwm_ops, s, TYPE_SAM_PWM, 0x400);
+    sysbus_init_mmio(sbd, &s->iomem);
+    sysbus_init_irq(sbd, &s->irq);
+}
+
+static void sam_pwm_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+
+    device_class_set_legacy_reset(dc, sam_pwm_reset);
+}
+
+static const TypeInfo sam_pwm_info = {
+    .name          = TYPE_SAM_PWM,
+    .parent        = TYPE_SYS_BUS_DEVICE,
+    .instance_size = sizeof(SamPwmState),
+    .instance_init = sam_pwm_init,
+    .class_init    = sam_pwm_class_init,
+};
+
+static void sam_pwm_register_types(void)
+{
+    type_register_static(&sam_pwm_info);
+}
+
+type_init(sam_pwm_register_types)

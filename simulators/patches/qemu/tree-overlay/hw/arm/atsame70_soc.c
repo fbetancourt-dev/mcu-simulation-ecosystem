@@ -82,6 +82,9 @@ static void atsame70_soc_init(Object *obj)
 
     object_initialize_child(obj, "armv7m", &s->armv7m, TYPE_ARMV7M);
     object_initialize_child(obj, "pioa", &s->pioa, TYPE_SAM_PIO);
+    object_initialize_child(obj, "uart0", &s->uart0, TYPE_SAM_UART);
+    object_initialize_child(obj, "usart1", &s->usart1, TYPE_SAM_UART);
+    object_initialize_child(obj, "pwm0", &s->pwm0, TYPE_SAM_PWM);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -141,6 +144,30 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->pioa), 0, ATSAME70_PIOA_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->pioa), 0,
                        qdev_get_gpio_in(armv7m, 10));
+
+    /* 9. UART0 Peripheral (0x400E0800) -> IRQ 7 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->uart0), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->uart0), 0, ATSAME70_UART0_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->uart0), 0,
+                       qdev_get_gpio_in(armv7m, 7));
+
+    /* 10. USART1 Peripheral (0x40028000) -> IRQ 14 (EDBG Virtual COM) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->usart1), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->usart1), 0, ATSAME70_USART1_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->usart1), 0,
+                       qdev_get_gpio_in(armv7m, 14));
+
+    /* 11. PWM0 Peripheral (0x40020000) -> IRQ 31 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->pwm0), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->pwm0), 0, ATSAME70_PWM0_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->pwm0), 0,
+                       qdev_get_gpio_in(armv7m, 31));
 }
 
 static void atsame70_soc_reset(DeviceState *dev)

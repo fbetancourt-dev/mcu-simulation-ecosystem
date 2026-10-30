@@ -1,0 +1,249 @@
+/*
+ * Microchip SAM UART / USART Controller Model for QEMU
+ *
+ * Compatible with SAM_USART / UART in ATSAME70 / SAM4S.
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#include "qemu/osdep.h"
+#include "hw/arm/sam_uart.h"
+#include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
+#include "hw/core/qdev-properties-system.h"
+#include "migration/vmstate.h"
+#include "qemu/log.h"
+#include "qemu/module.h"
+
+/* Register Offsets */
+#define US_CR    0x00  /* Control Register */
+#define US_MR    0x04  /* Mode Register */
+#define US_IER   0x08  /* Interrupt Enable Register */
+#define US_IDR   0x0C  /* Interrupt Disable Register */
+#define US_IMR   0x10  /* Interrupt Mask Register */
+#define US_CSR   0x14  /* Channel Status Register */
+#define US_RHR   0x18  /* Receiver Holding Register */
+#define US_THR   0x1C  /* Transmitter Holding Register */
+#define US_BRGR  0x20  /* Baud Rate Generator Register */
+
+/* US_CR Bits */
+#define US_CR_RSTRX    (1 << 2)
+#define US_CR_RSTTX    (1 << 3)
+#define US_CR_RXEN     (1 << 4)
+#define US_CR_RXDIS    (1 << 5)
+#define US_CR_TXEN     (1 << 6)
+#define US_CR_TXDIS    (1 << 7)
+#define US_CR_RSTSTA   (1 << 8)
+
+/* US_CSR / US_IER / US_IDR / US_IMR Bits */
+#define US_CSR_RXRDY   (1 << 0)
+#define US_CSR_TXRDY   (1 << 1)
+#define US_CSR_OVRE    (1 << 5)
+#define US_CSR_FRAME   (1 << 6)
+#define US_CSR_PARE    (1 << 7)
+#define US_CSR_TXEMPTY (1 << 9)
+
+static void sam_uart_update_irq(SamUartState *s)
+{
+    bool level = (s->csr & s->imr) != 0;
+    qemu_set_irq(s->irq, level);
+}
+
+static int sam_uart_can_receive(void *opaque)
+{
+    SamUartState *s = opaque;
+    /* Can receive if receiver is enabled and RXRDY is not already asserted */
+    if ((s->cr & US_CR_RXEN) && !(s->csr & US_CSR_RXRDY)) {
+        return 1;
+    }
+    return 0;
+}
+
+static void sam_uart_receive(void *opaque, const uint8_t *buf, int size)
+{
+    SamUartState *s = opaque;
+    if (size > 0 && (s->cr & US_CR_RXEN)) {
+        s->rhr = buf[0];
+        s->csr |= US_CSR_RXRDY;
+        sam_uart_update_irq(s);
+    }
+}
+
+static uint64_t sam_uart_read(void *opaque, hwaddr offset, unsigned size)
+{
+    SamUartState *s = opaque;
+    uint32_t val = 0;
+
+    switch (offset) {
+    case US_CR:
+        val = s->cr;
+        break;
+    case US_MR:
+        val = s->mr;
+        break;
+    case US_IMR:
+        val = s->imr;
+        break;
+    case US_CSR:
+        val = s->csr;
+        break;
+    case US_RHR:
+        val = s->rhr;
+        s->csr &= ~US_CSR_RXRDY;
+        sam_uart_update_irq(s);
+        qemu_chr_fe_accept_input(&s->chr);
+        break;
+    case US_BRGR:
+        val = s->brgr;
+        break;
+    default:
+        qemu_log_mask(LOG_UNIMP, "%s: Unimplemented read at offset 0x%" HWADDR_PRIx "\n",
+                      __func__, offset);
+        break;
+    }
+    return val;
+}
+
+static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    SamUartState *s = opaque;
+    uint32_t val32 = value;
+
+    switch (offset) {
+    case US_CR:
+        if (val32 & US_CR_RSTRX) {
+            s->cr &= ~US_CR_RXEN;
+            s->csr &= ~US_CSR_RXRDY;
+        }
+        if (val32 & US_CR_RSTTX) {
+            s->cr &= ~US_CR_TXEN;
+        }
+        if (val32 & US_CR_RXEN) {
+            s->cr |= US_CR_RXEN;
+        }
+        if (val32 & US_CR_RXDIS) {
+            s->cr &= ~US_CR_RXEN;
+        }
+        if (val32 & US_CR_TXEN) {
+            s->cr |= US_CR_TXEN;
+            s->csr |= (US_CSR_TXRDY | US_CSR_TXEMPTY);
+        }
+        if (val32 & US_CR_TXDIS) {
+            s->cr &= ~US_CR_TXEN;
+        }
+        if (val32 & US_CR_RSTSTA) {
+            s->csr &= ~(US_CSR_OVRE | US_CSR_FRAME | US_CSR_PARE);
+        }
+        sam_uart_update_irq(s);
+        break;
+
+    case US_MR:
+        s->mr = val32;
+        break;
+
+    case US_IER:
+        s->imr |= val32;
+        sam_uart_update_irq(s);
+        break;
+
+    case US_IDR:
+        s->imr &= ~val32;
+        sam_uart_update_irq(s);
+        break;
+
+    case US_THR:
+        s->thr = val32 & 0xFF;
+        if (s->cr & US_CR_TXEN) {
+            uint8_t ch = (uint8_t)s->thr;
+            /* Send byte out to chardev */
+            qemu_chr_fe_write_all(&s->chr, &ch, 1);
+            s->csr |= (US_CSR_TXRDY | US_CSR_TXEMPTY);
+            sam_uart_update_irq(s);
+        }
+        break;
+
+    case US_BRGR:
+        s->brgr = val32;
+        break;
+
+    default:
+        qemu_log_mask(LOG_UNIMP, "%s: Unimplemented write 0x%x at offset 0x%" HWADDR_PRIx "\n",
+                      __func__, val32, offset);
+        break;
+    }
+}
+
+static const MemoryRegionOps sam_uart_ops = {
+    .read = sam_uart_read,
+    .write = sam_uart_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 4,
+        .max_access_size = 4,
+    },
+};
+
+static void sam_uart_reset(DeviceState *dev)
+{
+    SamUartState *s = SAM_UART(dev);
+    s->cr = 0;
+    s->mr = 0;
+    s->ier = 0;
+    s->idr = 0;
+    s->imr = 0;
+    /* TXRDY and TXEMPTY are high on reset */
+    s->csr = US_CSR_TXRDY | US_CSR_TXEMPTY;
+    s->rhr = 0;
+    s->thr = 0;
+    s->brgr = 0;
+    qemu_set_irq(s->irq, 0);
+}
+
+static void sam_uart_realize(DeviceState *dev, Error **errp)
+{
+    SamUartState *s = SAM_UART(dev);
+
+    qemu_chr_fe_set_handlers(&s->chr, sam_uart_can_receive,
+                             sam_uart_receive, NULL, NULL,
+                             s, NULL, true);
+}
+
+static void sam_uart_init(Object *obj)
+{
+    SamUartState *s = SAM_UART(obj);
+    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
+
+    memory_region_init_io(&s->iomem, obj, &sam_uart_ops, s, TYPE_SAM_UART, 0x200);
+    sysbus_init_mmio(sbd, &s->iomem);
+    sysbus_init_irq(sbd, &s->irq);
+    s->name = g_strdup("UART0");
+}
+
+static const Property sam_uart_properties[] = {
+    DEFINE_PROP_CHR("chardev", SamUartState, chr),
+    DEFINE_PROP_STRING("name", SamUartState, name),
+};
+
+static void sam_uart_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+
+    dc->realize = sam_uart_realize;
+    device_class_set_legacy_reset(dc, sam_uart_reset);
+    device_class_set_props(dc, sam_uart_properties);
+}
+
+static const TypeInfo sam_uart_info = {
+    .name          = TYPE_SAM_UART,
+    .parent        = TYPE_SYS_BUS_DEVICE,
+    .instance_size = sizeof(SamUartState),
+    .instance_init = sam_uart_init,
+    .class_init    = sam_uart_class_init,
+};
+
+static void sam_uart_register_types(void)
+{
+    type_register_static(&sam_uart_info);
+}
+
+type_init(sam_uart_register_types)

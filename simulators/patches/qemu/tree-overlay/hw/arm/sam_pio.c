@@ -23,6 +23,9 @@
 #define PIO_CODR  0x34 /* Clear Output Data Register */
 #define PIO_ODSR  0x38 /* Output Data Status Register */
 #define PIO_PDSR  0x3C /* Pin Data Status Register */
+#define PIO_PUER  0x64 /* Pull-up Enable Register */
+#define PIO_PUDR  0x60 /* Pull-up Disable Register */
+#define PIO_PUSR  0x68 /* Pull-up Status Register */
 
 static void sam_pio_update_pins(SamPioState *s)
 {
@@ -42,6 +45,33 @@ static void sam_pio_update_pins(SamPioState *s)
     for (int i = 0; i < 32; i++) {
         if (active_outputs & (1U << i)) {
             qemu_set_irq(s->pin_out[i], (s->pdsr >> i) & 1);
+        }
+    }
+}
+
+static void sam_pio_set_input_pin(void *opaque, int pin, int level)
+{
+    SamPioState *s = opaque;
+    if (pin < 0 || pin >= 32) {
+        return;
+    }
+
+    /* Only update if configured as input */
+    if (!(s->oer & (1U << pin))) {
+        uint32_t old_pdsr = s->pdsr;
+        if (level) {
+            s->pdsr |= (1U << pin);
+        } else {
+            s->pdsr &= ~(1U << pin);
+        }
+
+        /* Telemetry for PA11 Button (Active Low) */
+        if (pin == 11 && ((old_pdsr ^ s->pdsr) & (1U << 11))) {
+            bool btn_pressed = !(s->pdsr & (1U << 11));
+            printf("\n>>> [QEMU %s] User Button SW0 (Pin 11) -> %s (level=%d)\n",
+                   s->port_name, btn_pressed ? "PRESSED (Active Low)" : "RELEASED",
+                   (s->pdsr >> 11) & 1);
+            fflush(stdout);
         }
     }
 }
@@ -66,9 +96,10 @@ static uint64_t sam_pio_read(void *opaque, hwaddr offset, unsigned size)
     case PIO_PDSR:
         val = s->pdsr;
         break;
+    case PIO_PUSR:
+        val = s->puer;
+        break;
     default:
-        qemu_log_mask(LOG_UNIMP, "%s: Unimplemented read at offset 0x%" HWADDR_PRIx "\n",
-                      __func__, offset);
         break;
     }
     return val;
@@ -108,9 +139,13 @@ static void sam_pio_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         s->odsr = val32;
         sam_pio_update_pins(s);
         break;
+    case PIO_PUER:
+        s->puer |= val32;
+        break;
+    case PIO_PUDR:
+        s->puer &= ~val32;
+        break;
     default:
-        qemu_log_mask(LOG_UNIMP, "%s: Unimplemented write 0x%x at offset 0x%" HWADDR_PRIx "\n",
-                      __func__, val32, offset);
         break;
     }
 }
@@ -135,6 +170,7 @@ static void sam_pio_init(Object *obj)
     sysbus_init_irq(sbd, &s->irq);
 
     qdev_init_gpio_out(DEVICE(obj), s->pin_out, 32);
+    qdev_init_gpio_in(DEVICE(obj), sam_pio_set_input_pin, 32);
     s->port_name = g_strdup("PIOA");
 }
 
@@ -144,7 +180,8 @@ static void sam_pio_reset(DeviceState *dev)
     s->per = 0xFFFFFFFF;  /* Reset value: all pins controlled by PIO */
     s->oer = 0x00000000;
     s->odsr = 0x00000000;
-    s->pdsr = 0xFFFFFFFF;
+    s->pdsr = 0xFFFFFFFF; /* Pull-ups keep input pins high by default */
+    s->puer = 0xFFFFFFFF;
 }
 
 static const Property sam_pio_properties[] = {

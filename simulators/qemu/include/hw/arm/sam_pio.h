@@ -26,6 +26,7 @@ struct SamPioState {
     uint32_t oer;  /* Output Enable Register */
     uint32_t odsr; /* Output Data Status Register */
     uint32_t pdsr; /* Pin Data Status Register */
+    uint32_t puer; /* Pull-up Enable Register */
 
     char *port_name;
 };
