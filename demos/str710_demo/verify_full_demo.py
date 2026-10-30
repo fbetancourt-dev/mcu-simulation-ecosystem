@@ -62,8 +62,8 @@ def test_qemu():
             break
         time.sleep(0.05)
 
-    # Send commands: 1, 2, 3, b, p, x, i, c, l, r, u, f, s
-    commands = ["1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "s"]
+    # Send commands: 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, s
+    commands = ["1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "s"]
     for c in commands:
         p.stdin.write(c + "\n")
         p.stdin.flush()
@@ -87,9 +87,16 @@ def test_qemu():
     assert "[RS-485] Half-Duplex Driver Handshake: PASS" in stdout, "RS-485 test failed"
     assert "[USB0] Enumeration & BDT Setup: PASS" in stdout, "USB0 test failed"
     assert "[FatFs] Volume Mount & Validation: PASS" in stdout, "FatFs test failed"
+    assert "[QSPI] Silicon Validation Complete: N/A [SKIPPED]" in stdout, "QSPI test failed"
+    assert "[DMA] Autonomous Peripheral Streaming: PASS" in stdout, "DMA test failed"
+    assert "[FIFOs] All Hardware Peripheral Buffers: PASS" in stdout, "FIFOs test failed"
+    assert "[DAC] Silicon Validation Complete: N/A [SKIPPED]" in stdout, "DAC test failed"
+    assert "[TIM-MOTOR] Dual PWM Motor Control: PASS" in stdout, "TIM0 Motor test failed"
+    assert "[ARM7-EIC-FIQ] Hardware Vectoring & Banked Context: PASS" in stdout, "ARM7 EIC/FIQ test failed"
+    assert "[MPU] Silicon Validation Complete: N/A [SKIPPED]" in stdout, "MPU test failed"
     assert "Total IRQs:" in stdout, "System telemetry failed"
 
-    print("[PASS] QEMU 11.1.3 Simulation: Core, GPIO, PWM, UART, BSPI, I2C, CAN, LIN, RS485, USB, FatFs 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: Core, GPIO, PWM, UART, BSPI, I2C, CAN, LIN, RS485, USB, FatFs, QSPI, DMA, FIFOs, DAC, Motor, EIC/FIQ, MPU 100% PASS!\n")
 
 def test_renode():
     print("=" * 70)

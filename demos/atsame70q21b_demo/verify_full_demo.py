@@ -30,10 +30,10 @@ def test_qemu():
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     time.sleep(0.8)
-    for c in ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f"]:
+    for c in ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k"]:
         p.stdin.write(c + "\n")
         p.stdin.flush()
-        time.sleep(0.15)
+        time.sleep(0.12)
 
     p.kill()
     stdout, stderr = p.communicate()
@@ -50,8 +50,15 @@ def test_qemu():
     assert "[RS-485] Hardware Auto-Direction Control: PASS" in stdout, "RS-485 test failed in QEMU"
     assert "[USBHS] High-Speed Enumeration: PASS" in stdout, "USBHS test failed in QEMU"
     assert "[FatFs] Volume Mount & Validation: PASS" in stdout, "FatFs test failed in QEMU"
+    assert ">>> [QSPI] Memory-Mapped External Flash: PASS" in stdout, "QSPI test failed in QEMU"
+    assert ">>> [XDMAC] 24-Channel Linked-List DMA Transfer: PASS" in stdout, "XDMAC test failed in QEMU"
+    assert ">>> [FIFOs] All Hardware Peripheral Buffers: PASS" in stdout, "FIFOs test failed in QEMU"
+    assert ">>> [DACC] Dual 12-bit High-Speed Conversion: PASS" in stdout, "DACC test failed in QEMU"
+    assert ">>> [PWM0-MOTOR] 3-Phase Inverter & Emergency Shutdown: PASS" in stdout, "PWM0 Motor test failed in QEMU"
+    assert ">>> [CORTEX-M7-CACHE] Memory Hierarchy & Fault System: PASS" in stdout, "Cortex-M7 Cache test failed in QEMU"
+    assert ">>> [MPU] Cortex-M7 16-Region MPU & Bus Matrix: PASS" in stdout, "MPU test failed in QEMU"
 
-    print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, UART, SPI, TWIHS, MCAN, LIN, RS485, USB, FatFs 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, UART, SPI, TWIHS, MCAN, LIN, RS485, USB, FatFs, QSPI, XDMAC, FIFOs, DACC, Motor, Cache, MPU 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)

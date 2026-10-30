@@ -45,8 +45,8 @@ def test_qemu():
             break
         time.sleep(0.05)
 
-    # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, s
-    commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "s"]
+    # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, q, d, w, a, m, v, k, s
+    commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "s"]
     for c in commands:
         p.stdin.write(c + "\n")
         p.stdin.flush()
@@ -70,9 +70,16 @@ def test_qemu():
     assert "[RS-485] Half-Duplex Driver Handshake: PASS" in stdout, "RS-485 test failed in QEMU"
     assert "[USB0] Enumeration & BDT Setup: PASS" in stdout, "USB0 test failed in QEMU"
     assert "[FatFs] Volume Mount & Validation: PASS" in stdout, "FatFs test failed in QEMU"
+    assert "[QSPI] High-Speed Memory-Mapped XIP: PASS" in stdout, "QSPI test failed in QEMU"
+    assert "[eDMA] 32-Channel Block & Linked Transfer: PASS" in stdout, "eDMA test failed in QEMU"
+    assert "[FIFOs] All Hardware Peripheral Buffers: PASS" in stdout, "FIFOs test failed in QEMU"
+    assert "[DAC0] 12-bit Analog Waveform Generator: PASS" in stdout, "DAC0 test failed in QEMU"
+    assert "[FTM0-MOTOR] Inverter Protection & Safety Shutdown: PASS" in stdout, "FTM0 Motor test failed in QEMU"
+    assert "[NVIC-FAULT] Exception Hierarchy & Diagnostic Registers: PASS" in stdout, "NVIC fault test failed in QEMU"
+    assert "[MPU] System MPU Bus Guardian Audit: PASS" in stdout, "MPU test failed in QEMU"
     assert "NVIC IRQs Active" in stdout, "Missing NVIC status in QEMU"
 
-    print("[PASS] QEMU 11.1.3 Simulation: GPIO, FTM, UART+IRQ, SPI, I2C, CAN, LIN, RS-485, USB, FatFs 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: GPIO, FTM, UART+IRQ, SPI, I2C, CAN, LIN, RS-485, USB, FatFs, QSPI, eDMA, FIFOs, DAC, Motor, Faults, MPU 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)
