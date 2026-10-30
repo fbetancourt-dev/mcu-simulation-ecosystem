@@ -26,6 +26,7 @@ void UsageFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void SVC_Handler(void)        __attribute__((weak, alias("Default_Handler")));
 void PendSV_Handler(void)     __attribute__((weak, alias("Default_Handler")));
 void SysTick_Handler(void)    __attribute__((weak, alias("Default_Handler")));
+void UART0_RX_TX_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 
 /* Vector Table */
 __attribute__((section(".vectors"), used))
@@ -42,6 +43,17 @@ void (* const g_pfnVectors[])(void) = {
     0, 0,                       /* Debug Monitor / Reserved */
     PendSV_Handler,             /* PendSV Handler */
     SysTick_Handler,            /* SysTick Handler */
+
+    /* External Interrupts (IRQs 0 to 31) */
+    Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 0..3 */
+    Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 4..7 */
+    Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 8..11 */
+    Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 12..15 */
+    Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 16..19 */
+    Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 20..23 */
+    Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 24..27 */
+    Default_Handler, Default_Handler, Default_Handler,                  /* 28..30 */
+    UART0_RX_TX_IRQHandler                                             /* IRQ 31: UART0 Status & Error */
 };
 
 /*

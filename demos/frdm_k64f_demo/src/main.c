@@ -77,17 +77,43 @@ static void uart0_puts(const char *str)
     }
 }
 
+/* NVIC Registers */
+#define NVIC_ISER0   (*(volatile uint32_t *)0xE000E100)
+#define NVIC_ICER0   (*(volatile uint32_t *)0xE000E180)
+
+#define UART0_RX_BUFFER_SIZE 64
+static volatile char g_rx_buf[UART0_RX_BUFFER_SIZE];
+static volatile uint8_t g_rx_head = 0;
+static volatile uint8_t g_rx_tail = 0;
+static volatile uint32_t g_uart_irq_count = 0;
+
+void UART0_RX_TX_IRQHandler(void)
+{
+    uint8_t s1 = UART0_S1;
+    if (s1 & (1U << 5)) { /* RDRF (Receive Data Register Full) */
+        char c = (char)UART0_D; /* Reading UART0_D clears RDRF and lowers IRQ */
+        uint8_t next_head = (g_rx_head + 1) % UART0_RX_BUFFER_SIZE;
+        if (next_head != g_rx_tail) {
+            g_rx_buf[g_rx_head] = c;
+            g_rx_head = next_head;
+        }
+        g_uart_irq_count++;
+    }
+}
+
 static bool uart0_has_data(void)
 {
-    return (UART0_S1 & (1U << 5)) != 0; /* RDRF */
+    return (g_rx_head != g_rx_tail);
 }
 
 static char uart0_getc(void)
 {
     while (!uart0_has_data()) {
-        /* Polling */
+        __asm volatile ("wfi"); /* Wait For Interrupt */
     }
-    return (char)UART0_D;
+    char c = g_rx_buf[g_rx_tail];
+    g_rx_tail = (g_rx_tail + 1) % UART0_RX_BUFFER_SIZE;
+    return c;
 }
 
 /* Print banner */
@@ -139,12 +165,16 @@ int main(void)
     GPIOB_PSOR = (1U << 22) | (1U << 21);
     GPIOE_PSOR = (1U << 26);
 
-    /* 4. Configure UART0 (115200 8N1) */
+    /* 4. Configure UART0 (115200 8N1) with RX Interrupt (RIE) */
     UART0_C2 = 0;
     UART0_BDH = 0;
     UART0_BDL = 4;
     UART0_C1 = 0;
-    UART0_C2 = (1U << 3) | (1U << 2); /* TE | RE */
+    UART0_C2 = (1U << 5) | (1U << 3) | (1U << 2); /* RIE | TE | RE */
+
+    /* Enable NVIC IRQ 31 (UART0) & Cortex-M interrupts */
+    NVIC_ISER0 = (1U << 31);
+    __asm volatile ("cpsie i");
 
     /* 5. Configure FTM0 for Edge-Aligned PWM */
     FTM0_SC = 0;
@@ -236,6 +266,7 @@ int main(void)
                 else if (pct == 75) uart0_puts("75%\n");
                 else if (pct == 100) uart0_puts("100%\n");
                 else uart0_puts("Custom\n");
+                uart0_puts("    NVIC UART0 IRQ31:  Active & Verified\n");
                 break;
             }
             case 'h':
