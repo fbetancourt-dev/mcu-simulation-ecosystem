@@ -1,0 +1,17 @@
+using sysbus
+mach create "atsame70-demo"
+machine LoadPlatformDescription @demos/atsame70q21b_demo/atsame70q21b.repl
+
+macro reset
+"""
+    sysbus LoadELF @demos/atsame70q21b_demo/build/atsame70_demo.elf
+"""
+
+runMacro $reset
+
+logLevel 1 pioA
+logLevel 1 UserLED
+logLevel 1 sysbus.uart0
+logLevel 1 sysbus.pwm0
+
+echo "ATSAME70Q21B Comprehensive Demo Platform loaded successfully."

@@ -95,5 +95,6 @@ cd /path/to/renode-clean
 | Patch ID | Component | Architecture / Micro | Description |
 | :--- | :--- | :--- | :--- |
 | `0003-qemu-rx66n-target-board.patch` | QEMU (`hw/rx/`) | Renesas RX66N | Adds `rx_port.c` GPIO peripheral, `rx66n.c` SoC, and `target-board-rx66n.c` evaluation board. |
+| `0004-qemu-atsame70-soc-and-board.patch` | QEMU (`hw/arm/`) | Microchip ATSAME70Q21B | Adds `atsame70_soc.c` SoC (Cortex-M7 @ 300MHz), `sam_pio.c` GPIO, `sam_uart.c` Serial, `sam_pwm.c` PWM0, and `sam_e70_xplained.c` board. |
 | `0001-tlib-rx-and-tcg-fixes.patch` | Renode / TLIB | Renesas RXv3 | Implements instruction decoders, TCG register allocations, and prevents x86_64 TCG clobbers. |
 | `0002-renode-build-script.patch` | Renode Build | Build system | Adds `rx.le` target to the automated core build matrix. |
