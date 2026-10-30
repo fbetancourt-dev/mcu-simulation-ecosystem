@@ -46,8 +46,8 @@ def test_qemu():
         time.sleep(0.05)
     time.sleep(0.4)
 
-    # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, s
-    commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "s"]
+    # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, s
+    commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "s"]
     for c in commands:
         p.stdin.write(c + "\n")
         p.stdin.flush()
@@ -81,9 +81,10 @@ def test_qemu():
     assert "[ADC0] PDB Autonomous Trigger & eDMA: PASS" in stdout, "ADC0 test failed in QEMU"
     assert "[WDOG] Timeout & Reset Cause Telemetry: PASS" in stdout, "WDOG test failed in QEMU"
     assert "[CRC32-RNGB] Hardware Acceleration & Entropy: PASS" in stdout, "CRC32-RNGB test failed in QEMU"
+    assert "[RTC-LOWPOWER] Calendar, Alarm & SMC Transitions: PASS" in stdout, "RTC-LOWPOWER test failed in QEMU"
     assert "NVIC IRQs Active" in stdout, "Missing NVIC status in QEMU"
 
-    print("[PASS] QEMU 11.1.3 Simulation: GPIO, FTM, UART+IRQ, SPI, I2C, CAN, LIN, RS-485, USB, FatFs, QSPI, eDMA, FIFOs, DAC, Motor, Faults, MPU, ADC0+PDB, WDOG, CRC32+RNGB 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: GPIO, FTM, UART+IRQ, SPI, I2C, CAN, LIN, RS-485, USB, FatFs, QSPI, eDMA, FIFOs, DAC, Motor, Faults, MPU, ADC0+PDB, WDOG, CRC32+RNGB, RTC-LOWPOWER 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)
