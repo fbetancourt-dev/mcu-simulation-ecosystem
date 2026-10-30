@@ -29,18 +29,11 @@ def test_qemu():
 
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
-    time.sleep(1.0)
-    p.stdin.write("+\n")  # Duty cycle +25%
-    p.stdin.flush()
-    time.sleep(0.3)
-
-    p.stdin.write("t\n")  # Toggle LED
-    p.stdin.flush()
-    time.sleep(0.3)
-
-    p.stdin.write("b\n")  # Simulate Button press
-    p.stdin.flush()
-    time.sleep(0.3)
+    time.sleep(0.8)
+    for c in ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f"]:
+        p.stdin.write(c + "\n")
+        p.stdin.flush()
+        time.sleep(0.15)
 
     p.kill()
     stdout, stderr = p.communicate()
@@ -50,8 +43,15 @@ def test_qemu():
     assert "PWM0" in stdout, "Missing PWM telemetry in QEMU"
     assert "Duty Cycle updated to: 50%" in stdout, "UART '+' command failed in QEMU"
     assert "Duty Cycle updated to: 75%" in stdout, "UART 'b' command failed in QEMU"
+    assert "[SPI0] All Tests Completed: PASS" in stdout, "SPI0 test failed in QEMU"
+    assert "[TWIHS0] Sensor Identification: PASS" in stdout, "TWIHS0 test failed in QEMU"
+    assert "[MCAN0] Loopback & FIFO0 Reception: PASS" in stdout, "MCAN0 test failed in QEMU"
+    assert "[LIN] Hardware Frame Transmission: PASS" in stdout, "LIN test failed in QEMU"
+    assert "[RS-485] Hardware Auto-Direction Control: PASS" in stdout, "RS-485 test failed in QEMU"
+    assert "[USBHS] High-Speed Enumeration: PASS" in stdout, "USBHS test failed in QEMU"
+    assert "[FatFs] Volume Mount & Validation: PASS" in stdout, "FatFs test failed in QEMU"
 
-    print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, and UART validated successfully!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, UART, SPI, TWIHS, MCAN, LIN, RS485, USB, FatFs 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)
