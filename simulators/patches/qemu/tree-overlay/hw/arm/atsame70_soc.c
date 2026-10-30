@@ -1,0 +1,173 @@
+/*
+ * Microchip ATSAME70Q21B SoC Implementation
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "system/address-spaces.h"
+#include "system/system.h"
+#include "hw/arm/atsame70_soc.h"
+#include "hw/core/qdev-clock.h"
+#include "hw/misc/unimp.h"
+#include "qemu/log.h"
+#include "qemu/module.h"
+
+/* PMC (Power Management Controller) registers */
+#define PMC_PCER0 0x10 /* Peripheral Clock Enable Register 0 */
+#define PMC_PCDR0 0x14 /* Peripheral Clock Disable Register 0 */
+#define PMC_PCSR0 0x18 /* Peripheral Clock Status Register 0 */
+
+static uint64_t sam_pmc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    if (offset == PMC_PCSR0) {
+        return s->pmc_pcsr0;
+    }
+    return 0;
+}
+
+static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    uint32_t val32 = value;
+
+    if (offset == PMC_PCER0) {
+        s->pmc_pcsr0 |= val32;
+    } else if (offset == PMC_PCDR0) {
+        s->pmc_pcsr0 &= ~val32;
+    }
+}
+
+static const MemoryRegionOps sam_pmc_ops = {
+    .read = sam_pmc_read,
+    .write = sam_pmc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
+/* WDT (Watchdog Timer) registers */
+#define WDT_CR 0x00
+#define WDT_MR 0x04
+#define WDT_SR 0x08
+
+static uint64_t sam_wdt_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    if (offset == WDT_MR) {
+        return s->wdt_mr;
+    }
+    return 0;
+}
+
+static void sam_wdt_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    if (offset == WDT_MR) {
+        s->wdt_mr = value;
+    }
+}
+
+static const MemoryRegionOps sam_wdt_ops = {
+    .read = sam_wdt_read,
+    .write = sam_wdt_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
+static void atsame70_soc_init(Object *obj)
+{
+    ATSAME70SoCState *s = ATSAME70_SOC(obj);
+
+    object_initialize_child(obj, "armv7m", &s->armv7m, TYPE_ARMV7M);
+    object_initialize_child(obj, "pioa", &s->pioa, TYPE_SAM_PIO);
+
+    s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
+}
+
+static void atsame70_soc_realize(DeviceState *dev, Error **errp)
+{
+    ATSAME70SoCState *s = ATSAME70_SOC(dev);
+    MemoryRegion *system_memory = get_system_memory();
+    DeviceState *armv7m;
+
+    /* 1. Internal Flash (2048 KB @ 0x00400000) */
+    memory_region_init_rom(&s->flash, OBJECT(dev), "atsame70.flash",
+                           ATSAME70_FLASH_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, ATSAME70_FLASH_BASE, &s->flash);
+
+    /* 2. Boot Mirror Alias (2048 KB @ 0x00000000 mirroring Flash) */
+    memory_region_init_alias(&s->flash_alias, OBJECT(dev), "atsame70.flash_alias",
+                             &s->flash, 0, ATSAME70_FLASH_SIZE);
+    memory_region_add_subregion(system_memory, ATSAME70_BOOT_BASE, &s->flash_alias);
+
+    /* 3. Internal SRAM (384 KB @ 0x20000000) */
+    memory_region_init_ram(&s->sram, OBJECT(dev), "atsame70.sram",
+                           ATSAME70_SRAM_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, ATSAME70_SRAM_BASE, &s->sram);
+
+    /* 4. SRAM Alias @ 0x20400000 */
+    memory_region_init_alias(&s->sram_alias, OBJECT(dev), "atsame70.sram_alias",
+                             &s->sram, 0, ATSAME70_SRAM_SIZE);
+    memory_region_add_subregion(system_memory, ATSAME70_SRAM_ALIAS, &s->sram_alias);
+
+    /* 5. Cortex-M7 Core (ARMv7M) */
+    armv7m = DEVICE(&s->armv7m);
+    qdev_prop_set_uint32(armv7m, "num-irq", 96);
+    qdev_prop_set_string(armv7m, "cpu-type", ARM_CPU_TYPE_NAME("cortex-m7"));
+    qdev_prop_set_bit(armv7m, "enable-bitband", true);
+    qdev_connect_clock_in(armv7m, "cpuclk", s->sysclk);
+    object_property_set_link(OBJECT(&s->armv7m), "memory",
+                             OBJECT(system_memory), &error_abort);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->armv7m), errp)) {
+        return;
+    }
+
+    /* 6. PMC Peripheral (0x400E0600) */
+    memory_region_init_io(&s->pmc_iomem, OBJECT(dev), &sam_pmc_ops, s,
+                          "atsame70.pmc", 0x200);
+    memory_region_add_subregion(system_memory, ATSAME70_PMC_BASE, &s->pmc_iomem);
+
+    /* 7. WDT Peripheral (0x400E1850) */
+    memory_region_init_io(&s->wdt_iomem, OBJECT(dev), &sam_wdt_ops, s,
+                          "atsame70.wdt", 0x20);
+    memory_region_add_subregion(system_memory, ATSAME70_WDT_BASE, &s->wdt_iomem);
+
+    /* 8. PIOA Peripheral (0x400E0E00) -> IRQ 10 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->pioa), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->pioa), 0, ATSAME70_PIOA_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->pioa), 0,
+                       qdev_get_gpio_in(armv7m, 10));
+}
+
+static void atsame70_soc_reset(DeviceState *dev)
+{
+    ATSAME70SoCState *s = ATSAME70_SOC(dev);
+    s->pmc_pcsr0 = 0;
+    s->wdt_mr = 0x3FFF2FFF; /* Default reset value with WDDIS=0 */
+}
+
+static void atsame70_soc_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+    dc->realize = atsame70_soc_realize;
+    device_class_set_legacy_reset(dc, atsame70_soc_reset);
+}
+
+static const TypeInfo atsame70_soc_info = {
+    .name          = TYPE_ATSAME70_SOC,
+    .parent        = TYPE_SYS_BUS_DEVICE,
+    .instance_size = sizeof(ATSAME70SoCState),
+    .instance_init = atsame70_soc_init,
+    .class_init    = atsame70_soc_class_init,
+};
+
+static void atsame70_soc_register_types(void)
+{
+    type_register_static(&atsame70_soc_info);
+}
+
+type_init(atsame70_soc_register_types)

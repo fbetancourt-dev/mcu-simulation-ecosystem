@@ -9,12 +9,19 @@ To manually apply or inspect files as they sit in the QEMU source tree:
 ```text
 patches/qemu/tree-overlay/
 ├── hw/
+│   ├── arm/
+│   │   ├── sam_pio.c           # Microchip SAM Parallel I/O Controller (PIO)
+│   │   ├── atsame70_soc.c      # Microchip ATSAME70Q21B SoC Model (Cortex-M7)
+│   │   └── sam_e70_xplained.c  # SAM E70 Xplained Ultra Machine Model
 │   └── rx/
 │       ├── rx_port.c           # Renesas RX I/O Port Peripheral (PDR, PODR, PIDR, PMR)
 │       ├── rx66n.c             # Renesas RX66N MCU SoC (2MB Flash, 1MB RAM, IRQ)
 │       └── target-board-rx66n.c # Target Board for RX66N Machine Model
 └── include/
     └── hw/
+        ├── arm/
+        │   ├── sam_pio.h       # SAM PIO controller definitions
+        │   └── atsame70_soc.h  # ATSAME70 SoC definitions
         └── rx/
             ├── rx_port.h       # Header for RX GPIO Port
             └── rx66n.h         # Header for RX66N MCU SoC
@@ -22,7 +29,8 @@ patches/qemu/tree-overlay/
 
 ## Patch Files
 
-- `0003-qemu-rx66n-target-board.patch`: Full unified diff against QEMU v11.1.3 (modifies `hw/rx/Kconfig` and `hw/rx/meson.build`, and adds the above files).
+- `0003-qemu-rx66n-target-board.patch`: Full unified diff against QEMU v11.1.3 for Renesas RX66N and Target Board.
+- `0004-qemu-atsame70-soc-and-board.patch`: Full unified diff against QEMU v11.1.3 adding Microchip ATSAME70Q21B SoC (ARM Cortex-M7 @ 300MHz), SAM PIO Controller, and SAM E70 Xplained Ultra machine board.
 
 ## How to Apply
 
@@ -30,6 +38,7 @@ From the root of `simulators/qemu` (or an upstream QEMU checkout):
 
 ```bash
 git apply ../../patches/qemu/0003-qemu-rx66n-target-board.patch
+git apply ../../patches/qemu/0004-qemu-atsame70-soc-and-board.patch
 ```
 
 Or copy the overlay directly:
