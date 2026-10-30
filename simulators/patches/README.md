@@ -11,8 +11,8 @@ This directory contains standalone `.patch` diff files and mirror **Tree Overlay
 - **Target Microcontrollers:** Renesas RX66N (RXv3 core) & Target Board for RX66N
 
 ### Files Provided:
-- Unified patch: `patches/qemu/0003-qemu-rx66n-target-board.patch`
-- In-tree mirror: `patches/qemu/tree-overlay/`
+- Unified patch: `simulators/patches/qemu/0003-qemu-rx66n-target-board.patch`
+- In-tree mirror: `simulators/patches/qemu/tree-overlay/`
   - `hw/rx/rx_port.c`
   - `hw/rx/rx66n.c`
   - `hw/rx/target-board-rx66n.c`
@@ -28,10 +28,10 @@ cd qemu-clean
 git checkout v11.1.3 -b rx66n-support
 
 # 2. Apply patch:
-git apply /path/to/mcu-simulation-ecosystem/patches/qemu/0003-qemu-rx66n-target-board.patch
+git apply /path/to/mcu-simulation-ecosystem/simulators/patches/qemu/0003-qemu-rx66n-target-board.patch
 
 # Alternatively, copy the tree-overlay files manually:
-# cp -r /path/to/mcu-simulation-ecosystem/patches/qemu/tree-overlay/* .
+# cp -r /path/to/mcu-simulation-ecosystem/simulators/patches/qemu/tree-overlay/* .
 
 # 3. Commit the changes:
 git add hw/rx/ include/hw/rx/
@@ -51,9 +51,9 @@ make -j$(nproc)
 - **Target Architectures:** Native Renesas RX (RXv3) execution in TLIB + C# `RX66N_Port` peripheral
 
 ### Files Provided:
-- `patches/renode/0001-tlib-rx-and-tcg-fixes.patch`: Native RX target, instruction decoders, and TCG register safety fixes.
-- `patches/renode/0002-renode-build-script.patch`: Enables `rx.le` in the Renode build pipeline.
-- In-tree mirror: `patches/renode/tree-overlay/`
+- `simulators/patches/renode/0001-tlib-rx-and-tcg-fixes.patch`: Native RX target, instruction decoders, and TCG register safety fixes.
+- `simulators/patches/renode/0002-renode-build-script.patch`: Enables `rx.le` in the Renode build pipeline.
+- In-tree mirror: `simulators/patches/renode/tree-overlay/`
   - `src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/RX66N_Port.cs`
   - `src/Infrastructure/src/Emulator/Cores/tlib/arch/rx/*`
 
@@ -66,12 +66,12 @@ cd renode-clean
 git checkout -b renesas-rx-support
 
 # 2. Apply Renode build script patch:
-git apply /path/to/mcu-simulation-ecosystem/patches/renode/0002-renode-build-script.patch
+git apply /path/to/mcu-simulation-ecosystem/simulators/patches/renode/0002-renode-build-script.patch
 git add build.sh
 git commit -m "build: add rx.le core to default tlib compilation list"
 
 # 3. Apply C# peripheral model:
-cp /path/to/mcu-simulation-ecosystem/patches/renode/tree-overlay/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/RX66N_Port.cs \
+cp /path/to/mcu-simulation-ecosystem/simulators/patches/renode/tree-overlay/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/RX66N_Port.cs \
    src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/
 git add src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/RX66N_Port.cs
 git commit -m "feat(rx): add C# model for Renesas RX66N I/O Port peripheral"
@@ -79,7 +79,7 @@ git commit -m "feat(rx): add C# model for Renesas RX66N I/O Port peripheral"
 # 4. Apply TLIB patches to tlib submodule:
 cd src/Infrastructure/src/Emulator/Cores/tlib
 git checkout -b renesas-rx-support
-git apply /path/to/mcu-simulation-ecosystem/patches/renode/0001-tlib-rx-and-tcg-fixes.patch
+git apply /path/to/mcu-simulation-ecosystem/simulators/patches/renode/0001-tlib-rx-and-tcg-fixes.patch
 git add .
 git commit -m "feat(rx): add native Renesas RX (RXv3) architecture support to tlib"
 

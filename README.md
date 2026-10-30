@@ -2,7 +2,7 @@
 
 A unified, multi-architecture emulation laboratory and development suite for microcontrollers using **QEMU** and **Renode**.
 
-This repository centralizes source code, architecture port patches, peripheral models, platform descriptions, bare-metal demonstration firmware, and automated test harnesses across multiple embedded architectures.
+This repository centralizes simulator source code, architecture port patches, peripheral models, platform descriptions, bare-metal demonstration firmware, and automated test harnesses across multiple embedded architectures.
 
 ---
 
@@ -21,14 +21,12 @@ This repository centralizes source code, architecture port patches, peripheral m
 ```text
 mcu-simulation-ecosystem/
 ├── simulators/
-│   ├── qemu/                  # Git submodule: QEMU with Renesas RXv3 fork
-│   └── renode/                # Git submodule: Renode with native RXv3 & tlib
-├── patches/
-│   ├── qemu/                  # Standalone patches for QEMU targets
-│   │   └── 0003-qemu-rx66n-target-board.patch
-│   └── renode/                # Standalone patches for Renode & tlib
-│       ├── 0001-tlib-rx-and-tcg-fixes.patch
-│       └── 0002-renode-build-script.patch
+│   ├── qemu/                  # Full source code of QEMU 11.1.3 + Renesas RX66N
+│   ├── renode/                # Full source code of Renode + native RXv3 in tlib
+│   └── patches/               # Standalone patches & tree-overlay sources
+│       ├── README.md          # Guide on applying patches to clean upstream repos
+│       ├── qemu/              # QEMU patches & hw/rx/ include/hw/rx tree-overlay
+│       └── renode/            # Renode patches & C# / tlib arch/rx tree-overlay
 ├── targets/
 │   ├── renesas_rx/
 │   │   └── rx66n/             # REPL, RESC, QEMU models, and C# peripherals
@@ -47,12 +45,12 @@ mcu-simulation-ecosystem/
 
 ## Getting Started
 
-### 1. Clone with Submodules
-To clone the suite and fetch both QEMU and Renode simulator trees:
-```bash
-git clone --recursive https://github.com/fbetancourt-dev/mcu-simulation-ecosystem.git
-cd mcu-simulation-ecosystem
-```
+### 1. Simulators & Patches
+
+The simulator sources in `simulators/qemu` and `simulators/renode` already have all architecture extensions integrated.
+
+If you ever need to apply these patches to a fresh upstream repository, refer to:
+- [`simulators/patches/README.md`](simulators/patches/README.md)
 
 ### 2. Building and Simulating Demos
 
