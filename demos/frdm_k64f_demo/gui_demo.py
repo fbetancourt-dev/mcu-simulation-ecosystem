@@ -21,7 +21,7 @@ class FRDMK64FDashboard:
     def __init__(self, root):
         self.root = root
         self.root.title("NXP FRDM-K64F - Hardware Simulation Dashboard")
-        self.root.geometry("1020x760")
+        self.root.geometry("1080x840")
         self.root.configure(bg="#181825")
 
         self.backend = tk.StringVar(value="qemu")
@@ -173,6 +173,36 @@ class FRDMK64FDashboard:
         self.scope_canvas = tk.Canvas(pwm_card, width=220, height=48, bg="#11111b", highlightthickness=1, highlightbackground="#45475a")
         self.scope_canvas.pack(pady=5)
         self.draw_pwm_waveform(50.0)
+
+        
+        # 2.4 Advanced Peripherals & Protocol Test Panel
+        proto_card = tk.LabelFrame(
+            self.root, text=" Advanced Peripherals & Bus Protocols (Hardware Emulation) ",
+            font=("Helvetica", 10, "bold"), fg="#f5c2e7", bg="#1e1e2e", padx=12, pady=8
+        )
+        proto_card.pack(fill=tk.X, padx=15, pady=4)
+
+        proto_btn_frame = tk.Frame(proto_card, bg="#1e1e2e")
+        proto_btn_frame.pack(fill=tk.X)
+
+        tk.Button(proto_btn_frame, text="📡 SPI [x]", font=("Helvetica", 8, "bold"), bg="#89b4fa", fg="#11111b", padx=6, command=lambda: self.send_cmd("x\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="⚡ I2C [i]", font=("Helvetica", 8, "bold"), bg="#f9e2af", fg="#11111b", padx=6, command=lambda: self.send_cmd("i\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="🚗 CAN [c]", font=("Helvetica", 8, "bold"), bg="#a6e3a1", fg="#11111b", padx=6, command=lambda: self.send_cmd("c\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="📟 LIN [l]", font=("Helvetica", 8, "bold"), bg="#94e2d5", fg="#11111b", padx=6, command=lambda: self.send_cmd("l\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="🔌 RS-485 [r]", font=("Helvetica", 8, "bold"), bg="#fab387", fg="#11111b", padx=6, command=lambda: self.send_cmd("r\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="💻 USB [u]", font=("Helvetica", 8, "bold"), bg="#cba6f7", fg="#11111b", padx=6, command=lambda: self.send_cmd("u\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="💾 FatFs [f]", font=("Helvetica", 8, "bold"), bg="#f38ba8", fg="#11111b", padx=6, command=lambda: self.send_cmd("f\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="⚡ Run All Tests", font=("Helvetica", 8, "bold"), bg="#cdd6f4", fg="#11111b", padx=8, command=self.run_all_protocol_tests).pack(side=tk.RIGHT, padx=4)
+
+        # Status Badges
+        badge_frame = tk.Frame(proto_card, bg="#1e1e2e")
+        badge_frame.pack(fill=tk.X, pady=6)
+
+        self.proto_badges = {}
+        for proto in ["SPI", "I2C", "CAN", "LIN", "RS485", "USB", "FatFs"]:
+            b = tk.Label(badge_frame, text=f"{proto}: Ready", font=("Helvetica", 8, "bold"), bg="#313244", fg="#a6adc8", padx=8, pady=3, relief=tk.RIDGE)
+            b.pack(side=tk.LEFT, padx=4)
+            self.proto_badges[proto] = b
 
         # 3. UART0 Terminal Console
         console_frame = tk.LabelFrame(
@@ -382,6 +412,22 @@ class FRDMK64FDashboard:
             self.current_duty = duty
             self.pwm_val_lbl.config(text=f"{duty:.1f}%")
             self.draw_pwm_waveform(duty)
+        # Parse Protocol Verification Results
+        if "[SPI0] All Tests Completed: PASS" in line:
+            self.proto_badges["SPI"].config(text="SPI: PASS", bg="#a6e3a1", fg="#11111b")
+        if "[I2C0] FXOS8700CQ Identification: PASS" in line:
+            self.proto_badges["I2C"].config(text="I2C: PASS", bg="#a6e3a1", fg="#11111b")
+        if "[FlexCAN0] Loopback & ISR Delivery: PASS" in line:
+            self.proto_badges["CAN"].config(text="CAN: PASS", bg="#a6e3a1", fg="#11111b")
+        if "[LIN] Bus Timing & Frame Syntax: PASS" in line:
+            self.proto_badges["LIN"].config(text="LIN: PASS", bg="#a6e3a1", fg="#11111b")
+        if "[RS-485] Half-Duplex Driver Handshake: PASS" in line:
+            self.proto_badges["RS485"].config(text="RS-485: PASS", bg="#a6e3a1", fg="#11111b")
+        if "[USB0] Enumeration & BDT Setup: PASS" in line:
+            self.proto_badges["USB"].config(text="USB: PASS", bg="#a6e3a1", fg="#11111b")
+        if "[FatFs] Volume Mount & Validation: PASS" in line:
+            self.proto_badges["FatFs"].config(text="FatFs: PASS", bg="#a6e3a1", fg="#11111b")
+
 
     def send_cmd(self, cmd_text):
         if self.backend.get() == "qemu" and self.proc and self.proc.stdin:
@@ -404,6 +450,16 @@ class FRDMK64FDashboard:
 
     def clear_terminal(self):
         self.terminal.delete('1.0', tk.END)
+
+    
+    def run_all_protocol_tests(self):
+        def _runner():
+            for p in self.proto_badges.values():
+                p.config(text=p.cget("text").split(":")[0] + ": Running...", bg="#fab387", fg="#11111b")
+            for c in ["x", "i", "c", "l", "r", "u", "f", "s"]:
+                self.send_cmd(c + "\n")
+                time.sleep(0.2)
+        threading.Thread(target=_runner, daemon=True).start()
 
     def capture_snapshot(self):
         dest_png = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/dashboard_frdm_k64f.png"

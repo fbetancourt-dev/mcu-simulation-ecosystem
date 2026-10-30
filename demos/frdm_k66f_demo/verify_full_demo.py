@@ -11,6 +11,7 @@ import time
 import os
 import sys
 import socket
+import threading
 
 def test_qemu():
     print("=" * 65)
@@ -29,16 +30,32 @@ def test_qemu():
 
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
-    time.sleep(0.8)
+    stdout_buf = []
+    def reader():
+        for line in p.stdout:
+            stdout_buf.append(line)
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+
+    # Wait until banner and prompt are ready
+    start_t = time.time()
+    while time.time() - start_t < 5.0:
+        if any("Commands:" in l or "FRDM>" in l for l in stdout_buf):
+            break
+        time.sleep(0.05)
+
     # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, s
     commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "s"]
     for c in commands:
         p.stdin.write(c + "\n")
         p.stdin.flush()
-        time.sleep(0.15)
+        time.sleep(0.12)
 
+    time.sleep(0.6)
     p.kill()
-    stdout, stderr = p.communicate()
+    p.wait()
+    stdout = "".join(stdout_buf)
 
     assert "NXP FRDM-K66F Simulation Ecosystem" in stdout, "Missing banner in QEMU output"
     assert "RED LED: ON" in stdout, "UART '1' command failed"
@@ -101,7 +118,8 @@ def test_renode():
             return out
 
         s.recv(4096)
-        load_out = send_cmd("s @demos/frdm_k66f_demo/frdm_k66f_demo.resc", 1.5)
+        resc_file = os.path.abspath(os.path.join(os.path.dirname(__file__), "frdm_k66f_demo.resc"))
+        load_out = send_cmd(f"s @{resc_file}", 1.5)
         assert "Platform loaded successfully" in load_out or "(frdm-" in load_out, "Failed to load resc script in Renode"
 
         pc = send_cmd("cpu PC", 0.2)
