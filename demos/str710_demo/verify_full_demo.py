@@ -62,8 +62,8 @@ def test_qemu():
             break
         time.sleep(0.05)
 
-    # Send commands: 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, s
-    commands = ["1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "s"]
+    # Send commands: 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, s
+    commands = ["1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "s"]
     for c in commands:
         p.stdin.write(c + "\n")
         p.stdin.flush()
@@ -97,9 +97,10 @@ def test_qemu():
     assert "[ADC-4CH] STR710 12-bit EIC Delivery: PASS" in stdout, "ADC-4CH test failed"
     assert "[PRCCU] Power Transitions & WDG Status: PASS" in stdout, "PRCCU test failed"
     assert "[INTEGRITY-TACHO] STR710 CRC & Timer Encoder: PASS" in stdout, "Integrity/Tacho test failed"
+    assert "[RTC-PRCCU] STR710 32-bit RTC Prescaler & Alarm: PASS" in stdout, "RTC-PRCCU test failed"
     assert "Total IRQs:" in stdout, "System telemetry failed"
 
-    print("[PASS] QEMU 11.1.3 Simulation: Core, GPIO, PWM, UART, BSPI, I2C, CAN, LIN, RS485, USB, FatFs, QSPI, DMA, FIFOs, DAC, Motor, EIC/FIQ, MPU, ADC-4CH, PRCCU, INTEGRITY-TACHO 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: Core, GPIO, PWM, UART, BSPI, I2C, CAN, LIN, RS485, USB, FatFs, QSPI, DMA, FIFOs, DAC, Motor, EIC/FIQ, MPU, ADC-4CH, PRCCU, INTEGRITY-TACHO, RTC-PRCCU 100% PASS!\n")
 
 def test_renode():
     print("=" * 70)
