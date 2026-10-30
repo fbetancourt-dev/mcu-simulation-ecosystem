@@ -1,0 +1,13 @@
+# Renode Script for STMicroelectronics STR710RZ Simulation Demo
+# Emulators: Renode v1.17.0
+
+mach create "str710"
+machine LoadPlatformDescription @demos/str710_demo/str710_demo.repl
+
+# Load bare-metal ELF into Flash/SRAM
+sysbus LoadELF @demos/str710_demo/build/str710_demo.elf
+
+# Set initial Program Counter to Reset_Handler (0x00000000)
+cpu PC 0x00000000
+
+echo "✅ ST STR710RZ Platform loaded successfully into Renode v1.17.0!"

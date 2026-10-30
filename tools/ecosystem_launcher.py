@@ -8,6 +8,7 @@ Targets Supported:
 2. NXP Freedom FRDM-K66F (ARM Cortex-M4F @ 180MHz, 2MB Flash, 256KB SRAM)
 3. Microchip ATSAME70Q21B (ARM Cortex-M7 @ 300MHz, 2MB Flash, 384KB SRAM)
 4. Renesas Target Board RX66N (RXv3 CISC @ 120MHz, 2MB Flash, 512KB SRAM)
+5. STMicroelectronics STR710RZ (ARM7TDMI / ARMv4T @ 66MHz, 256KB Flash, 64KB SRAM)
 
 Features:
 - Live Target Dashboard Launcher (Dual-Engine GUI with Hardware Visualizers)
@@ -80,6 +81,19 @@ TARGETS = {
         "verify_script": os.path.join(BASE_DIR, "demos", "rx66n_blinky", "verify_full_demo.py"),
         "rebuild_script": os.path.join(BASE_DIR, "demos", "rx66n_blinky", "rebuild.sh"),
         "peripherals": "Port 3 GPIO (P32, P33), ICU, CMT0, SCI0 UART"
+    },
+    "str710": {
+        "id": "str710",
+        "name": "ST STR710RZ",
+        "chip": "STR710FZ2T6",
+        "core": "ARM7TDMI / ARMv4T @ 66 MHz",
+        "memory": "256 KB Flash | 64 KB SRAM",
+        "color": "#cba6f7",
+        "demo_dir": os.path.join(BASE_DIR, "demos", "str710_demo"),
+        "gui_script": os.path.join(BASE_DIR, "demos", "str710_demo", "gui_demo.py"),
+        "verify_script": os.path.join(BASE_DIR, "demos", "str710_demo", "verify_full_demo.py"),
+        "rebuild_script": os.path.join(BASE_DIR, "demos", "str710_demo", "rebuild.sh"),
+        "peripherals": "IOPORT0 RGB LEDs/Buttons, TIM0 PWM, UART0+IRQ, BSPI0, I2C0, CAN, LIN, RS-485, USB-FS, FatFs"
     }
 }
 
@@ -109,7 +123,7 @@ def run_gui(auto_action=None):
         def __init__(self, root, auto_action=None):
             self.root = root
             self.root.title("MCU Simulation Ecosystem - Unified Control Center (QEMU 11.1.3 / Renode v1.17.0)")
-            self.root.geometry("1100x820")
+            self.root.geometry("1260x820")
             self.root.configure(bg="#181825")
 
             self.qemu_ver, self.renode_ver = check_simulators()
@@ -220,7 +234,7 @@ def run_gui(auto_action=None):
             rebuild_btn.pack(side=tk.LEFT, padx=5)
 
             audit_btn = tk.Button(
-                actions_frame, text="🌟 Audit All Peripherals (4 MCUs)",
+                actions_frame, text=f"🌟 Audit All Peripherals ({len(TARGETS)} MCUs)",
                 font=("Helvetica", 10, "bold"), bg="#cba6f7", fg="#11111b",
                 activebackground="#f5c2e7", activeforeground="#11111b",
                 padx=14, pady=6, bd=0, cursor="hand2", command=self.on_run_audit

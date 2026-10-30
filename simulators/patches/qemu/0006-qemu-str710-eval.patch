@@ -1,0 +1,583 @@
+diff --git a/simulators/qemu/hw/arm/Kconfig b/simulators/qemu/hw/arm/Kconfig
+index 3158bb524..015aa1348 100644
+--- a/simulators/qemu/hw/arm/Kconfig
++++ b/simulators/qemu/hw/arm/Kconfig
+@@ -789,4 +789,15 @@ config FRDM_K64F
+     depends on TCG && ARM
+     select KINETIS_K6X_SOC
+ 
++config STR71X_SOC
++    bool
++    select UNIMP
++
++config STR710_EVAL
++    bool
++    default y
++    depends on TCG && ARM
++    select STR71X_SOC
++
++
+ 
+diff --git a/simulators/qemu/hw/arm/meson.build b/simulators/qemu/hw/arm/meson.build
+index a125471f2..d20dabc58 100644
+--- a/simulators/qemu/hw/arm/meson.build
++++ b/simulators/qemu/hw/arm/meson.build
+@@ -51,6 +51,8 @@ arm_common_ss.add(when: 'CONFIG_KINETIS_I2C', if_true: files('kinetis_i2c.c'))
+ arm_common_ss.add(when: 'CONFIG_KINETIS_FLEXCAN', if_true: files('kinetis_flexcan.c'))
+ arm_common_ss.add(when: 'CONFIG_KINETIS_K6X_SOC', if_true: files('kinetis_k6x_soc.c'))
+ arm_common_ss.add(when: 'CONFIG_FRDM_K64F', if_true: files('frdm_k64f.c'))
++arm_common_ss.add(when: 'CONFIG_STR71X_SOC', if_true: files('str71x_soc.c'))
++arm_common_ss.add(when: 'CONFIG_STR710_EVAL', if_true: files('str710_eval.c'))
+ arm_common_ss.add(when: 'CONFIG_XLNX_ZYNQMP_ARM', if_true: files('xlnx-zynqmp.c', 'xlnx-zcu102.c'))
+ arm_common_ss.add(when: 'CONFIG_XLNX_VERSAL', if_true: files('xlnx-versal.c', 'xlnx-versal-virt.c'))
+ arm_common_ss.add(when: 'CONFIG_FSL_IMX25', if_true: files('fsl-imx25.c', 'imx25_pdk.c'))
+diff --git a/simulators/qemu/hw/arm/str710_eval.c b/simulators/qemu/hw/arm/str710_eval.c
+new file mode 100644
+index 000000000..b383da65c
+--- /dev/null
++++ b/simulators/qemu/hw/arm/str710_eval.c
+@@ -0,0 +1,51 @@
++/*
++ * STMicroelectronics STR710-EVAL / STR710RZ Board Model for QEMU
++ *
++ * Copyright (c) 2026 Francisco Betancourt
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#include "qemu/osdep.h"
++#include "qapi/error.h"
++#include "hw/core/boards.h"
++#include "hw/arm/boot.h"
++#include "hw/arm/str71x_soc.h"
++#include "hw/arm/machines-qom.h"
++#include "hw/core/qdev-properties-system.h"
++#include "chardev/char-serial.h"
++#include "system/system.h"
++
++static struct arm_boot_info str710_boot_info = {
++    .loader_start = STR71X_FLASH_BOOT_BASE,
++    .ram_size     = STR71X_SRAM_SIZE,
++};
++
++static void str710_eval_init(MachineState *machine)
++{
++    DeviceState *dev;
++    STR71xSoCState *soc;
++
++    dev = qdev_new(TYPE_STR71X_SOC);
++    soc = STR71X_SOC(dev);
++
++    /* Connect serial console to UART0 */
++    if (serial_hd(0)) {
++        qdev_prop_set_chr(dev, "chardev-uart0", serial_hd(0));
++    }
++
++    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
++
++    /* Load kernel / firmware ELF */
++    arm_load_kernel(ARM_CPU(&soc->cpu), machine, &str710_boot_info);
++}
++
++static void str710_eval_machine_init(MachineClass *mc)
++{
++    mc->desc = "STMicroelectronics STR710-EVAL (ARM7TDMI / STR710RZ @ 66MHz)";
++    mc->init = str710_eval_init;
++    mc->default_cpu_type = ARM_CPU_TYPE_NAME("arm926");
++    mc->default_ram_size = STR71X_SRAM_SIZE;
++}
++
++DEFINE_MACHINE_ARM("str710-eval", str710_eval_machine_init)
++
+diff --git a/simulators/qemu/hw/arm/str71x_soc.c b/simulators/qemu/hw/arm/str71x_soc.c
+new file mode 100644
+index 000000000..adc6f31a1
+--- /dev/null
++++ b/simulators/qemu/hw/arm/str71x_soc.c
+@@ -0,0 +1,387 @@
++/*
++ * STMicroelectronics STR71x SoC Model Implementation
++ *
++ * Copyright (c) 2026 Francisco Betancourt
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#include "qemu/osdep.h"
++#include "qapi/error.h"
++#include "system/address-spaces.h"
++#include "system/system.h"
++#include "hw/arm/str71x_soc.h"
++#include "hw/core/qdev-properties-system.h"
++#include "hw/core/irq.h"
++#include "qemu/log.h"
++#include "qemu/module.h"
++
++/* ========================================================================== */
++/* PRCCU Operations (0xA0000000)                                              */
++/* ========================================================================== */
++
++static uint64_t str71x_prccu_read(void *opaque, hwaddr offset, unsigned size)
++{
++    STR71xSoCState *s = opaque;
++    if (offset == 0x00) {
++        return s->bootcr;
++    }
++    return 0;
++}
++
++static void str71x_prccu_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
++{
++    STR71xSoCState *s = opaque;
++    if (offset == 0x00) {
++        s->bootcr = (uint32_t)value;
++    }
++}
++
++static const MemoryRegionOps str71x_prccu_ops = {
++    .read = str71x_prccu_read,
++    .write = str71x_prccu_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 2, .max_access_size = 4 },
++};
++
++/* ========================================================================== */
++/* APB1 Operations (0xC0000000 - 0xC0010000)                                 */
++/* ========================================================================== */
++
++static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
++{
++    STR71xSoCState *s = opaque;
++
++    /* I2C0 @ 0x1000 */
++    if (offset == 0x1014) { /* I2C0_DR */
++        return s->i2c0_dr;
++    }
++
++    /* UART0 @ 0x4000 */
++    if (offset >= 0x4000 && offset < 0x5000) {
++        hwaddr uoff = offset - 0x4000;
++        if (uoff == 0x00) return s->uart0_br;
++        if (uoff == 0x08) { /* RxBUFR */
++            uint8_t ch = 0;
++            if (s->uart0_rx_head != s->uart0_rx_tail) {
++                ch = s->uart0_rx_buf[s->uart0_rx_tail];
++                s->uart0_rx_tail = (s->uart0_rx_tail + 1) % sizeof(s->uart0_rx_buf);
++            }
++            if (s->uart0_rx_head == s->uart0_rx_tail) {
++                s->uart0_sr &= ~0x0001; /* Clear RXNE */
++            }
++            return ch;
++        }
++        if (uoff == 0x0C) return s->uart0_cr;
++        if (uoff == 0x10) return s->uart0_ier;
++        if (uoff == 0x14) { /* SR */
++            uint16_t sr = s->uart0_sr | 0x0002; /* TXE always ready */
++            if (s->uart0_rx_head != s->uart0_rx_tail) {
++                sr |= 0x0001; /* RXNE */
++            }
++            return sr;
++        }
++        return 0;
++    }
++
++    /* BSPI0 @ 0x7000 */
++    if (offset >= 0x7000 && offset < 0x8000) {
++        hwaddr boff = offset - 0x7000;
++        if (boff == 0x00) return s->bspi0_rxr;
++        return 0;
++    }
++
++    /* USB @ 0x8800 */
++    if (offset >= 0x8800 && offset < 0x9000) {
++        hwaddr uoff = offset - 0x8800;
++        if (uoff == 0x40) return s->usb_cntr;
++        return 0;
++    }
++
++    /* CAN @ 0x9000 */
++    if (offset >= 0x9000 && offset < 0xA000) {
++        hwaddr coff = offset - 0x9000;
++        if (coff == 0x00) return s->can_cr;
++        if (coff == 0x08) return s->can_testr;
++        return 0;
++    }
++
++    return 0;
++}
++
++static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
++{
++    STR71xSoCState *s = opaque;
++    uint32_t val32 = (uint32_t)value;
++
++    /* I2C0 @ 0x1000 */
++    if (offset == 0x1000) {
++        /* Enable / Control */
++    } else if (offset == 0x1014) {
++        s->i2c0_dr = 0xC7; /* Simulated sensor response */
++    }
++
++    /* UART0 @ 0x4000 */
++    if (offset >= 0x4000 && offset < 0x5000) {
++        hwaddr uoff = offset - 0x4000;
++        if (uoff == 0x00) {
++            s->uart0_br = val32;
++        } else if (uoff == 0x04) { /* TxBUFR */
++            uint8_t ch = (uint8_t)(val32 & 0xFF);
++            if (qemu_chr_fe_backend_connected(&s->chr_uart0)) {
++                qemu_chr_fe_write_all(&s->chr_uart0, &ch, 1);
++            }
++            s->uart0_sr |= 0x0002; /* TXE */
++        } else if (uoff == 0x0C) {
++            s->uart0_cr = val32;
++        } else if (uoff == 0x10) {
++            s->uart0_ier = val32;
++        }
++        return;
++    }
++
++    /* BSPI0 @ 0x7000 */
++    if (offset >= 0x7000 && offset < 0x8000) {
++        hwaddr boff = offset - 0x7000;
++        if (boff == 0x04) { /* TxR */
++            uint8_t tx = (uint8_t)(val32 & 0xFF);
++            if (tx == 0x9F) {
++                s->bspi0_rxr = 0xEF; /* Winbond JEDEC ID */
++                s->bspi0_jedec_idx = 1;
++            } else if (s->bspi0_jedec_idx == 1) {
++                s->bspi0_rxr = 0x40;
++                s->bspi0_jedec_idx = 2;
++            } else if (s->bspi0_jedec_idx == 2) {
++                s->bspi0_rxr = 0x18;
++                s->bspi0_jedec_idx = 0;
++            } else {
++                s->bspi0_rxr = tx; /* Loopback */
++            }
++        }
++        return;
++    }
++
++    /* USB @ 0x8800 */
++    if (offset >= 0x8800 && offset < 0x9000) {
++        hwaddr uoff = offset - 0x8800;
++        if (uoff == 0x40) s->usb_cntr = val32;
++        return;
++    }
++
++    /* CAN @ 0x9000 */
++    if (offset >= 0x9000 && offset < 0xA000) {
++        hwaddr coff = offset - 0x9000;
++        if (coff == 0x00) s->can_cr = val32;
++        if (coff == 0x08) s->can_testr = val32;
++        return;
++    }
++}
++
++static const MemoryRegionOps str71x_apb1_ops = {
++    .read = str71x_apb1_read,
++    .write = str71x_apb1_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 1, .max_access_size = 4 },
++};
++
++/* ========================================================================== */
++/* APB2 Operations (0xE0000000 - 0xE0010000)                                 */
++/* ========================================================================== */
++
++static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
++{
++    STR71xSoCState *s = opaque;
++
++    /* IOPORT0 @ 0x3000 */
++    if (offset >= 0x3000 && offset < 0x4000) {
++        hwaddr poff = offset - 0x3000;
++        if (poff == 0x00) return s->ioport0_pc0;
++        if (poff == 0x04) return s->ioport0_pc1;
++        if (poff == 0x08) return s->ioport0_pc2;
++        if (poff == 0x0C) return s->ioport0_pd;
++        return 0;
++    }
++
++    /* TIM0 @ 0x9000 */
++    if (offset >= 0x9000 && offset < 0xA000) {
++        hwaddr toff = offset - 0x9000;
++        if (toff == 0x00) return s->tim0_cr1;
++        if (toff == 0x10) return s->tim0_ocar;
++        if (toff == 0x14) return s->tim0_ocbr;
++        return 0;
++    }
++
++    /* EIC @ 0xF800 */
++    if (offset >= 0xF800 && offset < 0x10000) {
++        hwaddr eoff = offset - 0xF800;
++        if (eoff == 0x00) return s->eic_icr;
++        if (eoff == 0x20) return s->eic_ier;
++        if (eoff == 0x40) return s->eic_ipr;
++        return 0;
++    }
++
++    return 0;
++}
++
++static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
++{
++    STR71xSoCState *s = opaque;
++    uint32_t val32 = (uint32_t)value;
++
++    /* IOPORT0 @ 0x3000 */
++    if (offset >= 0x3000 && offset < 0x4000) {
++        hwaddr poff = offset - 0x3000;
++        if (poff == 0x00) s->ioport0_pc0 = val32;
++        if (poff == 0x04) s->ioport0_pc1 = val32;
++        if (poff == 0x08) s->ioport0_pc2 = val32;
++        if (poff == 0x0C) {
++            /* Update writeable LED bits, preserve SW bits */
++            s->ioport0_pd = (val32 & 0x00000700) | (s->ioport0_pd & ~0x00000700);
++        }
++        return;
++    }
++
++    /* TIM0 @ 0x9000 */
++    if (offset >= 0x9000 && offset < 0xA000) {
++        hwaddr toff = offset - 0x9000;
++        if (toff == 0x00) s->tim0_cr1 = val32;
++        if (toff == 0x10) s->tim0_ocar = val32;
++        if (toff == 0x14) s->tim0_ocbr = val32;
++        return;
++    }
++
++    /* EIC @ 0xF800 */
++    if (offset >= 0xF800 && offset < 0x10000) {
++        hwaddr eoff = offset - 0xF800;
++        if (eoff == 0x00) s->eic_icr = val32;
++        if (eoff == 0x20) s->eic_ier = val32;
++        if (eoff == 0x40) {
++            s->eic_ipr &= ~val32; /* W1C */
++            if (!s->eic_ipr) {
++                qemu_set_irq(s->irq, 0);
++            }
++        }
++        return;
++    }
++}
++
++static const MemoryRegionOps str71x_apb2_ops = {
++    .read = str71x_apb2_read,
++    .write = str71x_apb2_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 1, .max_access_size = 4 },
++};
++
++/* ========================================================================== */
++/* UART Chardev Callback (Receive characters from stdin / monitor)            */
++/* ========================================================================== */
++
++static int str71x_uart_can_receive(void *opaque)
++{
++    STR71xSoCState *s = opaque;
++    uint8_t next_head = (s->uart0_rx_head + 1) % sizeof(s->uart0_rx_buf);
++    return (next_head != s->uart0_rx_tail) ? 1 : 0;
++}
++
++static void str71x_uart_receive(void *opaque, const uint8_t *buf, int size)
++{
++    STR71xSoCState *s = opaque;
++    for (int i = 0; i < size; i++) {
++        uint8_t next_head = (s->uart0_rx_head + 1) % sizeof(s->uart0_rx_buf);
++        if (next_head != s->uart0_rx_tail) {
++            s->uart0_rx_buf[s->uart0_rx_head] = buf[i];
++            s->uart0_rx_head = next_head;
++        }
++    }
++    s->uart0_sr |= 0x0001; /* RXNE */
++
++    /* If UART0 RX IRQ is enabled in IER and EIC, trigger CPU IRQ */
++    if ((s->uart0_ier & 0x0001) && (s->eic_icr & 0x0001)) {
++        s->eic_ipr |= (1U << 10);
++        qemu_set_irq(s->irq, 1);
++    }
++}
++
++/* ========================================================================== */
++/* SoC Initialization & Realize                                               */
++/* ========================================================================== */
++
++static void str71x_soc_init(Object *obj)
++{
++    STR71xSoCState *s = STR71X_SOC(obj);
++    object_initialize_child(obj, "cpu", &s->cpu, ARM_CPU_TYPE_NAME("arm926"));
++}
++
++static void str71x_soc_realize(DeviceState *dev, Error **errp)
++{
++    STR71xSoCState *s = STR71X_SOC(dev);
++    MemoryRegion *system_memory = get_system_memory();
++
++    /* 1. Realize CPU */
++    if (!qdev_realize(DEVICE(&s->cpu), NULL, errp)) {
++        return;
++    }
++
++    /* Connect IRQ to CPU */
++    s->irq = qdev_get_gpio_in(DEVICE(&s->cpu), ARM_CPU_IRQ);
++
++    /* 2. Flash Memory (256 KB @ 0x40000000 and Boot Alias @ 0x00000000) */
++    memory_region_init_rom(&s->flash, OBJECT(dev), "str71x.flash", STR71X_FLASH_SIZE, &error_fatal);
++    memory_region_add_subregion(system_memory, STR71X_FLASH_BASE, &s->flash);
++
++    memory_region_init_alias(&s->flash_alias, OBJECT(dev), "str71x.flash_alias", &s->flash, 0, STR71X_FLASH_SIZE);
++    memory_region_add_subregion(system_memory, STR71X_FLASH_BOOT_BASE, &s->flash_alias);
++
++    /* 3. SRAM Memory (64 KB @ 0x20000000) */
++    memory_region_init_ram(&s->sram, OBJECT(dev), "str71x.sram", STR71X_SRAM_SIZE, &error_fatal);
++    memory_region_add_subregion(system_memory, STR71X_SRAM_BASE, &s->sram);
++
++    /* 4. PRCCU @ 0xA0000000 */
++    memory_region_init_io(&s->prccu_iomem, OBJECT(dev), &str71x_prccu_ops, s, "str71x.prccu", 0x1000);
++    memory_region_add_subregion(system_memory, STR71X_PRCCU_BASE, &s->prccu_iomem);
++
++    /* 5. APB1 Bus @ 0xC0000000 (64 KB) */
++    memory_region_init_io(&s->apb1_iomem, OBJECT(dev), &str71x_apb1_ops, s, "str71x.apb1", 0x10000);
++    memory_region_add_subregion(system_memory, STR71X_APB1_BASE, &s->apb1_iomem);
++
++    /* 6. APB2 Bus @ 0xE0000000 (64 KB) */
++    memory_region_init_io(&s->apb2_iomem, OBJECT(dev), &str71x_apb2_ops, s, "str71x.apb2", 0x10000);
++    memory_region_add_subregion(system_memory, STR71X_APB2_BASE, &s->apb2_iomem);
++
++    /* 7. EIC High Vector Alias @ 0xFFFFF800 (2 KB) */
++    memory_region_init_io(&s->eic_alias_iomem, OBJECT(dev), &str71x_apb2_ops, s, "str71x.eic_alias", 0x800);
++    memory_region_add_subregion(system_memory, STR71X_EIC_ALIAS_BASE, &s->eic_alias_iomem);
++
++    /* Initialize UART Chardev */
++    qemu_chr_fe_set_handlers(&s->chr_uart0, str71x_uart_can_receive, str71x_uart_receive, NULL, NULL, s, NULL, true);
++
++    /* Initial Register States */
++    s->ioport0_pd = (1U << 12) | (1U << 13); /* SW0 & SW1 released */
++    s->uart0_sr = 0x0002; /* TXE */
++    s->i2c0_dr = 0xC7;    /* FXOS8700CQ ID */
++}
++
++static const Property str71x_soc_properties[] = {
++    DEFINE_PROP_CHR("chardev-uart0", STR71xSoCState, chr_uart0),
++};
++
++static void str71x_soc_class_init(ObjectClass *klass, const void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(klass);
++    dc->realize = str71x_soc_realize;
++    device_class_set_props(dc, str71x_soc_properties);
++}
++
++static const TypeInfo str71x_soc_info = {
++    .name          = TYPE_STR71X_SOC,
++    .parent        = TYPE_SYS_BUS_DEVICE,
++    .instance_size = sizeof(STR71xSoCState),
++    .instance_init = str71x_soc_init,
++    .class_init    = str71x_soc_class_init,
++};
++
++static void str71x_soc_register_types(void)
++{
++    type_register_static(&str71x_soc_info);
++}
++
++type_init(str71x_soc_register_types)
+diff --git a/simulators/qemu/include/hw/arm/str71x_soc.h b/simulators/qemu/include/hw/arm/str71x_soc.h
+new file mode 100644
+index 000000000..cfe44444f
+--- /dev/null
++++ b/simulators/qemu/include/hw/arm/str71x_soc.h
+@@ -0,0 +1,94 @@
++/*
++ * STMicroelectronics STR71x SoC Model Header
++ *
++ * Copyright (c) 2026 Francisco Betancourt
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#ifndef HW_ARM_STR71X_SOC_H
++#define HW_ARM_STR71X_SOC_H
++
++#include "qemu/osdep.h"
++#include "hw/core/sysbus.h"
++#include "target/arm/cpu.h"
++#include "chardev/char-fe.h"
++#include "qom/object.h"
++
++#define TYPE_STR71X_SOC "str71x-soc"
++OBJECT_DECLARE_SIMPLE_TYPE(STR71xSoCState, STR71X_SOC)
++
++#define STR71X_FLASH_BASE       0x40000000
++#define STR71X_FLASH_BOOT_BASE  0x00000000
++#define STR71X_FLASH_SIZE       (256 * 1024)
++
++#define STR71X_SRAM_BASE        0x20000000
++#define STR71X_SRAM_SIZE        (64 * 1024)
++
++#define STR71X_PRCCU_BASE       0xA0000000
++#define STR71X_APB1_BASE        0xC0000000
++#define STR71X_APB2_BASE        0xE0000000
++#define STR71X_EIC_ALIAS_BASE   0xFFFFF800
++
++struct STR71xSoCState {
++    SysBusDevice parent_obj;
++
++    ARMCPU cpu;
++    MemoryRegion flash;
++    MemoryRegion flash_alias;
++    MemoryRegion sram;
++
++    MemoryRegion prccu_iomem;
++    MemoryRegion apb1_iomem;
++    MemoryRegion apb2_iomem;
++    MemoryRegion eic_alias_iomem;
++
++    CharFrontend chr_uart0;
++
++    /* PRCCU */
++    uint32_t bootcr;
++
++    /* IOPORT0 (GPIO) */
++    uint32_t ioport0_pc0;
++    uint32_t ioport0_pc1;
++    uint32_t ioport0_pc2;
++    uint32_t ioport0_pd;
++
++    /* UART0 */
++    uint16_t uart0_br;
++    uint16_t uart0_cr;
++    uint16_t uart0_ier;
++    uint16_t uart0_sr;
++    uint8_t  uart0_rx_buf[64];
++    uint8_t  uart0_rx_head;
++    uint8_t  uart0_rx_tail;
++
++    /* TIM0 */
++    uint16_t tim0_cr1;
++    uint16_t tim0_cr2;
++    uint16_t tim0_sr;
++    uint16_t tim0_cntr;
++    uint16_t tim0_ocar;
++    uint16_t tim0_ocbr;
++
++    /* EIC */
++    uint32_t eic_icr;
++    uint32_t eic_ier;
++    uint32_t eic_ipr;
++    qemu_irq irq;
++
++    /* BSPI0 */
++    uint16_t bspi0_rxr;
++    int      bspi0_jedec_idx;
++
++    /* I2C0 */
++    uint16_t i2c0_dr;
++
++    /* CAN */
++    uint16_t can_cr;
++    uint16_t can_testr;
++
++    /* USB */
++    uint16_t usb_cntr;
++};
++
++#endif

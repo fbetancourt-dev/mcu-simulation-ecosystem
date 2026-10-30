@@ -1,0 +1,63 @@
+// STMicroelectronics STR710RZ Platform Description (ARM7TDMI / ARMv4T @ 66MHz)
+// 256KB Flash, 64KB SRAM, APB1 / APB2 Peripherals
+
+cpu: CPU.ARMv7R @ sysbus
+    cpuType: "arm7tdmi"
+
+// Flash Memory: 256KB @ 0x40000000 and Boot Alias @ 0x00000000
+flash_alias: Memory.MappedMemory @ sysbus 0x00000000
+    size: 0x00040000
+
+flash: Memory.MappedMemory @ sysbus 0x40000000
+    size: 0x00040000
+
+// SRAM: 64KB @ 0x20000000
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x00010000
+
+// PRCCU / BOOTCR: 4KB @ 0xA0000000
+prccu: Memory.MappedMemory @ sysbus 0xA0000000
+    size: 0x1000
+
+// APB1 Bus Peripherals
+uart0: Python.PythonPeripheral @ sysbus 0xC0004000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_uart.py"
+
+bspi0: Python.PythonPeripheral @ sysbus 0xC0007000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_periphs.py"
+
+i2c0: Memory.MappedMemory @ sysbus 0xC0001000
+    size: 0x1000
+
+can: Memory.MappedMemory @ sysbus 0xC0009000
+    size: 0x1000
+
+usb: Memory.MappedMemory @ sysbus 0xC0008000
+    size: 0x1000
+
+// APB2 Bus Peripherals
+ioport0: Python.PythonPeripheral @ sysbus 0xE0003000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_ioport.py"
+
+ioport1: Memory.MappedMemory @ sysbus 0xE0004000
+    size: 0x1000
+
+ioport2: Memory.MappedMemory @ sysbus 0xE0005000
+    size: 0x1000
+
+tim0: Memory.MappedMemory @ sysbus 0xE0009000
+    size: 0x1000
+
+eic: Python.PythonPeripheral @ sysbus 0xE000F800
+    size: 0x800
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_periphs.py"
+
+eic_alias: Memory.MappedMemory @ sysbus 0xFFFFF800
+    size: 0x800

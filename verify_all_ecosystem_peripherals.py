@@ -16,6 +16,7 @@ Targets:
 - NXP FRDM-K66F (ARM Cortex-M4F @ 180MHz)
 - Microchip ATSAME70Q21B (ARM Cortex-M7 @ 300MHz)
 - Renesas Target Board RX66N (RXv3 CISC @ 120MHz)
+- STMicroelectronics STR710RZ (ARM7TDMI / ARMv4T @ 66MHz)
 
 Copyright (c) 2026 Francisco Betancourt
 """
@@ -54,6 +55,7 @@ def main():
         ("NXP FRDM-K66F (MK66FN2M0)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/verify_full_demo.py"),
         ("Microchip ATSAME70Q21B (SAM E70)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/verify_full_demo.py"),
         ("Renesas Target Board RX66N (R5F566ND)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/verify_full_demo.py"),
+        ("STMicroelectronics STR710RZ (STR710FZ2)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/verify_full_demo.py"),
     ]
 
     results = {}
