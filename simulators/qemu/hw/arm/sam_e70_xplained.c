@@ -11,6 +11,9 @@
 #include "hw/arm/atsame70_soc.h"
 #include "hw/core/qdev-clock.h"
 #include "hw/arm/machines-qom.h"
+#include "hw/core/qdev-properties-system.h"
+#include "chardev/char-serial.h"
+#include "system/system.h"
 
 /* Main 300 MHz CPU Clock */
 #define ATSAME70_CPU_FREQ 300000000ULL
@@ -27,6 +30,15 @@ static void sam_e70_xplained_init(MachineState *machine)
     dev = qdev_new(TYPE_ATSAME70_SOC);
     soc = ATSAME70_SOC(dev);
     qdev_connect_clock_in(dev, "sysclk", sysclk);
+
+    /* Connect serial_hd(0) to UART0 and serial_hd(1) to USART1 (or vice versa) */
+    if (serial_hd(0)) {
+        qdev_prop_set_chr(DEVICE(&soc->uart0), "chardev", serial_hd(0));
+    }
+    if (serial_hd(1)) {
+        qdev_prop_set_chr(DEVICE(&soc->usart1), "chardev", serial_hd(1));
+    }
+
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
 
     /* Load firmware kernel */

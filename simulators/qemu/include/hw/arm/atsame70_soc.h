@@ -10,6 +10,8 @@
 #include "hw/core/sysbus.h"
 #include "hw/arm/armv7m.h"
 #include "hw/arm/sam_pio.h"
+#include "hw/arm/sam_uart.h"
+#include "hw/arm/sam_pwm.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAME70_SOC "atsame70-soc"
@@ -24,8 +26,11 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_SRAM_ALIAS   0x20400000
 
 #define ATSAME70_PMC_BASE     0x400E0600
+#define ATSAME70_UART0_BASE   0x400E0800
+#define ATSAME70_USART1_BASE  0x40028000
 #define ATSAME70_PIOA_BASE    0x400E0E00
 #define ATSAME70_WDT_BASE     0x400E1850
+#define ATSAME70_PWM0_BASE    0x40020000
 
 struct ATSAME70SoCState {
     /*< private >*/
@@ -43,6 +48,9 @@ struct ATSAME70SoCState {
     MemoryRegion wdt_iomem;
 
     SamPioState pioa;
+    SamUartState uart0;
+    SamUartState usart1;
+    SamPwmState pwm0;
 
     Clock *sysclk;
 

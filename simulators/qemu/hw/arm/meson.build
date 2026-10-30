@@ -38,6 +38,8 @@ arm_common_ss.add(when: 'CONFIG_STM32F405_SOC', if_true: files('stm32f405_soc.c'
 arm_common_ss.add(when: 'CONFIG_B_L475E_IOT01A', if_true: files('b-l475e-iot01a.c'))
 arm_common_ss.add(when: 'CONFIG_STM32L4X5_SOC', if_true: files('stm32l4x5_soc.c'))
 arm_common_ss.add(when: 'CONFIG_SAM_PIO', if_true: files('sam_pio.c'))
+arm_common_ss.add(when: 'CONFIG_SAM_UART', if_true: files('sam_uart.c'))
+arm_common_ss.add(when: 'CONFIG_SAM_PWM', if_true: files('sam_pwm.c'))
 arm_common_ss.add(when: 'CONFIG_ATSAME70_SOC', if_true: files('atsame70_soc.c'))
 arm_common_ss.add(when: 'CONFIG_SAM_E70_XPLAINED', if_true: files('sam_e70_xplained.c'))
 arm_common_ss.add(when: 'CONFIG_XLNX_ZYNQMP_ARM', if_true: files('xlnx-zynqmp.c', 'xlnx-zcu102.c'))

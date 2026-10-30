@@ -730,10 +730,18 @@ config ARMSSE
 config SAM_PIO
     bool
 
+config SAM_UART
+    bool
+
+config SAM_PWM
+    bool
+
 config ATSAME70_SOC
     bool
     select ARM_V7M
     select SAM_PIO
+    select SAM_UART
+    select SAM_PWM
     select UNIMP
 
 config SAM_E70_XPLAINED
