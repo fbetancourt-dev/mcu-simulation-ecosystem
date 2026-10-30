@@ -1,8 +1,0 @@
-[submodule "simulators/qemu"]
-	path = simulators/qemu
-	url = https://github.com/fbetancourt-dev/qemu.git
-	branch = rx66n-support
-[submodule "simulators/renode"]
-	path = simulators/renode
-	url = https://github.com/fbetancourt-dev/renode.git
-	branch = renesas-rx-support
