@@ -79,15 +79,43 @@ static void uart0_puts(const char *str)
     }
 }
 
+/* NVIC Registers */
+#define NVIC_ISER0   (*(volatile uint32_t *)0xE000E100)
+#define NVIC_ICER0   (*(volatile uint32_t *)0xE000E180)
+
+#define UART0_RX_BUFFER_SIZE 64
+static volatile char g_rx_buf[UART0_RX_BUFFER_SIZE];
+static volatile uint8_t g_rx_head = 0;
+static volatile uint8_t g_rx_tail = 0;
+static volatile uint32_t g_uart_irq_count = 0;
+
+void UART0_RX_TX_IRQHandler(void)
+{
+    uint8_t s1 = UART0_S1;
+    if (s1 & (1U << 5)) { /* RDRF (Receive Data Register Full) */
+        char c = (char)UART0_D; /* Reading UART0_D clears RDRF and lowers IRQ */
+        uint8_t next_head = (g_rx_head + 1) % UART0_RX_BUFFER_SIZE;
+        if (next_head != g_rx_tail) {
+            g_rx_buf[g_rx_head] = c;
+            g_rx_head = next_head;
+        }
+        g_uart_irq_count++;
+    }
+}
+
 static bool uart0_has_data(void)
 {
-    return (UART0_S1 & (1U << 5)) != 0;
+    return (g_rx_head != g_rx_tail);
 }
 
 static char uart0_getc(void)
 {
-    while (!uart0_has_data()) {}
-    return (char)UART0_D;
+    while (!uart0_has_data()) {
+        __asm volatile ("wfi"); /* Wait For Interrupt */
+    }
+    char c = g_rx_buf[g_rx_tail];
+    g_rx_tail = (g_rx_tail + 1) % UART0_RX_BUFFER_SIZE;
+    return c;
 }
 
 static void print_banner(void)
@@ -141,12 +169,16 @@ int main(void)
     GPIOE_PSOR = (1U << 6);
     GPIOA_PSOR = (1U << 11);
 
-    /* 4. Configure UART0 (115200 8N1) */
+    /* 4. Configure UART0 (115200 8N1) with RX Interrupt (RIE) */
     UART0_C2 = 0;
     UART0_BDH = 0;
     UART0_BDL = 4;
     UART0_C1 = 0;
-    UART0_C2 = (1U << 3) | (1U << 2);
+    UART0_C2 = (1U << 5) | (1U << 3) | (1U << 2); /* RIE | TE | RE */
+
+    /* Enable NVIC IRQ 31 (UART0) & Cortex-M interrupts */
+    NVIC_ISER0 = (1U << 31);
+    __asm volatile ("cpsie i");
 
     /* 5. Configure FTM0 PWM */
     FTM0_SC = 0;
