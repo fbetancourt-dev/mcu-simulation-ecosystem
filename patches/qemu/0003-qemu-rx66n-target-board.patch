@@ -1,0 +1,575 @@
+--- a/hw/rx/Kconfig
++++ b/hw/rx/Kconfig
+@@ -11,3 +11,21 @@
+     depends on RX && FDT
+     select DEVICE_TREE
+     select RX62N_MCU
++
++config RX_PORT
++    bool
++
++config RX66N_MCU
++    bool
++    select RX_ICU
++    select RENESAS_TMR
++    select RENESAS_CMT
++    select RENESAS_SCI
++    select RX_PORT
++
++config TARGET_BOARD_RX66N
++    bool
++    default y
++    depends on RX
++    select RX66N_MCU
++
+--- a/hw/rx/meson.build
++++ b/hw/rx/meson.build
+@@ -1,5 +1,9 @@
+ rx_ss = ss.source_set()
+ rx_ss.add(when: 'CONFIG_RX_GDBSIM', if_true: files('rx-gdbsim.c'))
+ rx_ss.add(when: 'CONFIG_RX62N_MCU', if_true: files('rx62n.c'))
++rx_ss.add(when: 'CONFIG_RX_PORT', if_true: files('rx_port.c'))
++rx_ss.add(when: 'CONFIG_RX66N_MCU', if_true: files('rx66n.c'))
++rx_ss.add(when: 'CONFIG_TARGET_BOARD_RX66N', if_true: files('target-board-rx66n.c'))
+ 
+ hw_arch += {'rx': rx_ss}
++
+--- /dev/null
++++ b/hw/rx/rx_port.c
+@@ -0,0 +1,133 @@
++/*
++ * Renesas RX Family Port (GPIO) Peripheral
++ *
++ * Registers:
++ *   +0x00: PDR  (Port Direction Register)
++ *   +0x20: PODR (Port Output Data Register)
++ *   +0x40: PIDR (Port Input Data Register)
++ *   +0x60: PMR  (Port Mode Register)
++ *
++ * Copyright (c) 2026 Francisco Betancourt & Sam
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#include "qemu/osdep.h"
++#include "qemu/log.h"
++#include "migration/vmstate.h"
++#include "hw/rx/rx_port.h"
++
++static uint64_t rx_port_read(void *opaque, hwaddr offset, unsigned size)
++{
++    RXPortState *s = RX_PORT(opaque);
++    uint64_t val = 0;
++
++    if (offset < 0x20) {
++        val = s->pdr[offset];
++    } else if (offset >= 0x20 && offset < 0x40) {
++        val = s->podr[offset - 0x20];
++    } else if (offset >= 0x40 && offset < 0x60) {
++        val = s->pidr[offset - 0x40];
++    } else if (offset >= 0x60 && offset < 0x80) {
++        val = s->pmr[offset - 0x60];
++    }
++
++    return val;
++}
++
++static void rx_port_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
++{
++    RXPortState *s = RX_PORT(opaque);
++    uint8_t byte_val = (uint8_t)val;
++
++    if (offset < 0x20) {
++        s->pdr[offset] = byte_val;
++    } else if (offset >= 0x20 && offset < 0x40) {
++        int port_idx = offset - 0x20;
++        uint8_t old_val = s->podr[port_idx];
++        s->podr[port_idx] = byte_val;
++
++        /* Visual feedback for Target Board RX66N (Port 3, P32/P33) */
++        if (port_idx == 3) {
++            uint8_t changed = old_val ^ byte_val;
++            if (changed & 0x0c) {
++                printf("[RX66N GPIO] Port3 Output: 0x%02X | LED0 (P32): %s | LED1 (P33): %s\n",
++                       byte_val,
++                       (byte_val & (1 << 2)) ? "HIGH (ON)" : "LOW (OFF)",
++                       (byte_val & (1 << 3)) ? "HIGH (ON)" : "LOW (OFF)");
++                fflush(stdout);
++            }
++        }
++    } else if (offset >= 0x40 && offset < 0x60) {
++        s->pidr[offset - 0x40] = byte_val;
++    } else if (offset >= 0x60 && offset < 0x80) {
++        s->pmr[offset - 0x60] = byte_val;
++    }
++}
++
++static const MemoryRegionOps rx_port_ops = {
++    .read = rx_port_read,
++    .write = rx_port_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = {
++        .min_access_size = 1,
++        .max_access_size = 4,
++    },
++    .impl = {
++        .min_access_size = 1,
++        .max_access_size = 1,
++    },
++};
++
++static void rx_port_reset(DeviceState *dev)
++{
++    RXPortState *s = RX_PORT(dev);
++    memset(s->pdr, 0, sizeof(s->pdr));
++    memset(s->podr, 0, sizeof(s->podr));
++    memset(s->pidr, 0, sizeof(s->pidr));
++    memset(s->pmr, 0, sizeof(s->pmr));
++}
++
++static void rx_port_init(Object *obj)
++{
++    RXPortState *s = RX_PORT(obj);
++    SysBusDevice *d = SYS_BUS_DEVICE(obj);
++
++    memory_region_init_io(&s->memory, OBJECT(s), &rx_port_ops, s, "rx-port", 0x80);
++    sysbus_init_mmio(d, &s->memory);
++}
++
++static const VMStateDescription vmstate_rx_port = {
++    .name = "rx-port",
++    .version_id = 1,
++    .minimum_version_id = 1,
++    .fields = (const VMStateField[]) {
++        VMSTATE_UINT8_ARRAY(pdr, RXPortState, RX_NUM_PORTS),
++        VMSTATE_UINT8_ARRAY(podr, RXPortState, RX_NUM_PORTS),
++        VMSTATE_UINT8_ARRAY(pidr, RXPortState, RX_NUM_PORTS),
++        VMSTATE_UINT8_ARRAY(pmr, RXPortState, RX_NUM_PORTS),
++        VMSTATE_END_OF_LIST()
++    }
++};
++
++static void rx_port_class_init(ObjectClass *klass, const void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(klass);
++    dc->vmsd = &vmstate_rx_port;
++    device_class_set_legacy_reset(dc, rx_port_reset);
++}
++
++static const TypeInfo rx_port_info = {
++    .name = TYPE_RX_PORT,
++    .parent = TYPE_SYS_BUS_DEVICE,
++    .instance_size = sizeof(RXPortState),
++    .instance_init = rx_port_init,
++    .class_init = rx_port_class_init,
++};
++
++static void rx_port_register_types(void)
++{
++    type_register_static(&rx_port_info);
++}
++
++type_init(rx_port_register_types)
+--- /dev/null
++++ b/hw/rx/rx66n.c
+@@ -0,0 +1,205 @@
++/*
++ * Renesas RX66N Microcontroller Model
++ *
++ * Datasheet: RX66N Group User's Manual: Hardware (R01UH0852EJ)
++ *
++ * Copyright (c) 2026 Francisco Betancourt & Sam
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#include "qemu/osdep.h"
++#include "qapi/error.h"
++#include "qemu/error-report.h"
++#include "qemu/units.h"
++#include "hw/rx/rx66n.h"
++#include "hw/core/loader.h"
++#include "hw/core/sysbus.h"
++#include "hw/core/qdev-properties.h"
++#include "system/system.h"
++#include "qobject/qlist.h"
++#include "qom/object.h"
++
++#define RX66N_IRAM_BASE     0x00000000
++#define RX66N_DFLASH_BASE   0x00100000
++#define RX66N_CFLASH_BASE   0xffe00000  /* 2 MB Flash */
++#define RX66N_PORT_BASE     0x0008c000
++
++#define RX66N_ICU_BASE  0x00087000
++#define RX66N_TMR_BASE  0x00088200
++#define RX66N_CMT_BASE  0x00088000
++#define RX66N_SCI_BASE  0x00088240
++
++#define RX66N_TMR_IRQ   174
++#define RX66N_CMT_IRQ   28
++#define RX66N_SCI_IRQ   214
++
++#define RX66N_XTAL_MIN_HZ  (8 * 1000 * 1000)
++#define RX66N_XTAL_MAX_HZ (24 * 1000 * 1000)
++#define RX66N_PCLK_MAX_HZ (60 * 1000 * 1000)
++
++/* Default interrupt priority mapping table */
++static const uint8_t ipr_table[NR_IRQS] = {
++    [0 ... NR_IRQS - 1] = 0xff,
++    [16] = 0x00, [21] = 0x01, [23] = 0x02, [27] = 0x03,
++    [28] = 0x04, [29] = 0x05, [30] = 0x06, [31] = 0x07,
++    [32] = 0x08, [33] = 0x09, [34] = 0x0a, [35] = 0x0b,
++    [36] = 0x0c, [37] = 0x0d, [38] = 0x0e, [39] = 0x0f,
++    [40] = 0x10, [41] = 0x11, [42] = 0x12, [43] = 0x13,
++    [56 ... 60] = 0x18, [61] = 0x1d, [62] = 0x1e, [63] = 0x1f,
++    [174 ... 181] = 0x60,
++    [214 ... 221] = 0x70,
++};
++
++static void register_icu(RX66NState *s)
++{
++    SysBusDevice *icu;
++    QList *ipr_map, *trigger_level;
++    int i;
++
++    object_initialize_child(OBJECT(s), "icu", &s->icu, TYPE_RX_ICU);
++    icu = SYS_BUS_DEVICE(&s->icu);
++
++    ipr_map = qlist_new();
++    for (i = 0; i < NR_IRQS; i++) {
++        qlist_append_int(ipr_map, ipr_table[i]);
++    }
++    qdev_prop_set_array(DEVICE(icu), "ipr-map", ipr_map);
++
++    trigger_level = qlist_new();
++    for (i = 0; i < NR_IRQS; i++) {
++        qlist_append_int(trigger_level, 0xff);
++    }
++    qdev_prop_set_array(DEVICE(icu), "trigger-level", trigger_level);
++    sysbus_realize(icu, &error_abort);
++
++    sysbus_connect_irq(icu, 0, qdev_get_gpio_in(DEVICE(&s->cpu), RX_CPU_IRQ));
++    sysbus_connect_irq(icu, 1, qdev_get_gpio_in(DEVICE(&s->cpu), RX_CPU_FIR));
++    sysbus_connect_irq(icu, 2, qdev_get_gpio_in(DEVICE(&s->icu), SWI));
++    sysbus_mmio_map(icu, 0, RX66N_ICU_BASE);
++}
++
++static void register_port(RX66NState *s)
++{
++    SysBusDevice *port;
++
++    object_initialize_child(OBJECT(s), "port", &s->port, TYPE_RX_PORT);
++    port = SYS_BUS_DEVICE(&s->port);
++    sysbus_realize(port, &error_abort);
++    sysbus_mmio_map(port, 0, RX66N_PORT_BASE);
++}
++
++static void register_cmt(RX66NState *s, int unit)
++{
++    SysBusDevice *cmt;
++    int i, irqbase;
++
++    object_initialize_child(OBJECT(s), "cmt[*]",
++                            &s->cmt[unit], TYPE_RENESAS_CMT);
++    cmt = SYS_BUS_DEVICE(&s->cmt[unit]);
++    qdev_prop_set_uint64(DEVICE(cmt), "input-freq", s->pclk_freq_hz);
++    sysbus_realize(cmt, &error_abort);
++
++    irqbase = RX66N_CMT_IRQ + CMT_NR_IRQ * unit;
++    for (i = 0; i < CMT_NR_IRQ; i++) {
++        sysbus_connect_irq(cmt, i,
++                           qdev_get_gpio_in(DEVICE(&s->icu), irqbase + i));
++    }
++    sysbus_mmio_map(cmt, 0, RX66N_CMT_BASE + unit * 0x10);
++}
++
++static void register_sci(RX66NState *s, int unit)
++{
++    SysBusDevice *sci;
++    int i, irqbase;
++
++    object_initialize_child(OBJECT(s), "sci[*]",
++                            &s->sci[unit], TYPE_RENESAS_SCI);
++    sci = SYS_BUS_DEVICE(&s->sci[unit]);
++    qdev_prop_set_chr(DEVICE(sci), "chardev", serial_hd(unit));
++    qdev_prop_set_uint64(DEVICE(sci), "input-freq", s->pclk_freq_hz);
++    sysbus_realize(sci, &error_abort);
++
++    irqbase = RX66N_SCI_IRQ + SCI_NR_IRQ * unit;
++    for (i = 0; i < SCI_NR_IRQ; i++) {
++        sysbus_connect_irq(sci, i,
++                           qdev_get_gpio_in(DEVICE(&s->icu), irqbase + i));
++    }
++    sysbus_mmio_map(sci, 0, RX66N_SCI_BASE + unit * 0x08);
++}
++
++static void rx66n_realize(DeviceState *dev, Error **errp)
++{
++    RX66NState *s = RX66N_MCU(dev);
++    RX66NClass *rxc = RX66N_MCU_GET_CLASS(dev);
++
++    if (s->xtal_freq_hz == 0) {
++        s->xtal_freq_hz = 12 * 1000 * 1000; /* Default 12 MHz XTAL */
++    }
++    s->pclk_freq_hz = 60 * 1000 * 1000;   /* 60 MHz PCLK */
++
++    memory_region_init_ram(&s->iram, OBJECT(dev), "iram",
++                           rxc->ram_size, &error_abort);
++    memory_region_add_subregion(s->sysmem, RX66N_IRAM_BASE, &s->iram);
++    memory_region_init_rom(&s->d_flash, OBJECT(dev), "flash-data",
++                           rxc->data_flash_size, &error_abort);
++    memory_region_add_subregion(s->sysmem, RX66N_DFLASH_BASE, &s->d_flash);
++    memory_region_init_rom(&s->c_flash, OBJECT(dev), "flash-code",
++                           rxc->rom_flash_size, &error_abort);
++    memory_region_add_subregion(s->sysmem, RX66N_CFLASH_BASE, &s->c_flash);
++
++    /* Initialize CPU */
++    object_initialize_child(OBJECT(s), "cpu", &s->cpu, TYPE_RX62N_CPU);
++    qdev_realize(DEVICE(&s->cpu), NULL, &error_abort);
++
++    register_icu(s);
++    register_port(s);
++    register_cmt(s, 0);
++    register_sci(s, 0);
++}
++
++static void rx66n_init(Object *obj)
++{
++    RX66NState *s = RX66N_MCU(obj);
++    s->sysmem = get_system_memory();
++}
++
++static const Property rx66n_properties[] = {
++    DEFINE_PROP_LINK("main-bus", RX66NState, sysmem, TYPE_MEMORY_REGION,
++                     MemoryRegion *),
++    DEFINE_PROP_UINT64("xtal-frequency-hz", RX66NState, xtal_freq_hz, 0),
++};
++
++static void rx66n_class_init(ObjectClass *klass, const void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(klass);
++    dc->realize = rx66n_realize;
++    device_class_set_props(dc, rx66n_properties);
++}
++
++static void r5f566nd_class_init(ObjectClass *oc, const void *data)
++{
++    RX66NClass *rxc = RX66N_MCU_CLASS(oc);
++    rxc->ram_size = 1 * MiB;
++    rxc->rom_flash_size = 2 * MiB;
++    rxc->data_flash_size = 32 * KiB;
++    rxc->name = TYPE_R5F566ND_MCU;
++}
++
++static const TypeInfo rx66n_types[] = {
++    {
++        .name = TYPE_R5F566ND_MCU,
++        .parent = TYPE_RX66N_MCU,
++        .class_init = r5f566nd_class_init,
++    }, {
++        .name = TYPE_RX66N_MCU,
++        .parent = TYPE_DEVICE,
++        .instance_size = sizeof(RX66NState),
++        .instance_init = rx66n_init,
++        .class_size = sizeof(RX66NClass),
++        .class_init = rx66n_class_init,
++        .abstract = true,
++    }
++};
++
++DEFINE_TYPES(rx66n_types)
+--- /dev/null
++++ b/hw/rx/target-board-rx66n.c
+@@ -0,0 +1,97 @@
++/*
++ * Renesas Target Board for RX66N (RTK5RX66N0C00000BJ) Machine Model
++ *
++ * Copyright (c) 2026 Francisco Betancourt & Sam
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#include "qemu/osdep.h"
++#include "qemu/units.h"
++#include "qapi/error.h"
++#include "qemu/error-report.h"
++#include "hw/core/boards.h"
++#include "hw/core/loader.h"
++#include "hw/rx/rx66n.h"
++#include "elf.h"
++#include "qom/object.h"
++
++struct TargetBoardRX66NState {
++    MachineState parent_obj;
++    RX66NState mcu;
++};
++typedef struct TargetBoardRX66NState TargetBoardRX66NState;
++
++#define TYPE_TARGET_BOARD_RX66N_MACHINE MACHINE_TYPE_NAME("target-board-rx66n")
++OBJECT_DECLARE_SIMPLE_TYPE(TargetBoardRX66NState, TARGET_BOARD_RX66N_MACHINE)
++
++#define FLASH_BASE 0xffe00000
++#define FLASH_SIZE (2 * MiB)
++
++static void target_board_rx66n_init(MachineState *machine)
++{
++    TargetBoardRX66NState *s = TARGET_BOARD_RX66N_MACHINE(machine);
++    MemoryRegion *sysmem = get_system_memory();
++    const char *kernel_filename = machine->kernel_filename;
++    const char *firmware = machine->firmware;
++
++    /* Initialize RX66N MCU */
++    object_initialize_child(OBJECT(machine), "mcu", &s->mcu, TYPE_R5F566ND_MCU);
++    object_property_set_link(OBJECT(&s->mcu), "main-bus", OBJECT(sysmem), &error_abort);
++    object_property_set_uint(OBJECT(&s->mcu), "xtal-frequency-hz", 12 * 1000 * 1000, &error_abort);
++
++    /* Load firmware via -bios before CPU reset/realize */
++    if (firmware) {
++        if (rom_add_file_fixed(firmware, FLASH_BASE, 0) < 0) {
++            error_report("Could not load firmware '%s'", firmware);
++            exit(1);
++        }
++    }
++
++    qdev_realize(DEVICE(&s->mcu), NULL, &error_abort);
++
++    /* If -kernel ELF is specified, load symbols and set PC */
++    if (kernel_filename) {
++        uint64_t entry;
++        ssize_t kernel_size;
++
++        kernel_size = load_elf(kernel_filename, NULL, NULL, NULL, &entry,
++                               NULL, NULL, NULL, ELFDATA2LSB, EM_RX, 0, 0);
++        if (kernel_size > 0) {
++            s->mcu.cpu.env.pc = entry;
++        } else {
++            /* Fallback to raw binary image */
++            kernel_size = load_image_targphys(kernel_filename, FLASH_BASE, FLASH_SIZE, NULL);
++            if (kernel_size < 0) {
++                error_report("Could not load kernel/image '%s'", kernel_filename);
++                exit(1);
++            }
++            s->mcu.cpu.env.pc = FLASH_BASE;
++        }
++    }
++}
++
++static void target_board_rx66n_class_init(ObjectClass *oc, const void *data)
++{
++    MachineClass *mc = MACHINE_CLASS(oc);
++
++    mc->desc = "Renesas Target Board for RX66N (R5F566ND, 2MB Flash, 1MB RAM)";
++    mc->init = target_board_rx66n_init;
++    mc->default_cpu_type = TYPE_RX62N_CPU;
++    mc->default_ram_size = 1 * MiB;
++    mc->is_default = false;
++}
++
++static const TypeInfo target_board_rx66n_info = {
++    .name = TYPE_TARGET_BOARD_RX66N_MACHINE,
++    .parent = TYPE_MACHINE,
++    .instance_size = sizeof(TargetBoardRX66NState),
++    .class_init = target_board_rx66n_class_init,
++};
++
++static void target_board_rx66n_register_types(void)
++{
++    type_register_static(&target_board_rx66n_info);
++}
++
++type_init(target_board_rx66n_register_types)
+--- /dev/null
++++ b/include/hw/rx/rx_port.h
+@@ -0,0 +1,30 @@
++/*
++ * Renesas RX Family Port (GPIO) Registers
++ *
++ * Copyright (c) 2026 Francisco Betancourt & Sam
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#ifndef HW_RX_PORT_H
++#define HW_RX_PORT_H
++
++#include "hw/core/sysbus.h"
++#include "qom/object.h"
++
++#define TYPE_RX_PORT "rx-port"
++OBJECT_DECLARE_SIMPLE_TYPE(RXPortState, RX_PORT)
++
++#define RX_NUM_PORTS 32
++
++struct RXPortState {
++    SysBusDevice parent_obj;
++
++    MemoryRegion memory;
++    uint8_t pdr[RX_NUM_PORTS];
++    uint8_t podr[RX_NUM_PORTS];
++    uint8_t pidr[RX_NUM_PORTS];
++    uint8_t pmr[RX_NUM_PORTS];
++};
++
++#endif
+--- /dev/null
++++ b/include/hw/rx/rx66n.h
+@@ -0,0 +1,59 @@
++/*
++ * Renesas RX66N Microcontroller Definition
++ *
++ * Hardware Manual: RX66N Group User's Manual: Hardware (R01UH0852EJ)
++ *
++ * Copyright (c) 2026 Francisco Betancourt & Sam
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#ifndef HW_RX_RX66N_H
++#define HW_RX_RX66N_H
++
++#include "hw/core/sysbus.h"
++#include "target/rx/cpu.h"
++#include "hw/intc/rx_icu.h"
++#include "hw/timer/renesas_tmr.h"
++#include "hw/timer/renesas_cmt.h"
++#include "hw/char/renesas_sci.h"
++#include "hw/rx/rx_port.h"
++#include "qom/object.h"
++
++#define TYPE_RX66N_MCU "rx66n-mcu"
++OBJECT_DECLARE_TYPE(RX66NState, RX66NClass, RX66N_MCU)
++
++#define TYPE_R5F566ND_MCU "r5f566nd-mcu"
++
++#define RX66N_NR_TMR 2
++#define RX66N_NR_CMT 2
++#define RX66N_NR_SCI 12
++
++struct RX66NState {
++    DeviceState parent_obj;
++
++    RXCPU cpu;
++    RXICUState icu;
++    RTMRState tmr[RX66N_NR_TMR];
++    RCMTState cmt[RX66N_NR_CMT];
++    RSCIState sci[RX66N_NR_SCI];
++    RXPortState port;
++
++    MemoryRegion *sysmem;
++    MemoryRegion iram;
++    MemoryRegion d_flash;
++    MemoryRegion c_flash;
++
++    uint64_t xtal_freq_hz;
++    uint64_t pclk_freq_hz;
++};
++
++struct RX66NClass {
++    DeviceClass parent_class;
++    const char *name;
++    uint64_t ram_size;
++    uint64_t rom_flash_size;
++    uint64_t data_flash_size;
++};
++
++#endif

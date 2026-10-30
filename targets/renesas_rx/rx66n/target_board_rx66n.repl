@@ -1,0 +1,20 @@
+//
+// Renesas Target Board for RX66N (RTK5RX66N0C00000BJ) Platform Description
+//
+// Hardware: Renesas RX66N (R5F566ND)
+// - CPU: Renesas RXv3 Core (CPU.RenesasRX)
+// - 2MB Flash ROM @ 0xFFE00000
+// - 512KB Internal RAM @ 0x00000000 - 0x0007FFFF
+// - Port 3 Registers @ 0x0008C000
+//
+
+cpu: CPU.RenesasRX @ sysbus
+
+flash: Memory.MappedMemory @ sysbus 0xFFE00000
+    size: 0x00200000
+
+sram: Memory.MappedMemory @ sysbus 0x00000000
+    size: 0x0008C000
+
+port3: Memory.MappedMemory @ sysbus 0x0008C000
+    size: 0x1000

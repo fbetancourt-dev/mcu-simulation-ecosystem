@@ -1,0 +1,59 @@
+/*
+ * Renesas RX66N Microcontroller Definition
+ *
+ * Hardware Manual: RX66N Group User's Manual: Hardware (R01UH0852EJ)
+ *
+ * Copyright (c) 2026 Francisco Betancourt & Sam
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#ifndef HW_RX_RX66N_H
+#define HW_RX_RX66N_H
+
+#include "hw/core/sysbus.h"
+#include "target/rx/cpu.h"
+#include "hw/intc/rx_icu.h"
+#include "hw/timer/renesas_tmr.h"
+#include "hw/timer/renesas_cmt.h"
+#include "hw/char/renesas_sci.h"
+#include "hw/rx/rx_port.h"
+#include "qom/object.h"
+
+#define TYPE_RX66N_MCU "rx66n-mcu"
+OBJECT_DECLARE_TYPE(RX66NState, RX66NClass, RX66N_MCU)
+
+#define TYPE_R5F566ND_MCU "r5f566nd-mcu"
+
+#define RX66N_NR_TMR 2
+#define RX66N_NR_CMT 2
+#define RX66N_NR_SCI 12
+
+struct RX66NState {
+    DeviceState parent_obj;
+
+    RXCPU cpu;
+    RXICUState icu;
+    RTMRState tmr[RX66N_NR_TMR];
+    RCMTState cmt[RX66N_NR_CMT];
+    RSCIState sci[RX66N_NR_SCI];
+    RXPortState port;
+
+    MemoryRegion *sysmem;
+    MemoryRegion iram;
+    MemoryRegion d_flash;
+    MemoryRegion c_flash;
+
+    uint64_t xtal_freq_hz;
+    uint64_t pclk_freq_hz;
+};
+
+struct RX66NClass {
+    DeviceClass parent_class;
+    const char *name;
+    uint64_t ram_size;
+    uint64_t rom_flash_size;
+    uint64_t data_flash_size;
+};
+
+#endif
