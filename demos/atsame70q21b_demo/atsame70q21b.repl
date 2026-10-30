@@ -20,13 +20,13 @@ cpu: CPU.CortexM @ sysbus
 wdt: Python.PythonPeripheral @ sysbus 0x400E1850
     size: 0x10
     initable: true
-    filename: "scripts/pydev/flipflop.py"
+    filename: "/home/fbetancourt/Applications/renode/scripts/pydev/flipflop.py"
 
 // Power Management Controller (PMC) stub
 pmc: Python.PythonPeripheral @ sysbus 0x400E0600
     size: 0x200
     initable: true
-    filename: "scripts/pydev/flipflop.py"
+    filename: "/home/fbetancourt/Applications/renode/scripts/pydev/flipflop.py"
 
 // Parallel I/O Controller A (PIOA)
 pioA: Antmicro.Renode.Peripherals.GPIOPort.SAM4S_PIO @ sysbus 0x400E0E00
@@ -58,7 +58,7 @@ usart1: UART.SAM_USART @ sysbus 0x40028000
 pwm0: Python.PythonPeripheral @ sysbus 0x40020000
     size: 0x400
     initable: true
-    filename: "scripts/pydev/sam_pwm.py"
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/sam_pwm.py"
 
 sysbus:
     init:

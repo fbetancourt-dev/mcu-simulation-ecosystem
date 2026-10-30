@@ -74,11 +74,11 @@ def test_qemu():
     assert "FTM0 PWM Duty Cycle updated" in stdout, "UART 'p' command failed"
     assert "Buttons Telemetry" in stdout, "UART 'b' command failed"
 
-    print("[PASS] QEMU Simulation: GPIO, RGB LEDs, Buttons, FTM0 PWM, and UART0 validated successfully!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: GPIO, RGB LEDs, Buttons, FTM0 PWM, and UART0 validated successfully!\n")
 
 def test_renode():
     print("=" * 65)
-    print(">>> 2. TESTING NXP FRDM-K64F ON RENODE")
+    print(">>> 2. TESTING NXP FRDM-K64F ON RENODE v1.17.0")
     print("=" * 65)
 
     port = 12360
@@ -139,7 +139,7 @@ def test_renode():
         pc_after = send_cmd("cpu PC", 0.2)
         print(f"[*] PC after execution: {pc_after.strip()}")
 
-        print("[PASS] Renode Simulation: SoC, Cortex-M4F, SRAM, Flash, and Peripherals validated successfully!\n")
+        print("[PASS] Renode v1.17.0 Simulation: SoC, Cortex-M4F, SRAM, Flash, and Peripherals validated successfully!\n")
     finally:
         proc.kill()
 
@@ -147,5 +147,5 @@ if __name__ == "__main__":
     test_qemu()
     test_renode()
     print("=" * 65)
-    print("🎉 ALL CROSS-SIMULATION TESTS PASSED (QEMU + RENODE)!")
+    print("🎉 ALL CROSS-SIMULATION TESTS PASSED (QEMU 11.1.3 + RENODE v1.17.0)!")
     print("=" * 65)

@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""
+Comprehensive Ecosystem Peripheral Validation Suite
+Validates basic and core peripherals across all supported target MCUs in both
+QEMU 11.1.3 and Renode v1.17.0:
+
+Peripherals tested:
+1. Clocking & System Control (SIM, MCG, PMC)
+2. Watchdog Control (WDOG, WDT disable/unlock)
+3. GPIO & Pin Control (PORT PCRs, PIO, PDR/PODR/PDIR)
+4. UART / Serial Communications (UART0, USART1, SCI)
+5. Timers & PWM (FTM0, PWM0, SysTick, CMT)
+
+Targets:
+- NXP FRDM-K64F (ARM Cortex-M4F @ 120MHz)
+- NXP FRDM-K66F (ARM Cortex-M4F @ 180MHz)
+- Microchip ATSAME70Q21B (ARM Cortex-M7 @ 300MHz)
+- Renesas Target Board RX66N (RXv3 CISC @ 120MHz)
+
+Copyright (c) 2026 Francisco Betancourt
+"""
+
+import subprocess
+import time
+import sys
+import os
+
+def run_suite(target_name, script_path):
+    print("\n" + "=" * 70)
+    print(f"🚀 AUDITING PERIPHERALS: {target_name}")
+    print(f"   Script: {script_path}")
+    print("=" * 70)
+    
+    start_t = time.time()
+    res = subprocess.run([sys.executable, script_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    elapsed = time.time() - start_t
+
+    print(res.stdout)
+    if res.returncode == 0:
+        print(f"✅ [{target_name}] ALL BASIC PERIPHERALS VALIDATED IN QEMU 11.1.3 & RENODE v1.17.0 ({elapsed:.2f}s)\n")
+        return True
+    else:
+        print(f"❌ [{target_name}] VALIDATION FAILED WITH EXIT CODE {res.returncode}\n")
+        return False
+
+def main():
+    print("=" * 70)
+    print("      MCU SIMULATION ECOSYSTEM - MASTER PERIPHERAL AUDIT")
+    print("      Emulators: QEMU 11.1.3 & Renode v1.17.0")
+    print("=" * 70)
+
+    suites = [
+        ("NXP FRDM-K64F (MK64FN1M0)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/verify_full_demo.py"),
+        ("NXP FRDM-K66F (MK66FN2M0)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/verify_full_demo.py"),
+        ("Microchip ATSAME70Q21B (SAM E70)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/verify_full_demo.py"),
+        ("Renesas Target Board RX66N (R5F566ND)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/verify_full_demo.py"),
+    ]
+
+    results = {}
+    for name, path in suites:
+        results[name] = run_suite(name, path)
+
+    print("=" * 70)
+    print("📊 MASTER PERIPHERAL VALIDATION SUMMARY:")
+    print("=" * 70)
+    all_passed = True
+    for name, status in results.items():
+        status_str = "PASSED (100%)" if status else "FAILED"
+        print(f" - {name:<40}: {status_str}")
+        if not status:
+            all_passed = False
+
+    print("=" * 70)
+    if all_passed:
+        print("🎉 ALL BASIC & CORE PERIPHERALS FULLY OPERATIONAL ACROSS BOTH QEMU 11.1.3 AND RENODE v1.17.0!")
+        sys.exit(0)
+    else:
+        print("⚠️ SOME PERIPHERALS FAILED VALIDATION.")
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()

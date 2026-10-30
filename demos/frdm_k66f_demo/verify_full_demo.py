@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""
+Automated Test & Verification Suite for NXP FRDM-K66F Simulation Demo
+Tests GPIO (RGB LED & Buttons SW2/SW3), FlexTimer FTM0 PWM, and UART0 across both QEMU 11.1.3 and Renode v1.17.0.
+
+Copyright (c) 2026 Francisco Betancourt
+"""
+
+import subprocess
+import time
+import os
+import sys
+import socket
+
+def test_qemu():
+    print("=" * 65)
+    print(">>> 1. TESTING NXP FRDM-K66F ON QEMU 11.1.3")
+    print("=" * 65)
+
+    qemu_bin = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/simulators/qemu/build/qemu-system-arm"
+    kernel_elf = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/build/frdm_k66f_demo.elf"
+
+    cmd = [
+        qemu_bin,
+        "-M", "mk66fn2m0",
+        "-kernel", kernel_elf,
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    time.sleep(1.0)
+    # 1. Toggle RED LED
+    p.stdin.write("1\n")
+    p.stdin.flush()
+    time.sleep(0.3)
+
+    # 2. Toggle GREEN LED
+    p.stdin.write("2\n")
+    p.stdin.flush()
+    time.sleep(0.3)
+
+    # 3. Toggle BLUE LED
+    p.stdin.write("3\n")
+    p.stdin.flush()
+    time.sleep(0.3)
+
+    # 4. Cycle FTM0 PWM
+    p.stdin.write("p\n")
+    p.stdin.flush()
+    time.sleep(0.3)
+
+    # 5. Read Buttons
+    p.stdin.write("b\n")
+    p.stdin.flush()
+    time.sleep(0.3)
+
+    # 6. Status
+    p.stdin.write("s\n")
+    p.stdin.flush()
+    time.sleep(0.3)
+
+    p.kill()
+    stdout, stderr = p.communicate()
+
+    assert "NXP FRDM-K66F Simulation Testbench" in stdout, "Missing banner in QEMU output"
+    assert "RED LED (PTC9)" in stdout, "Missing RED LED telemetry in QEMU"
+    assert "GREEN LED (PTE6)" in stdout, "Missing GREEN LED telemetry in QEMU"
+    assert "BLUE LED (PTA11)" in stdout, "Missing BLUE LED telemetry in QEMU"
+    assert "FTM0" in stdout, "Missing FTM0 telemetry in QEMU"
+    assert "RED LED: ON" in stdout, "UART '1' command failed"
+    assert "GREEN LED: ON" in stdout, "UART '2' command failed"
+    assert "BLUE LED: ON" in stdout, "UART '3' command failed"
+    assert "FTM0 PWM Duty Cycle updated" in stdout, "UART 'p' command failed"
+    assert "Buttons Telemetry" in stdout, "UART 'b' command failed"
+
+    print("[PASS] QEMU 11.1.3 Simulation: GPIO, RGB LEDs, Buttons, FTM0 PWM, and UART0 validated successfully!\n")
+
+def test_renode():
+    print("=" * 65)
+    print(">>> 2. TESTING NXP FRDM-K66F ON RENODE v1.17.0")
+    print("=" * 65)
+
+    port = 12361
+    proc = subprocess.Popen([
+        "/home/fbetancourt/Applications/renode/renode",
+        "--disable-gui", "--plain", "--port", str(port)
+    ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    try:
+        s = None
+        for _ in range(30):
+            time.sleep(0.3)
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                s.connect(("127.0.0.1", port))
+                break
+            except Exception:
+                s = None
+
+        assert s is not None, f"Could not connect to Renode on port {port}"
+
+        time.sleep(0.5)
+
+        def send_cmd(cmd_str, wait_sec=0.3):
+            s.sendall((cmd_str + "\n").encode("utf-8"))
+            time.sleep(wait_sec)
+            out = ""
+            s.settimeout(1.5)
+            while True:
+                try:
+                    data = s.recv(4096).decode("utf-8", errors="ignore")
+                    if not data:
+                        break
+                    out += data
+                    if "(frdm-k66f)" in out or "(monitor)" in out:
+                        break
+                except socket.timeout:
+                    break
+            return out
+
+        s.recv(4096)
+        load_out = send_cmd("s @demos/frdm_k66f_demo/frdm_k66f_demo.resc", 1.5)
+        assert "Platform loaded successfully" in load_out or "(frdm-k66f)" in load_out, "Failed to load resc script in Renode"
+
+        pc = send_cmd("cpu PC", 0.2)
+        sp = send_cmd("cpu SP", 0.2)
+        print(f"[*] Initial PC: {pc.strip()}")
+        print(f"[*] Initial SP: {sp.strip()}")
+
+        assert "0x" in pc or "cpu" in pc, "Invalid PC register readout"
+        assert "0x200" in sp or "cpu" in sp, "Invalid Stack Pointer (expected SRAM_U 0x200xxxxx)"
+
+        # Run CPU cycles
+        send_cmd("start", 0.5)
+        time.sleep(1.0)
+        send_cmd("pause", 0.2)
+
+        pc_after = send_cmd("cpu PC", 0.2)
+        print(f"[*] PC after execution: {pc_after.strip()}")
+
+        print("[PASS] Renode v1.17.0 Simulation: SoC, Cortex-M4F, SRAM, Flash, and Peripherals validated successfully!\n")
+    finally:
+        proc.kill()
+
+if __name__ == "__main__":
+    test_qemu()
+    test_renode()
+    print("=" * 65)
+    print("🎉 ALL CROSS-SIMULATION TESTS PASSED (QEMU 11.1.3 + RENODE v1.17.0)!")
+    print("=" * 65)

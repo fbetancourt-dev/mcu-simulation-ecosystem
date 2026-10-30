@@ -395,10 +395,10 @@ index 000000000..8aad1f394
 +type_init(kinetis_ftm_register_types)
 diff --git a/simulators/qemu/hw/arm/kinetis_gpio.c b/simulators/qemu/hw/arm/kinetis_gpio.c
 new file mode 100644
-index 000000000..06f1cfb49
+index 000000000..abc96e5ed
 --- /dev/null
 +++ b/simulators/qemu/hw/arm/kinetis_gpio.c
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,231 @@
 +/*
 + * NXP Kinetis General Purpose Input/Output (GPIO) Model for QEMU
 + *
@@ -428,28 +428,51 @@ index 000000000..06f1cfb49
 +    /* Update PDIR for pins configured as output to reflect PDOR */
 +    s->pdir = (s->pdir & ~active_outputs) | (s->pdor & active_outputs);
 +
-+    /* Telemetry for FRDM-K64F RGB LEDs (Active Low) */
++    /* Telemetry for FRDM-K64F & FRDM-K66F RGB LEDs (Active Low) */
 +    if (s->port_name && strcmp(s->port_name, "PORTB") == 0) {
-+        /* Red LED: PTB22 */
++        /* K64F Red: PTB22 */
 +        if ((active_outputs & (1U << 22)) && ((old_pdir ^ s->pdir) & (1U << 22))) {
 +            bool led_on = !(s->pdir & (1U << 22));
 +            printf("\n>>> [QEMU %s] RED LED (PTB22) -> %s (level=%d)\n",
 +                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 22) & 1);
 +            fflush(stdout);
 +        }
-+        /* Blue LED: PTB21 */
++        /* K64F Blue: PTB21 */
 +        if ((active_outputs & (1U << 21)) && ((old_pdir ^ s->pdir) & (1U << 21))) {
 +            bool led_on = !(s->pdir & (1U << 21));
 +            printf("\n>>> [QEMU %s] BLUE LED (PTB21) -> %s (level=%d)\n",
 +                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 21) & 1);
 +            fflush(stdout);
 +        }
++    } else if (s->port_name && strcmp(s->port_name, "PORTC") == 0) {
++        /* K66F Red: PTC9 */
++        if ((active_outputs & (1U << 9)) && ((old_pdir ^ s->pdir) & (1U << 9))) {
++            bool led_on = !(s->pdir & (1U << 9));
++            printf("\n>>> [QEMU %s] RED LED (PTC9) -> %s (level=%d)\n",
++                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 9) & 1);
++            fflush(stdout);
++        }
++    } else if (s->port_name && strcmp(s->port_name, "PORTA") == 0) {
++        /* K66F Blue: PTA11 */
++        if ((active_outputs & (1U << 11)) && ((old_pdir ^ s->pdir) & (1U << 11))) {
++            bool led_on = !(s->pdir & (1U << 11));
++            printf("\n>>> [QEMU %s] BLUE LED (PTA11) -> %s (level=%d)\n",
++                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 11) & 1);
++            fflush(stdout);
++        }
 +    } else if (s->port_name && strcmp(s->port_name, "PORTE") == 0) {
-+        /* Green LED: PTE26 */
++        /* K64F Green: PTE26 */
 +        if ((active_outputs & (1U << 26)) && ((old_pdir ^ s->pdir) & (1U << 26))) {
 +            bool led_on = !(s->pdir & (1U << 26));
 +            printf("\n>>> [QEMU %s] GREEN LED (PTE26) -> %s (level=%d)\n",
 +                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 26) & 1);
++            fflush(stdout);
++        }
++        /* K66F Green: PTE6 */
++        if ((active_outputs & (1U << 6)) && ((old_pdir ^ s->pdir) & (1U << 6))) {
++            bool led_on = !(s->pdir & (1U << 6));
++            printf("\n>>> [QEMU %s] GREEN LED (PTE6) -> %s (level=%d)\n",
++                   s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdir >> 6) & 1);
 +            fflush(stdout);
 +        }
 +    }
