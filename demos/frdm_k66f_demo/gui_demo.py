@@ -21,7 +21,7 @@ class FRDMK66FDashboard:
     def __init__(self, root):
         self.root = root
         self.root.title("NXP FRDM-K66F - Hardware Simulation Dashboard (QEMU 11.1.3 / Renode v1.17.0)")
-        self.root.geometry("1020x760")
+        self.root.geometry("1080x840")
         self.root.configure(bg="#181825")
 
         self.backend = tk.StringVar(value="qemu")
@@ -368,6 +368,16 @@ class FRDMK66FDashboard:
                 self.renode_socket.sendall(text.encode("utf-8"))
             except Exception:
                 pass
+
+    
+    def run_all_protocol_tests(self):
+        def _runner():
+            for p in self.proto_badges.values():
+                p.config(text=p.cget("text").split(":")[0] + ": Running...", bg="#fab387", fg="#11111b")
+            for c in ["x", "i", "c", "l", "r", "u", "f", "s"]:
+                self.send_cmd(c + "\n")
+                time.sleep(0.2)
+        threading.Thread(target=_runner, daemon=True).start()
 
     def capture_snapshot(self):
         out_png = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/dashboard_frdm_k66f.png"

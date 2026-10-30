@@ -84,7 +84,8 @@ def test_renode():
             return out
 
         s.recv(4096)
-        load_out = send_cmd("s @demos/rx66n_blinky/rx66n_blinky.resc", 1.5)
+        resc_file = os.path.abspath(os.path.join(os.path.dirname(__file__), "rx66n_blinky.resc"))
+        load_out = send_cmd(f"s @{resc_file}", 1.5)
         assert "Platform loaded successfully" in load_out or "(target_board_rx66n)" in load_out, "Failed to load resc script in Renode"
 
         pc = send_cmd("cpu PC", 0.2)

@@ -44,6 +44,7 @@ mcu-simulation-ecosystem/
 │   ├── frdm_k64f_demo/        # Interactive Testbench (RGB LED, Buttons, UART0, FTM0 Scope) + Dual-Engine Desktop GUI
 │   └── frdm_k66f_demo/        # Interactive Testbench (RGB LED, Buttons, UART0, FTM0 Scope) + Dual-Engine Desktop GUI
 ├── tools/
+│   ├── ecosystem_launcher.py  # Unified Control Center & Multi-Target Launcher
 │   └── lcd_gui_visualizer.py  # Interactive graphical terminal visualizer
 └── docs/                      # Technical documentation and memory maps
 ```
@@ -52,7 +53,29 @@ mcu-simulation-ecosystem/
 
 ## Getting Started
 
-### 1. Simulators & Patches
+### 1. Unified Control Center & Launcher
+
+The repository includes a comprehensive control center (`tools/ecosystem_launcher.py`) to launch dashboards, trigger automated verifications, and rebuild firmware across all target MCUs in both **QEMU 11.1.3** and **Renode v1.17.0**:
+
+- **Launch Interactive Desktop Control Center:**
+  ```bash
+  ./tools/ecosystem_launcher.py
+  ```
+- **Run Full Master Peripheral Audit (All 4 MCUs):**
+  ```bash
+  ./tools/ecosystem_launcher.py --audit
+  # Or run directly:
+  python3 verify_all_ecosystem_peripherals.py
+  ```
+- **CLI Mode for Specific Target (e.g. verify or rebuild):**
+  ```bash
+  ./tools/ecosystem_launcher.py --verify k64f
+  ./tools/ecosystem_launcher.py --rebuild atsame70
+  ```
+
+---
+
+### 2. Simulators & Patches
 
 The simulator sources in `simulators/qemu` and `simulators/renode` already have all architecture extensions integrated.
 
@@ -61,7 +84,7 @@ If you ever need to apply these patches to a fresh upstream repository of **QEMU
 
 ---
 
-### 2. Building and Simulating Demos
+### 3. Building and Simulating Individual Demos
 
 #### NXP FRDM-K64F (ARM Cortex-M4F @ 120MHz):
 - **Interactive Dual-Engine Desktop GUI (QEMU 11.1.3 & Renode v1.17.0):**

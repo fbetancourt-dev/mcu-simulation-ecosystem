@@ -97,7 +97,8 @@ def test_renode():
             return out
 
         s.recv(4096)
-        load_out = send_cmd("s @demos/atsame70q21b_demo/atsame70q21b_demo.resc", 1.5)
+        resc_file = os.path.abspath(os.path.join(os.path.dirname(__file__), "atsame70q21b_demo.resc"))
+        load_out = send_cmd(f"s @{resc_file}", 1.5)
         assert "Platform loaded successfully" in load_out or "(atsame70-demo)" in load_out, "Failed to load resc in Renode"
 
         pc = send_cmd("sysbus.cpu PC", 0.2)

@@ -21,7 +21,7 @@ class ATSAME70Dashboard:
     def __init__(self, root):
         self.root = root
         self.root.title("Microchip ATSAME70Q21B - Hardware Simulation Dashboard (QEMU 11.1.3 / Renode v1.17.0)")
-        self.root.geometry("1020x760")
+        self.root.geometry("1080x840")
         self.root.configure(bg="#181825")
 
         self.backend = tk.StringVar(value="qemu")
@@ -142,6 +142,36 @@ class ATSAME70Dashboard:
         self.scope_canvas = tk.Canvas(pwm_card, width=240, height=54, bg="#11111b", highlightthickness=1, highlightbackground="#313244")
         self.scope_canvas.pack(pady=4)
         self.draw_pwm_waveform(25.0)
+
+        
+        # 2.4 Advanced Peripherals & Protocol Test Panel
+        proto_card = tk.LabelFrame(
+            self.root, text=" Advanced Peripherals & Bus Protocols (Hardware Emulation) ",
+            font=("Helvetica", 10, "bold"), fg="#f5c2e7", bg="#1e1e2e", padx=12, pady=8
+        )
+        proto_card.pack(fill=tk.X, padx=15, pady=4)
+
+        proto_btn_frame = tk.Frame(proto_card, bg="#1e1e2e")
+        proto_btn_frame.pack(fill=tk.X)
+
+        tk.Button(proto_btn_frame, text="📡 SPI [x]", font=("Helvetica", 8, "bold"), bg="#89b4fa", fg="#11111b", padx=6, command=lambda: self.send_uart("x\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="⚡ TWIHS [i]", font=("Helvetica", 8, "bold"), bg="#f9e2af", fg="#11111b", padx=6, command=lambda: self.send_uart("i\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="🚗 MCAN [c]", font=("Helvetica", 8, "bold"), bg="#a6e3a1", fg="#11111b", padx=6, command=lambda: self.send_uart("c\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="📟 LIN [l]", font=("Helvetica", 8, "bold"), bg="#94e2d5", fg="#11111b", padx=6, command=lambda: self.send_uart("l\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="🔌 RS-485 [r]", font=("Helvetica", 8, "bold"), bg="#fab387", fg="#11111b", padx=6, command=lambda: self.send_uart("r\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="💻 USBHS [u]", font=("Helvetica", 8, "bold"), bg="#cba6f7", fg="#11111b", padx=6, command=lambda: self.send_uart("u\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="💾 FatFs [f]", font=("Helvetica", 8, "bold"), bg="#f38ba8", fg="#11111b", padx=6, command=lambda: self.send_uart("f\n")).pack(side=tk.LEFT, padx=3)
+        tk.Button(proto_btn_frame, text="⚡ Run All Tests", font=("Helvetica", 8, "bold"), bg="#cdd6f4", fg="#11111b", padx=8, command=self.run_all_protocol_tests).pack(side=tk.RIGHT, padx=4)
+
+        # Status Badges
+        badge_frame = tk.Frame(proto_card, bg="#1e1e2e")
+        badge_frame.pack(fill=tk.X, pady=6)
+
+        self.proto_badges = {}
+        for proto in ["SPI", "TWIHS", "MCAN", "LIN", "RS485", "USBHS", "FatFs"]:
+            b = tk.Label(badge_frame, text=f"{proto}: Ready", font=("Helvetica", 8, "bold"), bg="#313244", fg="#a6adc8", padx=8, pady=3, relief=tk.RIDGE)
+            b.pack(side=tk.LEFT, padx=4)
+            self.proto_badges[proto] = b
 
         # 3. Interactive UART Serial Console
         term_frame = tk.LabelFrame(
@@ -270,6 +300,23 @@ class ATSAME70Dashboard:
             self.append_terminal(f"\n[Renode Bridge Error] {e}\n", "telemetry")
 
     def parse_line(self, text):
+        
+        # Parse Protocol Verification Results
+        if "[SPI0] All Tests Completed: PASS" in text:
+            self.root.after(0, lambda: self.proto_badges["SPI"].config(text="SPI: PASS", bg="#a6e3a1", fg="#11111b"))
+        if "[TWIHS0] Sensor Identification: PASS" in text:
+            self.root.after(0, lambda: self.proto_badges["TWIHS"].config(text="TWIHS: PASS", bg="#a6e3a1", fg="#11111b"))
+        if "[MCAN0] Loopback & FIFO0 Reception: PASS" in text:
+            self.root.after(0, lambda: self.proto_badges["MCAN"].config(text="MCAN: PASS", bg="#a6e3a1", fg="#11111b"))
+        if "[LIN] Hardware Frame Transmission: PASS" in text:
+            self.root.after(0, lambda: self.proto_badges["LIN"].config(text="LIN: PASS", bg="#a6e3a1", fg="#11111b"))
+        if "[RS-485] Hardware Auto-Direction Control: PASS" in text:
+            self.root.after(0, lambda: self.proto_badges["RS485"].config(text="RS-485: PASS", bg="#a6e3a1", fg="#11111b"))
+        if "[USBHS] High-Speed Enumeration: PASS" in text:
+            self.root.after(0, lambda: self.proto_badges["USBHS"].config(text="USBHS: PASS", bg="#a6e3a1", fg="#11111b"))
+        if "[FatFs] Volume Mount & Validation: PASS" in text:
+            self.root.after(0, lambda: self.proto_badges["FatFs"].config(text="FatFs: PASS", bg="#a6e3a1", fg="#11111b"))
+
         if "User LED (Pin 5)" in text:
             if "ON" in text:
                 self.root.after(0, lambda: self.update_led_ui(True))
@@ -304,6 +351,16 @@ class ATSAME70Dashboard:
                 self.renode_socket.sendall(text.encode("utf-8"))
             except Exception:
                 pass
+
+    
+    def run_all_protocol_tests(self):
+        def _runner():
+            for p in self.proto_badges.values():
+                self.root.after(0, lambda b=p: b.config(text=b.cget("text").split(":")[0] + ": Running...", bg="#fab387", fg="#11111b"))
+            for c in ["x", "i", "c", "l", "r", "u", "f"]:
+                self.send_uart(c + "\n")
+                time.sleep(0.2)
+        threading.Thread(target=_runner, daemon=True).start()
 
     def capture_snapshot(self):
         out_png = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/dashboard_atsame70.png"
