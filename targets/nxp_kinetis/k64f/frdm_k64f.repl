@@ -1,0 +1,50 @@
+// Platform description for NXP FRDM-K64F (Kinetis MK64FN1M0VLL12)
+// Fully autonomous, zero-network-dependency offline REPL
+
+sram_l: Memory.MappedMemory @ sysbus 0x1FFF0000
+    size: 0x10000
+
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x30000
+
+flash: Memory.MappedMemory @ sysbus 0x00000000
+    size: 0x100000
+
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    systickFrequency: 120000000
+    IRQ -> cpu@0
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m4f"
+    nvic: nvic
+
+uart0: UART.K6xF_UART @ sysbus 0x4006A000
+    IRQ -> nvic@31
+
+mcg: Miscellaneous.K6xF_MCG @ sysbus 0x40064000
+
+sim: Miscellaneous.K6xF_SIM @ sysbus 0x40047000
+
+// Watchdog (WDOG @ 0x40052000)
+wdog: Python.PythonPeripheral @ sysbus 0x40052000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/wdog.py"
+
+// FlexTimer (FTM0 @ 0x40038000)
+ftm0: Python.PythonPeripheral @ sysbus 0x40038000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/ftm0.py"
+
+// PORT PCRs (0x40049000 - 0x4004E000)
+ports: Python.PythonPeripheral @ sysbus 0x40049000
+    size: 0x5000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/kinetis_port.py"
+
+// GPIO (0x400FF000 - 0x400FF140)
+gpio: Python.PythonPeripheral @ sysbus 0x400FF000
+    size: 0x200
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/kinetis_gpio.py"

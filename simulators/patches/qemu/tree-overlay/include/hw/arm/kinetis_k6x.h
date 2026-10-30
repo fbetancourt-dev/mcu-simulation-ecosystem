@@ -1,0 +1,111 @@
+/*
+ * NXP Kinetis K64 / K65 / K66 SoC Model for QEMU
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#ifndef HW_ARM_KINETIS_K6X_H
+#define HW_ARM_KINETIS_K6X_H
+
+#include "hw/core/sysbus.h"
+#include "hw/arm/armv7m.h"
+#include "hw/arm/kinetis_port.h"
+#include "hw/arm/kinetis_gpio.h"
+#include "hw/arm/kinetis_uart.h"
+#include "hw/arm/kinetis_ftm.h"
+#include "qom/object.h"
+
+#define TYPE_KINETIS_K6X_SOC "kinetis-k6x-soc"
+OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
+
+/* Memory Map */
+#define KINETIS_FLASH_BASE     0x00000000
+#define KINETIS_SRAM_L_BASE    0x1FFF0000
+#define KINETIS_SRAM_L_SIZE    (64 * 1024)   /* 64 KB */
+#define KINETIS_SRAM_U_BASE    0x20000000
+
+/* Peripherals */
+#define KINETIS_FTM0_BASE      0x40038000
+#define KINETIS_SIM_BASE       0x40047000
+#define KINETIS_PORTA_BASE     0x40049000
+#define KINETIS_PORTB_BASE     0x4004A000
+#define KINETIS_PORTC_BASE     0x4004B000
+#define KINETIS_PORTD_BASE     0x4004C000
+#define KINETIS_PORTE_BASE     0x4004D000
+#define KINETIS_WDOG_BASE      0x40052000
+#define KINETIS_MCG_BASE       0x40064000
+#define KINETIS_UART0_BASE     0x4006A000
+
+#define KINETIS_GPIOA_BASE     0x400FF000
+#define KINETIS_GPIOB_BASE     0x400FF040
+#define KINETIS_GPIOC_BASE     0x400FF080
+#define KINETIS_GPIOD_BASE     0x400FF0C0
+#define KINETIS_GPIOE_BASE     0x400FF100
+
+/* IRQ Numbers */
+#define KINETIS_UART0_IRQ      31
+#define KINETIS_FTM0_IRQ       42
+#define KINETIS_PORTA_IRQ      59
+#define KINETIS_PORTB_IRQ      60
+#define KINETIS_PORTC_IRQ      61
+#define KINETIS_PORTD_IRQ      62
+#define KINETIS_PORTE_IRQ      63
+
+struct KinetisK6xSoCState {
+    /*< private >*/
+    SysBusDevice parent_obj;
+
+    /*< public >*/
+    ARMv7MState armv7m;
+
+    MemoryRegion flash;
+    MemoryRegion sram_l;
+    MemoryRegion sram_u;
+
+    MemoryRegion sim_iomem;
+    MemoryRegion wdog_iomem;
+    MemoryRegion mcg_iomem;
+
+    KinetisPortState porta;
+    KinetisPortState portb;
+    KinetisPortState portc;
+    KinetisPortState portd;
+    KinetisPortState porte;
+
+    KinetisGpioState gpioa;
+    KinetisGpioState gpiob;
+    KinetisGpioState gpioc;
+    KinetisGpioState gpiod;
+    KinetisGpioState gpioe;
+
+    KinetisUartState uart0;
+    KinetisFtmState ftm0;
+
+    Clock *sysclk;
+
+    /* Configuration */
+    uint32_t flash_size;
+    uint32_t sram_u_size;
+    char *cpu_type;
+
+    /* SIM Registers */
+    uint32_t sim_sopt1;
+    uint32_t sim_sopt2;
+    uint32_t sim_sdid;
+    uint32_t sim_scgc4;
+    uint32_t sim_scgc5;
+    uint32_t sim_scgc6;
+    uint32_t sim_clkdiv1;
+
+    /* WDOG Registers */
+    uint16_t wdog_stctrlh;
+    uint16_t wdog_unlock_seq;
+    bool wdog_unlocked;
+
+    /* MCG Registers */
+    uint8_t mcg_c1;
+    uint8_t mcg_c2;
+    uint8_t mcg_s;
+};
+
+#endif
