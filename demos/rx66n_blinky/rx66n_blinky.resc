@@ -1,0 +1,14 @@
+using sysbus
+mach create "target_board_rx66n"
+machine LoadPlatformDescription @demos/rx66n_blinky/rx66n_blinky.repl
+
+macro reset
+"""
+    sysbus LoadELF @demos/rx66n_blinky/build/rx66n_blinky.elf
+"""
+
+runMacro $reset
+
+sysbus AddWatchpointHook 0x0008C023 Byte Write "p32 = (value >> 2) & 1; p33 = (value >> 3) & 1; cpu.Log(LogLevel.Info, '[PORT3] PODR=' + hex(value) + ' -> LED0(P32)=' + ('ON' if p32 else 'OFF') + ', LED1(P33)=' + ('ON' if p33 else 'OFF'))"
+
+echo "Renesas RX66N Platform loaded successfully."

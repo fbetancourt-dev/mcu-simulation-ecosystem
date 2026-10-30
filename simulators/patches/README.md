@@ -1,13 +1,13 @@
 # Architecture Patches & Upstream Integration Guide
 
-This directory contains standalone `.patch` diff files and mirror **Tree Overlays** designed to reproduce all custom architecture additions directly onto clean upstream checkouts of **QEMU** and **Renode**.
+This directory contains standalone `.patch` diff files and mirror **Tree Overlays** designed to reproduce all custom architecture additions directly onto clean upstream checkouts of **QEMU 11.1.3** and **Renode v1.17.0**.
 
 ---
 
-## 1. QEMU Upstream Patching Guide
+## 1. QEMU 11.1.3 Upstream Patching Guide
 
 ### Target:
-- **Baseline:** Upstream QEMU v11.1.3 (or master)
+- **Baseline:** Upstream QEMU 11.1.3 v11.1.3 (or master)
 - **Target Microcontrollers:** Renesas RX66N (RXv3 core) & Target Board for RX66N
 
 ### Files Provided:
@@ -19,10 +19,10 @@ This directory contains standalone `.patch` diff files and mirror **Tree Overlay
   - `include/hw/rx/rx_port.h`
   - `include/hw/rx/rx66n.h`
 
-### How to apply from a clean upstream QEMU repo:
+### How to apply from a clean upstream QEMU 11.1.3 repo:
 
 ```bash
-# 1. Clone clean upstream QEMU
+# 1. Clone clean upstream QEMU 11.1.3
 git clone https://github.com/qemu/qemu.git qemu-clean
 cd qemu-clean
 git checkout v11.1.3 -b rx66n-support
@@ -44,28 +44,28 @@ make -j$(nproc)
 
 ---
 
-## 2. Renode & TLIB Upstream Patching Guide
+## 2. Renode v1.17.0 & TLIB Upstream Patching Guide
 
 ### Target:
-- **Baseline:** Antmicro Renode master (commit `55e6d9d9b` or later) + `tlib` submodule
+- **Baseline:** Antmicro Renode v1.17.0 master (commit `55e6d9d9b` or later) + `tlib` submodule
 - **Target Architectures:** Native Renesas RX (RXv3) execution in TLIB + C# `RX66N_Port` peripheral
 
 ### Files Provided:
 - `simulators/patches/renode/0001-tlib-rx-and-tcg-fixes.patch`: Native RX target, instruction decoders, and TCG register safety fixes.
-- `simulators/patches/renode/0002-renode-build-script.patch`: Enables `rx.le` in the Renode build pipeline.
+- `simulators/patches/renode/0002-renode-build-script.patch`: Enables `rx.le` in the Renode v1.17.0 build pipeline.
 - In-tree mirror: `simulators/patches/renode/tree-overlay/`
   - `src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/RX66N_Port.cs`
   - `src/Infrastructure/src/Emulator/Cores/tlib/arch/rx/*`
 
-### How to apply from a clean upstream Renode repo:
+### How to apply from a clean upstream Renode v1.17.0 repo:
 
 ```bash
-# 1. Clone clean upstream Renode with submodules:
+# 1. Clone clean upstream Renode v1.17.0 with submodules:
 git clone --recursive https://github.com/renode/renode.git renode-clean
 cd renode-clean
 git checkout -b renesas-rx-support
 
-# 2. Apply Renode build script patch:
+# 2. Apply Renode v1.17.0 build script patch:
 git apply /path/to/mcu-simulation-ecosystem/simulators/patches/renode/0002-renode-build-script.patch
 git add build.sh
 git commit -m "build: add rx.le core to default tlib compilation list"
@@ -83,7 +83,7 @@ git apply /path/to/mcu-simulation-ecosystem/simulators/patches/renode/0001-tlib-
 git add .
 git commit -m "feat(rx): add native Renesas RX (RXv3) architecture support to tlib"
 
-# 5. Build Renode with native RX and ARM-M support:
+# 5. Build Renode v1.17.0 with native RX and ARM-M support:
 cd /path/to/renode-clean
 ./build.sh --skip-fetch
 ```
@@ -94,8 +94,8 @@ cd /path/to/renode-clean
 
 | Patch ID | Component | Architecture / Micro | Description |
 | :--- | :--- | :--- | :--- |
-| `0003-qemu-rx66n-target-board.patch` | QEMU (`hw/rx/`) | Renesas RX66N | Adds `rx_port.c` GPIO peripheral, `rx66n.c` SoC, and `target-board-rx66n.c` evaluation board. |
-| `0004-qemu-atsame70-soc-and-board.patch` | QEMU (`hw/arm/`) | Microchip ATSAME70Q21B | Adds `atsame70_soc.c` SoC (Cortex-M7 @ 300MHz), `sam_pio.c` GPIO, `sam_uart.c` Serial, `sam_pwm.c` PWM0, and `sam_e70_xplained.c` board. |
-| `0005-qemu-kinetis-k64-k65-k66.patch` | QEMU (`hw/arm/`) | NXP Kinetis K64/K65/K66 | Adds `kinetis_k6x_soc.c` SoC (Cortex-M4F @ 120/180MHz), `kinetis_gpio.c` GPIO, `kinetis_port.c` Pinmux, `kinetis_uart.c` UART0, `kinetis_ftm.c` FlexTimer PWM, and `frdm_k64f.c` boards (`frdm-k64f`, `mk64f12`, `mk65`, `mk66fn2m0`). |
-| `0001-tlib-rx-and-tcg-fixes.patch` | Renode / TLIB | Renesas RXv3 | Implements instruction decoders, TCG register allocations, and prevents x86_64 TCG clobbers. |
-| `0002-renode-build-script.patch` | Renode Build | Build system | Adds `rx.le` target to the automated core build matrix. |
+| `0003-qemu-rx66n-target-board.patch` | QEMU 11.1.3 (`hw/rx/`) | Renesas RX66N | Adds `rx_port.c` GPIO peripheral, `rx66n.c` SoC, and `target-board-rx66n.c` evaluation board. |
+| `0004-qemu-atsame70-soc-and-board.patch` | QEMU 11.1.3 (`hw/arm/`) | Microchip ATSAME70Q21B | Adds `atsame70_soc.c` SoC (Cortex-M7 @ 300MHz), `sam_pio.c` GPIO, `sam_uart.c` Serial, `sam_pwm.c` PWM0, and `sam_e70_xplained.c` board. |
+| `0005-qemu-kinetis-k64-k65-k66.patch` | QEMU 11.1.3 (`hw/arm/`) | NXP Kinetis K64/K65/K66 | Adds `kinetis_k6x_soc.c` SoC (Cortex-M4F @ 120/180MHz), `kinetis_gpio.c` GPIO, `kinetis_port.c` Pinmux, `kinetis_uart.c` UART0, `kinetis_ftm.c` FlexTimer PWM, and `frdm_k64f.c` boards (`frdm-k64f`, `mk64f12`, `mk65`, `mk66fn2m0`). |
+| `0001-tlib-rx-and-tcg-fixes.patch` | Renode v1.17.0 / TLIB | Renesas RXv3 | Implements instruction decoders, TCG register allocations, and prevents x86_64 TCG clobbers. |
+| `0002-renode-build-script.patch` | Renode v1.17.0 Build | Build system | Adds `rx.le` target to the automated core build matrix. |
