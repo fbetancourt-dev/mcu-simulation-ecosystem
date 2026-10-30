@@ -35,6 +35,8 @@ patches/qemu/tree-overlay/
 
 - `0003-qemu-rx66n-target-board.patch`: Full unified diff against QEMU v11.1.3 for Renesas RX66N and Target Board.
 - `0004-qemu-atsame70-soc-and-board.patch`: Full unified diff against QEMU v11.1.3 adding Microchip ATSAME70Q21B SoC (ARM Cortex-M7 @ 300MHz), SAM PIO Controller (GPIO in/out), SAM UART/USART, SAM PWM0, and SAM E70 Xplained Ultra machine board.
+- `0005-qemu-kinetis-k64-k65-k66.patch`: Full unified diff against QEMU v11.1.3 adding NXP Kinetis K64/K65/K66 SoCs (Cortex-M4F), PORT, GPIO, UART+IRQ, FTM PWM, DSPI, I2C, and FlexCAN.
+- `0006-qemu-str710-eval.patch`: Full unified diff against QEMU v11.1.3 adding STMicroelectronics STR710RZ SoC (ARM7TDMI / ARMv4T @ 66MHz) and STR710-EVAL evaluation board model.
 
 ## How to Apply
 
@@ -43,6 +45,8 @@ From the root of `simulators/qemu` (or an upstream QEMU checkout):
 ```bash
 git apply ../../patches/qemu/0003-qemu-rx66n-target-board.patch
 git apply ../../patches/qemu/0004-qemu-atsame70-soc-and-board.patch
+git apply ../../patches/qemu/0005-qemu-kinetis-k64-k65-k66.patch
+git apply ../../patches/qemu/0006-qemu-str710-eval.patch
 ```
 
 Or copy the overlay directly:

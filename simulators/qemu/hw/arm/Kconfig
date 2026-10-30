@@ -789,4 +789,15 @@ config FRDM_K64F
     depends on TCG && ARM
     select KINETIS_K6X_SOC
 
+config STR71X_SOC
+    bool
+    select UNIMP
+
+config STR710_EVAL
+    bool
+    default y
+    depends on TCG && ARM
+    select STR71X_SOC
+
+
 

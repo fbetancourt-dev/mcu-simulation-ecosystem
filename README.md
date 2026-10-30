@@ -14,6 +14,7 @@ This repository centralizes simulator source code, architecture port patches, pe
 | **Microchip ATSAME70Q21B** (SAM E70 Xplained) | ARM Cortex-M7 (300 MHz) with FPU/MPU | ✅ Native Machine, SoC (`sam-e70-xplained`), PIO, UART, PWM0, SPI, TWIHS (I2C), MCAN, LIN, RS485, USBHS, FatFs | ✅ Platform (`atsame70q21b.repl`), PIOA, UART0, USART1, PWM0 | Comprehensive Hardware Demo (LED, Button SW0, UART, PWM0 Scope, SPI, TWIHS, MCAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
 | **NXP Kinetis K64** (`FRDM-K64F`) | ARM Cortex-M4F (120 MHz) | ✅ Native Machine (`frdm-k64f`, `mk64f12`), SoC, PORT, GPIO, UART0+IRQ, FTM0 PWM, DSPI0, I2C0, FlexCAN0, LIN, RS485, USB0, FatFs | ✅ Autonomous Platform (`frdm_k64f.repl`), Native K6xF UART, SIM, MCG, Python GPIO/WDOG/FTM0/DSPI0/I2C0/FlexCAN0 | Interactive Testbench (RGB LED Blending, SW2/SW3 Buttons, UART0, FTM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
 | **NXP Kinetis K65 / K66** (`FRDM-K66F`, `MK66FN2M0`) | ARM Cortex-M4F (180 MHz) | ✅ Native Machines (`mk65`, `mk66fn2m0`), SoC, PORT, GPIO, UART0+IRQ, FTM0 PWM, DSPI0, I2C0, FlexCAN0, LIN, RS485, USB0, FatFs | ✅ Autonomous Platform (`frdm_k66f.repl`), Native K6xF UART, SIM, MCG, Multi-port GPIO/WDOG/FTM0/DSPI0/I2C0/FlexCAN0 | Interactive Testbench (RGB LED Blending, SW2/SW3 Buttons, UART0, FTM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
+| **ST STR710RZ** (`STR710FZ2T6`) | ARM7TDMI / ARMv4T (66 MHz) | ✅ Native Machine (`str710-eval`), SoC (`str71x-soc`), IOPORT0 (RGB LEDs/Buttons), TIM0 PWM, UART0+IRQ, BSPI0 (Winbond Flash), I2C0 (FXOS8700CQ), Bosch C_CAN, LIN, RS485, USB0, FatFs | ✅ Platform (`str710_demo.repl`), ARM7TDMI core, IOPORT0, TIM0, BSPI0, I2C0, CAN, USB | Comprehensive Demo (RGB LEDs, SW0/SW1 Buttons, UART0, TIM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
 
 ---
 
@@ -42,7 +43,8 @@ mcu-simulation-ecosystem/
 │   ├── atsame70q21b_blinky/   # ARM Cortex-M7 bare-metal PA5 blink demo
 │   ├── atsame70q21b_demo/     # Comprehensive Demo (LED, Button, UART, PWM Scope) + Dual-Engine Desktop GUI
 │   ├── frdm_k64f_demo/        # Interactive Testbench (RGB LED, Buttons, UART0, FTM0 Scope) + Dual-Engine Desktop GUI
-│   └── frdm_k66f_demo/        # Interactive Testbench (RGB LED, Buttons, UART0, FTM0 Scope) + Dual-Engine Desktop GUI
+│   ├── frdm_k66f_demo/        # Interactive Testbench (RGB LED, Buttons, UART0, FTM0 Scope) + Dual-Engine Desktop GUI
+│   └── str710_demo/           # ST STR710RZ ARM7TDMI Comprehensive Testbench + Dual-Engine Desktop GUI
 ├── tools/
 │   ├── ecosystem_launcher.py  # Unified Control Center & Multi-Target Launcher
 │   └── lcd_gui_visualizer.py  # Interactive graphical terminal visualizer
@@ -61,7 +63,7 @@ The repository includes a comprehensive control center (`tools/ecosystem_launche
   ```bash
   ./tools/ecosystem_launcher.py
   ```
-- **Run Full Master Peripheral Audit (All 4 MCUs):**
+- **Run Full Master Peripheral Audit (All 5 MCUs):**
   ```bash
   ./tools/ecosystem_launcher.py --audit
   # Or run directly:
@@ -69,8 +71,8 @@ The repository includes a comprehensive control center (`tools/ecosystem_launche
   ```
 - **CLI Mode for Specific Target (e.g. verify or rebuild):**
   ```bash
-  ./tools/ecosystem_launcher.py --verify k64f
-  ./tools/ecosystem_launcher.py --rebuild atsame70
+  ./tools/ecosystem_launcher.py --verify str710
+  ./tools/ecosystem_launcher.py --rebuild str710
   ```
 
 ---
