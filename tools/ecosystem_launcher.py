@@ -38,10 +38,11 @@ TARGETS = {
         "memory": "1024 KB Flash | 256 KB SRAM",
         "color": "#89b4fa",
         "demo_dir": os.path.join(BASE_DIR, "demos", "frdm_k64f_demo"),
+        "qml_script": os.path.join(BASE_DIR, "demos", "frdm_k64f_demo", "qml_demo.py"),
         "gui_script": os.path.join(BASE_DIR, "demos", "frdm_k64f_demo", "gui_demo.py"),
         "verify_script": os.path.join(BASE_DIR, "demos", "frdm_k64f_demo", "verify_full_demo.py"),
         "rebuild_script": os.path.join(BASE_DIR, "demos", "frdm_k64f_demo", "rebuild.sh"),
-        "peripherals": "GPIO, FTM PWM, UART0+IRQ, SPI0, I2C0, FlexCAN0, LIN, RS-485, USB-FS, FatFs"
+        "peripherals": "System MPU (12-reg), eDMA 16ch, Dual DAC 12-bit, FTM0 Dead-Time/Fault, DSPI (No QSPI)"
     },
     "k66f": {
         "id": "k66f",
@@ -51,10 +52,11 @@ TARGETS = {
         "memory": "2048 KB Flash | 256 KB SRAM",
         "color": "#a6e3a1",
         "demo_dir": os.path.join(BASE_DIR, "demos", "frdm_k66f_demo"),
+        "qml_script": os.path.join(BASE_DIR, "demos", "frdm_k66f_demo", "qml_demo.py"),
         "gui_script": os.path.join(BASE_DIR, "demos", "frdm_k66f_demo", "gui_demo.py"),
         "verify_script": os.path.join(BASE_DIR, "demos", "frdm_k66f_demo", "verify_full_demo.py"),
         "rebuild_script": os.path.join(BASE_DIR, "demos", "frdm_k66f_demo", "rebuild.sh"),
-        "peripherals": "GPIO, FTM PWM, UART0+IRQ, SPI0, I2C0, FlexCAN0, LIN, RS-485, USB-HS, FatFs"
+        "peripherals": "QuadSPI XIP (0x68000000), eDMA 32ch Link, QSPI 64B FIFO, USB 480Mbps, DAC0, FTM0"
     },
     "atsame70": {
         "id": "atsame70",
@@ -64,10 +66,11 @@ TARGETS = {
         "memory": "2048 KB Flash | 384 KB SRAM",
         "color": "#fab387",
         "demo_dir": os.path.join(BASE_DIR, "demos", "atsame70q21b_demo"),
+        "qml_script": os.path.join(BASE_DIR, "demos", "atsame70q21b_demo", "qml_demo.py"),
         "gui_script": os.path.join(BASE_DIR, "demos", "atsame70q21b_demo", "gui_demo.py"),
         "verify_script": os.path.join(BASE_DIR, "demos", "atsame70q21b_demo", "verify_full_demo.py"),
         "rebuild_script": os.path.join(BASE_DIR, "demos", "atsame70q21b_demo", "rebuild.sh"),
-        "peripherals": "PIO, PWM0, UART/USART1 (Auto-RTS / LIN Master), SPI0, TWIHS0, MCAN0, USBHS, FatFs"
+        "peripherals": "L1 Cache & TCM, XDMAC Linked-Lists, Stereo DACC (2 MSPS), PWM0 Inverter, QSPI XIP, MPU 16-reg"
     },
     "rx66n": {
         "id": "rx66n",
@@ -77,10 +80,11 @@ TARGETS = {
         "memory": "2048 KB Flash | 512 KB SRAM",
         "color": "#f38ba8",
         "demo_dir": os.path.join(BASE_DIR, "demos", "rx66n_blinky"),
+        "qml_script": os.path.join(BASE_DIR, "demos", "rx66n_blinky", "qml_demo.py"),
         "gui_script": os.path.join(BASE_DIR, "demos", "rx66n_blinky", "gui_demo.py"),
         "verify_script": os.path.join(BASE_DIR, "demos", "rx66n_blinky", "verify_full_demo.py"),
         "rebuild_script": os.path.join(BASE_DIR, "demos", "rx66n_blinky", "rebuild.sh"),
-        "peripherals": "Port 3 GPIO (P32, P33), ICU, CMT0, SCI0 UART"
+        "peripherals": "Fast IRQ 16-Banks, MTU3 3-Phase + POE3 E-Stop, DMACA+DTC, SCI0 16B FIFO, Dual D/A, QSPIC"
     },
     "str710": {
         "id": "str710",
@@ -90,10 +94,11 @@ TARGETS = {
         "memory": "256 KB Flash | 64 KB SRAM",
         "color": "#cba6f7",
         "demo_dir": os.path.join(BASE_DIR, "demos", "str710_demo"),
+        "qml_script": os.path.join(BASE_DIR, "demos", "str710_demo", "qml_demo.py"),
         "gui_script": os.path.join(BASE_DIR, "demos", "str710_demo", "gui_demo.py"),
         "verify_script": os.path.join(BASE_DIR, "demos", "str710_demo", "verify_full_demo.py"),
         "rebuild_script": os.path.join(BASE_DIR, "demos", "str710_demo", "rebuild.sh"),
-        "peripherals": "IOPORT0 RGB LEDs/Buttons, TIM0 PWM, UART0+IRQ, BSPI0, I2C0, CAN, LIN, RS-485, USB-FS, FatFs"
+        "peripherals": "ARM7 Banked FIQ, EIC Hardware Vectoring (0xFFFFF818), BSPI 10W FIFO, TIM0 PWM (No QSPI/DAC/MPU)"
     }
 }
 
@@ -209,11 +214,19 @@ def run_gui(auto_action=None):
             actions_frame = tk.Frame(main_cnt, bg="#181825", pady=10)
             actions_frame.pack(fill=tk.X)
 
+            launch_qml_btn = tk.Button(
+                actions_frame, text="✨ Launch QML Silicon Lab",
+                font=("Helvetica", 10, "bold"), bg="#cba6f7", fg="#11111b",
+                activebackground="#f5c2e7", activeforeground="#11111b",
+                padx=14, pady=6, bd=0, cursor="hand2", command=self.on_launch_qml
+            )
+            launch_qml_btn.pack(side=tk.LEFT, padx=5)
+
             launch_btn = tk.Button(
-                actions_frame, text="🚀 Launch Target GUI Dashboard",
-                font=("Helvetica", 10, "bold"), bg="#89b4fa", fg="#11111b",
-                activebackground="#b4befe", activeforeground="#11111b",
-                padx=12, pady=6, bd=0, cursor="hand2", command=self.on_launch_gui
+                actions_frame, text="🖥️ Tkinter GUI",
+                font=("Helvetica", 9), bg="#45475a", fg="#cdd6f4",
+                activebackground="#585b70", activeforeground="#cdd6f4",
+                padx=10, pady=6, bd=0, cursor="hand2", command=self.on_launch_gui
             )
             launch_btn.pack(side=tk.LEFT, padx=5)
 
@@ -330,6 +343,16 @@ def run_gui(auto_action=None):
             thread = threading.Thread(target=worker, daemon=True)
             thread.start()
 
+        def on_launch_qml(self):
+            target = TARGETS[self.selected_target.get()]
+            qml_script = target.get("qml_script")
+            if qml_script and os.path.exists(qml_script):
+                self.append_log(f"\n[LAUNCHING QML LAB] {target['name']} QML Silicon Lab ({qml_script})\n", "cmd")
+                subprocess.Popen([sys.executable, qml_script], cwd=target["demo_dir"])
+                self.status_bar.config(text=f"Launched {target['name']} QML Silicon Lab.")
+            else:
+                self.append_log(f"\n[ERROR] QML script not found for {target['name']}\n", "fail")
+
         def on_launch_gui(self):
             target = TARGETS[self.selected_target.get()]
             gui_script = target["gui_script"]
@@ -360,7 +383,8 @@ def main():
     parser.add_argument("--audit", action="store_true", help="Run full peripheral audit across all MCUs in QEMU 11.1.3 & Renode v1.17.0")
     parser.add_argument("--verify", choices=list(TARGETS.keys()), help="Run cross-simulation verification for specific target")
     parser.add_argument("--rebuild", choices=list(TARGETS.keys()), help="Rebuild firmware for specific target")
-    parser.add_argument("--gui", choices=list(TARGETS.keys()), help="Launch interactive GUI dashboard for specific target")
+    parser.add_argument("--qml", choices=list(TARGETS.keys()), help="Launch modern PySide6 + QML Silicon Lab for specific target")
+    parser.add_argument("--gui", choices=list(TARGETS.keys()), help="Launch interactive Tkinter GUI dashboard for specific target")
     parser.add_argument("--cli", action="store_true", help="Force CLI mode even if DISPLAY is available")
     parser.add_argument("--auto-audit", action="store_true", help="Launch GUI and automatically start full peripheral audit")
     parser.add_argument("--auto-verify", choices=list(TARGETS.keys()), help="Launch GUI and automatically verify target")
@@ -390,6 +414,14 @@ def main():
         print(f"\n🔨 Rebuilding Firmware for {target['name']}...\n")
         res = subprocess.run(["bash", target["rebuild_script"]], cwd=target["demo_dir"])
         sys.exit(res.returncode)
+
+    if args.qml:
+        target = TARGETS[args.qml]
+        qml_script = target.get("qml_script")
+        print(f"\n✨ Launching QML Silicon Lab for {target['name']}...\n")
+        proc = subprocess.Popen([sys.executable, qml_script], cwd=target["demo_dir"])
+        proc.wait()
+        sys.exit(0)
 
     if args.gui:
         target = TARGETS[args.gui]
