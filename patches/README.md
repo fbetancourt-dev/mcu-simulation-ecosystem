@@ -1,0 +1,99 @@
+# Architecture Patches & Upstream Integration Guide
+
+This directory contains standalone `.patch` diff files and mirror **Tree Overlays** designed to reproduce all custom architecture additions directly onto clean upstream checkouts of **QEMU** and **Renode**.
+
+---
+
+## 1. QEMU Upstream Patching Guide
+
+### Target:
+- **Baseline:** Upstream QEMU v11.1.3 (or master)
+- **Target Microcontrollers:** Renesas RX66N (RXv3 core) & Target Board for RX66N
+
+### Files Provided:
+- Unified patch: `patches/qemu/0003-qemu-rx66n-target-board.patch`
+- In-tree mirror: `patches/qemu/tree-overlay/`
+  - `hw/rx/rx_port.c`
+  - `hw/rx/rx66n.c`
+  - `hw/rx/target-board-rx66n.c`
+  - `include/hw/rx/rx_port.h`
+  - `include/hw/rx/rx66n.h`
+
+### How to apply from a clean upstream QEMU repo:
+
+```bash
+# 1. Clone clean upstream QEMU
+git clone https://github.com/qemu/qemu.git qemu-clean
+cd qemu-clean
+git checkout v11.1.3 -b rx66n-support
+
+# 2. Apply patch:
+git apply /path/to/mcu-simulation-ecosystem/patches/qemu/0003-qemu-rx66n-target-board.patch
+
+# Alternatively, copy the tree-overlay files manually:
+# cp -r /path/to/mcu-simulation-ecosystem/patches/qemu/tree-overlay/* .
+
+# 3. Commit the changes:
+git add hw/rx/ include/hw/rx/
+git commit -m "feat(rx): add Renesas RX66N SoC and Target Board machine model"
+
+# 4. Configure & Build:
+./configure --target-list=rx-softmmu --enable-debug
+make -j$(nproc)
+```
+
+---
+
+## 2. Renode & TLIB Upstream Patching Guide
+
+### Target:
+- **Baseline:** Antmicro Renode master (commit `55e6d9d9b` or later) + `tlib` submodule
+- **Target Architectures:** Native Renesas RX (RXv3) execution in TLIB + C# `RX66N_Port` peripheral
+
+### Files Provided:
+- `patches/renode/0001-tlib-rx-and-tcg-fixes.patch`: Native RX target, instruction decoders, and TCG register safety fixes.
+- `patches/renode/0002-renode-build-script.patch`: Enables `rx.le` in the Renode build pipeline.
+- In-tree mirror: `patches/renode/tree-overlay/`
+  - `src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/RX66N_Port.cs`
+  - `src/Infrastructure/src/Emulator/Cores/tlib/arch/rx/*`
+
+### How to apply from a clean upstream Renode repo:
+
+```bash
+# 1. Clone clean upstream Renode with submodules:
+git clone --recursive https://github.com/renode/renode.git renode-clean
+cd renode-clean
+git checkout -b renesas-rx-support
+
+# 2. Apply Renode build script patch:
+git apply /path/to/mcu-simulation-ecosystem/patches/renode/0002-renode-build-script.patch
+git add build.sh
+git commit -m "build: add rx.le core to default tlib compilation list"
+
+# 3. Apply C# peripheral model:
+cp /path/to/mcu-simulation-ecosystem/patches/renode/tree-overlay/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/RX66N_Port.cs \
+   src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/
+git add src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/RX66N_Port.cs
+git commit -m "feat(rx): add C# model for Renesas RX66N I/O Port peripheral"
+
+# 4. Apply TLIB patches to tlib submodule:
+cd src/Infrastructure/src/Emulator/Cores/tlib
+git checkout -b renesas-rx-support
+git apply /path/to/mcu-simulation-ecosystem/patches/renode/0001-tlib-rx-and-tcg-fixes.patch
+git add .
+git commit -m "feat(rx): add native Renesas RX (RXv3) architecture support to tlib"
+
+# 5. Build Renode with native RX and ARM-M support:
+cd /path/to/renode-clean
+./build.sh --skip-fetch
+```
+
+---
+
+## 3. Summary of Patches & Architectures Added
+
+| Patch ID | Component | Architecture / Micro | Description |
+| :--- | :--- | :--- | :--- |
+| `0003-qemu-rx66n-target-board.patch` | QEMU (`hw/rx/`) | Renesas RX66N | Adds `rx_port.c` GPIO peripheral, `rx66n.c` SoC, and `target-board-rx66n.c` evaluation board. |
+| `0001-tlib-rx-and-tcg-fixes.patch` | Renode / TLIB | Renesas RXv3 | Implements instruction decoders, TCG register allocations, and prevents x86_64 TCG clobbers. |
+| `0002-renode-build-script.patch` | Renode Build | Build system | Adds `rx.le` target to the automated core build matrix. |
