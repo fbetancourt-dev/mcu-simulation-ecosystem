@@ -1,0 +1,17 @@
+#
+# Renode Script for Renesas Target Board for RX66N Blinky Demo
+#
+
+using sysbus
+mach create "target_board_rx66n"
+
+machine LoadPlatformDescription @/home/fbetancourt/Gemini/renesas-rx-ecosystem/renode/target_board_rx66n.repl
+
+# Load bare-metal ELF binary
+sysbus LoadELF @/home/fbetancourt/Gemini/renesas-rx-ecosystem/firmware/rx66n_blinky/build/rx66n_blinky.elf
+
+sysbus AddWatchpointHook 0x0008C023 Byte Write "p32 = (value >> 2) & 1; p33 = (value >> 3) & 1; cpu.Log(LogLevel.Info, '[PORT3] PODR=' + hex(value) + ' -> LED0(P32)=' + ('ON' if p32 else 'OFF') + ', LED1(P33)=' + ('ON' if p33 else 'OFF'))"
+
+echo "=== RX66N Platform and Firmware Loaded Successfully ==="
+echo "Current PC: "
+cpu PC

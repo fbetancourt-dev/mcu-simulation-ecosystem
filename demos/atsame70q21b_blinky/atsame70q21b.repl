@@ -1,0 +1,44 @@
+// Platform description for Microchip ATSAME70Q21B on SAM E70 Xplained Ultra
+
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x10000000
+
+flash: Memory.MappedMemory @ sysbus 0x0
+    size: 0x10000000
+
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    priorityMask: 0xE0
+    systickFrequency: 300000000
+    IRQ -> cpu@0
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m7"
+    nvic: nvic
+
+// Watchdog Timer (WDT) stub
+wdt: Python.PythonPeripheral @ sysbus 0x400E1850
+    size: 0x10
+    initable: true
+    filename: "scripts/pydev/flipflop.py"
+
+// Power Management Controller (PMC) stub covering up to 0x400E0800
+pmc: Python.PythonPeripheral @ sysbus 0x400E0600
+    size: 0x200
+    initable: true
+    filename: "scripts/pydev/flipflop.py"
+
+// Parallel I/O Controller A (PIOA)
+pioA: Antmicro.Renode.Peripherals.GPIOPort.SAM4S_PIO @ sysbus 0x400E0E00
+    statusRegisterResetVal: 0xFFFFFFFF
+    IRQ -> nvic@10
+
+// User LED on SAM E70 Xplained: Pin PA5 (Active Low: low=ON, high=OFF)
+UserLED: Miscellaneous.LED @ sysbus
+    invert: true
+
+pioA:
+    5 -> UserLED@0
+
+sysbus:
+    init:
+        Tag <0x400E0940 0x4> "CIDR" 0xa1020e00

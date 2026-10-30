@@ -1,0 +1,17 @@
+using sysbus
+mach create "ATSAME70Q21B_Demo"
+machine LoadPlatformDescription @/home/fbetancourt/Gemini/atsame70_demo/atsame70q21b.repl
+
+# Load bare-metal ELF binary
+macro reset
+"""
+    sysbus LoadELF @/home/fbetancourt/Gemini/atsame70_demo/build/atsame70_demo.elf
+"""
+
+runMacro $reset
+
+# Log state changes on UserLED and PIOA
+logLevel 1 pioA
+logLevel 1 UserLED
+
+echo "ATSAME70Q21B LED Blink platform loaded successfully."

@@ -1,0 +1,11 @@
+build/
+*.o
+*.elf
+*.bin
+*.hex
+*.map
+*.lst
+__pycache__/
+*.pyc
+*.swp
+*.log
