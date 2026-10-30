@@ -1,0 +1,53 @@
+/*
+ * Microchip ATSAME70Q21B SoC
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#ifndef HW_ARM_ATSAME70_SOC_H
+#define HW_ARM_ATSAME70_SOC_H
+
+#include "hw/core/sysbus.h"
+#include "hw/arm/armv7m.h"
+#include "hw/arm/sam_pio.h"
+#include "qom/object.h"
+
+#define TYPE_ATSAME70_SOC "atsame70-soc"
+OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
+
+#define ATSAME70_FLASH_SIZE   (2048 * 1024) /* 2048 KB */
+#define ATSAME70_SRAM_SIZE    (384 * 1024)  /* 384 KB */
+
+#define ATSAME70_FLASH_BASE   0x00400000
+#define ATSAME70_BOOT_BASE    0x00000000
+#define ATSAME70_SRAM_BASE    0x20000000
+#define ATSAME70_SRAM_ALIAS   0x20400000
+
+#define ATSAME70_PMC_BASE     0x400E0600
+#define ATSAME70_PIOA_BASE    0x400E0E00
+#define ATSAME70_WDT_BASE     0x400E1850
+
+struct ATSAME70SoCState {
+    /*< private >*/
+    SysBusDevice parent_obj;
+
+    /*< public >*/
+    ARMv7MState armv7m;
+
+    MemoryRegion flash;
+    MemoryRegion flash_alias;
+    MemoryRegion sram;
+    MemoryRegion sram_alias;
+
+    MemoryRegion pmc_iomem;
+    MemoryRegion wdt_iomem;
+
+    SamPioState pioa;
+
+    Clock *sysclk;
+
+    uint32_t pmc_pcsr0;
+    uint32_t wdt_mr;
+};
+
+#endif

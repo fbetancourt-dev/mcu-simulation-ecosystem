@@ -1,0 +1,556 @@
+diff --git a/hw/arm/Kconfig b/hw/arm/Kconfig
+index 6f5b2add6..508696edc 100644
+--- a/hw/arm/Kconfig
++++ b/hw/arm/Kconfig
+@@ -724,6 +724,21 @@ config ARMSSE
+     select TZ_MPC
+     select TZ_MSC
+     select TZ_PPC
+-    select UNIMP
+     select SSE_COUNTER
+     select SSE_TIMER
++
++config SAM_PIO
++    bool
++
++config ATSAME70_SOC
++    bool
++    select ARM_V7M
++    select SAM_PIO
++    select UNIMP
++
++config SAM_E70_XPLAINED
++    bool
++    default y
++    depends on TCG && ARM
++    select ATSAME70_SOC
++
+diff --git a/hw/arm/atsame70_soc.c b/hw/arm/atsame70_soc.c
+new file mode 100644
+index 000000000..618a328b3
+--- /dev/null
++++ b/hw/arm/atsame70_soc.c
+@@ -0,0 +1,173 @@
++/*
++ * Microchip ATSAME70Q21B SoC Implementation
++ *
++ * Copyright (c) 2026 Francisco Betancourt
++ */
++
++#include "qemu/osdep.h"
++#include "qapi/error.h"
++#include "system/address-spaces.h"
++#include "system/system.h"
++#include "hw/arm/atsame70_soc.h"
++#include "hw/core/qdev-clock.h"
++#include "hw/misc/unimp.h"
++#include "qemu/log.h"
++#include "qemu/module.h"
++
++/* PMC (Power Management Controller) registers */
++#define PMC_PCER0 0x10 /* Peripheral Clock Enable Register 0 */
++#define PMC_PCDR0 0x14 /* Peripheral Clock Disable Register 0 */
++#define PMC_PCSR0 0x18 /* Peripheral Clock Status Register 0 */
++
++static uint64_t sam_pmc_read(void *opaque, hwaddr offset, unsigned size)
++{
++    ATSAME70SoCState *s = opaque;
++    if (offset == PMC_PCSR0) {
++        return s->pmc_pcsr0;
++    }
++    return 0;
++}
++
++static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
++{
++    ATSAME70SoCState *s = opaque;
++    uint32_t val32 = value;
++
++    if (offset == PMC_PCER0) {
++        s->pmc_pcsr0 |= val32;
++    } else if (offset == PMC_PCDR0) {
++        s->pmc_pcsr0 &= ~val32;
++    }
++}
++
++static const MemoryRegionOps sam_pmc_ops = {
++    .read = sam_pmc_read,
++    .write = sam_pmc_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 4, .max_access_size = 4 },
++};
++
++/* WDT (Watchdog Timer) registers */
++#define WDT_CR 0x00
++#define WDT_MR 0x04
++#define WDT_SR 0x08
++
++static uint64_t sam_wdt_read(void *opaque, hwaddr offset, unsigned size)
++{
++    ATSAME70SoCState *s = opaque;
++    if (offset == WDT_MR) {
++        return s->wdt_mr;
++    }
++    return 0;
++}
++
++static void sam_wdt_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
++{
++    ATSAME70SoCState *s = opaque;
++    if (offset == WDT_MR) {
++        s->wdt_mr = value;
++    }
++}
++
++static const MemoryRegionOps sam_wdt_ops = {
++    .read = sam_wdt_read,
++    .write = sam_wdt_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 4, .max_access_size = 4 },
++};
++
++static void atsame70_soc_init(Object *obj)
++{
++    ATSAME70SoCState *s = ATSAME70_SOC(obj);
++
++    object_initialize_child(obj, "armv7m", &s->armv7m, TYPE_ARMV7M);
++    object_initialize_child(obj, "pioa", &s->pioa, TYPE_SAM_PIO);
++
++    s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
++}
++
++static void atsame70_soc_realize(DeviceState *dev, Error **errp)
++{
++    ATSAME70SoCState *s = ATSAME70_SOC(dev);
++    MemoryRegion *system_memory = get_system_memory();
++    DeviceState *armv7m;
++
++    /* 1. Internal Flash (2048 KB @ 0x00400000) */
++    memory_region_init_rom(&s->flash, OBJECT(dev), "atsame70.flash",
++                           ATSAME70_FLASH_SIZE, &error_fatal);
++    memory_region_add_subregion(system_memory, ATSAME70_FLASH_BASE, &s->flash);
++
++    /* 2. Boot Mirror Alias (2048 KB @ 0x00000000 mirroring Flash) */
++    memory_region_init_alias(&s->flash_alias, OBJECT(dev), "atsame70.flash_alias",
++                             &s->flash, 0, ATSAME70_FLASH_SIZE);
++    memory_region_add_subregion(system_memory, ATSAME70_BOOT_BASE, &s->flash_alias);
++
++    /* 3. Internal SRAM (384 KB @ 0x20000000) */
++    memory_region_init_ram(&s->sram, OBJECT(dev), "atsame70.sram",
++                           ATSAME70_SRAM_SIZE, &error_fatal);
++    memory_region_add_subregion(system_memory, ATSAME70_SRAM_BASE, &s->sram);
++
++    /* 4. SRAM Alias @ 0x20400000 */
++    memory_region_init_alias(&s->sram_alias, OBJECT(dev), "atsame70.sram_alias",
++                             &s->sram, 0, ATSAME70_SRAM_SIZE);
++    memory_region_add_subregion(system_memory, ATSAME70_SRAM_ALIAS, &s->sram_alias);
++
++    /* 5. Cortex-M7 Core (ARMv7M) */
++    armv7m = DEVICE(&s->armv7m);
++    qdev_prop_set_uint32(armv7m, "num-irq", 96);
++    qdev_prop_set_string(armv7m, "cpu-type", ARM_CPU_TYPE_NAME("cortex-m7"));
++    qdev_prop_set_bit(armv7m, "enable-bitband", true);
++    qdev_connect_clock_in(armv7m, "cpuclk", s->sysclk);
++    object_property_set_link(OBJECT(&s->armv7m), "memory",
++                             OBJECT(system_memory), &error_abort);
++    if (!sysbus_realize(SYS_BUS_DEVICE(&s->armv7m), errp)) {
++        return;
++    }
++
++    /* 6. PMC Peripheral (0x400E0600) */
++    memory_region_init_io(&s->pmc_iomem, OBJECT(dev), &sam_pmc_ops, s,
++                          "atsame70.pmc", 0x200);
++    memory_region_add_subregion(system_memory, ATSAME70_PMC_BASE, &s->pmc_iomem);
++
++    /* 7. WDT Peripheral (0x400E1850) */
++    memory_region_init_io(&s->wdt_iomem, OBJECT(dev), &sam_wdt_ops, s,
++                          "atsame70.wdt", 0x20);
++    memory_region_add_subregion(system_memory, ATSAME70_WDT_BASE, &s->wdt_iomem);
++
++    /* 8. PIOA Peripheral (0x400E0E00) -> IRQ 10 */
++    if (!sysbus_realize(SYS_BUS_DEVICE(&s->pioa), errp)) {
++        return;
++    }
++    sysbus_mmio_map(SYS_BUS_DEVICE(&s->pioa), 0, ATSAME70_PIOA_BASE);
++    sysbus_connect_irq(SYS_BUS_DEVICE(&s->pioa), 0,
++                       qdev_get_gpio_in(armv7m, 10));
++}
++
++static void atsame70_soc_reset(DeviceState *dev)
++{
++    ATSAME70SoCState *s = ATSAME70_SOC(dev);
++    s->pmc_pcsr0 = 0;
++    s->wdt_mr = 0x3FFF2FFF; /* Default reset value with WDDIS=0 */
++}
++
++static void atsame70_soc_class_init(ObjectClass *klass, const void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(klass);
++    dc->realize = atsame70_soc_realize;
++    device_class_set_legacy_reset(dc, atsame70_soc_reset);
++}
++
++static const TypeInfo atsame70_soc_info = {
++    .name          = TYPE_ATSAME70_SOC,
++    .parent        = TYPE_SYS_BUS_DEVICE,
++    .instance_size = sizeof(ATSAME70SoCState),
++    .instance_init = atsame70_soc_init,
++    .class_init    = atsame70_soc_class_init,
++};
++
++static void atsame70_soc_register_types(void)
++{
++    type_register_static(&atsame70_soc_info);
++}
++
++type_init(atsame70_soc_register_types)
+diff --git a/hw/arm/meson.build b/hw/arm/meson.build
+index 4233a800b..d84793aed 100644
+--- a/hw/arm/meson.build
++++ b/hw/arm/meson.build
+@@ -37,6 +37,9 @@ arm_common_ss.add(when: 'CONFIG_STM32F205_SOC', if_true: files('stm32f205_soc.c'
+ arm_common_ss.add(when: 'CONFIG_STM32F405_SOC', if_true: files('stm32f405_soc.c'))
+ arm_common_ss.add(when: 'CONFIG_B_L475E_IOT01A', if_true: files('b-l475e-iot01a.c'))
+ arm_common_ss.add(when: 'CONFIG_STM32L4X5_SOC', if_true: files('stm32l4x5_soc.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_PIO', if_true: files('sam_pio.c'))
++arm_common_ss.add(when: 'CONFIG_ATSAME70_SOC', if_true: files('atsame70_soc.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_E70_XPLAINED', if_true: files('sam_e70_xplained.c'))
+ arm_common_ss.add(when: 'CONFIG_XLNX_ZYNQMP_ARM', if_true: files('xlnx-zynqmp.c', 'xlnx-zcu102.c'))
+ arm_common_ss.add(when: 'CONFIG_XLNX_VERSAL', if_true: files('xlnx-versal.c', 'xlnx-versal-virt.c'))
+ arm_common_ss.add(when: 'CONFIG_FSL_IMX25', if_true: files('fsl-imx25.c', 'imx25_pdk.c'))
+diff --git a/hw/arm/sam_e70_xplained.c b/hw/arm/sam_e70_xplained.c
+new file mode 100644
+index 000000000..3079a0960
+--- /dev/null
++++ b/hw/arm/sam_e70_xplained.c
+@@ -0,0 +1,51 @@
++/*
++ * Microchip SAM E70 Xplained Ultra Board Model
++ *
++ * Copyright (c) 2026 Francisco Betancourt
++ */
++
++#include "qemu/osdep.h"
++#include "qapi/error.h"
++#include "hw/core/boards.h"
++#include "hw/arm/boot.h"
++#include "hw/arm/atsame70_soc.h"
++#include "hw/core/qdev-clock.h"
++#include "hw/arm/machines-qom.h"
++
++/* Main 300 MHz CPU Clock */
++#define ATSAME70_CPU_FREQ 300000000ULL
++
++static void sam_e70_xplained_init(MachineState *machine)
++{
++    DeviceState *dev;
++    Clock *sysclk;
++    ATSAME70SoCState *soc;
++
++    sysclk = clock_new(OBJECT(machine), "SYSCLK");
++    clock_set_hz(sysclk, ATSAME70_CPU_FREQ);
++
++    dev = qdev_new(TYPE_ATSAME70_SOC);
++    soc = ATSAME70_SOC(dev);
++    qdev_connect_clock_in(dev, "sysclk", sysclk);
++    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
++
++    /* Load firmware kernel */
++    armv7m_load_kernel(soc->armv7m.cpu, machine->kernel_filename,
++                       ATSAME70_FLASH_BASE, ATSAME70_FLASH_SIZE);
++}
++
++static void sam_e70_xplained_machine_init(MachineClass *mc)
++{
++    mc->desc = "Microchip SAM E70 Xplained Ultra (Cortex-M7 ATSAME70Q21B)";
++    mc->init = sam_e70_xplained_init;
++    mc->default_cpu_type = ARM_CPU_TYPE_NAME("cortex-m7");
++    mc->default_ram_size = ATSAME70_SRAM_SIZE;
++}
++
++static void atsame70q21b_machine_init(MachineClass *mc)
++{
++    sam_e70_xplained_machine_init(mc);
++}
++
++DEFINE_MACHINE_ARM("sam-e70-xplained", sam_e70_xplained_machine_init)
++DEFINE_MACHINE_ARM("atsame70q21b", atsame70q21b_machine_init)
+diff --git a/hw/arm/sam_pio.c b/hw/arm/sam_pio.c
+new file mode 100644
+index 000000000..73696a65d
+--- /dev/null
++++ b/hw/arm/sam_pio.c
+@@ -0,0 +1,175 @@
++/*
++ * Microchip / Atmel SAM Parallel I/O Controller (PIO)
++ *
++ * Copyright (c) 2026 Francisco Betancourt
++ */
++
++#include "qemu/osdep.h"
++#include "hw/arm/sam_pio.h"
++#include "hw/core/irq.h"
++#include "hw/core/qdev-properties.h"
++#include "migration/vmstate.h"
++#include "qemu/log.h"
++#include "qemu/module.h"
++
++/* Register Offsets */
++#define PIO_PER   0x00 /* PIO Enable Register */
++#define PIO_PDR   0x04 /* PIO Disable Register */
++#define PIO_PSR   0x08 /* PIO Status Register */
++#define PIO_OER   0x10 /* Output Enable Register */
++#define PIO_ODR   0x14 /* Output Disable Register */
++#define PIO_OSR   0x18 /* Output Status Register */
++#define PIO_SODR  0x30 /* Set Output Data Register */
++#define PIO_CODR  0x34 /* Clear Output Data Register */
++#define PIO_ODSR  0x38 /* Output Data Status Register */
++#define PIO_PDSR  0x3C /* Pin Data Status Register */
++
++static void sam_pio_update_pins(SamPioState *s)
++{
++    uint32_t active_outputs = s->per & s->oer;
++    uint32_t old_pdsr = s->pdsr;
++
++    s->pdsr = (s->pdsr & ~active_outputs) | (s->odsr & active_outputs);
++
++    /* Telemetry for PA5 User LED (Active Low) */
++    if ((active_outputs & (1U << 5)) && ((old_pdsr ^ s->pdsr) & (1U << 5))) {
++        bool led_on = !(s->pdsr & (1U << 5));
++        printf("\n>>> [QEMU %s] User LED (Pin 5) -> %s (level=%d)\n",
++               s->port_name, led_on ? "ON (Active Low)" : "OFF", (s->pdsr >> 5) & 1);
++        fflush(stdout);
++    }
++
++    for (int i = 0; i < 32; i++) {
++        if (active_outputs & (1U << i)) {
++            qemu_set_irq(s->pin_out[i], (s->pdsr >> i) & 1);
++        }
++    }
++}
++
++static uint64_t sam_pio_read(void *opaque, hwaddr offset, unsigned size)
++{
++    SamPioState *s = opaque;
++    uint32_t val = 0;
++
++    switch (offset) {
++    case PIO_PER:
++    case PIO_PSR:
++        val = s->per;
++        break;
++    case PIO_OER:
++    case PIO_OSR:
++        val = s->oer;
++        break;
++    case PIO_ODSR:
++        val = s->odsr;
++        break;
++    case PIO_PDSR:
++        val = s->pdsr;
++        break;
++    default:
++        qemu_log_mask(LOG_UNIMP, "%s: Unimplemented read at offset 0x%" HWADDR_PRIx "\n",
++                      __func__, offset);
++        break;
++    }
++    return val;
++}
++
++static void sam_pio_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
++{
++    SamPioState *s = opaque;
++    uint32_t val32 = value;
++
++    switch (offset) {
++    case PIO_PER:
++        s->per |= val32;
++        sam_pio_update_pins(s);
++        break;
++    case PIO_PDR:
++        s->per &= ~val32;
++        sam_pio_update_pins(s);
++        break;
++    case PIO_OER:
++        s->oer |= val32;
++        sam_pio_update_pins(s);
++        break;
++    case PIO_ODR:
++        s->oer &= ~val32;
++        sam_pio_update_pins(s);
++        break;
++    case PIO_SODR:
++        s->odsr |= val32;
++        sam_pio_update_pins(s);
++        break;
++    case PIO_CODR:
++        s->odsr &= ~val32;
++        sam_pio_update_pins(s);
++        break;
++    case PIO_ODSR:
++        s->odsr = val32;
++        sam_pio_update_pins(s);
++        break;
++    default:
++        qemu_log_mask(LOG_UNIMP, "%s: Unimplemented write 0x%x at offset 0x%" HWADDR_PRIx "\n",
++                      __func__, val32, offset);
++        break;
++    }
++}
++
++static const MemoryRegionOps sam_pio_ops = {
++    .read = sam_pio_read,
++    .write = sam_pio_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = {
++        .min_access_size = 4,
++        .max_access_size = 4,
++    },
++};
++
++static void sam_pio_init(Object *obj)
++{
++    SamPioState *s = SAM_PIO(obj);
++    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
++
++    memory_region_init_io(&s->iomem, obj, &sam_pio_ops, s, TYPE_SAM_PIO, 0x200);
++    sysbus_init_mmio(sbd, &s->iomem);
++    sysbus_init_irq(sbd, &s->irq);
++
++    qdev_init_gpio_out(DEVICE(obj), s->pin_out, 32);
++    s->port_name = g_strdup("PIOA");
++}
++
++static void sam_pio_reset(DeviceState *dev)
++{
++    SamPioState *s = SAM_PIO(dev);
++    s->per = 0xFFFFFFFF;  /* Reset value: all pins controlled by PIO */
++    s->oer = 0x00000000;
++    s->odsr = 0x00000000;
++    s->pdsr = 0xFFFFFFFF;
++}
++
++static const Property sam_pio_properties[] = {
++    DEFINE_PROP_STRING("port-name", SamPioState, port_name),
++};
++
++static void sam_pio_class_init(ObjectClass *klass, const void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(klass);
++
++    device_class_set_legacy_reset(dc, sam_pio_reset);
++    device_class_set_props(dc, sam_pio_properties);
++}
++
++static const TypeInfo sam_pio_info = {
++    .name          = TYPE_SAM_PIO,
++    .parent        = TYPE_SYS_BUS_DEVICE,
++    .instance_size = sizeof(SamPioState),
++    .instance_init = sam_pio_init,
++    .class_init    = sam_pio_class_init,
++};
++
++static void sam_pio_register_types(void)
++{
++    type_register_static(&sam_pio_info);
++}
++
++type_init(sam_pio_register_types)
+diff --git a/include/hw/arm/atsame70_soc.h b/include/hw/arm/atsame70_soc.h
+new file mode 100644
+index 000000000..01fca9ea5
+--- /dev/null
++++ b/include/hw/arm/atsame70_soc.h
+@@ -0,0 +1,53 @@
++/*
++ * Microchip ATSAME70Q21B SoC
++ *
++ * Copyright (c) 2026 Francisco Betancourt
++ */
++
++#ifndef HW_ARM_ATSAME70_SOC_H
++#define HW_ARM_ATSAME70_SOC_H
++
++#include "hw/core/sysbus.h"
++#include "hw/arm/armv7m.h"
++#include "hw/arm/sam_pio.h"
++#include "qom/object.h"
++
++#define TYPE_ATSAME70_SOC "atsame70-soc"
++OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
++
++#define ATSAME70_FLASH_SIZE   (2048 * 1024) /* 2048 KB */
++#define ATSAME70_SRAM_SIZE    (384 * 1024)  /* 384 KB */
++
++#define ATSAME70_FLASH_BASE   0x00400000
++#define ATSAME70_BOOT_BASE    0x00000000
++#define ATSAME70_SRAM_BASE    0x20000000
++#define ATSAME70_SRAM_ALIAS   0x20400000
++
++#define ATSAME70_PMC_BASE     0x400E0600
++#define ATSAME70_PIOA_BASE    0x400E0E00
++#define ATSAME70_WDT_BASE     0x400E1850
++
++struct ATSAME70SoCState {
++    /*< private >*/
++    SysBusDevice parent_obj;
++
++    /*< public >*/
++    ARMv7MState armv7m;
++
++    MemoryRegion flash;
++    MemoryRegion flash_alias;
++    MemoryRegion sram;
++    MemoryRegion sram_alias;
++
++    MemoryRegion pmc_iomem;
++    MemoryRegion wdt_iomem;
++
++    SamPioState pioa;
++
++    Clock *sysclk;
++
++    uint32_t pmc_pcsr0;
++    uint32_t wdt_mr;
++};
++
++#endif
+diff --git a/include/hw/arm/sam_pio.h b/include/hw/arm/sam_pio.h
+new file mode 100644
+index 000000000..6a6263637
+--- /dev/null
++++ b/include/hw/arm/sam_pio.h
+@@ -0,0 +1,33 @@
++/*
++ * Microchip / Atmel SAM Parallel I/O Controller (PIO)
++ *
++ * Copyright (c) 2026 Francisco Betancourt
++ */
++
++#ifndef HW_ARM_SAM_PIO_H
++#define HW_ARM_SAM_PIO_H
++
++#include "hw/core/sysbus.h"
++#include "qom/object.h"
++
++#define TYPE_SAM_PIO "sam-pio"
++OBJECT_DECLARE_SIMPLE_TYPE(SamPioState, SAM_PIO)
++
++struct SamPioState {
++    /*< private >*/
++    SysBusDevice parent_obj;
++
++    /*< public >*/
++    MemoryRegion iomem;
++    qemu_irq irq;
++    qemu_irq pin_out[32];
++
++    uint32_t per;  /* PIO Enable Register */
++    uint32_t oer;  /* Output Enable Register */
++    uint32_t odsr; /* Output Data Status Register */
++    uint32_t pdsr; /* Pin Data Status Register */
++
++    char *port_name;
++};
++
++#endif
