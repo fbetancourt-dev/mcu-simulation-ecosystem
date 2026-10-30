@@ -1,4 +1,5 @@
 // Platform description for Microchip ATSAME70Q21B on SAM E70 Xplained Ultra
+// Comprehensive Demo with GPIO, Button, UART, and PWM
 
 sram: Memory.MappedMemory @ sysbus 0x20000000
     size: 0x10000000
@@ -21,7 +22,7 @@ wdt: Python.PythonPeripheral @ sysbus 0x400E1850
     initable: true
     filename: "scripts/pydev/flipflop.py"
 
-// Power Management Controller (PMC) stub covering up to 0x400E0800
+// Power Management Controller (PMC) stub
 pmc: Python.PythonPeripheral @ sysbus 0x400E0600
     size: 0x200
     initable: true
@@ -36,8 +37,28 @@ pioA: Antmicro.Renode.Peripherals.GPIOPort.SAM4S_PIO @ sysbus 0x400E0E00
 UserLED: Miscellaneous.LED @ sysbus
     invert: true
 
+// User Button SW0 on SAM E70 Xplained: Pin PA11 (Active Low: pressed=low)
+UserButton: Miscellaneous.Button @ pioA 11
+    invert: true
+    -> pioA@11
+
 pioA:
     5 -> UserLED@0
+
+// UART0 (0x400E0800) -> IRQ 7
+uart0: UART.SAM_USART @ sysbus 0x400E0800
+    uartOnlyMode: true
+    IRQ -> nvic@7
+
+// USART1 (0x40028000) -> IRQ 14 (EDBG Virtual COM)
+usart1: UART.SAM_USART @ sysbus 0x40028000
+    IRQ -> nvic@14
+
+// Pulse Width Modulation Controller (PWM0 @ 0x40020000)
+pwm0: Python.PythonPeripheral @ sysbus 0x40020000
+    size: 0x400
+    initable: true
+    filename: "scripts/pydev/sam_pwm.py"
 
 sysbus:
     init:
