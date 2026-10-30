@@ -1,0 +1,205 @@
+/*
+ * Renesas RX66N Microcontroller Model
+ *
+ * Datasheet: RX66N Group User's Manual: Hardware (R01UH0852EJ)
+ *
+ * Copyright (c) 2026 Francisco Betancourt & Sam
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "qemu/error-report.h"
+#include "qemu/units.h"
+#include "hw/rx/rx66n.h"
+#include "hw/core/loader.h"
+#include "hw/core/sysbus.h"
+#include "hw/core/qdev-properties.h"
+#include "system/system.h"
+#include "qobject/qlist.h"
+#include "qom/object.h"
+
+#define RX66N_IRAM_BASE     0x00000000
+#define RX66N_DFLASH_BASE   0x00100000
+#define RX66N_CFLASH_BASE   0xffe00000  /* 2 MB Flash */
+#define RX66N_PORT_BASE     0x0008c000
+
+#define RX66N_ICU_BASE  0x00087000
+#define RX66N_TMR_BASE  0x00088200
+#define RX66N_CMT_BASE  0x00088000
+#define RX66N_SCI_BASE  0x00088240
+
+#define RX66N_TMR_IRQ   174
+#define RX66N_CMT_IRQ   28
+#define RX66N_SCI_IRQ   214
+
+#define RX66N_XTAL_MIN_HZ  (8 * 1000 * 1000)
+#define RX66N_XTAL_MAX_HZ (24 * 1000 * 1000)
+#define RX66N_PCLK_MAX_HZ (60 * 1000 * 1000)
+
+/* Default interrupt priority mapping table */
+static const uint8_t ipr_table[NR_IRQS] = {
+    [0 ... NR_IRQS - 1] = 0xff,
+    [16] = 0x00, [21] = 0x01, [23] = 0x02, [27] = 0x03,
+    [28] = 0x04, [29] = 0x05, [30] = 0x06, [31] = 0x07,
+    [32] = 0x08, [33] = 0x09, [34] = 0x0a, [35] = 0x0b,
+    [36] = 0x0c, [37] = 0x0d, [38] = 0x0e, [39] = 0x0f,
+    [40] = 0x10, [41] = 0x11, [42] = 0x12, [43] = 0x13,
+    [56 ... 60] = 0x18, [61] = 0x1d, [62] = 0x1e, [63] = 0x1f,
+    [174 ... 181] = 0x60,
+    [214 ... 221] = 0x70,
+};
+
+static void register_icu(RX66NState *s)
+{
+    SysBusDevice *icu;
+    QList *ipr_map, *trigger_level;
+    int i;
+
+    object_initialize_child(OBJECT(s), "icu", &s->icu, TYPE_RX_ICU);
+    icu = SYS_BUS_DEVICE(&s->icu);
+
+    ipr_map = qlist_new();
+    for (i = 0; i < NR_IRQS; i++) {
+        qlist_append_int(ipr_map, ipr_table[i]);
+    }
+    qdev_prop_set_array(DEVICE(icu), "ipr-map", ipr_map);
+
+    trigger_level = qlist_new();
+    for (i = 0; i < NR_IRQS; i++) {
+        qlist_append_int(trigger_level, 0xff);
+    }
+    qdev_prop_set_array(DEVICE(icu), "trigger-level", trigger_level);
+    sysbus_realize(icu, &error_abort);
+
+    sysbus_connect_irq(icu, 0, qdev_get_gpio_in(DEVICE(&s->cpu), RX_CPU_IRQ));
+    sysbus_connect_irq(icu, 1, qdev_get_gpio_in(DEVICE(&s->cpu), RX_CPU_FIR));
+    sysbus_connect_irq(icu, 2, qdev_get_gpio_in(DEVICE(&s->icu), SWI));
+    sysbus_mmio_map(icu, 0, RX66N_ICU_BASE);
+}
+
+static void register_port(RX66NState *s)
+{
+    SysBusDevice *port;
+
+    object_initialize_child(OBJECT(s), "port", &s->port, TYPE_RX_PORT);
+    port = SYS_BUS_DEVICE(&s->port);
+    sysbus_realize(port, &error_abort);
+    sysbus_mmio_map(port, 0, RX66N_PORT_BASE);
+}
+
+static void register_cmt(RX66NState *s, int unit)
+{
+    SysBusDevice *cmt;
+    int i, irqbase;
+
+    object_initialize_child(OBJECT(s), "cmt[*]",
+                            &s->cmt[unit], TYPE_RENESAS_CMT);
+    cmt = SYS_BUS_DEVICE(&s->cmt[unit]);
+    qdev_prop_set_uint64(DEVICE(cmt), "input-freq", s->pclk_freq_hz);
+    sysbus_realize(cmt, &error_abort);
+
+    irqbase = RX66N_CMT_IRQ + CMT_NR_IRQ * unit;
+    for (i = 0; i < CMT_NR_IRQ; i++) {
+        sysbus_connect_irq(cmt, i,
+                           qdev_get_gpio_in(DEVICE(&s->icu), irqbase + i));
+    }
+    sysbus_mmio_map(cmt, 0, RX66N_CMT_BASE + unit * 0x10);
+}
+
+static void register_sci(RX66NState *s, int unit)
+{
+    SysBusDevice *sci;
+    int i, irqbase;
+
+    object_initialize_child(OBJECT(s), "sci[*]",
+                            &s->sci[unit], TYPE_RENESAS_SCI);
+    sci = SYS_BUS_DEVICE(&s->sci[unit]);
+    qdev_prop_set_chr(DEVICE(sci), "chardev", serial_hd(unit));
+    qdev_prop_set_uint64(DEVICE(sci), "input-freq", s->pclk_freq_hz);
+    sysbus_realize(sci, &error_abort);
+
+    irqbase = RX66N_SCI_IRQ + SCI_NR_IRQ * unit;
+    for (i = 0; i < SCI_NR_IRQ; i++) {
+        sysbus_connect_irq(sci, i,
+                           qdev_get_gpio_in(DEVICE(&s->icu), irqbase + i));
+    }
+    sysbus_mmio_map(sci, 0, RX66N_SCI_BASE + unit * 0x08);
+}
+
+static void rx66n_realize(DeviceState *dev, Error **errp)
+{
+    RX66NState *s = RX66N_MCU(dev);
+    RX66NClass *rxc = RX66N_MCU_GET_CLASS(dev);
+
+    if (s->xtal_freq_hz == 0) {
+        s->xtal_freq_hz = 12 * 1000 * 1000; /* Default 12 MHz XTAL */
+    }
+    s->pclk_freq_hz = 60 * 1000 * 1000;   /* 60 MHz PCLK */
+
+    memory_region_init_ram(&s->iram, OBJECT(dev), "iram",
+                           rxc->ram_size, &error_abort);
+    memory_region_add_subregion(s->sysmem, RX66N_IRAM_BASE, &s->iram);
+    memory_region_init_rom(&s->d_flash, OBJECT(dev), "flash-data",
+                           rxc->data_flash_size, &error_abort);
+    memory_region_add_subregion(s->sysmem, RX66N_DFLASH_BASE, &s->d_flash);
+    memory_region_init_rom(&s->c_flash, OBJECT(dev), "flash-code",
+                           rxc->rom_flash_size, &error_abort);
+    memory_region_add_subregion(s->sysmem, RX66N_CFLASH_BASE, &s->c_flash);
+
+    /* Initialize CPU */
+    object_initialize_child(OBJECT(s), "cpu", &s->cpu, TYPE_RX62N_CPU);
+    qdev_realize(DEVICE(&s->cpu), NULL, &error_abort);
+
+    register_icu(s);
+    register_port(s);
+    register_cmt(s, 0);
+    register_sci(s, 0);
+}
+
+static void rx66n_init(Object *obj)
+{
+    RX66NState *s = RX66N_MCU(obj);
+    s->sysmem = get_system_memory();
+}
+
+static const Property rx66n_properties[] = {
+    DEFINE_PROP_LINK("main-bus", RX66NState, sysmem, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+    DEFINE_PROP_UINT64("xtal-frequency-hz", RX66NState, xtal_freq_hz, 0),
+};
+
+static void rx66n_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+    dc->realize = rx66n_realize;
+    device_class_set_props(dc, rx66n_properties);
+}
+
+static void r5f566nd_class_init(ObjectClass *oc, const void *data)
+{
+    RX66NClass *rxc = RX66N_MCU_CLASS(oc);
+    rxc->ram_size = 1 * MiB;
+    rxc->rom_flash_size = 2 * MiB;
+    rxc->data_flash_size = 32 * KiB;
+    rxc->name = TYPE_R5F566ND_MCU;
+}
+
+static const TypeInfo rx66n_types[] = {
+    {
+        .name = TYPE_R5F566ND_MCU,
+        .parent = TYPE_RX66N_MCU,
+        .class_init = r5f566nd_class_init,
+    }, {
+        .name = TYPE_RX66N_MCU,
+        .parent = TYPE_DEVICE,
+        .instance_size = sizeof(RX66NState),
+        .instance_init = rx66n_init,
+        .class_size = sizeof(RX66NClass),
+        .class_init = rx66n_class_init,
+        .abstract = true,
+    }
+};
+
+DEFINE_TYPES(rx66n_types)

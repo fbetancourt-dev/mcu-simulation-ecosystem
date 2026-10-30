@@ -1,0 +1,633 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+using Org.BouncyCastle.Utilities;
+using Org.BouncyCastle.Utilities.Collections;
+using Org.BouncyCastle.Utilities.IO;
+
+namespace Org.BouncyCastle.Pqc.Crypto.Lms
+{
+    // TODO[api] Make sealed
+    public class HssPrivateKeyParameters
+        : LmsKeyParameters, ILmsContextBasedSigner
+    {
+        private readonly int m_level;
+        private readonly bool m_isShard;
+        private IList<LmsPrivateKeyParameters> m_keys;
+        private IList<LmsSignature> m_sig;
+        private readonly long m_indexLimit;
+        private long m_index = 0;
+
+        public HssPrivateKeyParameters(LmsPrivateKeyParameters key, long index, long indexLimit)
+            : base(true)
+        {
+            m_level = 1;
+            m_isShard = false;
+            m_keys = new List<LmsPrivateKeyParameters>() { key };
+            m_sig = new List<LmsSignature>();
+            m_index = index;
+            m_indexLimit = indexLimit;
+
+            //
+            // Correct Intermediate LMS values will be constructed during reset to index.
+            //
+            ResetKeyToIndex();
+        }
+
+        public HssPrivateKeyParameters(int l, IList<LmsPrivateKeyParameters> keys, IList<LmsSignature> sig, long index,
+            long indexLimit)
+            : base(true)
+        {
+            // the same shape the decoder requires; resetKeyToIndex below indexes both lists against l
+            if (l < 1 || l > 8)    // RFC 8554, Section 6.
+                throw new ArgumentException("L value of HSS private key out of range: " + l, nameof(l));
+            if (keys.Count != l)
+                throw new ArgumentException("HSS private key needs one component key per level", nameof(keys));
+            if (sig.Count != l - 1)
+            {
+                throw new ArgumentException("HSS private key needs one chaining signature per level below the root",
+                    nameof(sig));
+            }
+            if (index < 0 || indexLimit < 0 || index > indexLimit)
+            {
+                throw new ArgumentException(
+                    $"HSS private key index out of range: index={index} indexLimit={indexLimit}", nameof(index));
+            }
+
+            m_level = l;
+            m_isShard = false;
+            m_keys = new List<LmsPrivateKeyParameters>(keys);
+            m_sig = new List<LmsSignature>(sig);
+            m_index = index;
+            m_indexLimit = indexLimit;
+
+            //
+            // Correct Intermediate LMS values will be constructed during reset to index.
+            //
+            ResetKeyToIndex();
+
+            // a null level is legitimate on the way in, for the reset above to fill, but not on the way out
+            if (m_keys.Contains(null) || m_sig.Contains(null))
+                throw new ArgumentException("HSS private key has a level that was left unconstructed");
+        }
+
+        private HssPrivateKeyParameters(int l, IList<LmsPrivateKeyParameters> keys, IList<LmsSignature> sig, long index,
+            long indexLimit, bool isShard)
+            : base(true)
+        {
+            m_level = l;
+            m_keys = new List<LmsPrivateKeyParameters>(keys);
+            m_sig = new List<LmsSignature>(sig);
+            m_index = index;
+            m_indexLimit = indexLimit;
+            m_isShard = isShard;
+        }
+
+        public static HssPrivateKeyParameters GetInstance(byte[] privEnc, byte[] pubEnc) =>
+            Parse(privEnc, 0, privEnc.Length, HssPublicKeyParameters.Parse(pubEnc));
+
+        /// <summary>
+        /// The HSS index and the component keys' one-time indices are two records of the same position in the key, and
+        /// a decoded key whose records disagree is refused. RFC 8554 sec. 1 requires each one - time key to be used
+        /// once; a stored key whose index has been rolled back while its component keys stayed advanced - a partial
+        /// write, a restore from backup, a buggy storage layer - would otherwise sign a second message under a one-time
+        /// key already used, and that signature would verify, so nothing would surface it. The check is the identity
+        /// the two records satisfy: a level below the last contributes(q - 1) leaves of the levels beneath it, because
+        /// its q has already advanced past the subtree it signed, and the last level contributes its q directly.
+        /// Verified against every index of a two-level key and across a level boundary of a three-level one (github
+        /// bc-java #2414).
+        /// </summary>
+        /// <remarks>
+        /// Applied at decode only. The constructor is also reached from the hierarchy update, which rebuilds lower
+        /// levels and is momentarily inconsistent by design; corrupt stored state can only arrive here.
+        /// </remarks>
+        private static void CheckIndexAgainstKeys(int d, List<LmsPrivateKeyParameters> keys, long index)
+        {
+            long implied = keys[d - 1].GetIndex();
+            int shift = 0;
+
+            for (int i = d - 2; i >= 0; --i)
+            {
+                shift += keys[i + 1].SigParameters.H;
+                if (shift >= 63)
+                {
+                    // taller than the 64-bit index can address, so the two records cannot be compared
+                    return;
+                }
+                implied += (keys[i].GetIndex() - 1L) << shift;
+            }
+
+            if (implied != index)
+                throw new IOException(
+                    $"HSS private key index {index} does not match the component key indices, which imply {implied}");
+        }
+
+        public static HssPrivateKeyParameters GetInstance(object src)
+        {
+            if (src is HssPrivateKeyParameters hssPrivateKeyParameters)
+                return hssPrivateKeyParameters;
+
+            if (src is BinaryReader binaryReader)
+                return Parse(binaryReader);
+
+            if (src is Stream stream)
+                return Parse(stream);
+
+            if (src is byte[] bytes)
+                return Parse(bytes);
+
+            throw new ArgumentException($"cannot parse {src}");
+        }
+
+        internal static HssPrivateKeyParameters Parse(BinaryReader binaryReader)
+        {
+            int version = BinaryReaders.ReadInt32BigEndian(binaryReader);
+            if (version != 0 && version != 1)
+                throw new IOException("unknown version for HSS private key");
+
+            int d = BinaryReaders.ReadInt32BigEndian(binaryReader);
+            if (d < 1 || d > 8) // RFC 8554, Section 6.
+                throw new IOException($"d value of HSS private key out of range: {d}");
+
+            long index = BinaryReaders.ReadInt64BigEndian(binaryReader);
+
+            long maxIndex = BinaryReaders.ReadInt64BigEndian(binaryReader);
+
+            if (index < 0 || maxIndex < 0 || index > maxIndex)
+                throw new IOException(
+                    $"HSS private key index out of range: index={index} maxIndex={maxIndex}");
+
+            bool limited = binaryReader.ReadBoolean();
+
+            var keys = new List<LmsPrivateKeyParameters>(d);
+            for (int t = 0; t < d; t++)
+            {
+                // The component keys share this stream with the keys and signatures that follow, so whether each
+                // one carries the tree-cache field cannot be inferred from the stream having more data - the
+                // encoding version says: a version 0 encoding predates the tree cache and its component keys end
+                // at the master secret, a version 1 component always carries the cache field (bc-java github
+                // #2365).
+                keys.Add(LmsPrivateKeyParameters.ReadKey(binaryReader, withCache: version != 0));
+            }
+
+            var signatures = new List<LmsSignature>(d - 1);
+            for (int t = 1; t < d; t++)
+            {
+                signatures.Add(LmsSignature.Parse(binaryReader));
+            }
+
+            CheckIndexAgainstKeys(d, keys, index);
+
+            return new HssPrivateKeyParameters(d, keys, signatures, index, maxIndex, limited);
+        }
+
+        internal static HssPrivateKeyParameters Parse(Stream stream) =>
+            BinaryReaders.Parse(Parse, stream, leaveOpen: true);
+
+        internal static HssPrivateKeyParameters Parse(byte[] buf) => Parse(buf, 0, buf.Length);
+
+        internal static HssPrivateKeyParameters Parse(byte[] buf, int off, int len) =>
+            BinaryReaders.Parse(Parse, buf, off, len, "HSS private key");
+
+        internal static HssPrivateKeyParameters Parse(byte[] buf, int off, int len, HssPublicKeyParameters publicKey)
+        {
+            HssPrivateKeyParameters pKey = Parse(buf, off, len);
+
+            // The public key that arrived alongside the private one is authoritative, so where the root tree
+            // already carries its root node in the cache it costs nothing to confirm the two agree. That
+            // catches a tree cache which is internally consistent but belongs to a different key - the one
+            // corruption the node-by-node check in LmsPrivateKeyParameters cannot see. It is deliberately
+            // skipped when the root is not cached: recomputing it there means rebuilding the whole tree,
+            // which is the work the cache exists to avoid (bc-java github #2414).
+            if (publicKey != null)
+            {
+                byte[] cachedRoot = pKey.GetRootKey().PeekRootT();
+                if (cachedRoot != null && !Arrays.AreEqual(cachedRoot, publicKey.LmsPublicKey.GetT1()))
+                    throw new IOException("HSS private key tree cache does not match the public key");
+            }
+
+            return pKey;
+        }
+
+        [Obsolete("Use 'Level' instead")]
+        public int L => m_level;
+
+        public int Level => m_level;
+
+        public long GetIndex()
+        {
+            lock (this) return m_index;
+        }
+
+        public LmsParameters[] GetLmsParameters()
+        {
+            lock (this)
+            {
+                int len = m_keys.Count;
+
+                LmsParameters[] parameters = new LmsParameters[len];
+
+                for (int i = 0; i < len; i++)
+                {
+                    LmsPrivateKeyParameters lmsPrivateKey = m_keys[i];
+
+                    parameters[i] = new LmsParameters(lmsPrivateKey.SigParameters, lmsPrivateKey.OtsParameters);
+                }
+
+                return parameters;
+            }
+        }
+
+        internal void IncIndex()
+        {
+            lock (this)
+            {
+                m_index++;
+            }
+        }
+
+        private static HssPrivateKeyParameters MakeCopy(HssPrivateKeyParameters privateKeyParameters) =>
+            Parse(privateKeyParameters.GetEncoded());
+
+        // TODO[api] Make private
+        protected void UpdateHierarchy(IList<LmsPrivateKeyParameters> newKeys, IList<LmsSignature> newSig)
+        {
+            lock (this)
+            {
+                m_keys = new List<LmsPrivateKeyParameters>(newKeys);
+                m_sig = new List<LmsSignature>(newSig);
+            }
+        }
+
+        public bool IsShard() => m_isShard;
+
+        public long IndexLimit => m_indexLimit;
+
+        public long GetUsagesRemaining() => IndexLimit - GetIndex();
+
+        internal LmsPrivateKeyParameters GetRootKey() => GetKeys()[0];
+
+        /**
+         * Return a key that can be used usageCount times.
+         * <p>
+         * Note: this will use the range [index...index + usageCount) for the current key.
+         * </p>
+         *
+         * @param usageCount the number of usages the key should have.
+         * @return a key based on the current key that can be used usageCount times.
+         */
+        public HssPrivateKeyParameters ExtractKeyShard(int usageCount)
+        {
+            lock (this)
+            {
+                if (usageCount < 0)
+                    throw new ArgumentOutOfRangeException(nameof(usageCount), "cannot be negative");
+                if (usageCount > m_indexLimit - m_index)
+                    throw new ArgumentException("exceeds usages remaining in current leaf", nameof(usageCount));
+
+                long shardIndex = m_index;
+                long shardIndexLimit = m_index + usageCount;
+
+                // Move this key's index along
+                m_index = shardIndexLimit;
+
+                var keys = new List<LmsPrivateKeyParameters>(m_keys);
+                var sig = new List<LmsSignature>(m_sig);
+
+                HssPrivateKeyParameters shard = MakeCopy(
+                    new HssPrivateKeyParameters(m_level, keys, sig, shardIndex, shardIndexLimit, isShard: true));
+
+                ResetKeyToIndex();
+
+                return shard;
+            }
+        }
+
+        // TODO[api] This is not public in bc-java (promoted API)
+        public IList<LmsPrivateKeyParameters> GetKeys()
+        {
+            lock (this) return CollectionUtilities.ReadOnly(m_keys);
+        }
+
+        internal IList<LmsSignature> GetSig()
+        {
+            lock (this) return CollectionUtilities.ReadOnly(m_sig);
+        }
+
+        /// <summary>
+        /// Reset to index will ensure that all LMS keys are correct for a given HSS index value. Normally LMS keys are
+        /// updated in sync with their parent HSS key but in cases of sharding the normal monotonic updating does not
+        /// apply and the state of the LMS keys needs to be reset to match the current HSS index.
+        /// </summary>
+        /// <remarks>
+        /// Should only be called under the monitor (lock) or during construction before the instance escapes.
+        /// </remarks>
+        private void ResetKeyToIndex()
+        {
+            // Extract the original keys
+            var originalKeys = m_keys;
+
+            long[] qTreePath = new long[originalKeys.Count];
+            long q = GetIndex();
+
+            for (int t = originalKeys.Count - 1; t >= 0; t--)
+            {
+                LMSigParameters sigParameters = originalKeys[t].SigParameters;
+                int mask = (1 << sigParameters.H) - 1;
+                qTreePath[t] = q & mask;
+                q >>= sigParameters.H;
+            }
+
+            bool changed = false;
+            LmsPrivateKeyParameters[] keys = CollectionUtilities.ToArray(originalKeys);
+            LmsSignature[] sig = CollectionUtilities.ToArray(m_sig);
+
+            LmsPrivateKeyParameters originalRootKey = this.GetRootKey();
+
+            // We need to replace the root key to a new q value; the last level reads the derived
+            // value itself, which for a single level hierarchy is the root.
+            //
+            bool rootQMatch = (qTreePath.Length > 1)
+                ? qTreePath[0] == keys[0].GetIndex() - 1
+                : qTreePath[0] == keys[0].GetIndex();
+
+            if (!rootQMatch)
+            {
+                //
+                // Only the position moves - the root's identifier, seed and parameter sets are its own
+                // and cannot have changed - so this is the same tree at a different one-time key, and
+                // the repositioned key keeps the tree the root has already built.
+                //
+                keys[0] = originalRootKey.RepositionTo((int)qTreePath[0]);
+                changed = true;
+            }
+
+            for (int i = 1; i < qTreePath.Length; i++)
+            {
+                LmsPrivateKeyParameters intermediateKey = keys[i - 1];
+
+                // TODO Refactor to use DeriveChildKey
+
+                int n = intermediateKey.OtsParameters.N;
+
+                byte[] childI = new byte[16];
+                byte[] childSeed = new byte[n];
+                SeedDerive derive = new SeedDerive(
+                    intermediateKey.GetI(),
+                    intermediateKey.GetMasterSecret(),
+                    LmsUtilities.GetDigest(intermediateKey.OtsParameters))
+                {
+                    Q = (int)qTreePath[i - 1],
+                    J = ~1,
+                };
+
+                derive.DeriveSeed(true, childSeed, 0);
+                byte[] postImage = new byte[n];
+                derive.DeriveSeed(false, postImage, 0);
+                Array.Copy(postImage, 0, childI, 0, childI.Length);
+
+                //
+                // Q values in LMS keys post increment after they are used.
+                // For intermediate keys they will always be out by one from the derived q value (qValues[i])
+                // For the end key its value will match so no correction is required.
+                //
+                bool lmsQMatch = (i < qTreePath.Length - 1)
+                    ? qTreePath[i] == keys[i].GetIndex() - 1
+                    : qTreePath[i] == keys[i].GetIndex();
+
+                //
+                // Equality is I and seed being equal and the lmsQMath.
+                // I and seed are derived from this nodes parent and will change if the parent q, I, seed changes.
+                //
+                bool seedEquals = Arrays.AreEqual(childI, keys[i].GetI())
+                    && Arrays.FixedTimeEquals(childSeed, keys[i].GetMasterSecret());
+
+                if (!seedEquals)
+                {
+                    //
+                    // This means the parent has changed.
+                    //
+                    keys[i] = Lms.GenerateKeys(
+                        originalKeys[i].SigParameters,
+                        originalKeys[i].OtsParameters,
+                        (int)qTreePath[i], childI, childSeed);
+
+                    //
+                    // Ensure post increment occurs on parent and the new public key is signed.
+                    //
+                    // TODO Update per bc-java 'signPublicKey'
+                    sig[i - 1] = Lms.GenerateSign(keys[i - 1], keys[i].GetPublicKey().ToByteArray());
+                    changed = true;
+                }
+                else if (!lmsQMatch)
+                {
+                    //
+                    // Q is different, but seedEquals says the identifier and seed are not, so this is
+                    // the same tree at a different one-time key: reposition within it rather than
+                    // rebuild it. The public key is unchanged either way, so the chaining signature
+                    // above it still stands and does not need making again.
+                    //
+                    keys[i] = keys[i].RepositionTo((int)qTreePath[i]);
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                // We mutate the HSS key here!
+                UpdateHierarchy(keys, sig);
+            }
+        }
+
+        public HssPublicKeyParameters GetPublicKey()
+        {
+            lock (this)
+                return new HssPublicKeyParameters(m_level, GetRootKey().GetPublicKey());
+        }
+
+        internal void ReplaceConsumedKey(int d)
+        {
+            var childKey = m_keys[d - 1].DeriveChildKey();
+            byte[] childI = childKey.Item1;
+            byte[] childRootSeed = childKey.Item2;
+
+            var newKeys = new List<LmsPrivateKeyParameters>(m_keys);
+
+            //
+            // We need the parameters from the LMS key we are replacing.
+            //
+            LmsPrivateKeyParameters oldPk = m_keys[d];
+
+            newKeys[d] = Lms.GenerateKeys(oldPk.SigParameters, oldPk.OtsParameters, 0, childI, childRootSeed);
+
+            var newSig = new List<LmsSignature>(m_sig);
+
+            newSig[d - 1] = Lms.GenerateSign(newKeys[d - 1], newKeys[d].GetPublicKey().ToByteArray());
+
+            this.m_keys = new List<LmsPrivateKeyParameters>(newKeys);
+            this.m_sig = new List<LmsSignature>(newSig);
+        }
+
+        public override bool Equals(object obj)
+        {
+            if (this == obj)
+                return true;
+
+            if (!(obj is HssPrivateKeyParameters that) ||
+                this.m_level != that.m_level ||
+                this.m_isShard != that.m_isShard ||
+                this.m_indexLimit != that.m_indexLimit)
+            {
+                return false;
+            }
+
+            //
+            // index, keys and sig all move as consumed trees are replaced, and they move together -
+            // ReplaceConsumedKey assigns keys and sig one after the other under this monitor - so read
+            // each key's trio in one synchronized block to get a snapshot no unsynchronized reader
+            // could tear. The lists are unmodifiable and replaced rather than mutated, so a captured
+            // reference stays a coherent view after the lock drops. Neither monitor is held while the
+            // other is taken, so a.Equals(b) racing b.Equals(a) cannot deadlock.
+            //
+            long thisIndex;
+            IList<LmsPrivateKeyParameters> thisKeys;
+            IList<LmsSignature> thisSig;
+            lock (this)
+            {
+                thisIndex = this.m_index;
+                thisKeys = this.m_keys;
+                thisSig = this.m_sig;
+            }
+
+            long thatIndex;
+            IList<LmsPrivateKeyParameters> thatKeys;
+            IList<LmsSignature> thatSig;
+            lock (that)
+            {
+                thatIndex = that.m_index;
+                thatKeys = that.m_keys;
+                thatSig = that.m_sig;
+            }
+
+            return thisIndex == thatIndex
+                && CompareLists(thisKeys, thatKeys)
+                && CompareLists(thisSig, thatSig);
+        }
+
+        public override byte[] GetEncoded()
+        {
+            lock (this)
+            {
+                //
+                // Private keys are implementation dependent.
+                //
+
+                // Version 1: the component keys carry the mandatory tree-cache field their GetEncoded appends; a
+                // version 0 encoding (any release before the tree cache) carries them without it. The version
+                // dispatch in Parse is what keeps the shared stream unambiguous.
+                Composer composer = Composer.Compose()
+                    .U32Str(1) // Version.
+                    .U32Str(m_level)
+                    .U64Str(m_index)
+                    .U64Str(m_indexLimit)
+                    .Boolean(m_isShard); // Depth
+
+                foreach (LmsPrivateKeyParameters key in m_keys)
+                {
+                    composer.Bytes(key);
+                }
+
+                foreach (LmsSignature s in m_sig)
+                {
+                    composer.Bytes(s);
+                }
+
+                return composer.Build();
+            }
+        }
+
+        public override int GetHashCode()
+        {
+            //
+            // Deliberately not GetPublicKey().GetHashCode(): that reaches the root key's tree, which is
+            // only built if the node cache does not already hold it - 2^h LM-OTS public keys from an
+            // implicit call no caller expects to cost anything. The fields used here are the ones that
+            // do not move as the key signs: the root key material is fixed (ResetKeyToIndex only
+            // repositions it, and LmsPrivateKeyParameters.GetHashCode is itself index-independent),
+            // whereas index, keys and sig all change. Equal keys agree on all of these, so the
+            // Equals() contract holds.
+            //
+            int hc = m_level;
+            hc = 31 * hc + (m_isShard ? 1 : 0);
+            hc = 31 * hc + m_indexLimit.GetHashCode();
+            hc = 31 * hc + GetRootKey().GetHashCode();
+            return hc;
+        }
+
+        protected object Clone()
+        {
+            return MakeCopy(this);
+        }
+
+        public LmsContext GenerateLmsContext()
+        {
+            LmsSignedPubKey[] signed_pub_key;
+            LmsContext context;
+            int level = Level;
+
+            // the HSS index and the bottom key's q are two records of one position: claim both here,
+            // bottom key first so an exhausted one leaves each untouched.
+            lock (this)
+            {
+                Hss.RangeTestKeys(this);
+
+                LmsPrivateKeyParameters nextKey = m_keys[level - 1];
+
+                // Step 2. Stand in for sig[level-1]
+                int i = 0;
+                signed_pub_key = new LmsSignedPubKey[level - 1];
+                while (i < level - 1)
+                {
+                    signed_pub_key[i] = new LmsSignedPubKey(m_sig[i], m_keys[i + 1].GetPublicKey());
+                    ++i;
+                }
+
+                context = nextKey.GenerateLmsContext();
+
+                //
+                // increment the index.
+                //
+                this.IncIndex();
+            }
+
+            return context.WithSignedPublicKeys(signed_pub_key);
+        }
+
+        public byte[] GenerateSignature(LmsContext context)
+        {
+            try
+            {
+                return Hss.GenerateSignature(Level, context).GetEncoded();
+            }
+            catch (IOException e)
+            {
+                throw new Exception($"unable to encode signature: {e.Message}", e);
+            }
+        }
+
+        private static bool CompareLists<T>(IList<T> arr1, IList<T> arr2)
+        {
+            if (ReferenceEquals(arr1, arr2))
+                return true;
+            if (arr1.Count != arr2.Count)
+                return false;
+            for (int i = 0; i < arr1.Count; ++i)
+            {
+                if (!Object.Equals(arr1[i], arr2[i]))
+                    return false;
+            }
+            return true;
+        }
+    }
+}

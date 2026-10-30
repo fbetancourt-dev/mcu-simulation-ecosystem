@@ -1,0 +1,704 @@
+using System;
+using System.Diagnostics;
+
+using Org.BouncyCastle.Math.BinPoly;
+using Org.BouncyCastle.Math.Raw;
+using Org.BouncyCastle.Utilities;
+
+namespace Org.BouncyCastle.Math.EC
+{
+    public abstract class ECFieldElement
+    {
+        public abstract BigInteger ToBigInteger();
+        public abstract string FieldName { get; }
+        public abstract int FieldSize { get; }
+        public abstract ECFieldElement Add(ECFieldElement b);
+        public abstract ECFieldElement AddOne();
+        public abstract ECFieldElement Subtract(ECFieldElement b);
+        public abstract ECFieldElement Multiply(ECFieldElement b);
+        public abstract ECFieldElement Divide(ECFieldElement b);
+        public abstract ECFieldElement Negate();
+        public abstract ECFieldElement Square();
+        public abstract ECFieldElement Invert();
+        public abstract ECFieldElement Sqrt();
+
+        public virtual int BitLength => ToBigInteger().BitLength;
+
+        public virtual bool IsOne => BitLength == 1;
+
+        public virtual bool IsZero => 0 == ToBigInteger().SignValue;
+
+        public virtual ECFieldElement MultiplyMinusProduct(ECFieldElement b, ECFieldElement x, ECFieldElement y) =>
+            Multiply(b).Subtract(x.Multiply(y));
+
+        public virtual ECFieldElement MultiplyPlusProduct(ECFieldElement b, ECFieldElement x, ECFieldElement y) =>
+            Multiply(b).Add(x.Multiply(y));
+
+        public virtual ECFieldElement SquareMinusProduct(ECFieldElement x, ECFieldElement y) =>
+            Square().Subtract(x.Multiply(y));
+
+        public virtual ECFieldElement SquarePlusProduct(ECFieldElement x, ECFieldElement y) =>
+            Square().Add(x.Multiply(y));
+
+        public virtual ECFieldElement SquarePow(int pow)
+        {
+            ECFieldElement r = this;
+            for (int i = 0; i < pow; ++i)
+            {
+                r = r.Square();
+            }
+            return r;
+        }
+
+        public virtual bool TestBitZero() => ToBigInteger().TestBit(0);
+
+        public override bool Equals(object obj) => Equals(obj as ECFieldElement);
+
+        public virtual bool Equals(ECFieldElement other)
+        {
+            if (this == other)
+                return true;
+
+            return other != null
+                && ToBigInteger().Equals(other.ToBigInteger());
+        }
+
+        public override int GetHashCode() => ToBigInteger().GetHashCode();
+
+        public override string ToString() => ToBigInteger().ToString(16);
+
+        public virtual byte[] GetEncoded()
+        {
+            byte[] buf = new byte[GetEncodedLength()];
+            EncodeTo(buf, 0);
+            return buf;
+        }
+
+        public virtual int GetEncodedLength() => (FieldSize + 7) / 8;
+
+        public virtual void EncodeTo(byte[] buf, int off) =>
+            BigIntegers.AsUnsignedByteArray(ToBigInteger(), buf, off, GetEncodedLength());
+
+#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+        public virtual void EncodeTo(Span<byte> buf) =>
+            BigIntegers.AsUnsignedByteArray(ToBigInteger(), buf[..GetEncodedLength()]);
+#endif
+    }
+
+    public abstract class AbstractFpFieldElement
+        : ECFieldElement
+    {
+    }
+
+    public class FpFieldElement
+        : AbstractFpFieldElement
+    {
+        private readonly BigInteger m_q, m_r, m_x;
+
+        internal static BigInteger CalculateResidue(BigInteger p)
+        {
+            int bitLength = p.BitLength;
+            if (bitLength >= 96)
+            {
+                BigInteger firstWord = p.ShiftRight(bitLength - 64);
+
+                if (firstWord.LongValue == -1L)
+                    return BigInteger.One.ShiftLeft(bitLength).Subtract(p);
+
+                if ((bitLength & 7) == 0)
+                    return BigInteger.One.ShiftLeft(bitLength << 1).Divide(p).Negate();
+            }
+            return null;
+        }
+
+        internal FpFieldElement(BigInteger q, BigInteger r, BigInteger x)
+        {
+            m_q = q;
+            m_r = r;
+            m_x = x;
+        }
+
+        public override BigInteger ToBigInteger() => m_x;
+
+        public override string FieldName => "Fp";
+
+        public override int FieldSize => m_q.BitLength;
+
+        public BigInteger Q => m_q;
+
+        public override ECFieldElement Add(ECFieldElement b) =>
+            new FpFieldElement(m_q, m_r, ModAdd(m_x, b.ToBigInteger()));
+
+        public override ECFieldElement AddOne()
+        {
+            BigInteger x2 = m_x.Add(BigInteger.One);
+            if (x2.CompareTo(m_q) == 0)
+            {
+                x2 = BigInteger.Zero;
+            }
+            return new FpFieldElement(m_q, m_r, x2);
+        }
+
+        public override ECFieldElement Subtract(ECFieldElement b) =>
+            new FpFieldElement(m_q, m_r, ModSubtract(m_x, b.ToBigInteger()));
+
+        public override ECFieldElement Multiply(ECFieldElement b) =>
+            new FpFieldElement(m_q, m_r, ModMult(m_x, b.ToBigInteger()));
+
+        public override ECFieldElement MultiplyMinusProduct(ECFieldElement b, ECFieldElement x, ECFieldElement y)
+        {
+            BigInteger ax = m_x, bx = b.ToBigInteger(), xx = x.ToBigInteger(), yx = y.ToBigInteger();
+            BigInteger ab = ax.Multiply(bx);
+            BigInteger xy = xx.Multiply(yx);
+            return new FpFieldElement(m_q, m_r, ModReduce(ab.Subtract(xy)));
+        }
+
+        public override ECFieldElement MultiplyPlusProduct(ECFieldElement b, ECFieldElement x, ECFieldElement y)
+        {
+            BigInteger ax = m_x, bx = b.ToBigInteger(), xx = x.ToBigInteger(), yx = y.ToBigInteger();
+            BigInteger ab = ax.Multiply(bx);
+            BigInteger xy = xx.Multiply(yx);
+            BigInteger sum = ab.Add(xy);
+            if (m_r != null && m_r.SignValue < 0 && sum.BitLength > (m_q.BitLength << 1))
+            {
+                sum = sum.Subtract(m_q.ShiftLeft(m_q.BitLength));
+            }
+            return new FpFieldElement(m_q, m_r, ModReduce(sum));
+        }
+
+        public override ECFieldElement Divide(ECFieldElement b) =>
+            new FpFieldElement(m_q, m_r, ModMult(m_x, ModInverse(b.ToBigInteger())));
+
+        public override ECFieldElement Negate() =>
+            m_x.SignValue == 0 ? this : new FpFieldElement(m_q, m_r, m_q.Subtract(m_x));
+
+        public override ECFieldElement Square() =>
+            new FpFieldElement(m_q, m_r, ModMult(m_x, m_x));
+
+        public override ECFieldElement SquareMinusProduct(ECFieldElement x, ECFieldElement y)
+        {
+            BigInteger ax = m_x, xx = x.ToBigInteger(), yx = y.ToBigInteger();
+            BigInteger aa = ax.Multiply(ax);
+            BigInteger xy = xx.Multiply(yx);
+            return new FpFieldElement(m_q, m_r, ModReduce(aa.Subtract(xy)));
+        }
+
+        public override ECFieldElement SquarePlusProduct(ECFieldElement x, ECFieldElement y)
+        {
+            BigInteger ax = m_x, xx = x.ToBigInteger(), yx = y.ToBigInteger();
+            BigInteger aa = ax.Multiply(ax);
+            BigInteger xy = xx.Multiply(yx);
+            BigInteger sum = aa.Add(xy);
+            if (m_r != null && m_r.SignValue < 0 && sum.BitLength > (m_q.BitLength << 1))
+            {
+                sum = sum.Subtract(m_q.ShiftLeft(m_q.BitLength));
+            }
+            return new FpFieldElement(m_q, m_r, ModReduce(sum));
+        }
+
+        public override ECFieldElement Invert()
+        {
+            // TODO Modular inversion can be faster for a (Generalized) Mersenne Prime.
+            return new FpFieldElement(m_q, m_r, ModInverse(m_x));
+        }
+
+        /// <summary>Return a square root.</summary>
+        /// <remarks>
+        /// The routine verifies that the calculation returns a valid root; if none exists it returns <c>null</c>.
+        /// </remarks>
+        public override ECFieldElement Sqrt()
+        {
+            if (IsZero || IsOne)
+                return this;
+
+            if (!m_q.TestBit(0))
+                throw new NotImplementedException("even value of q");
+
+            if (m_q.TestBit(1)) // q == 4m + 3
+            {
+                BigInteger e = m_q.ShiftRight(2).Add(BigInteger.One);
+                return CheckSqrt(new FpFieldElement(m_q, m_r, m_x.ModPow(e, m_q)));
+            }
+
+            if (m_q.TestBit(2)) // q == 8m + 5
+            {
+                BigInteger t1 = m_x.ModPow(m_q.ShiftRight(3), m_q);
+                BigInteger t2 = ModMult(t1, m_x);
+                BigInteger t3 = ModMult(t2, t1);
+
+                if (t3.Equals(BigInteger.One))
+                    return CheckSqrt(new FpFieldElement(m_q, m_r, t2));
+
+                // TODO This is constant and could be precomputed
+                BigInteger t4 = BigInteger.Two.ModPow(m_q.ShiftRight(2), m_q);
+
+                BigInteger y = ModMult(t2, t4);
+
+                return CheckSqrt(new FpFieldElement(m_q, m_r, y));
+            }
+
+            // q == 8m + 1
+
+            BigInteger legendreExponent = m_q.ShiftRight(1);
+            if (!(m_x.ModPow(legendreExponent, m_q).Equals(BigInteger.One)))
+                return null;
+
+            BigInteger X = m_x;
+            BigInteger fourX = ModDouble(ModDouble(X)); ;
+
+            BigInteger k = legendreExponent.Add(BigInteger.One), qMinusOne = m_q.Subtract(BigInteger.One);
+
+            BigInteger U, V;
+            do
+            {
+                BigInteger P;
+                do
+                {
+                    P = BigInteger.Arbitrary(m_q.BitLength);
+                }
+                while (P.CompareTo(m_q) >= 0
+                    || !ModReduce(P.Multiply(P).Subtract(fourX)).ModPow(legendreExponent, m_q).Equals(qMinusOne));
+
+                BigInteger[] result = LucasSequence(P, X, k);
+                U = result[0];
+                V = result[1];
+
+                if (ModMult(V, V).Equals(fourX))
+                    return new FpFieldElement(m_q, m_r, ModHalfAbs(V));
+            }
+            while (U.Equals(BigInteger.One) || U.Equals(qMinusOne));
+
+            return null;
+        }
+
+        private ECFieldElement CheckSqrt(ECFieldElement z) => z.Square().Equals(this) ? z : null;
+
+        private BigInteger[] LucasSequence(BigInteger P, BigInteger Q, BigInteger k)
+        {
+            // TODO Research and apply "common-multiplicand multiplication here"
+
+            int n = k.BitLength;
+            int s = k.GetLowestSetBit();
+
+            Debug.Assert(k.TestBit(s));
+
+            BigInteger Uh = BigInteger.One;
+            BigInteger Vl = BigInteger.Two;
+            BigInteger Vh = P;
+            BigInteger Ql = BigInteger.One;
+            BigInteger Qh = BigInteger.One;
+
+            for (int j = n - 1; j >= s + 1; --j)
+            {
+                Ql = ModMult(Ql, Qh);
+
+                if (k.TestBit(j))
+                {
+                    Qh = ModMult(Ql, Q);
+                    Uh = ModMult(Uh, Vh);
+                    Vl = ModReduce(Vh.Multiply(Vl).Subtract(P.Multiply(Ql)));
+                    Vh = ModReduce(Vh.Multiply(Vh).Subtract(Qh.ShiftLeft(1)));
+                }
+                else
+                {
+                    Qh = Ql;
+                    Uh = ModReduce(Uh.Multiply(Vl).Subtract(Ql));
+                    Vh = ModReduce(Vh.Multiply(Vl).Subtract(P.Multiply(Ql)));
+                    Vl = ModReduce(Vl.Multiply(Vl).Subtract(Ql.ShiftLeft(1)));
+                }
+            }
+
+            Ql = ModMult(Ql, Qh);
+            Qh = ModMult(Ql, Q);
+            Uh = ModReduce(Uh.Multiply(Vl).Subtract(Ql));
+            Vl = ModReduce(Vh.Multiply(Vl).Subtract(P.Multiply(Ql)));
+            Ql = ModMult(Ql, Qh);
+
+            for (int j = 1; j <= s; ++j)
+            {
+                Uh = ModMult(Uh, Vl);
+                Vl = ModReduce(Vl.Multiply(Vl).Subtract(Ql.ShiftLeft(1)));
+                Ql = ModMult(Ql, Ql);
+            }
+
+            return new BigInteger[] { Uh, Vl };
+        }
+
+        protected virtual BigInteger ModAdd(BigInteger x1, BigInteger x2)
+        {
+            BigInteger x3 = x1.Add(x2);
+            if (x3.CompareTo(m_q) >= 0)
+            {
+                x3 = x3.Subtract(m_q);
+            }
+            return x3;
+        }
+
+        protected virtual BigInteger ModDouble(BigInteger x)
+        {
+            BigInteger _2x = x.ShiftLeft(1);
+            if (_2x.CompareTo(m_q) >= 0)
+            {
+                _2x = _2x.Subtract(m_q);
+            }
+            return _2x;
+        }
+
+        protected virtual BigInteger ModHalf(BigInteger x)
+        {
+            if (x.TestBit(0))
+            {
+                x = m_q.Add(x);
+            }
+            return x.ShiftRight(1);
+        }
+
+        protected virtual BigInteger ModHalfAbs(BigInteger x)
+        {
+            if (x.TestBit(0))
+            {
+                x = m_q.Subtract(x);
+            }
+            return x.ShiftRight(1);
+        }
+
+        protected virtual BigInteger ModInverse(BigInteger x) => BigIntegers.ModOddInverse(m_q, x);
+
+        protected virtual BigInteger ModMult(BigInteger x1, BigInteger x2) => ModReduce(x1.Multiply(x2));
+
+        protected virtual BigInteger ModReduce(BigInteger x)
+        {
+            if (m_r == null)
+            {
+                x = x.Mod(m_q);
+            }
+            else
+            {
+                bool negative = x.SignValue < 0;
+                if (negative)
+                {
+                    x = x.Abs();
+                }
+                int qLen = m_q.BitLength;
+                if (m_r.SignValue > 0)
+                {
+                    BigInteger qMod = BigInteger.One.ShiftLeft(qLen);
+                    bool rIsOne = m_r.Equals(BigInteger.One);
+                    while (x.BitLength > (qLen + 1))
+                    {
+                        BigInteger u = x.ShiftRight(qLen);
+                        BigInteger v = x.Remainder(qMod);
+                        if (!rIsOne)
+                        {
+                            u = u.Multiply(m_r);
+                        }
+                        x = u.Add(v);
+                    }
+                }
+                else
+                {
+                    int d = ((qLen - 1) & 31) + 1;
+                    BigInteger mu = m_r.Negate();
+                    BigInteger u = mu.Multiply(x.ShiftRight(qLen - d));
+                    BigInteger quot = u.ShiftRight(qLen + d);
+                    BigInteger v = quot.Multiply(m_q);
+                    BigInteger bk1 = BigInteger.One.ShiftLeft(qLen + d);
+                    v = v.Remainder(bk1);
+                    x = x.Remainder(bk1);
+                    x = x.Subtract(v);
+                    if (x.SignValue < 0)
+                    {
+                        x = x.Add(bk1);
+                    }
+                }
+                while (x.CompareTo(m_q) >= 0)
+                {
+                    x = x.Subtract(m_q);
+                }
+                if (negative && x.SignValue != 0)
+                {
+                    x = m_q.Subtract(x);
+                }
+            }
+            return x;
+        }
+
+        protected virtual BigInteger ModSubtract(BigInteger x1, BigInteger x2)
+        {
+            BigInteger x3 = x1.Subtract(x2);
+            if (x3.SignValue < 0)
+            {
+                x3 = x3.Add(m_q);
+            }
+            return x3;
+        }
+
+        public override bool Equals(object obj) => Equals(obj as FpFieldElement);
+
+        public virtual bool Equals(FpFieldElement other)
+        {
+            if (this == other)
+                return true;
+
+            return other != null
+                && m_q.Equals(other.m_q)
+                && m_x.Equals(other.m_x);
+        }
+
+        public override int GetHashCode()
+        {
+#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+            return HashCode.Combine(m_q, m_x);
+#else
+            return m_q.GetHashCode() ^ m_x.GetHashCode();
+#endif
+        }
+    }
+
+    public abstract class AbstractF2mFieldElement
+        :   ECFieldElement
+    {
+        public virtual ECFieldElement HalfTrace()
+        {
+            int m = FieldSize;
+            if ((m & 1) == 0)
+                throw new InvalidOperationException("Half-trace only defined for odd m");
+
+            //ECFieldElement ht = this;
+            //for (int i = 1; i < m; i += 2)
+            //{
+            //    ht = ht.SquarePow(2).Add(this);
+            //}
+
+            int n = (m + 1) >> 1;
+            int k = Integers.BitLength(n) - 1;
+            int nk = 1;
+
+            ECFieldElement ht = this;
+            while (k > 0)
+            {
+                ht = ht.SquarePow(nk << 1).Add(ht);
+                nk = n >> --k;
+                if (0 != (nk & 1))
+                {
+                    ht = ht.SquarePow(2).Add(this);
+                }
+            }
+
+            return ht;
+        }
+
+        public virtual bool HasFastTrace => false;
+
+        public virtual int Trace()
+        {
+            int m = FieldSize;
+
+            //ECFieldElement tr = this;
+            //for (int i = 1; i < m; ++i)
+            //{
+            //    tr = tr.Square().Add(this);
+            //}
+
+            int k = Integers.BitLength(m) - 1;
+            int mk = 1;
+
+            ECFieldElement tr = this;
+            while (k > 0)
+            {
+                tr = tr.SquarePow(mk).Add(tr);
+                mk = m >> --k;
+                if (0 != (mk & 1))
+                {
+                    tr = tr.Square().Add(this);
+                }
+            }
+
+            if (tr.IsZero)
+                return 0;
+            if (tr.IsOne)
+                return 1;
+            throw new InvalidOperationException("Internal error in trace calculation");
+        }
+    }
+
+    /// <summary>
+    /// Class representing the elements of the finite field F2m in polynomial basis (PB) representation.
+    /// </summary>
+    /// <remarks>
+    /// Both trinomial (Tpb) and pentanomial (Ppb) polynomial basis representations are supported. Gaussian normal basis (GNB)
+    /// representation is not supported.
+    /// </remarks>
+    public class F2mFieldElement
+        :   AbstractF2mFieldElement
+    {
+        /// <summary>
+        /// Indicates gaussian normal basis representation (GNB). Number chosen according to X9.62. GNB is not
+        /// implemented at present.
+        /// </summary>
+        public const int Gnb = 1;
+
+        /// <summary>
+        /// Indicates trinomial basis representation (Tpb). Number chosen according to X9.62.
+        /// </summary>
+        public const int Tpb = 2;
+
+        /// <summary>
+        /// Indicates pentanomial basis representation (Ppb). Number chosen according to X9.62.
+        /// </summary>
+        public const int Ppb = 3;
+
+        private readonly F2mFieldData m_f2mFieldData;
+        internal readonly ulong[] m_x;
+
+        internal F2mFieldElement(F2mFieldData f2mFieldData, ulong[] x)
+        {
+            m_f2mFieldData = f2mFieldData ?? throw new ArgumentNullException(nameof(f2mFieldData));
+            m_x = x ?? throw new ArgumentNullException(nameof(x));
+        }
+
+        public override int BitLength => BinPolys.BitLengthVar(m_x.Length, m_x, 0);
+
+        public override bool IsOne => BinPolys.EqualToOne(m_x.Length, m_x, 0) != 0UL;
+
+        public override bool IsZero => BinPolys.EqualToZero(m_x.Length, m_x, 0) != 0UL;
+
+        public override bool TestBitZero() => (m_x[0] & 1UL) != 0UL;
+
+        public override BigInteger ToBigInteger() => Nat.ToBigInteger64(m_x.Length, m_x);
+
+        public override string FieldName => "F2m";
+
+        public override int FieldSize => M;
+
+        /**
+        * Checks, if the ECFieldElements <code>a</code> and <code>b</code>
+        * are elements of the same field <code>F<sub>2<sup>m</sup></sub></code>
+        * (having the same representation).
+        * @param a field element.
+        * @param b field element to be compared.
+        * @throws ArgumentException if <code>a</code> and <code>b</code>
+        * are not elements of the same field
+        * <code>F<sub>2<sup>m</sup></sub></code> (having the same
+        * representation).
+        */
+        public static void CheckFieldElements(ECFieldElement a, ECFieldElement b)
+        {
+            if (!(a is F2mFieldElement aF2m) || !(b is F2mFieldElement bF2m))
+                throw new ArgumentException("Field elements are not both instances of F2mFieldElement");
+
+            if (!F2mFieldData.Equals(aF2m.m_f2mFieldData, bF2m.m_f2mFieldData))
+                throw new ArgumentException("Field elements are not elements of the same field F2m");
+        }
+
+        public override ECFieldElement Add(ECFieldElement b)
+        {
+            F2mFieldElement bF2m = (F2mFieldElement)b;
+            int size = m_x.Length;
+            ulong[] z = BinPolys.Create(size);
+            BinPolys.Add(size, m_x, 0, bF2m.m_x, 0, z, 0);
+            return new F2mFieldElement(m_f2mFieldData, z);
+        }
+
+        public override ECFieldElement AddOne()
+        {
+            ulong[] z = BinPolys.Create(m_x.Length);
+            BinPolys.Copy(m_x.Length, m_x, 0, z, 0);
+            z[0] ^= 1UL;
+            return new F2mFieldElement(m_f2mFieldData, z);
+        }
+
+        public override ECFieldElement Subtract(ECFieldElement b) => Add(b);
+
+        public override ECFieldElement Multiply(ECFieldElement b)
+        {
+            F2mFieldElement bF2m = (F2mFieldElement)b;
+            ulong[] z = BinPolys.Create(m_x.Length);
+            m_f2mFieldData._mul.Multiply(m_x, 0, bF2m.m_x, 0, z, 0);
+            return new F2mFieldElement(m_f2mFieldData, z);
+        }
+
+        public override ECFieldElement MultiplyMinusProduct(ECFieldElement b, ECFieldElement x, ECFieldElement y) =>
+            MultiplyPlusProduct(b, x, y);
+
+        public override ECFieldElement Divide(ECFieldElement b)
+        {
+            // There may be more efficient implementations
+            ECFieldElement bInv = b.Invert();
+            return Multiply(bInv);
+        }
+
+        public override ECFieldElement Negate()
+        {
+            // -x == x holds for all x in F2m
+            return this;
+        }
+
+        public override ECFieldElement Square()
+        {
+            int size = m_x.Length;
+            ulong[] z = BinPolys.Create(size);
+            m_f2mFieldData._mul.Square(m_x, 0, z, 0);
+            return new F2mFieldElement(m_f2mFieldData, z);
+        }
+
+        public override ECFieldElement SquareMinusProduct(ECFieldElement x, ECFieldElement y) =>
+            SquarePlusProduct(x, y);
+
+        public override ECFieldElement SquarePow(int pow)
+        {
+            if (pow < 1)
+                return this;
+
+            int size = m_x.Length;
+            ulong[] z = BinPolys.Create(size);
+            m_f2mFieldData._mul.SquareN(m_x, 0, pow, z, 0);
+            return new F2mFieldElement(m_f2mFieldData, z);
+        }
+
+        public override ECFieldElement Invert()
+        {
+            // TODO Intentional fast-path in otherwise constant-time implementation (for performance) - review.
+            if (BitLength <= 1)
+                return this;
+
+            ulong[] z = BinPolys.Create(m_x.Length);
+            m_f2mFieldData._inv.Invert(m_x, 0, z, 0);
+            return new F2mFieldElement(m_f2mFieldData, z);
+        }
+
+        public override ECFieldElement Sqrt()
+        {
+            // TODO Intentional fast-path in otherwise constant-time implementation (for performance) - review.
+            if (BitLength <= 1)
+                return this;
+
+            return SquarePow(M - 1);
+        }
+
+        public int Representation => m_f2mFieldData._ks.Length == 1 ? Tpb : Ppb;
+
+        public int M => m_f2mFieldData._m;
+
+        public int K1 => m_f2mFieldData.K1;
+
+        public int K2 => m_f2mFieldData.K2;
+
+        public int K3 => m_f2mFieldData.K3;
+
+        public override bool Equals(object obj) => Equals(obj as F2mFieldElement);
+
+        public virtual bool Equals(F2mFieldElement other)
+        {
+            if (this == other)
+                return true;
+
+            return other != null
+                && F2mFieldData.Equals(m_f2mFieldData, other.m_f2mFieldData)
+                && m_x.Length == other.m_x.Length
+                && BinPolys.EqualTo(m_x.Length, m_x, 0, other.m_x, 0) != 0UL;
+        }
+
+        public override int GetHashCode() => Arrays.GetHashCode(m_x) ^ F2mFieldData.GetHashCode(m_f2mFieldData);
+    }
+}

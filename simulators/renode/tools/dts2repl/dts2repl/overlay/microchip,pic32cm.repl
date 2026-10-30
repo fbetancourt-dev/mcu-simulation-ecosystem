@@ -1,0 +1,38 @@
+sysbus:
+    init add:
+        Tag <0x4000100C 0x4> "UNK1" 0x11
+        Tag <0x40001030 0x4> "UNK2" 0x03
+        Tag <0x4000140C 0x4> "UNK3" 0x03
+        Tag <0x40001414 0x4> "OSCCTRL_STATUS" 0x3
+
+GCLK_SYNCCLOK: Python.PythonPeripheral @ sysbus 0x40001C04
+    size: 0x4
+    initable: true
+    filename: "scripts/pydev/repeater.py"
+
+GCLK_GENCTRL: Python.PythonPeripheral @ sysbus 0x40001C20
+    size: 0x8
+    initable: true
+    filename: "scripts/pydev/repeater.py"
+
+GCLK_PCHCTRL: Memory.ArrayMemory @ sysbus 0x40001C80
+    size: 0xA0
+
+UNK3: Python.PythonPeripheral @ sysbus 0x4000101C
+    size: 0x4
+    initable: true
+    filename: "scripts/pydev/repeater.py"
+
+MCLK_MASKS: Memory.ArrayMemory @ sysbus 0x40000810
+    size: 0x10
+
+UNK6: Python.PythonPeripheral @ sysbus 0x40001024
+    size: 0x4
+    initable: true
+    filename: "scripts/pydev/repeater.py"
+
+UNK7: Python.PythonPeripheral @ sysbus 0x40001020
+    size: 0x4
+    initable: true
+    filename: "scripts/pydev/repeater.py"
+
