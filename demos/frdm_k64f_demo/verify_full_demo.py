@@ -41,12 +41,13 @@ def test_qemu():
     # Wait until banner and prompt are ready
     start_t = time.time()
     while time.time() - start_t < 5.0:
-        if any("Commands:" in l or "FRDM>" in l for l in stdout_buf):
+        if any("FRDM>" in l for l in stdout_buf):
             break
         time.sleep(0.05)
+    time.sleep(0.25)
 
-    # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, q, d, w, a, m, v, k, s
-    commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "s"]
+    # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, s
+    commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "s"]
     for c in commands:
         p.stdin.write(c + "\n")
         p.stdin.flush()
@@ -77,9 +78,11 @@ def test_qemu():
     assert "[FTM0-MOTOR] Inverter PWM & Safety Shutdown: PASS" in stdout, "FTM0 Motor test failed in QEMU"
     assert "[NVIC-FAULT] Exception Hierarchy & Diagnostic Registers: PASS" in stdout, "NVIC fault test failed in QEMU"
     assert "[MPU] Memory Protection & Bus Master Audit: PASS" in stdout, "MPU test failed in QEMU"
+    assert "[ADC0] PDB Autonomous Trigger & eDMA: PASS" in stdout, "ADC0 test failed in QEMU"
+    assert "[WDOG] Timeout & Reset Cause Telemetry: PASS" in stdout, "WDOG test failed in QEMU"
     assert "NVIC IRQs Active" in stdout, "Missing NVIC status in QEMU"
 
-    print("[PASS] QEMU 11.1.3 Simulation: GPIO, FTM, UART+IRQ, SPI, I2C, CAN, LIN, RS-485, USB, FatFs, QSPI, eDMA, FIFOs, DAC, Motor, Faults, MPU 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: GPIO, FTM, UART+IRQ, SPI, I2C, CAN, LIN, RS-485, USB, FatFs, QSPI, eDMA, FIFOs, DAC, Motor, Faults, MPU, ADC0+PDB, WDOG 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)

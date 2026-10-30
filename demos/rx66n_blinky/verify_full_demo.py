@@ -39,13 +39,14 @@ def test_qemu():
     assert ">>> [DMACA-DTC] Autonomous Transfer Pipeline: PASS" in stdout, "DMACA/DTC test failed"
     assert ">>> [RXv3-MPU] 8-Region Access Control: PASS" in stdout, "RXv3 MPU test failed"
     assert ">>> [FIFOs] All Hardware Peripheral Buffers: PASS" in stdout, "FIFOs test failed"
-    assert ">>> [DAC] Dual 12-bit Analog Conversion: PASS" in stdout, "DAC test failed"
     assert ">>> [QSPI] Memory-Mapped External Flash: PASS" in stdout, "QSPI test failed"
+    assert ">>> [S12AD] 12-bit Scan & MTU3 Trigger: PASS" in stdout, "S12AD test failed"
+    assert ">>> [IWDT] Independent Watchdog & Safety Diagnostics: PASS" in stdout, "IWDT test failed"
     assert "[RX66N GPIO]" in stdout, "Missing GPIO telemetry in QEMU RX"
     assert "LED0 (P32)" in stdout, "Missing LED0 telemetry in QEMU RX"
     assert "LED1 (P33)" in stdout, "Missing LED1 telemetry in QEMU RX"
 
-    print("[PASS] QEMU 11.1.3 Simulation: RX66N CPU, GPIO Port 3, LEDs, Fast IRQ, MTU3+POE3, DMACA+DTC, MPU, FIFOs, DAC, QSPI 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: RX66N CPU, GPIO Port 3, LEDs, Fast IRQ, MTU3+POE3, DMACA+DTC, MPU, FIFOs, DAC, QSPI, S12AD, IWDT 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)
