@@ -1,0 +1,16 @@
+using sysbus
+mach create "frdm-k64f"
+machine LoadPlatformDescription @demos/frdm_k64f_demo/frdm_k64f.repl
+
+macro reset
+"""
+    sysbus LoadELF @demos/frdm_k64f_demo/build/frdm_k64f_demo.elf
+"""
+
+runMacro $reset
+
+logLevel 1 sysbus.uart0
+logLevel 1 sysbus.ftm0
+logLevel 1 sysbus.wdog
+
+echo "NXP FRDM-K64F Simulation Platform loaded successfully."

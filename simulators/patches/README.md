@@ -96,5 +96,6 @@ cd /path/to/renode-clean
 | :--- | :--- | :--- | :--- |
 | `0003-qemu-rx66n-target-board.patch` | QEMU (`hw/rx/`) | Renesas RX66N | Adds `rx_port.c` GPIO peripheral, `rx66n.c` SoC, and `target-board-rx66n.c` evaluation board. |
 | `0004-qemu-atsame70-soc-and-board.patch` | QEMU (`hw/arm/`) | Microchip ATSAME70Q21B | Adds `atsame70_soc.c` SoC (Cortex-M7 @ 300MHz), `sam_pio.c` GPIO, `sam_uart.c` Serial, `sam_pwm.c` PWM0, and `sam_e70_xplained.c` board. |
+| `0005-qemu-kinetis-k64-k65-k66.patch` | QEMU (`hw/arm/`) | NXP Kinetis K64/K65/K66 | Adds `kinetis_k6x_soc.c` SoC (Cortex-M4F @ 120/180MHz), `kinetis_gpio.c` GPIO, `kinetis_port.c` Pinmux, `kinetis_uart.c` UART0, `kinetis_ftm.c` FlexTimer PWM, and `frdm_k64f.c` boards (`frdm-k64f`, `mk64f12`, `mk65`, `mk66fn2m0`). |
 | `0001-tlib-rx-and-tcg-fixes.patch` | Renode / TLIB | Renesas RXv3 | Implements instruction decoders, TCG register allocations, and prevents x86_64 TCG clobbers. |
 | `0002-renode-build-script.patch` | Renode Build | Build system | Adds `rx.le` target to the automated core build matrix. |

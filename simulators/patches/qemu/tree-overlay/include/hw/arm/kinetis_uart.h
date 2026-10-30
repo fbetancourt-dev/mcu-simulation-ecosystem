@@ -1,0 +1,46 @@
+/*
+ * NXP Kinetis Universal Asynchronous Receiver/Transmitter (UART) Model for QEMU
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#ifndef HW_ARM_KINETIS_UART_H
+#define HW_ARM_KINETIS_UART_H
+
+#include "hw/core/sysbus.h"
+#include "chardev/char-fe.h"
+#include "qom/object.h"
+
+#define TYPE_KINETIS_UART "kinetis-uart"
+OBJECT_DECLARE_SIMPLE_TYPE(KinetisUartState, KINETIS_UART)
+
+#define KINETIS_UART_RX_FIFO_SIZE 16
+
+struct KinetisUartState {
+    /*< private >*/
+    SysBusDevice parent_obj;
+
+    /*< public >*/
+    MemoryRegion iomem;
+    qemu_irq irq;
+    CharFrontend chr;
+
+    uint8_t bdh;
+    uint8_t bdl;
+    uint8_t c1;
+    uint8_t c2;
+    uint8_t s1;
+    uint8_t s2;
+    uint8_t c3;
+    uint8_t d;
+    uint8_t c4;
+
+    uint8_t rx_fifo[KINETIS_UART_RX_FIFO_SIZE];
+    uint32_t rx_head;
+    uint32_t rx_tail;
+    uint32_t rx_count;
+
+    char *name;
+};
+
+#endif

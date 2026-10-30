@@ -1,0 +1,364 @@
+/*
+ * NXP Kinetis K64 / K65 / K66 SoC Model for QEMU
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "system/address-spaces.h"
+#include "hw/arm/kinetis_k6x.h"
+#include "hw/arm/boot.h"
+#include "hw/core/qdev-properties.h"
+#include "hw/core/qdev-clock.h"
+#include "hw/core/sysbus.h"
+#include "migration/vmstate.h"
+#include "system/system.h"
+
+/* SIM Register Offsets from 0x40047000 */
+#define SIM_SOPT1_OFF    0x0000
+#define SIM_SOPT2_OFF    0x1004
+#define SIM_SDID_OFF     0x1024
+#define SIM_SCGC4_OFF    0x1034
+#define SIM_SCGC5_OFF    0x1038
+#define SIM_SCGC6_OFF    0x103C
+#define SIM_CLKDIV1_OFF  0x1044
+
+static uint64_t kinetis_sim_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+
+    switch (offset) {
+    case SIM_SOPT1_OFF:
+        return s->sim_sopt1;
+    case SIM_SOPT2_OFF:
+        return s->sim_sopt2;
+    case SIM_SDID_OFF:
+        return s->sim_sdid;
+    case SIM_SCGC4_OFF:
+        return s->sim_scgc4;
+    case SIM_SCGC5_OFF:
+        return s->sim_scgc5;
+    case SIM_SCGC6_OFF:
+        return s->sim_scgc6;
+    case SIM_CLKDIV1_OFF:
+        return s->sim_clkdiv1;
+    default:
+        return 0;
+    }
+}
+
+static void kinetis_sim_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    uint32_t val32 = value;
+
+    switch (offset) {
+    case SIM_SOPT1_OFF:
+        s->sim_sopt1 = val32;
+        break;
+    case SIM_SOPT2_OFF:
+        s->sim_sopt2 = val32;
+        break;
+    case SIM_SCGC4_OFF:
+        s->sim_scgc4 = val32;
+        break;
+    case SIM_SCGC5_OFF:
+        s->sim_scgc5 = val32;
+        break;
+    case SIM_SCGC6_OFF:
+        s->sim_scgc6 = val32;
+        break;
+    case SIM_CLKDIV1_OFF:
+        s->sim_clkdiv1 = val32;
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps kinetis_sim_ops = {
+    .read = kinetis_sim_read,
+    .write = kinetis_sim_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
+/* WDOG Register Offsets from 0x40052000 */
+#define WDOG_STCTRLH_OFF 0x00
+#define WDOG_UNLOCK_OFF  0x0E
+
+static uint64_t kinetis_wdog_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+
+    switch (offset) {
+    case WDOG_STCTRLH_OFF:
+        return s->wdog_stctrlh;
+    case WDOG_UNLOCK_OFF:
+        return s->wdog_unlock_seq;
+    default:
+        return 0;
+    }
+}
+
+static void kinetis_wdog_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    uint16_t val16 = value & 0xFFFF;
+
+    switch (offset) {
+    case WDOG_UNLOCK_OFF:
+        if (val16 == 0xC520) {
+            s->wdog_unlock_seq = 0xC520;
+        } else if (val16 == 0xD928 && s->wdog_unlock_seq == 0xC520) {
+            s->wdog_unlocked = true;
+            s->wdog_unlock_seq = 0;
+        } else {
+            s->wdog_unlock_seq = 0;
+        }
+        break;
+    case WDOG_STCTRLH_OFF:
+        if (s->wdog_unlocked) {
+            s->wdog_stctrlh = val16;
+            s->wdog_unlocked = false;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps kinetis_wdog_ops = {
+    .read = kinetis_wdog_read,
+    .write = kinetis_wdog_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
+/* MCG Register Offsets from 0x40064000 */
+#define MCG_C1_OFF 0x00
+#define MCG_C2_OFF 0x01
+#define MCG_S_OFF  0x06
+
+static uint64_t kinetis_mcg_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+
+    switch (offset) {
+    case MCG_C1_OFF:
+        return s->mcg_c1;
+    case MCG_C2_OFF:
+        return s->mcg_c2;
+    case MCG_S_OFF:
+        /* Return FEI mode and oscillator ready / lock */
+        return s->mcg_s | 0x40; /* Bit 6: LOCK0 */
+    default:
+        return 0;
+    }
+}
+
+static void kinetis_mcg_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    uint8_t val8 = value & 0xFF;
+
+    switch (offset) {
+    case MCG_C1_OFF:
+        s->mcg_c1 = val8;
+        break;
+    case MCG_C2_OFF:
+        s->mcg_c2 = val8;
+        break;
+    case MCG_S_OFF:
+        /* Read-only / status */
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps kinetis_mcg_ops = {
+    .read = kinetis_mcg_read,
+    .write = kinetis_mcg_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
+static void kinetis_k6x_soc_init(Object *obj)
+{
+    KinetisK6xSoCState *s = KINETIS_K6X_SOC(obj);
+
+    object_initialize_child(obj, "armv7m", &s->armv7m, TYPE_ARMV7M);
+
+    object_initialize_child(obj, "porta", &s->porta, TYPE_KINETIS_PORT);
+    object_initialize_child(obj, "portb", &s->portb, TYPE_KINETIS_PORT);
+    object_initialize_child(obj, "portc", &s->portc, TYPE_KINETIS_PORT);
+    object_initialize_child(obj, "portd", &s->portd, TYPE_KINETIS_PORT);
+    object_initialize_child(obj, "porte", &s->porte, TYPE_KINETIS_PORT);
+
+    object_initialize_child(obj, "gpioa", &s->gpioa, TYPE_KINETIS_GPIO);
+    object_initialize_child(obj, "gpiob", &s->gpiob, TYPE_KINETIS_GPIO);
+    object_initialize_child(obj, "gpioc", &s->gpioc, TYPE_KINETIS_GPIO);
+    object_initialize_child(obj, "gpiod", &s->gpiod, TYPE_KINETIS_GPIO);
+    object_initialize_child(obj, "gpioe", &s->gpioe, TYPE_KINETIS_GPIO);
+
+    object_initialize_child(obj, "uart0", &s->uart0, TYPE_KINETIS_UART);
+    object_initialize_child(obj, "ftm0", &s->ftm0, TYPE_KINETIS_FTM);
+
+    s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
+
+    /* Default sizes for K64F */
+    s->flash_size = 1024 * 1024; /* 1MB */
+    s->sram_u_size = 192 * 1024; /* 192KB */
+}
+
+static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
+{
+    KinetisK6xSoCState *s = KINETIS_K6X_SOC(dev);
+    MemoryRegion *system_memory = get_system_memory();
+    SysBusDevice *sbd;
+    DeviceState *armv7m;
+
+    /* Initialize Memories */
+    memory_region_init_rom(&s->flash, OBJECT(dev), "kinetis.flash",
+                           s->flash_size, &error_fatal);
+    memory_region_add_subregion(system_memory, KINETIS_FLASH_BASE, &s->flash);
+
+    memory_region_init_ram(&s->sram_l, OBJECT(dev), "kinetis.sram_l",
+                           KINETIS_SRAM_L_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, KINETIS_SRAM_L_BASE, &s->sram_l);
+
+    memory_region_init_ram(&s->sram_u, OBJECT(dev), "kinetis.sram_u",
+                           s->sram_u_size, &error_fatal);
+    memory_region_add_subregion(system_memory, KINETIS_SRAM_U_BASE, &s->sram_u);
+
+    /* Initialize SIM, WDOG, MCG */
+    memory_region_init_io(&s->sim_iomem, OBJECT(dev), &kinetis_sim_ops, s,
+                          "kinetis.sim", 0x2000);
+    memory_region_add_subregion(system_memory, KINETIS_SIM_BASE, &s->sim_iomem);
+
+    memory_region_init_io(&s->wdog_iomem, OBJECT(dev), &kinetis_wdog_ops, s,
+                          "kinetis.wdog", 0x1000);
+    memory_region_add_subregion(system_memory, KINETIS_WDOG_BASE, &s->wdog_iomem);
+
+    memory_region_init_io(&s->mcg_iomem, OBJECT(dev), &kinetis_mcg_ops, s,
+                          "kinetis.mcg", 0x1000);
+    memory_region_add_subregion(system_memory, KINETIS_MCG_BASE, &s->mcg_iomem);
+
+    /* Configure ARMv7-M (Cortex-M4F) */
+    armv7m = DEVICE(&s->armv7m);
+    qdev_prop_set_uint32(armv7m, "num-irq", 120);
+    qdev_prop_set_string(armv7m, "cpu-type",
+                         s->cpu_type ? s->cpu_type : ARM_CPU_TYPE_NAME("cortex-m4"));
+    qdev_prop_set_bit(armv7m, "enable-bitband", true);
+    qdev_connect_clock_in(armv7m, "cpuclk", s->sysclk);
+    qdev_connect_clock_in(armv7m, "refclk", s->sysclk);
+    object_property_set_link(OBJECT(&s->armv7m), "memory",
+                             OBJECT(system_memory), &error_abort);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->armv7m), errp)) {
+        return;
+    }
+
+    /* Configure Ports and GPIOs */
+    struct {
+        KinetisPortState *port;
+        KinetisGpioState *gpio;
+        const char *name;
+        hwaddr port_base;
+        hwaddr gpio_base;
+        int irq;
+    } ports[5] = {
+        { &s->porta, &s->gpioa, "PORTA", KINETIS_PORTA_BASE, KINETIS_GPIOA_BASE, KINETIS_PORTA_IRQ },
+        { &s->portb, &s->gpiob, "PORTB", KINETIS_PORTB_BASE, KINETIS_GPIOB_BASE, KINETIS_PORTB_IRQ },
+        { &s->portc, &s->gpioc, "PORTC", KINETIS_PORTC_BASE, KINETIS_GPIOC_BASE, KINETIS_PORTC_IRQ },
+        { &s->portd, &s->gpiod, "PORTD", KINETIS_PORTD_BASE, KINETIS_GPIOD_BASE, KINETIS_PORTD_IRQ },
+        { &s->porte, &s->gpioe, "PORTE", KINETIS_PORTE_BASE, KINETIS_GPIOE_BASE, KINETIS_PORTE_IRQ },
+    };
+
+    for (int i = 0; i < 5; i++) {
+        qdev_prop_set_string(DEVICE(ports[i].port), "port-name", ports[i].name);
+        sbd = SYS_BUS_DEVICE(ports[i].port);
+        sysbus_realize(sbd, &error_fatal);
+        sysbus_mmio_map(sbd, 0, ports[i].port_base);
+        sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, ports[i].irq));
+
+        qdev_prop_set_string(DEVICE(ports[i].gpio), "port-name", ports[i].name);
+        sbd = SYS_BUS_DEVICE(ports[i].gpio);
+        sysbus_realize(sbd, &error_fatal);
+        sysbus_mmio_map(sbd, 0, ports[i].gpio_base);
+    }
+
+    /* Configure UART0 */
+    qdev_prop_set_string(DEVICE(&s->uart0), "name", "UART0");
+    sbd = SYS_BUS_DEVICE(&s->uart0);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_UART0_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_UART0_IRQ));
+
+    /* Configure FTM0 */
+    sbd = SYS_BUS_DEVICE(&s->ftm0);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_FTM0_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_FTM0_IRQ));
+}
+
+static void kinetis_k6x_soc_reset(DeviceState *dev)
+{
+    KinetisK6xSoCState *s = KINETIS_K6X_SOC(dev);
+
+    s->sim_sopt1 = 0;
+    s->sim_sopt2 = 0;
+    s->sim_sdid = 0x00000180; /* Kinetis K Family ID */
+    s->sim_scgc4 = 0;
+    s->sim_scgc5 = 0;
+    s->sim_scgc6 = 0;
+    s->sim_clkdiv1 = 0x00010000;
+
+    s->wdog_stctrlh = 0x01D3; /* WDOGEN active */
+    s->wdog_unlock_seq = 0;
+    s->wdog_unlocked = false;
+
+    s->mcg_c1 = 0x00;
+    s->mcg_c2 = 0x00;
+    s->mcg_s = 0x06; /* FEI Mode */
+}
+
+static const Property kinetis_k6x_soc_properties[] = {
+    DEFINE_PROP_UINT32("flash-size", KinetisK6xSoCState, flash_size, 1024 * 1024),
+    DEFINE_PROP_UINT32("sram-u-size", KinetisK6xSoCState, sram_u_size, 192 * 1024),
+    DEFINE_PROP_STRING("cpu-type", KinetisK6xSoCState, cpu_type),
+};
+
+static void kinetis_k6x_soc_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+
+    dc->realize = kinetis_k6x_soc_realize;
+    device_class_set_legacy_reset(dc, kinetis_k6x_soc_reset);
+    device_class_set_props(dc, kinetis_k6x_soc_properties);
+}
+
+static const TypeInfo kinetis_k6x_soc_info = {
+    .name          = TYPE_KINETIS_K6X_SOC,
+    .parent        = TYPE_SYS_BUS_DEVICE,
+    .instance_size = sizeof(KinetisK6xSoCState),
+    .instance_init = kinetis_k6x_soc_init,
+    .class_init    = kinetis_k6x_soc_class_init,
+};
+
+static void kinetis_k6x_soc_register_types(void)
+{
+    type_register_static(&kinetis_k6x_soc_info);
+}
+
+type_init(kinetis_k6x_soc_register_types)
