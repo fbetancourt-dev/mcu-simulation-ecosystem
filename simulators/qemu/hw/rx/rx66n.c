@@ -29,10 +29,12 @@
 #define RX66N_TMR_BASE  0x00088200
 #define RX66N_CMT_BASE  0x00088000
 #define RX66N_SCI_BASE  0x00088240
+#define RX66N_DMACA_BASE 0x00082000
 
 #define RX66N_TMR_IRQ   174
 #define RX66N_CMT_IRQ   28
 #define RX66N_SCI_IRQ   214
+#define RX66N_DMACA_IRQ 198
 
 #define RX66N_XTAL_MIN_HZ  (8 * 1000 * 1000)
 #define RX66N_XTAL_MAX_HZ (24 * 1000 * 1000)
@@ -48,6 +50,7 @@ static const uint8_t ipr_table[NR_IRQS] = {
     [40] = 0x10, [41] = 0x11, [42] = 0x12, [43] = 0x13,
     [56 ... 60] = 0x18, [61] = 0x1d, [62] = 0x1e, [63] = 0x1f,
     [174 ... 181] = 0x60,
+    [198 ... 205] = 0x50,
     [214 ... 221] = 0x70,
 };
 
@@ -128,6 +131,22 @@ static void register_sci(RX66NState *s, int unit)
     sysbus_mmio_map(sci, 0, RX66N_SCI_BASE + unit * 0x08);
 }
 
+static void register_dmaca(RX66NState *s)
+{
+    SysBusDevice *dmaca;
+    int i;
+
+    object_initialize_child(OBJECT(s), "dmaca", &s->dmaca, TYPE_RX_DMACA);
+    dmaca = SYS_BUS_DEVICE(&s->dmaca);
+    sysbus_realize(dmaca, &error_abort);
+
+    for (i = 0; i < RX_DMACA_NUM_CHANNELS; i++) {
+        sysbus_connect_irq(dmaca, i,
+                           qdev_get_gpio_in(DEVICE(&s->icu), RX66N_DMACA_IRQ + i));
+    }
+    sysbus_mmio_map(dmaca, 0, RX66N_DMACA_BASE);
+}
+
 static void rx66n_realize(DeviceState *dev, Error **errp)
 {
     RX66NState *s = RX66N_MCU(dev);
@@ -156,6 +175,7 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     register_port(s);
     register_cmt(s, 0);
     register_sci(s, 0);
+    register_dmaca(s);
 }
 
 static void rx66n_init(Object *obj)

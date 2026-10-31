@@ -18,6 +18,7 @@
 #include "hw/timer/renesas_cmt.h"
 #include "hw/char/renesas_sci.h"
 #include "hw/rx/rx_port.h"
+#include "hw/rx/rx_dmaca.h"
 #include "qom/object.h"
 
 #define TYPE_RX66N_MCU "rx66n-mcu"
@@ -38,6 +39,7 @@ struct RX66NState {
     RCMTState cmt[RX66N_NR_CMT];
     RSCIState sci[RX66N_NR_SCI];
     RXPortState port;
+    RxDMACAState dmaca;
 
     MemoryRegion *sysmem;
     MemoryRegion iram;
