@@ -46,8 +46,8 @@ The **MCU Simulation Ecosystem** is an open-source, dual-simulator software-in-t
 - **Block 1 (Fault Diagnostics & Exceptions)**: Handled BusFault, UsageFault, and HardFault traps, dumping stacked CPU register frames (R0-R3, R12, LR, PC, xPSR) to UART.
 - **Block 2 (Memory Protection Unit - MPU)**: Configured background and privileged regions to isolate privileged kernel space from unprivileged user tasks.
 - **Block 3 (Concurrent Multi-Master Stress - DEMO_ONLY)**: Simulated software benchmark loops executing concurrent CPU math, DMA buffer descriptors, and serial communication (demonstrates driver task cooperation under software scheduling without full physical crossbar arbitration modeling).
-- **Block 4 (Protocol Malformed Fuzzing - FIRMWARE_ONLY)**: Injected boundary-violating software packets (truncated CAN frames, oversized Ethernet payloads, malformed USB descriptors) to verify firmware parser containment.
-- **Block 5 (Power-Loss Recovery - FIRMWARE_ONLY)**: Tested software journaling, dual-bank boot swap flags, and power-cut journal recovery routines under simulated reset conditions.
+- **Block 4 (Protocol Malformed Fuzzing - DEMO_ONLY)**: Ingested illustrative malformed diagnostic commands (truncated CAN frames, oversized Ethernet payloads, malformed USB descriptors) to demonstrate software containment paths.
+- **Block 5 (Power-Loss Recovery - DEMO_ONLY)**: Demonstrated illustrative non-volatile flash abort simulation, dual-bank boot swap flags, and power-cut journal recovery routines.
 
 ### Phase IV: Silicon Truth, Declarative Matrix, Negative Controls & Timing
 - **Part 1 (Silicon Truth & Errata Alignment)**:
@@ -63,7 +63,7 @@ The **MCU Simulation Ecosystem** is an open-source, dual-simulator software-in-t
   - Confirmed absence of false passes across all 4 controls.
 - **Part 4 (Virtual Time Determinism & Snapshot Resilience)**:
   - Built `verify_quantum_and_snapshots.py` sweeping Renode time quanta (`0.0001s`, `0.001s`, `0.01s`) on STR710, validating active instruction progress without fallback (`delta_inst > 0` via `sysbus.cpu ExecutedInstructions`, executing 300,000+ to 600,000+ instructions per quantum).
-  - Implemented Renode SaveState/Restore checkpointing on STR710 with verified register banks (PC/SP), instruction count, non-zero RAM canary (`0xDEADBEEF` at `0x20001FF0`), and normal execution continuation post-restore (`inst_resumed > inst_after`).
+  - Implemented Renode SaveState/Restore checkpointing on STR710 with verified register banks (PC/SP), instruction count, non-zero RAM canary (`0xDEADBEEF` at `0x20008000` outside all mode stacks), explicit Clear verification, and normal execution continuation post-restore (`inst_resumed > inst_after`).
   - Verified QEMU `-icount shift=auto,align=off` instruction-counting virtual clock determinism across repeated runs with zero FAIL tolerance, explicit subsystem coverage (PWM0, AFEC0, GMAC, Power-Loss, DACC), and 100% exact 57-event manifest matching (57 vs 57 verified milestones).
 
 ---
