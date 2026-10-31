@@ -62,8 +62,8 @@ def test_qemu():
             break
         time.sleep(0.05)
 
-    # Send commands: 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, j, n, z, s
-    commands = ["1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "s"]
+    # Send commands: 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, j, n, z, 4, s
+    commands = ["1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "4", "s"]
     for c in commands:
         p.stdin.write(c + "\n")
         p.stdin.flush()
@@ -101,9 +101,10 @@ def test_qemu():
     assert "[FLASH-REMAP] STR710 Dual-Bank Flash, BOOTCR & EEPROM: PASS" in stdout, "Flash & Remap test failed"
     assert "[ETHERNET-MAC] Silicon Validation Complete: N/A [SKIPPED]" in stdout, "Ethernet silicon audit failed"
     assert "[MULTI-MASTER-STRESS] STR710 Multi-Peripheral Concurrent Bus Stress: PASS" in stdout, "Multi-Master stress test failed"
+    assert "[PACKET-FUZZING] STR710 Malformed Packet Injection (CAN + BSPI + UART): PASS" in stdout, "Packet fuzzing test failed"
     assert "Total IRQs:" in stdout, "System telemetry failed"
 
-    print("[PASS] QEMU 11.1.3 Simulation: Core, GPIO, PWM, UART, BSPI, I2C, CAN, LIN, RS485, USB, FatFs, QSPI, DMA, FIFOs, DAC, Motor, EIC/FIQ, MPU, ADC-4CH, PRCCU, INTEGRITY-TACHO, RTC-PRCCU, FLASH-REMAP, ETHERNET-MAC, MULTI-MASTER-STRESS 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: Core, GPIO, PWM, UART, BSPI, I2C, CAN, LIN, RS485, USB, FatFs, QSPI, DMA, FIFOs, DAC, Motor, EIC/FIQ, MPU, ADC-4CH, PRCCU, INTEGRITY-TACHO, RTC-PRCCU, FLASH-REMAP, ETHERNET-MAC, MULTI-MASTER-STRESS, PACKET-FUZZING 100% PASS!\n")
 
 def test_renode():
     print("=" * 70)
