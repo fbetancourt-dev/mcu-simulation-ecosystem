@@ -1151,12 +1151,12 @@ static void test_power_loss_resilience(void)
 
     /* 5. Negative Control NC-5: Peripheral Clock Gating & Unclocked MMIO Containment */
     uint32_t scgc6_orig = SIM_SCGC6;
-    SIM_SCGC6 = scgc6_orig & ~(1U << 1); /* Gate off RNGA clock */
+    SIM_SCGC6 = scgc6_orig & ~(1U << 9); /* Gate off RNGA clock (Bit 9: RNGA) */
     uint32_t gated_rnga_cr = RNGA_CR;
     RNGA_CR = 0x12345678; /* Attempt unclocked write */
     uint32_t retained_rnga_cr = RNGA_CR;
     SIM_SCGC6 = scgc6_orig; /* Restore clock gate */
-    bool nc5_contained = (gated_rnga_cr == 0 || gated_rnga_cr == retained_rnga_cr);
+    bool nc5_contained = (gated_rnga_cr == 0);
     if (nc5_contained) {
         uart0_puts("    5. NC-5 Clock Gating:      SIM_SCGC6 Gating Isolated Unclocked MMIO [PASS]\n");
     } else {
