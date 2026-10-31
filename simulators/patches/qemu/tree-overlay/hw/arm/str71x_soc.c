@@ -83,10 +83,28 @@ static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
         return 0;
     }
 
-    /* BSPI0 @ 0x7000 */
+    /* BSPI0 @ 0x7000 (10-word RX FIFO) */
     if (offset >= 0x7000 && offset < 0x8000) {
         hwaddr boff = offset - 0x7000;
-        if (boff == 0x00) return s->bspi0_rxr;
+        if (boff == 0x00) { /* RxR: Pop from RX FIFO */
+            if (s->bspi0_rx_count > 0) {
+                uint16_t val = s->bspi0_rx_fifo[s->bspi0_rx_tail];
+                s->bspi0_rx_tail = (s->bspi0_rx_tail + 1) % 10;
+                s->bspi0_rx_count--;
+                s->bspi0_csr2 &= ~0x04; /* Clear RFF */
+                s->bspi0_csr2 &= ~0x08; /* Clear TFF */
+                if (s->bspi0_rx_count == 0) {
+                    s->bspi0_rx_head = 0;
+                    s->bspi0_rx_tail = 0;
+                    s->bspi0_csr2 &= ~0x10; /* Clear RFNE */
+                }
+                return val;
+            }
+            return 0;
+        }
+        if (boff == 0x08) return s->bspi0_csr1;
+        if (boff == 0x0C) return s->bspi0_csr2;
+        if (boff == 0x10) return s->bspi0_clk;
         return 0;
     }
 
@@ -139,23 +157,48 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
         return;
     }
 
-    /* BSPI0 @ 0x7000 */
+    /* BSPI0 @ 0x7000 (10-word TX/RX FIFO) */
     if (offset >= 0x7000 && offset < 0x8000) {
         hwaddr boff = offset - 0x7000;
-        if (boff == 0x04) { /* TxR */
-            uint8_t tx = (uint8_t)(val32 & 0xFF);
+        if (boff == 0x04) { /* TxR: Push into BSPI0 FIFO */
+            uint16_t tx = (uint16_t)(val32 & 0xFFFF);
             if (tx == 0x9F) {
-                s->bspi0_rxr = 0xEF; /* Winbond JEDEC ID */
-                s->bspi0_jedec_idx = 1;
-            } else if (s->bspi0_jedec_idx == 1) {
-                s->bspi0_rxr = 0x40;
-                s->bspi0_jedec_idx = 2;
-            } else if (s->bspi0_jedec_idx == 2) {
-                s->bspi0_rxr = 0x18;
-                s->bspi0_jedec_idx = 0;
+                /* JEDEC ID check: load 3 response bytes into RX FIFO */
+                s->bspi0_rx_count = 0;
+                s->bspi0_rx_head = 0;
+                s->bspi0_rx_tail = 0;
+                s->bspi0_rx_fifo[0] = 0xEF;
+                s->bspi0_rx_fifo[1] = 0x40;
+                s->bspi0_rx_fifo[2] = 0x18;
+                s->bspi0_rx_count = 3;
+                s->bspi0_rx_head = 3;
+                s->bspi0_csr2 |= 0x10; /* RFNE */
             } else {
-                s->bspi0_rxr = tx; /* Loopback */
+                /* Loopback: push into RX FIFO */
+                if (s->bspi0_rx_count < 10) {
+                    s->bspi0_rx_fifo[s->bspi0_rx_head] = tx;
+                    s->bspi0_rx_head = (s->bspi0_rx_head + 1) % 10;
+                    s->bspi0_rx_count++;
+                    s->bspi0_csr2 |= 0x10; /* RFNE */
+                    if (s->bspi0_rx_count == 10) {
+                        s->bspi0_csr2 |= 0x04; /* RFF (RX FIFO Full) */
+                        s->bspi0_csr2 |= 0x08; /* TFF (TX FIFO Full) */
+                    }
+                }
             }
+            return;
+        }
+        if (boff == 0x08) {
+            s->bspi0_csr1 = (uint16_t)val32;
+            return;
+        }
+        if (boff == 0x0C) {
+            s->bspi0_csr2 = (uint16_t)val32;
+            return;
+        }
+        if (boff == 0x10) {
+            s->bspi0_clk = (uint16_t)val32;
+            return;
         }
         return;
     }
@@ -358,6 +401,14 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     s->ioport0_pd = (1U << 12) | (1U << 13); /* SW0 & SW1 released */
     s->uart0_sr = 0x0002; /* TXE */
     s->i2c0_dr = 0xC7;    /* FXOS8700CQ ID */
+    s->bspi0_csr1 = 0;
+    s->bspi0_csr2 = 0;
+    s->bspi0_clk = 0;
+    s->bspi0_rx_count = 0;
+    s->bspi0_rx_head = 0;
+    s->bspi0_rx_tail = 0;
+    s->bspi0_tx_count = 0;
+    s->bspi0_jedec_idx = 0;
 }
 
 static const Property str71x_soc_properties[] = {

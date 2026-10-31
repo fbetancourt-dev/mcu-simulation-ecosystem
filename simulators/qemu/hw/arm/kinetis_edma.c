@@ -174,7 +174,9 @@ static void kinetis_edma_execute_channel(KinetisEDMAState *s, int ch)
     if (tcd->citer == 0) {
         /* Apply major loop final adjustments */
         tcd->saddr += tcd->slast;
-        tcd->daddr += tcd->dlast_sga;
+        if (!(tcd->csr & TCD_CSR_ESG)) {
+            tcd->daddr += tcd->dlast_sga;
+        }
 
         tcd->citer = tcd->biter; /* Reload CITER from BITER */
         tcd->csr &= ~TCD_CSR_ACTIVE;
@@ -191,6 +193,10 @@ static void kinetis_edma_execute_channel(KinetisEDMAState *s, int ch)
             s->int_status |= (1U << ch);
             kinetis_edma_update_irq(s, ch);
         }
+    } else {
+        /* Minor loop ended; clear active and start flags */
+        tcd->csr &= ~TCD_CSR_ACTIVE;
+        tcd->csr &= ~TCD_CSR_START;
     }
 }
 

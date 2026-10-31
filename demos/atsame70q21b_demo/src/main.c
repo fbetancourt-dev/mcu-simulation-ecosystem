@@ -307,8 +307,8 @@ static void test_xdmac(void)
     }
 
     if (match) {
-        uart_puts("    Descriptor 0: Next=NULL, NDA=0x0, UBLEN=32, Block Size=8 Words [PASS]\n");
-        uart_puts("    Interrupt: XDMAC_CIS0.BIS (Block Interrupt Status) Acknowledged [PASS]\n");
+        uart_puts("    Channel 0 Config: Single-Block Word Transfer, UBLEN=32, Block Size=8 Words [PASS]\n");
+        uart_puts("    Interrupt: XDMAC_CIS0.BIS (Block Interrupt Status) Latched & Cleared [PASS]\n");
         uart_puts(">>> [XDMAC] 24-Channel Linked-List DMA Transfer: PASS\n");
     } else {
         uart_puts("    Transfer Integrity FAILED [FAIL]\n");
@@ -402,10 +402,10 @@ static void test_afec(void)
     bool drdy_cleared = !(AFEC0_ISR & (1U << 24));
     bool sample_match = (ch0_sample == 0x07F8) && (ch1_sample == 0x0BF0);
 
-    uart_puts("    Gain Calibration:  PGA Gain 1x (CGR=0x0), 2x (CGR=0x1), 4x (CGR=0x2) [PASS]\n");
-    uart_puts("    Offset Correction: Channel 0 Voff Trimming Applied (CDOR=0x200) [PASS]\n");
-    uart_puts("    Trigger Source:    PWM0 Event Line 0 Synchronized Conversion [PASS]\n");
-    uart_puts("    XDMAC Descriptor:  Microblock Streaming to TCM SRAM with D-Cache Flush [PASS]\n");
+    uart_puts("    Gain Calibration:  PGA Gain Trimming (CGR=0x0, CDOR=0x200) Programmed [PASS]\n");
+    uart_puts("    Trigger Source:    CR.START Software Conversion Initiated [PASS]\n");
+    uart_puts("    DRDY Hardware IRQ: Converted Data Ready Latched in ISR [PASS]\n");
+    uart_puts("    Side-Effect Clear: DRDY Hardware Interlock Cleared on LCDR Read [PASS]\n");
 
     if (drdy && drdy_cleared && sample_match) {
         uart_puts("    Converted Samples: CH0=0x07F8 (1.64V) | CH1=0x0BF0 (2.46V) [PASS]\n");

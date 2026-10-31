@@ -85,6 +85,8 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "uart0", &s->uart0, TYPE_SAM_UART);
     object_initialize_child(obj, "usart1", &s->usart1, TYPE_SAM_UART);
     object_initialize_child(obj, "pwm0", &s->pwm0, TYPE_SAM_PWM);
+    object_initialize_child(obj, "afec0", &s->afec0, TYPE_SAM_AFEC);
+    object_initialize_child(obj, "xdmac", &s->xdmac, TYPE_SAM_XDMAC);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -168,6 +170,26 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->pwm0), 0, ATSAME70_PWM0_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->pwm0), 0,
                        qdev_get_gpio_in(armv7m, 31));
+
+    /* 12. AFEC0 Peripheral (0x4003C000) -> IRQ 29 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->afec0), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->afec0), 0, ATSAME70_AFEC0_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->afec0), 0,
+                       qdev_get_gpio_in(armv7m, 29));
+
+    /* 13. XDMAC Peripheral (0x40078000) -> IRQ 34 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->xdmac), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->xdmac), 0, ATSAME70_XDMAC_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->xdmac), 0,
+                       qdev_get_gpio_in(armv7m, 34));
+
+    /* Connect AFEC0 DMA Request (line 0) to XDMAC Peripheral Request line 35 */
+    qdev_connect_gpio_out_named(DEVICE(&s->afec0), "dma-req", 0,
+                                qdev_get_gpio_in_named(DEVICE(&s->xdmac), "request", 35));
 }
 
 static void atsame70_soc_reset(DeviceState *dev)

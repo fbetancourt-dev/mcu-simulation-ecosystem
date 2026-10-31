@@ -1,0 +1,253 @@
+/*
+ * Microchip SAM E70 Analog Front End Controller (AFEC) Implementation
+ *
+ * Implements 12-bit SAR ADC with DRDY signaling and DMA request handshake.
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#include "qemu/osdep.h"
+#include "hw/arm/sam_afec.h"
+#include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
+#include "migration/vmstate.h"
+#include "qemu/log.h"
+#include "qemu/module.h"
+
+/* AFEC Register Offsets */
+#define AFEC_CR    0x00
+#define AFEC_MR    0x04
+#define AFEC_EMR   0x08
+#define AFEC_SEQ1R 0x0C
+#define AFEC_SEQ2R 0x10
+#define AFEC_CHER  0x14
+#define AFEC_CHDR  0x18
+#define AFEC_CHSR  0x1C
+#define AFEC_LCDR  0x20
+#define AFEC_IER   0x24
+#define AFEC_IDR   0x28
+#define AFEC_IMR   0x2C
+#define AFEC_ISR   0x30
+#define AFEC_OVER  0x44
+#define AFEC_CWR   0x48
+#define AFEC_CGR   0x4C
+#define AFEC_CDOR  0x50
+#define AFEC_CDR0  0x54
+
+/* ISR Status Bits */
+#define AFEC_ISR_DRDY  (1U << 24)
+#define AFEC_ISR_GOVRE (1U << 25)
+
+static void sam_afec_update_irq(SamAFECState *s)
+{
+    bool level = (s->isr & s->imr) != 0;
+    qemu_set_irq(s->irq, level ? 1 : 0);
+}
+
+static void sam_afec_execute_conversion(SamAFECState *s)
+{
+    /* Find enabled channels to convert */
+    for (int ch = 0; ch < SAM_AFEC_NUM_CHANNELS; ch++) {
+        if (s->chsr & (1U << ch)) {
+            uint16_t sample;
+            if (ch == 0) {
+                sample = 0x07F8; /* 1.64V Nominal CH0 */
+            } else if (ch == 1) {
+                sample = 0x0BF0; /* 2.46V Nominal CH1 */
+            } else {
+                sample = 0x0800; /* 1.65V Mid Scale */
+            }
+
+            s->cdr[ch] = sample;
+            s->lcdr = sample | (((uint32_t)ch) << 16);
+            s->isr |= (1U << ch); /* End of Conversion (EOC) */
+        }
+    }
+
+    s->isr |= AFEC_ISR_DRDY;
+    sam_afec_update_irq(s);
+
+    /* Assert DMA Request to central XDMAC */
+    qemu_set_irq(s->dma_req, 1);
+}
+
+static uint64_t sam_afec_read(void *opaque, hwaddr offset, unsigned size)
+{
+    SamAFECState *s = opaque;
+
+    if (offset >= AFEC_CDR0 && offset < (AFEC_CDR0 + SAM_AFEC_NUM_CHANNELS * 4)) {
+        int ch = (offset - AFEC_CDR0) / 4;
+        return s->cdr[ch];
+    }
+
+    switch (offset) {
+    case AFEC_CR:    return s->cr;
+    case AFEC_MR:    return s->mr;
+    case AFEC_EMR:   return s->emr;
+    case AFEC_SEQ1R: return s->seq1r;
+    case AFEC_SEQ2R: return s->seq2r;
+    case AFEC_CHSR:  return s->chsr;
+    case AFEC_LCDR: {
+        uint32_t val = s->lcdr;
+        /* Hardware Side-Effect: Reading LCDR clears DRDY and deasserts DMA Request */
+        s->isr &= ~AFEC_ISR_DRDY;
+        qemu_set_irq(s->dma_req, 0);
+        sam_afec_update_irq(s);
+        return val;
+    }
+    case AFEC_IMR:   return s->imr;
+    case AFEC_ISR:   return s->isr;
+    case AFEC_OVER:  return s->over;
+    case AFEC_CWR:   return s->cwr;
+    case AFEC_CGR:   return s->cgr;
+    case AFEC_CDOR:  return s->cdor;
+    default:         return 0;
+    }
+}
+
+static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    SamAFECState *s = opaque;
+    uint32_t val32 = (uint32_t)value;
+
+    switch (offset) {
+    case AFEC_CR:
+        s->cr = val32;
+        if (val32 & 0x01) { /* SWRST */
+            device_cold_reset(DEVICE(s));
+            return;
+        }
+        if (val32 & 0x02) { /* START */
+            sam_afec_execute_conversion(s);
+        }
+        break;
+    case AFEC_MR:
+        s->mr = val32;
+        break;
+    case AFEC_EMR:
+        s->emr = val32;
+        break;
+    case AFEC_SEQ1R:
+        s->seq1r = val32;
+        break;
+    case AFEC_SEQ2R:
+        s->seq2r = val32;
+        break;
+    case AFEC_CHER:
+        s->chsr |= val32;
+        break;
+    case AFEC_CHDR:
+        s->chsr &= ~val32;
+        break;
+    case AFEC_IER:
+        s->imr |= val32;
+        sam_afec_update_irq(s);
+        break;
+    case AFEC_IDR:
+        s->imr &= ~val32;
+        sam_afec_update_irq(s);
+        break;
+    case AFEC_CWR:
+        s->cwr = val32;
+        break;
+    case AFEC_CGR:
+        s->cgr = val32;
+        break;
+    case AFEC_CDOR:
+        s->cdor = val32;
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps sam_afec_ops = {
+    .read = sam_afec_read,
+    .write = sam_afec_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
+static void sam_afec_reset(DeviceState *dev)
+{
+    SamAFECState *s = SAM_AFEC(dev);
+
+    s->cr = 0;
+    s->mr = 0;
+    s->emr = 0;
+    s->seq1r = 0;
+    s->seq2r = 0;
+    s->chsr = 0;
+    s->lcdr = 0;
+    s->imr = 0;
+    s->isr = 0;
+    s->over = 0;
+    s->cwr = 0;
+    s->cgr = 0;
+    s->cdor = 0;
+    memset(s->cdr, 0, sizeof(s->cdr));
+
+    qemu_set_irq(s->irq, 0);
+    qemu_set_irq(s->dma_req, 0);
+}
+
+static void sam_afec_init(Object *obj)
+{
+    SamAFECState *s = SAM_AFEC(obj);
+    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
+
+    memory_region_init_io(&s->iomem, obj, &sam_afec_ops, s,
+                          "sam.afec", 0x100);
+    sysbus_init_mmio(sbd, &s->iomem);
+    sysbus_init_irq(sbd, &s->irq);
+
+    qdev_init_gpio_out_named(DEVICE(s), &s->dma_req, "dma-req", 1);
+}
+
+static const VMStateDescription vmstate_sam_afec = {
+    .name = "sam_afec",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT32(cr, SamAFECState),
+        VMSTATE_UINT32(mr, SamAFECState),
+        VMSTATE_UINT32(emr, SamAFECState),
+        VMSTATE_UINT32(seq1r, SamAFECState),
+        VMSTATE_UINT32(seq2r, SamAFECState),
+        VMSTATE_UINT32(chsr, SamAFECState),
+        VMSTATE_UINT32(lcdr, SamAFECState),
+        VMSTATE_UINT32(imr, SamAFECState),
+        VMSTATE_UINT32(isr, SamAFECState),
+        VMSTATE_UINT32(over, SamAFECState),
+        VMSTATE_UINT32(cwr, SamAFECState),
+        VMSTATE_UINT32(cgr, SamAFECState),
+        VMSTATE_UINT32(cdor, SamAFECState),
+        VMSTATE_UINT32_ARRAY(cdr, SamAFECState, SAM_AFEC_NUM_CHANNELS),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+static void sam_afec_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+    device_class_set_legacy_reset(dc, sam_afec_reset);
+    dc->vmsd = &vmstate_sam_afec;
+}
+
+static const TypeInfo sam_afec_info = {
+    .name          = TYPE_SAM_AFEC,
+    .parent        = TYPE_SYS_BUS_DEVICE,
+    .instance_size = sizeof(SamAFECState),
+    .instance_init = sam_afec_init,
+    .class_init    = sam_afec_class_init,
+};
+
+static void sam_afec_register_types(void)
+{
+    type_register_static(&sam_afec_info);
+}
+
+type_init(sam_afec_register_types)

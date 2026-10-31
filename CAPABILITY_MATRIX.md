@@ -37,7 +37,7 @@ To eliminate ambiguity between virtual emulation artifacts, software driver logi
 ## 3. Granular Feature Capability Matrix
 
 ### Classification Statuses
-- `VERIFIED_HW_EMULATED`: MMIO registers and core peripheral logic fully modeled in the emulator (QEMU or Renode) and verified by driver transactions.
+- `VERIFIED_HW_EMULATED`: Core controller state machine and transfer execution emulated in C (QEMU or Renode) and verified by driver transactions against observable register state/RAM. Specific tested operational modes are documented per peripheral.
 - `FIRMWARE_ONLY`: Software driver logic, protocol state machines, and algorithmic calculations verified in firmware; peripheral controller is either uninstantiated or uses a memory-mapped stub in the emulator.
 - `DEMO_ONLY`: Feature demonstrated via illustrative diagnostic prints without an active emulator hardware peripheral model.
 - `NOT_IN_SILICON`: Physical MCU die does not contain this peripheral block. Explicitly audited and skipped in the test harness.

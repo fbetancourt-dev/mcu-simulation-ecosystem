@@ -78,23 +78,37 @@ static void rx_dmaca_execute_transfer(RxDMACAState *s, int ch_idx)
     uint32_t src = c->dmsar;
     uint32_t dst = c->dmdar;
 
+    bool bus_error = false;
     for (uint32_t i = 0; i < count; i++) {
         uint32_t data = 0;
-        address_space_read(&address_space_memory, src, MEMTXATTRS_UNSPECIFIED,
-                           &data, unit_size);
-        address_space_write(&address_space_memory, dst, MEMTXATTRS_UNSPECIFIED,
-                            &data, unit_size);
+        MemTxResult r_read = address_space_read(&address_space_memory, src, MEMTXATTRS_UNSPECIFIED,
+                                                &data, unit_size);
+        MemTxResult r_write = address_space_write(&address_space_memory, dst, MEMTXATTRS_UNSPECIFIED,
+                                                 &data, unit_size);
+        if (r_read != MEMTX_OK || r_write != MEMTX_OK) {
+            bus_error = true;
+            break;
+        }
         src += src_step;
         dst += dst_step;
     }
 
     c->dmsar = src;
     c->dmdar = dst;
+    c->dmsts &= ~DMSTS_ACT;
+
+    if (bus_error) {
+        /* Abort transfer on physical bus error, do not assert DTIF */
+        c->dmcnt &= ~0x01;
+        c->dmreq &= ~0x01;
+        c->dmsts |= (1U << 5); /* DTERR: Transfer Error */
+        return;
+    }
+
     c->dmcra &= ~0xFFFF; /* Decremented to 0 */
 
     c->dmcnt &= ~0x01;    /* Auto-clear DTE on normal mode completion */
     c->dmreq &= ~0x01;    /* Clear SWREQ */
-    c->dmsts &= ~DMSTS_ACT;
     c->dmsts |= DMSTS_DTIF; /* Assert Transfer End Flag */
 
     rx_dmaca_update_irq(s, ch_idx);

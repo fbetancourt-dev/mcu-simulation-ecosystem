@@ -76,8 +76,16 @@ struct STR71xSoCState {
     uint32_t eic_ipr;
     qemu_irq irq;
 
-    /* BSPI0 */
-    uint16_t bspi0_rxr;
+    /* BSPI0 (10-word TX/RX FIFOs) */
+    uint16_t bspi0_csr1;
+    uint16_t bspi0_csr2;
+    uint16_t bspi0_clk;
+    uint16_t bspi0_rx_fifo[10];
+    uint8_t  bspi0_rx_count;
+    uint8_t  bspi0_rx_head;
+    uint8_t  bspi0_rx_tail;
+    uint16_t bspi0_tx_fifo[10];
+    uint8_t  bspi0_tx_count;
     int      bspi0_jedec_idx;
 
     /* I2C0 */
