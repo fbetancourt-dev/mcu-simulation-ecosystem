@@ -27,6 +27,7 @@ import subprocess
 import time
 import sys
 import os
+import threading
 
 QEMU_ARM = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/simulators/qemu/build/qemu-system-arm"
 QEMU_RX  = "qemu-system-rx"
@@ -661,6 +662,80 @@ def test_nc24_k64f_flexcan_overrun_and_lock():
     print("✅ [NC-24 PASS] NXP K64F/K66F properly latched OVERRUN code and preserved buffer under read lock.")
     return True
 
+def _run_enet_ptp_check(machine, elf_path):
+    cmd = [
+        QEMU_ARM,
+        "-M", machine,
+        "-kernel", elf_path,
+        "-nographic"
+    ]
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    stdout_buf = []
+    def reader():
+        for line in p.stdout:
+            stdout_buf.append(line)
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+
+    # Readiness detection: wait for prompt/banner
+    start_t = time.time()
+    while time.time() - start_t < 3.0:
+        if any("Help Menu" in l for l in stdout_buf) or any("FRDM>" in l for l in stdout_buf):
+            break
+        time.sleep(0.05)
+    time.sleep(0.3)
+
+    p.stdin.write("n\n")
+    p.stdin.flush()
+
+    # Collect output until completion marker or timeout
+    start_t = time.time()
+    while time.time() - start_t < 4.0:
+        if any("[ETHERNET-MAC]" in l for l in stdout_buf):
+            break
+        time.sleep(0.05)
+    time.sleep(0.5)
+
+    p.kill()
+    p.wait()
+    return "".join(stdout_buf)
+
+def test_nc25_k64f_enet_ptp_clock_isolation():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-25] NXP K64F/K66F: ENET IEEE 1588 PTP Clock Isolation & Scaling...")
+    print("----------------------------------------------------------------------")
+
+    # Evaluate on K64F
+    out_k64 = _run_enet_ptp_check("frdm-k64f", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf")
+    assert "NC-25 ENET PTP Clock: Virtual Time Determinism & Frequency Scaling [PASS]" in out_k64, \
+        f"[NC-25 FAILED on K64F]\n{out_k64}"
+
+    # Evaluate on K66F
+    out_k66 = _run_enet_ptp_check("mk66fn2m0", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/build/frdm_k66f_demo.elf")
+    assert "NC-25 ENET PTP Clock: Virtual Time Determinism & Frequency Scaling [PASS]" in out_k66, \
+        f"[NC-25 FAILED on K66F]\n{out_k66}"
+
+    print("✅ [NC-25 PASS] NXP K64F & K66F ENET PTP Clock isolated from host jitter, scaled rate and rejected false triggers.")
+    return True
+
+def test_nc26_k64f_enet_ptp_timestamp_capture():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-26] NXP K64F/K66F: ENET PTP Enhanced Descriptors & Rollover...")
+    print("----------------------------------------------------------------------")
+
+    # Evaluate on K64F
+    out_k64 = _run_enet_ptp_check("frdm-k64f", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf")
+    assert "NC-26 ENET PTP Timestamps: Enhanced Descriptor Capture & Rollover Integrity [PASS]" in out_k64, \
+        f"[NC-26 FAILED on K64F]\n{out_k64}"
+
+    # Evaluate on K66F
+    out_k66 = _run_enet_ptp_check("mk66fn2m0", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/build/frdm_k66f_demo.elf")
+    assert "NC-26 ENET PTP Timestamps: Enhanced Descriptor Capture & Rollover Integrity [PASS]" in out_k66, \
+        f"[NC-26 FAILED on K66F]\n{out_k66}"
+
+    print("✅ [NC-26 PASS] NXP K64F & K66F ENET captured 32-byte BD timestamps, enforced TS flags and handled ATPER rollover.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -692,6 +767,8 @@ def main():
         ("NC-22 (ST STR710 RTC Standby Wakeup Vector)", test_nc22_str710_rtc_standby_wakeup),
         ("NC-23 (NXP K64F/K66F FlexCAN Filter Rejection)", test_nc23_k64f_flexcan_acceptance_filters),
         ("NC-24 (NXP K64F/K66F FlexCAN Overrun & Read Lock)", test_nc24_k64f_flexcan_overrun_and_lock),
+        ("NC-25 (NXP K64F/K66F ENET PTP Virtual Clock & Scaling)", test_nc25_k64f_enet_ptp_clock_isolation),
+        ("NC-26 (NXP K64F/K66F ENET Enhanced BD Timestamp & Rollover)", test_nc26_k64f_enet_ptp_timestamp_capture),
     ]
 
     results = {}

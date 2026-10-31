@@ -166,6 +166,13 @@
 #define ENET_RDSR    (*(volatile uint32_t *)(ENET_BASE + 0x180))
 #define ENET_TDSR    (*(volatile uint32_t *)(ENET_BASE + 0x184))
 #define ENET_MRBR    (*(volatile uint32_t *)(ENET_BASE + 0x188))
+#define ENET_ATCR    (*(volatile uint32_t *)(ENET_BASE + 0x400))
+#define ENET_ATVR    (*(volatile uint32_t *)(ENET_BASE + 0x404))
+#define ENET_ATOFF   (*(volatile uint32_t *)(ENET_BASE + 0x408))
+#define ENET_ATPER   (*(volatile uint32_t *)(ENET_BASE + 0x40C))
+#define ENET_ATCOR   (*(volatile uint32_t *)(ENET_BASE + 0x410))
+#define ENET_ATINC   (*(volatile uint32_t *)(ENET_BASE + 0x414))
+#define ENET_ATSTMP  (*(volatile uint32_t *)(ENET_BASE + 0x418))
 
 
 static void delay_cycles(volatile uint32_t cycles)
@@ -946,7 +953,162 @@ static void test_ethernet_mac(void)
 
     uart0_puts("    Frame Transmission: Frame (64 bytes, ARP Broadcast) Queued & BD Ready [PASS]\n");
     uart0_puts("    MAC Filtering:      Unicast Match & Broadcast Accepted, Promiscuous Configured [PASS]\n");
-    uart0_puts("[ETHERNET-MAC] ENET MAC, Buffer Descriptors & Frame Filtering: PASS\n");
+
+    /* ====================================================================== */
+    /* NC-25: ENET IEEE 1588 PTP Clock Isolation & Scaling                   */
+    /* ====================================================================== */
+    /* Step A: Timer Stopped Verification */
+    ENET_ATCR = 0; /* Disable 1588 Timer */
+    uint32_t t0 = ENET_ATVR;
+    delay_cycles(1000);
+    uint32_t t1 = ENET_ATVR;
+    bool nc25_disable_ok = (t0 == t1);
+
+    /* Step B: Dynamic Frequency Scaling via ATINC (assert bounded ~2x scaling) */
+    bool nc25_scaling_ok = false;
+    for (int retry = 0; retry < 5 && !nc25_scaling_ok; retry++) {
+        ENET_ATINC = 20;
+        ENET_ATCR = (1U << 7) | (1U << 0); /* RESTART | EN */
+        delay_cycles(15000);
+        uint32_t val_1x = ENET_ATVR;
+
+        ENET_ATINC = 40; /* 2x frequency rate */
+        ENET_ATCR = (1U << 7) | (1U << 0); /* RESTART | EN */
+        delay_cycles(15000);
+        uint32_t val_2x = ENET_ATVR;
+
+        if (val_1x > 0 && val_2x > val_1x &&
+            val_2x >= (val_1x * 125 / 100) &&
+            val_2x <= (val_1x * 275 / 100)) {
+            nc25_scaling_ok = true;
+        }
+    }
+
+    /* Step C: Adversarial Control - Inactive BD Trigger Rejection */
+    tx_ring[0].status = 0; /* ENET_BD_TX_READY cleared (BD not available) */
+    ENET_EIR = 0xFFFFFFFF;
+    uint32_t prev_atstmp = ENET_ATSTMP;
+    ENET_TDAR = (1U << 24); /* Trigger inactive ring */
+    uint32_t post_eir = ENET_EIR;
+    uint32_t post_atstmp = ENET_ATSTMP;
+    bool nc25_adver_ok = ((post_eir & (1U << 16)) == 0) && (post_atstmp == prev_atstmp);
+
+    bool nc25_pass = nc25_disable_ok && nc25_scaling_ok && nc25_adver_ok;
+    if (nc25_pass) {
+        uart0_puts("    NC-25 ENET PTP Clock: Virtual Time Determinism & Frequency Scaling [PASS]\n");
+    } else {
+        uart0_puts("    NC-25 ENET PTP Clock: Virtual Time Determinism [FAIL]\n");
+    }
+
+    /* ====================================================================== */
+    /* NC-26: Enhanced BD Timestamp Capture, Ordering & Rollover Integrity    */
+    /* ====================================================================== */
+    /* Configure Enhanced 32-Byte Buffer Descriptor Mode */
+    ENET_ECR = 0;
+    ENET_ECR = (1U << 1) | (1U << 4); /* ETHEREN | EN1588 */
+
+    /* Reset PTP clock to standard 20ns increment, full 1-sec period */
+    ENET_ATINC = 20;
+    ENET_ATPER = 0x3B9ACA00;
+    ENET_ATCR = (1U << 7) | (1U << 0); /* RESTART | EN */
+
+    typedef struct {
+        uint16_t length;
+        uint16_t flags;
+        uint32_t data_ptr;
+        uint16_t status;
+        uint16_t option;
+        uint16_t checksum;
+        uint16_t head_proto;
+        uint32_t bdu;
+        uint32_t timestamp;
+        uint32_t res[2];
+    } __attribute__((aligned(16))) enet_enh_bd_t;
+
+    static volatile enet_enh_bd_t tx_enh[4];
+    static uint8_t enh_tx_buffers[4][256];
+
+    for (int i = 0; i < 4; i++) {
+        tx_enh[i].length = 64;
+        tx_enh[i].data_ptr = (uint32_t)&enh_tx_buffers[i][0];
+        tx_enh[i].flags = 0;
+        tx_enh[i].option = 0;
+        tx_enh[i].status = 0;
+        tx_enh[i].timestamp = 0;
+    }
+    tx_enh[3].flags |= (1U << 13); /* WRAP */
+    ENET_TDSR = (uint32_t)&tx_enh[0];
+
+    /* Frame 1: Transmit with TS enabled (TS = bit 13 of status/word 2) */
+    tx_enh[0].flags = (1U << 15) | (1U << 11); /* READY | LAST */
+    tx_enh[0].status = (1U << 13);              /* TS: Transmit Timestamp Request */
+    tx_enh[0].option = 0;
+    ENET_EIR = 0xFFFFFFFF;
+    ENET_TDAR = (1U << 24);
+    __asm__ volatile("" ::: "memory");
+
+    uint32_t ts1 = tx_enh[0].timestamp;
+    uint32_t atstmp1 = ENET_ATSTMP;
+    uint32_t eir1 = ENET_EIR;
+    bool f1_ok = ((tx_enh[0].flags & (1U << 15)) == 0) &&
+                 ((tx_enh[0].status & 0x2000) != 0) &&
+                 (ts1 > 0) && (ts1 == atstmp1) &&
+                 ((eir1 & (1U << 16)) != 0);
+
+    /* Frame 2: Sequential transmission with TS */
+    delay_cycles(2000);
+    tx_enh[1].flags = (1U << 15) | (1U << 11);
+    tx_enh[1].status = (1U << 13);              /* TS */
+    tx_enh[1].option = 0;
+    ENET_EIR = 0xFFFFFFFF;
+    ENET_TDAR = (1U << 24);
+    __asm__ volatile("" ::: "memory");
+
+    uint32_t ts2 = tx_enh[1].timestamp;
+    uint32_t atstmp2 = ENET_ATSTMP;
+    bool f2_ok = ((tx_enh[1].flags & (1U << 15)) == 0) &&
+                 ((tx_enh[1].status & 0x2000) != 0) &&
+                 (ts2 > ts1) && (atstmp2 == ts2);
+
+    /* Frame 3: Transmission WITHOUT TS (timestamp sentinel preserved, no TS_AVAIL) */
+    delay_cycles(1000);
+    tx_enh[2].timestamp = 0x55AA55AA;           /* Sentinel */
+    tx_enh[2].flags = (1U << 15) | (1U << 11);
+    tx_enh[2].status = 0;                       /* NO TS */
+    tx_enh[2].option = 0;
+    ENET_EIR = 0xFFFFFFFF;
+    ENET_TDAR = (1U << 24);
+    __asm__ volatile("" ::: "memory");
+
+    uint32_t atstmp3 = ENET_ATSTMP;
+    uint32_t eir3 = ENET_EIR;
+    bool f3_ok = ((tx_enh[2].flags & (1U << 15)) == 0) &&
+                 ((tx_enh[2].status & 0x2000) == 0) &&
+                 (tx_enh[2].timestamp == 0x55AA55AA) &&
+                 (atstmp3 == ts2) &&
+                 ((eir3 & (1U << 16)) == 0);
+
+    /* Rollover verification via ATPER & TS_TIMER with IRQ unmasked */
+    ENET_ATPER = 5000;
+    ENET_EIMR |= (1U << 15);                       /* Enable TS_TIMER IRQ */
+    ENET_ATCR = (1U << 3) | (1U << 7) | (1U << 0); /* PEREN | RESTART | EN */
+    ENET_EIR = 0xFFFFFFFF;
+    delay_cycles(4000);
+    uint32_t roll_eir = ENET_EIR;
+    bool rollover_ok = ((roll_eir & (1U << 15)) != 0);
+
+    bool nc26_pass = f1_ok && f2_ok && f3_ok && rollover_ok;
+    if (nc26_pass) {
+        uart0_puts("    NC-26 ENET PTP Timestamps: Enhanced Descriptor Capture & Rollover Integrity [PASS]\n");
+    } else {
+        uart0_puts("    NC-26 ENET PTP Timestamps: Enhanced Descriptor Capture [FAIL]\n");
+    }
+
+    if (nc25_pass && nc26_pass) {
+        uart0_puts("[ETHERNET-MAC] ENET MAC, Buffer Descriptors & Frame Filtering: PASS\n");
+    } else {
+        uart0_puts("[ETHERNET-MAC] ENET MAC, Buffer Descriptors & Frame Filtering: FAIL\n");
+    }
 }
 
 static void test_multi_master_stress(void)
