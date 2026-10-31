@@ -750,6 +750,7 @@ config ATSAME70_SOC
     select SAM_PWM
     select SAM_AFEC
     select SAM_XDMAC
+    select CADENCE
     select UNIMP
 
 config SAM_E70_XPLAINED
@@ -793,6 +794,7 @@ config KINETIS_K6X_SOC
     select KINETIS_I2C
     select KINETIS_FLEXCAN
     select KINETIS_EDMA
+    select IMX_FEC
     select UNIMP
 
 config FRDM_K64F

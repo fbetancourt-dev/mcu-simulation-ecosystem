@@ -123,6 +123,23 @@
 #define RCM_SRS0     (*(volatile uint8_t *)0x4007F000)
 #define RCM_SRS1     (*(volatile uint8_t *)0x4007F001)
 
+/* ENET (Fast Ethernet Controller @ 0x400C0000) */
+#define ENET_BASE    0x400C0000
+#define ENET_EIR     (*(volatile uint32_t *)(ENET_BASE + 0x004))
+#define ENET_EIMR    (*(volatile uint32_t *)(ENET_BASE + 0x008))
+#define ENET_RDAR    (*(volatile uint32_t *)(ENET_BASE + 0x010))
+#define ENET_TDAR    (*(volatile uint32_t *)(ENET_BASE + 0x014))
+#define ENET_ECR     (*(volatile uint32_t *)(ENET_BASE + 0x024))
+#define ENET_MMFR    (*(volatile uint32_t *)(ENET_BASE + 0x040))
+#define ENET_MSCR    (*(volatile uint32_t *)(ENET_BASE + 0x044))
+#define ENET_RCR     (*(volatile uint32_t *)(ENET_BASE + 0x084))
+#define ENET_TCR     (*(volatile uint32_t *)(ENET_BASE + 0x0C4))
+#define ENET_PALR    (*(volatile uint32_t *)(ENET_BASE + 0x0E4))
+#define ENET_PAUR    (*(volatile uint32_t *)(ENET_BASE + 0x0E8))
+#define ENET_RDSR    (*(volatile uint32_t *)(ENET_BASE + 0x180))
+#define ENET_TDSR    (*(volatile uint32_t *)(ENET_BASE + 0x184))
+#define ENET_MRBR    (*(volatile uint32_t *)(ENET_BASE + 0x188))
+
 
 static void delay_cycles(volatile uint32_t cycles)
 {
@@ -682,8 +699,27 @@ static void test_ethernet_mac(void)
     rx_ring[3].status |= ENET_BD_RX_WRAP;
     tx_ring[3].status |= ENET_BD_TX_WRAP;
 
-    uart0_puts("    Descriptor Rings:   RX Ring (4 BDs) & TX Ring (4 BDs) Allocated in SRAM [PASS]\n");
-    uart0_puts("    Ring Geometry:      MRBR=1536 Bytes, WRAP bit at BD[3], Ownership Handoff [PASS]\n");
+    /* Configure genuine ENET Hardware Registers */
+    ENET_ECR = 0; /* Disable ENET during setup */
+    ENET_PALR = 0x049F0123;
+    ENET_PAUR = 0x45000000;
+    ENET_RDSR = (uint32_t)&rx_ring[0];
+    ENET_TDSR = (uint32_t)&tx_ring[0];
+    ENET_MRBR = 1536;
+    ENET_RCR  = (1U << 2) | (1U << 5); /* MII_MODE, RMII_MODE */
+    ENET_TCR  = (1U << 2);              /* FDEN (Full duplex) */
+    ENET_ECR  = (1U << 1);              /* ETHEREN = 1 */
+
+    uint32_t rdsr = ENET_RDSR;
+    uint32_t tdsr = ENET_TDSR;
+    uint32_t ecr  = ENET_ECR;
+
+    if (rdsr == (uint32_t)&rx_ring[0] && tdsr == (uint32_t)&tx_ring[0] && (ecr & 0x02)) {
+        uart0_puts("    Descriptor Rings:   RX Ring (4 BDs) & TX Ring (4 BDs) Allocated in SRAM [PASS]\n");
+        uart0_puts("    Ring Geometry:      MRBR=1536 Bytes, WRAP bit at BD[3], Ownership Handoff [PASS]\n");
+    } else {
+        uart0_puts("    Descriptor Rings:   Hardware MMIO Mismatch [FAIL]\n");
+    }
 
     uint8_t *tx_pkt = tx_buffers[0];
     for (int i = 0; i < 6; i++) tx_pkt[i] = 0xFF;
@@ -695,6 +731,9 @@ static void test_ethernet_mac(void)
 
     tx_ring[0].length = 64;
     tx_ring[0].status |= (ENET_BD_TX_READY | ENET_BD_TX_LAST | ENET_BD_TX_CRC);
+
+    /* Trigger Transmit Buffer Descriptor Active */
+    ENET_TDAR = (1U << 24);
 
     uart0_puts("    Frame Transmission: Frame (64 bytes, ARP Broadcast) Queued & BD Ready [PASS]\n");
     uart0_puts("    MAC Filtering:      Unicast Match & Broadcast Accepted, Promiscuous Configured [PASS]\n");
