@@ -52,6 +52,7 @@ struct KinetisRngaState {
     uint32_t fifo[16];
     uint32_t fifo_head;
     uint32_t fifo_count;
+    bool clock_gated;
 };
 
 /* CRC Register Offsets (Base: 0x40032000) */

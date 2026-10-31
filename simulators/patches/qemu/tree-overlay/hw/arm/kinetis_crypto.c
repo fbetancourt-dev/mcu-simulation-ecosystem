@@ -52,6 +52,10 @@ static uint64_t kinetis_rnga_read(void *opaque, hwaddr offset, unsigned size)
 {
     KinetisRngaState *s = KINETIS_RNGA(opaque);
 
+    if (s->clock_gated) {
+        return 0; /* Peripheral clock unpowered/isolated: bus reads return 0 */
+    }
+
     switch (offset) {
     case KINETIS_RNGA_CR:
         return s->cr;
@@ -95,6 +99,10 @@ static void kinetis_rnga_write(void *opaque, hwaddr offset, uint64_t value, unsi
 {
     KinetisRngaState *s = KINETIS_RNGA(opaque);
     uint32_t val32 = value;
+
+    if (s->clock_gated) {
+        return; /* Gated: MMIO writes ignored without clock */
+    }
 
     switch (offset) {
     case KINETIS_RNGA_CR:
@@ -143,6 +151,7 @@ static void kinetis_rnga_reset(DeviceState *dev)
     s->seed = 0xA83F10E2;
     s->fifo_head = 0;
     s->fifo_count = 0;
+    s->clock_gated = false;
     kinetis_rnga_refill_fifo(s);
     qemu_set_irq(s->irq, 0);
 }
@@ -169,6 +178,7 @@ static const VMStateDescription vmstate_kinetis_rnga = {
         VMSTATE_UINT32_ARRAY(fifo, KinetisRngaState, 16),
         VMSTATE_UINT32(fifo_head, KinetisRngaState),
         VMSTATE_UINT32(fifo_count, KinetisRngaState),
+        VMSTATE_BOOL(clock_gated, KinetisRngaState),
         VMSTATE_END_OF_LIST()
     }
 };

@@ -181,36 +181,34 @@ static const MemoryRegionOps sam_cache_mmio_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4 },
 };
 
-/* Coherent Buffer Operations @ 0x20038000 */
-static uint64_t sam_cache_buf_read(void *opaque, hwaddr offset, unsigned size)
+/* Helper for single-byte read from a specific cache line */
+static uint8_t sam_cache_line_read_byte(SamCacheState *s, uint32_t buf_off)
 {
-    SamCacheState *s = opaque;
-    uint32_t line_idx = (offset / SAM_CACHE_LINE_SIZE) % SAM_CACHE_NUM_LINES;
-    uint32_t line_off = offset % SAM_CACHE_LINE_SIZE;
+    uint32_t line_idx = (buf_off / SAM_CACHE_LINE_SIZE) % SAM_CACHE_NUM_LINES;
+    uint32_t line_off = buf_off % SAM_CACHE_LINE_SIZE;
     SamCacheLine *l = &s->lines[line_idx];
 
     /* If DMA modified physical SRAM while line was valid in CPU, and CPU did not invalidate */
     if (l->dma_written && l->cpu_valid) {
         s->status |= SR_STALE_RX_READ;
-        return ldn_le_p(&l->cpu_cache[line_off], size);
+        return l->cpu_cache[line_off];
     }
 
-    if (l->cpu_dirty || l->cpu_valid) {
-        return ldn_le_p(&l->cpu_cache[line_off], size);
+    if (!l->cpu_dirty && !l->cpu_valid) {
+        /* Cache miss: load whole line from physical SRAM */
+        memcpy(l->cpu_cache, l->sram_phys, SAM_CACHE_LINE_SIZE);
+        l->cpu_valid = true;
+        l->dma_written = false;
     }
 
-    /* Cache miss: load whole line from physical SRAM */
-    memcpy(l->cpu_cache, l->sram_phys, SAM_CACHE_LINE_SIZE);
-    l->cpu_valid = true;
-    l->dma_written = false;
-    return ldn_le_p(&l->cpu_cache[line_off], size);
+    return l->cpu_cache[line_off];
 }
 
-static void sam_cache_buf_write(void *opaque, hwaddr offset, uint64_t val64, unsigned size)
+/* Helper for single-byte write to a specific cache line */
+static void sam_cache_line_write_byte(SamCacheState *s, uint32_t buf_off, uint8_t byte_val)
 {
-    SamCacheState *s = opaque;
-    uint32_t line_idx = (offset / SAM_CACHE_LINE_SIZE) % SAM_CACHE_NUM_LINES;
-    uint32_t line_off = offset % SAM_CACHE_LINE_SIZE;
+    uint32_t line_idx = (buf_off / SAM_CACHE_LINE_SIZE) % SAM_CACHE_NUM_LINES;
+    uint32_t line_off = buf_off % SAM_CACHE_LINE_SIZE;
     SamCacheLine *l = &s->lines[line_idx];
 
     /* If line is not valid in cache, allocate and fill from physical SRAM before write */
@@ -218,10 +216,76 @@ static void sam_cache_buf_write(void *opaque, hwaddr offset, uint64_t val64, uns
         memcpy(l->cpu_cache, l->sram_phys, SAM_CACHE_LINE_SIZE);
     }
 
-    stn_le_p(&l->cpu_cache[line_off], size, val64);
+    l->cpu_cache[line_off] = byte_val;
     l->cpu_dirty = true;
     l->cpu_valid = true;
-    /* Note: physical SRAM backing store is deliberately NOT updated until clean! */
+}
+
+/* Coherent Buffer Operations @ 0x20038000 */
+static uint64_t sam_cache_buf_read(void *opaque, hwaddr offset, unsigned size)
+{
+    SamCacheState *s = opaque;
+    uint32_t buf_off = offset & (SAM_COHERENT_SRAM_SIZE - 1);
+    uint32_t line_off = buf_off % SAM_CACHE_LINE_SIZE;
+
+    /* Fast path: access stays entirely within a single 32-byte cache line */
+    if (line_off + size <= SAM_CACHE_LINE_SIZE) {
+        uint32_t line_idx = (buf_off / SAM_CACHE_LINE_SIZE) % SAM_CACHE_NUM_LINES;
+        SamCacheLine *l = &s->lines[line_idx];
+
+        if (l->dma_written && l->cpu_valid) {
+            s->status |= SR_STALE_RX_READ;
+            return ldn_le_p(&l->cpu_cache[line_off], size);
+        }
+
+        if (l->cpu_dirty || l->cpu_valid) {
+            return ldn_le_p(&l->cpu_cache[line_off], size);
+        }
+
+        /* Cache miss: load whole line from physical SRAM */
+        memcpy(l->cpu_cache, l->sram_phys, SAM_CACHE_LINE_SIZE);
+        l->cpu_valid = true;
+        l->dma_written = false;
+        return ldn_le_p(&l->cpu_cache[line_off], size);
+    }
+
+    /* Multi-line split path: access spans across 32-byte cache line boundaries */
+    uint64_t result = 0;
+    for (unsigned i = 0; i < size; i++) {
+        uint32_t byte_off = (buf_off + i) & (SAM_COHERENT_SRAM_SIZE - 1);
+        uint8_t byte = sam_cache_line_read_byte(s, byte_off);
+        result |= ((uint64_t)byte << (i * 8));
+    }
+    return result;
+}
+
+static void sam_cache_buf_write(void *opaque, hwaddr offset, uint64_t val64, unsigned size)
+{
+    SamCacheState *s = opaque;
+    uint32_t buf_off = offset & (SAM_COHERENT_SRAM_SIZE - 1);
+    uint32_t line_off = buf_off % SAM_CACHE_LINE_SIZE;
+
+    /* Fast path: access stays entirely within a single 32-byte cache line */
+    if (line_off + size <= SAM_CACHE_LINE_SIZE) {
+        uint32_t line_idx = (buf_off / SAM_CACHE_LINE_SIZE) % SAM_CACHE_NUM_LINES;
+        SamCacheLine *l = &s->lines[line_idx];
+
+        if (!l->cpu_valid && !l->cpu_dirty) {
+            memcpy(l->cpu_cache, l->sram_phys, SAM_CACHE_LINE_SIZE);
+        }
+
+        stn_le_p(&l->cpu_cache[line_off], size, val64);
+        l->cpu_dirty = true;
+        l->cpu_valid = true;
+        return;
+    }
+
+    /* Multi-line split path: write byte-by-byte into respective cache lines */
+    for (unsigned i = 0; i < size; i++) {
+        uint32_t byte_off = (buf_off + i) & (SAM_COHERENT_SRAM_SIZE - 1);
+        uint8_t byte_val = (val64 >> (i * 8)) & 0xFF;
+        sam_cache_line_write_byte(s, byte_off, byte_val);
+    }
 }
 
 static const MemoryRegionOps sam_cache_buf_ops = {

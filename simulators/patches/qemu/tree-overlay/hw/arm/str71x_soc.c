@@ -745,17 +745,21 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
     /* APB2 Bridge Registers @ 0x0000 */
     if (offset == 0x00) { /* APB2_CKDIS */
         uint32_t old_ckdis = s->apb2_ckdis;
-        s->apb2_ckdis = val32;
         /* Bit 0 controls TIM0 clock gating */
         if ((old_ckdis ^ val32) & 0x0001) {
-            if (val32 & 0x0001) { /* Clock disabled (gated) */
+            if (val32 & 0x0001) { /* Clock being disabled (gated) */
+                /* Capture current progressing counter BEFORE setting apb2_ckdis flag */
                 s->tim0_epoch_val = str71x_tim0_get_cntr(s);
                 s->tim0_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                s->apb2_ckdis = val32;
                 timer_del(s->tim0_timer);
-            } else { /* Clock restored (ungated) */
+            } else { /* Clock being restored (ungated) */
+                s->apb2_ckdis = val32;
                 s->tim0_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
                 str71x_tim0_reschedule(s);
             }
+        } else {
+            s->apb2_ckdis = val32;
         }
         return;
     }
