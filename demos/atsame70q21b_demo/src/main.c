@@ -633,6 +633,10 @@ static void test_crypto_qdec(void)
     uint32_t isr_mismatch = ICM_ISR;
     bool mismatch_detected = (isr_mismatch & (1U << 4)) != 0; /* RDM0 bit 4 */
 
+    if (mismatch_detected) {
+        uart_puts("    NC-13 ICM Tamper Check:    RDM0 Mismatch Latched on Memory Tamper [PASS]\n");
+    }
+
     /* Restore byte and verify match */
     icm_test_buf[10] ^= 0xAA;
     __asm__ volatile ("" ::: "memory");

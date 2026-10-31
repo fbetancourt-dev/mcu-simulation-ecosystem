@@ -283,10 +283,10 @@ def test_qemu_icount_determinism():
         assert m in out1, f"Run 1 missing required verified milestone: {m}"
         assert m in out2, f"Run 2 missing required verified milestone: {m}"
 
-    # 3. Extract and enforce exact 60-event manifest match between runs
+    # 3. Extract and enforce exact 61-event manifest match between runs
     diag1 = [l.strip() for l in out1.splitlines() if "[PASS]" in l or ": PASS" in l]
     diag2 = [l.strip() for l in out2.splitlines() if "[PASS]" in l or ": PASS" in l]
-    assert len(diag1) == 60, f"Manifest count mismatch: expected 60 events, got {len(diag1)}"
+    assert len(diag1) == 61, f"Manifest count mismatch: expected 61 events, got {len(diag1)}"
     assert diag1 == diag2, f"Non-deterministic execution sequence between runs!\nDiff: {set(diag1) ^ set(diag2)}"
 
     # 4. Enforce fixed expected subsystem manifest coverage across both runs

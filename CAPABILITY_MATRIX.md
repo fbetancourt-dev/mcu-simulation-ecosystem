@@ -107,6 +107,7 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-10** | **Renesas RX66N** | Injected NULL (0x00000000) descriptor pointer into DTC vector table entry. | DTC engine aborts transfer cleanly on invalid info pointer without bus lockup or memory corruption. | `PASSED (No False-Passes Observed)` |
 | **NC-11** | **Renesas RX66N** | Asserted ICU-DTC completed autonomous hardware transfer pipeline. | Hardware automatically clears `ICU_IR` request flag upon DTC completion, suppressing spurious CPU interrupts. | `PASSED (No False-Passes Observed)` |
 | **NC-12** | **Renesas RX66N** | Induced peripheral event with `ELCR.ELCON=0` (global Event Link Controller disabled). | All event delivery to peripheral destinations blocked; S12AD ADC conversion untouched (sentinel `0x0000` retained). | `PASSED (No False-Passes Observed)` |
+| **NC-13** | **ATSAME70** | Injected single-byte memory tampering into memory buffer monitored by ICM SHA-256 compare mode (`CDWBN=1`). | Hardware ICM engine detects signature divergence and latches `RDM0` (Region 0 Digest Mismatch) interrupt status. | `PASSED (No False-Passes Observed)` |
 
 ---
 
@@ -115,5 +116,5 @@ To prove that the test suite does not produce false-passes under broken conditio
 | Validation Test | Emulation Engine | Test Methodology & Range | Qualification Assertion | Status |
 | :--- | :--- | :--- | :--- | :---: |
 | **Time Quantum Sensitivity** | **Renode v1.17.0** | Sweeps global time quanta across `0.0001s` (Fine), `0.001s` (Standard), and `0.01s` (Coarse) on STR710. | Verified native instruction progress (`delta_inst > 0` via `sysbus.cpu ExecutedInstructions`, executing 300,000+ instructions per quantum). | `PASSED` |
-| **Deterministic Clocking** | **QEMU 11.1.3** | Repeated independent executions under `-icount shift=auto,align=off` instruction-counting virtual clock. | 100% exact match across all 60 events in manifest (`len(diag1) == 60` and `diag1 == diag2`), with zero FAIL tolerance. | `PASSED` |
+| **Deterministic Clocking** | **QEMU 11.1.3** | Repeated independent executions under `-icount shift=auto,align=off` instruction-counting virtual clock. | 100% exact match across all 61 events in manifest (`len(diag1) == 61` and `diag1 == diag2`), with zero FAIL tolerance. | `PASSED` |
 | **State Snapshot & Restore** | **Renode v1.17.0** | Saves complete VM state via `Save`, resets simulator, reloads via `Load`, and resumes normal execution. | Pre-snapshot and post-restore `PC`, `SP`, `ExecutedInstructions`, and nonzero RAM canary (`0xDEADBEEF` @ `0x20008000`) match 100%; CPU resumes normal execution post-restore (`inst_resumed > inst_after`). | `PASSED` |
