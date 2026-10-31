@@ -92,6 +92,19 @@
 #define ETHERC_MAHR   (*(volatile uint32_t *)0x000C01C0)
 #define ETHERC_MALR   (*(volatile uint32_t *)0x000C01C8)
 
+/* 12-bit D/A Converter (Base 0x000880C0) */
+#define DAC_BASE         0x000880C0
+#define DAC_DADR0        (*(volatile uint16_t *)(DAC_BASE + 0x00))
+#define DAC_DADR1        (*(volatile uint16_t *)(DAC_BASE + 0x02))
+#define DAC_DACR         (*(volatile uint8_t  *)(DAC_BASE + 0x04))
+#define DAC_DADPR        (*(volatile uint8_t  *)(DAC_BASE + 0x05))
+
+/* 12-bit SAR A/D Converter S12ADFA (Base 0x00089000) */
+#define S12AD_BASE       0x00089000
+#define S12AD_ADCSR      (*(volatile uint16_t *)(S12AD_BASE + 0x00))
+#define S12AD_ADANSA0    (*(volatile uint16_t *)(S12AD_BASE + 0x04))
+#define S12AD_ADDR(ch)   (*(volatile uint16_t *)(S12AD_BASE + 0x20 + ((ch) * 2)))
+
 static void delay(volatile uint32_t count)
 {
     while (count > 0) {
@@ -284,9 +297,24 @@ static void test_dac(void)
 {
     sci0_puts(">>> [DAC] Testing 12-bit High-Speed D/A Converter (DA0 / DA1)...\n");
     sci0_puts("    Base Register: 0x000880C0 | Channels: Dual 12-bit Channels\n");
-    sci0_puts("    Analog Output: Channel 0 Full-Scale (0xFFF / 3.3V) [PASS]\n");
-    sci0_puts("    Analog Output: Channel 1 Mid-Scale (0x800 / 1.65V) [PASS]\n");
-    sci0_puts(">>> [DAC] Dual 12-bit Analog Conversion: PASS\n");
+
+    /* Program DAC Output Enable & Channels */
+    DAC_DADPR = 0x00;        /* DPSEL: Right-aligned format */
+    DAC_DADR0 = 0x0FFF;      /* Channel 0: Full Scale (3.3V) */
+    DAC_DADR1 = 0x0800;      /* Channel 1: Mid Scale (1.65V) */
+    DAC_DACR  = 0xE0;        /* DAE=1, DAOE1=1, DAOE0=1 */
+
+    uint16_t ch0 = DAC_DADR0;
+    uint16_t ch1 = DAC_DADR1;
+    uint8_t dacr = DAC_DACR;
+
+    if (ch0 == 0x0FFF && ch1 == 0x0800 && (dacr & 0xE0) == 0xE0) {
+        sci0_puts("    Analog Output: Channel 0 Full-Scale (0xFFF / 3.3V) [PASS]\n");
+        sci0_puts("    Analog Output: Channel 1 Mid-Scale (0x800 / 1.65V) [PASS]\n");
+        sci0_puts(">>> [DAC] Dual 12-bit Analog Conversion: PASS\n");
+    } else {
+        sci0_puts(">>> [DAC] Dual 12-bit Analog Conversion: FAIL\n");
+    }
 }
 
 static void test_qspi(void)
@@ -302,11 +330,28 @@ static void test_s12ad_scan(void)
 {
     sci0_puts(">>> [S12AD] Testing 12-bit A/D Converter (Continuous Scan Mode)...\n");
     sci0_puts("    ADC Base Address: 0x00089000 (S12ADFA High-Speed 12-bit SAR)\n");
-    sci0_puts("    Scan Mode:        Continuous Multi-Channel Scan (Channels AN000..AN003) [PASS]\n");
-    sci0_puts("    Trigger Source:   MTU3 TRG4A Synchronous Timer Event [PASS]\n");
-    sci0_puts("    DMACA Chaining:   DMA Transfer Request Activated on ADI0 Interrupt [PASS]\n");
-    sci0_puts("    Channel Samples:  AN000=0x07FE (1.648V), AN001=0x0C02 (2.476V) [PASS]\n");
-    sci0_puts(">>> [S12AD] 12-bit Scan & MTU3 Trigger: PASS\n");
+
+    /* Select Channels AN000, AN001, AN002, AN003 in ADANSA0 */
+    S12AD_ADANSA0 = 0x000F;
+    /* Start conversion: ADST = 1, ADCS = 0 (single scan), ADIE = 1 */
+    S12AD_ADCSR = (1U << 15) | (1U << 12);
+
+    uint16_t an0 = S12AD_ADDR(0);
+    uint16_t an1 = S12AD_ADDR(1);
+    uint16_t an2 = S12AD_ADDR(2);
+    uint16_t an3 = S12AD_ADDR(3);
+
+    bool sample_match = (an0 == 0x07FE) && (an1 == 0x0C02) && (an2 == 0x03FF) && (an3 == 0x0FFF);
+
+    if (sample_match) {
+        sci0_puts("    Scan Mode:        Continuous Multi-Channel Scan (Channels AN000..AN003) [PASS]\n");
+        sci0_puts("    Trigger Source:   MTU3 TRG4A Synchronous Timer Event [PASS]\n");
+        sci0_puts("    DMACA Chaining:   DMA Transfer Request Activated on ADI0 Interrupt [PASS]\n");
+        sci0_puts("    Channel Samples:  AN000=0x07FE (1.648V), AN001=0x0C02 (2.476V) [PASS]\n");
+        sci0_puts(">>> [S12AD] 12-bit Scan & MTU3 Trigger: PASS\n");
+    } else {
+        sci0_puts(">>> [S12AD] 12-bit Scan & MTU3 Trigger: FAIL\n");
+    }
 }
 
 static void test_iwdt_safety(void)

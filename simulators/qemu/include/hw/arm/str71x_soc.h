@@ -134,6 +134,33 @@ struct STR71xSoCState {
 
     /* USB */
     uint16_t usb_cntr;
+
+    /* RTC @ 0xE0006000 */
+    uint16_t rtc_crh;
+    uint16_t rtc_crl;
+    uint16_t rtc_prlh;
+    uint16_t rtc_prll;
+    uint16_t rtc_divh;
+    uint16_t rtc_divl;
+    uint16_t rtc_cnth;
+    uint16_t rtc_cntl;
+    uint16_t rtc_alrh;
+    uint16_t rtc_alrl;
+
+    /* WDG @ 0xE0007000 */
+    uint16_t wdg_cr;
+    uint16_t wdg_pr;
+    uint16_t wdg_vr;
+    uint16_t wdg_cnt;
+    uint16_t wdg_sr;
+
+    /* ADC @ 0xE000B000 */
+    uint16_t adc_csr;
+    uint16_t adc_cpr;
+    uint16_t adc_data0;
+    uint16_t adc_data1;
+    uint16_t adc_data2;
+    uint16_t adc_data3;
 };
 
 #endif

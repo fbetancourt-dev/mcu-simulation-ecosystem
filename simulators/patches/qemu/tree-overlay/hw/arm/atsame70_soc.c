@@ -90,6 +90,8 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "gmac", &s->gmac, TYPE_CADENCE_GEM);
     object_initialize_child(obj, "mcan0", &s->mcan0, TYPE_SAM_MCAN);
     object_initialize_child(obj, "mcan1", &s->mcan1, TYPE_SAM_MCAN);
+    object_initialize_child(obj, "trng", &s->trng, TYPE_SAM_TRNG);
+    object_initialize_child(obj, "aes", &s->aes, TYPE_SAM_AES);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -226,6 +228,22 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
                        qdev_get_gpio_in(armv7m, 37));
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->mcan1), 1,
                        qdev_get_gpio_in(armv7m, 38));
+
+    /* 17. TRNG Peripheral (0x40070000) -> IRQ 57 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->trng), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->trng), 0, ATSAME70_TRNG_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->trng), 0,
+                       qdev_get_gpio_in(armv7m, 57));
+
+    /* 18. AES Peripheral (0x4006C000) -> IRQ 33 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->aes), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->aes), 0, ATSAME70_AES_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->aes), 0,
+                       qdev_get_gpio_in(armv7m, 33));
 }
 
 static void atsame70_soc_reset(DeviceState *dev)

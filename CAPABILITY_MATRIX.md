@@ -62,12 +62,12 @@ To eliminate ambiguity between virtual emulation artifacts, software driver logi
 | **15. Motor Control & Fault Brake** | `VERIFIED_HW_EMULATED` (FTM0) | `VERIFIED_HW_EMULATED` (FTM0) | `VERIFIED_HW_EMULATED` (PWM0) | `VERIFIED_HW_EMULATED` (MTU3+POE3)| `VERIFIED_HW_EMULATED` (TIM0) |
 | **16. Nested Vectored Interrupts** | `VERIFIED_HW_EMULATED` (NVIC) | `VERIFIED_HW_EMULATED` (NVIC) | `VERIFIED_HW_EMULATED` (NVIC) | `VERIFIED_HW_EMULATED` (ICU) | `VERIFIED_HW_EMULATED` (EIC) |
 | **17. Memory Protection Unit (MPU)** | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `NOT_IN_SILICON` |
-| **18. Analog-to-Digital Converter**| `VERIFIED_HW_EMULATED` (ADC) | `VERIFIED_HW_EMULATED` (ADC) | `VERIFIED_HW_EMULATED` (AFEC0)| `VERIFIED_HW_EMULATED` (S12AD)| `VERIFIED_HW_EMULATED` (ADC) |
-| **19. Watchdog Supervision** | `VERIFIED_HW_EMULATED` (WDOG) | `VERIFIED_HW_EMULATED` (EWM) | `VERIFIED_HW_EMULATED` (WDT) | `VERIFIED_HW_EMULATED` (IWDT) | `VERIFIED_HW_EMULATED` (PRCCU) |
-| **20. Hardware CRC & Cryptography** | `VERIFIED_HW_EMULATED` (CRC32)| `VERIFIED_HW_EMULATED` (CRC32)| `VERIFIED_HW_EMULATED` (AES) | `VERIFIED_HW_EMULATED` (CRC32)| `FIRMWARE_ONLY` (SW CRC32; No HW CRC) |
-| **21. Power Management & RTC** | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` |
+| **18. Analog-to-Digital Converter**| `VERIFIED_HW_EMULATED` (ADC0/1+PDB0)| `VERIFIED_HW_EMULATED` (Dual ADC+PDB)| `VERIFIED_HW_EMULATED` (AFEC0+XDMAC)| `VERIFIED_HW_EMULATED` (S12ADFA 12-bit)| `VERIFIED_HW_EMULATED` (4-CH 12-bit ADC)|
+| **19. Watchdog Supervision** | `VERIFIED_HW_EMULATED` (WDOG) | `VERIFIED_HW_EMULATED` (EWM) | `VERIFIED_HW_EMULATED` (WDT) | `VERIFIED_HW_EMULATED` (IWDT) | `VERIFIED_HW_EMULATED` (WDG+PRCCU) |
+| **20. Hardware CRC & Cryptography** | `VERIFIED_HW_EMULATED` (CRC32)| `VERIFIED_HW_EMULATED` (CRC32)| `VERIFIED_HW_EMULATED` (AES-128+TRNG)| `VERIFIED_HW_EMULATED` (CRC32)| `FIRMWARE_ONLY` (SW CRC32; No HW CRC) |
+| **21. Power Management & RTC** | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` (32-bit RTC) |
 | **22. Non-Volatile Flash & Boot Swap** | `FIRMWARE_ONLY` (FlexRAM)| `VERIFIED_HW_EMULATED` (Dual-Bank)| `FIRMWARE_ONLY` (SW Boot Swap)| `VERIFIED_HW_EMULATED` (FBKSEL)| `VERIFIED_HW_EMULATED` (BOOTCR Remap)|
-| **23. Ethernet MAC & Descriptors** | `FIRMWARE_ONLY` (Desc/Stub)| `FIRMWARE_ONLY` (Desc/Stub)| `FIRMWARE_ONLY` (Desc/Stub)| `VERIFIED_HW_EMULATED` (EDMAC)| `NOT_IN_SILICON` |
+| **23. Ethernet MAC & Descriptors** | `FIRMWARE_ONLY` (Desc/Stub)| `FIRMWARE_ONLY` (Desc/Stub)| `VERIFIED_HW_EMULATED` (GMAC GEM)| `VERIFIED_HW_EMULATED` (EDMAC+ETHERC)| `NOT_IN_SILICON` |
 | **24. Multi-Master Stress Campaign** | `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop)|
 | **25. Protocol Malformed Fuzzing** | `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)|
 | **26. Power-Loss Recovery Suite** | `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)|

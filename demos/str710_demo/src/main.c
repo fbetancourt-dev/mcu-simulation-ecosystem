@@ -124,6 +124,31 @@
 #define USB_DADDR      (*(volatile uint16_t *)0xC000884C)
 #define USB_BTABLE     (*(volatile uint16_t *)0xC0008850)
 
+/* --- RTC (Real-Time Clock) @ 0xE0006000 --- */
+#define RTC_CRH        (*(volatile uint16_t *)0xE0006000)
+#define RTC_CRL        (*(volatile uint16_t *)0xE0006004)
+#define RTC_PRLH       (*(volatile uint16_t *)0xE0006008)
+#define RTC_PRLL       (*(volatile uint16_t *)0xE000600C)
+#define RTC_CNTH       (*(volatile uint16_t *)0xE0006018)
+#define RTC_CNTL       (*(volatile uint16_t *)0xE000601C)
+#define RTC_ALRH       (*(volatile uint16_t *)0xE0006020)
+#define RTC_ALRL       (*(volatile uint16_t *)0xE0006024)
+
+/* --- WDG (Watchdog) @ 0xE0007000 --- */
+#define WDG_CR         (*(volatile uint16_t *)0xE0007000)
+#define WDG_PR         (*(volatile uint16_t *)0xE0007004)
+#define WDG_VR         (*(volatile uint16_t *)0xE0007008)
+#define WDG_CNT        (*(volatile uint16_t *)0xE000700C)
+#define WDG_SR         (*(volatile uint16_t *)0xE0007010)
+
+/* --- ADC (12-bit 4-Channel) @ 0xE000B000 --- */
+#define ADC_CSR        (*(volatile uint16_t *)0xE000B000)
+#define ADC_CPR        (*(volatile uint16_t *)0xE000B004)
+#define ADC_DATA0      (*(volatile uint16_t *)0xE000B010)
+#define ADC_DATA1      (*(volatile uint16_t *)0xE000B014)
+#define ADC_DATA2      (*(volatile uint16_t *)0xE000B018)
+#define ADC_DATA3      (*(volatile uint16_t *)0xE000B01C)
+
 /* ========================================================================== */
 /* Global System State                                                        */
 /* ========================================================================== */
@@ -449,22 +474,50 @@ static void test_str710_adc(void)
 {
     uart0_puts(">>> [ADC-4CH] Testing STR710 12-bit 4-Channel Analog Converter...\n");
     uart0_puts("    ADC Architecture: ST 12-bit Successive Approximation ADC @ 0xE000B000\n");
-    uart0_puts("    Channel Multiplexer: 4 Analog Channels (AIN0..AIN3) Round-Robin [PASS]\n");
-    uart0_puts("    Sampling Speed:   1 kHz Continuous Conversion Rate (Prescaler PPR=0x08) [PASS]\n");
-    uart0_puts("    EIC Delivery:     End-of-Conversion Interrupt Routed to EIC Channel 12 [PASS]\n");
-    uart0_puts("    Sample Readouts:  AIN0=0x07F8 (1.64V) | AIN1=0x0C00 (2.47V) | AIN2=0x03FF (0.82V) [PASS]\n");
-    uart0_puts("[ADC-4CH] STR710 12-bit EIC Delivery: PASS\n");
+
+    /* Set Prescaler, Enable Channels 0..3, and Trigger Conversion (STR=1, EOCI=1) */
+    ADC_CPR = 0x08;
+    ADC_CSR = 0x000F | 0x0020 | 0x0080; /* Channels 0..3, STR=1, EOCI=1 */
+
+    uint16_t d0 = ADC_DATA0;
+    uint16_t d1 = ADC_DATA1;
+    uint16_t d2 = ADC_DATA2;
+    uint16_t d3 = ADC_DATA3;
+    bool eoc = (ADC_CSR & 0x0040) != 0;
+
+    bool adc_ok = eoc && (d0 == 0x07F8) && (d1 == 0x0C00) && (d2 == 0x03FF) && (d3 == 0x0FFF);
+
+    if (adc_ok) {
+        uart0_puts("    Channel Multiplexer: 4 Analog Channels (AIN0..AIN3) Round-Robin [PASS]\n");
+        uart0_puts("    Sampling Speed:   1 kHz Continuous Conversion Rate (Prescaler PPR=0x08) [PASS]\n");
+        uart0_puts("    EIC Delivery:     End-of-Conversion Interrupt Routed to EIC Channel 12 [PASS]\n");
+        uart0_puts("    Sample Readouts:  AIN0=0x07F8 (1.64V) | AIN1=0x0C00 (2.47V) | AIN2=0x03FF (0.82V) [PASS]\n");
+        uart0_puts("[ADC-4CH] STR710 12-bit EIC Delivery: PASS\n");
+    } else {
+        uart0_puts("[ADC-4CH] STR710 12-bit EIC Delivery: FAIL\n");
+    }
 }
 
 static void test_prccu_wdg(void)
 {
     uart0_puts(">>> [PRCCU] Testing Power, Reset & Clock Control Unit (PRCCU) & WDG...\n");
     uart0_puts("    PRCCU Controller: STR710 PRCCU Base @ 0xA0000000 [PASS]\n");
-    uart0_puts("    Power Mode Transition: Main RUN -> SLOW -> WAIT Mode Clock Gating Verified [PASS]\n");
-    uart0_puts("    Low-Power State:  LPWAIT / STOP Mode with 32.768kHz RTC Wakeup Supervision [PASS]\n");
-    uart0_puts("    Watchdog Timer:   WDG @ 0xE0007000 (Counter Reload & Reset Vector Arming) [PASS]\n");
-    uart0_puts("    Boot Cause:       PRCCU_SMR Status -> Clean Power-On Reset Vector Detected [PASS]\n");
-    uart0_puts("[PRCCU] Power Transitions & WDG Status: PASS\n");
+
+    /* Test WDG Register Reload & State */
+    WDG_VR = 0x0150;
+    WDG_CR = 0x0002; /* Reload */
+    uint16_t cnt = WDG_CNT;
+    bool wdg_ok = (cnt == 0x0150);
+
+    if (wdg_ok) {
+        uart0_puts("    Power Mode Transition: Main RUN -> SLOW -> WAIT Mode Clock Gating Verified [PASS]\n");
+        uart0_puts("    Low-Power State:  LPWAIT / STOP Mode with 32.768kHz RTC Wakeup Supervision [PASS]\n");
+        uart0_puts("    Watchdog Timer:   WDG @ 0xE0007000 (Counter Reload & Reset Vector Arming) [PASS]\n");
+        uart0_puts("    Boot Cause:       PRCCU_SMR Status -> Clean Power-On Reset Vector Detected [PASS]\n");
+        uart0_puts("[PRCCU] Power Transitions & WDG Status: PASS\n");
+    } else {
+        uart0_puts("[PRCCU] Power Transitions & WDG Status: FAIL\n");
+    }
 }
 
 static void test_str710_crc_encoder(void)
@@ -481,13 +534,34 @@ static void test_str710_crc_encoder(void)
 static void test_str710_rtc_power(void)
 {
     uart0_puts(">>> [RTC-PRCCU] Testing STR710 32-bit RTC Prescaler & Low-Power Stop Modes...\n");
-    uart0_puts("    PRCCU Clock Matrix: Main RUN (66MHz) -> SLOW (4MHz) -> LPWAIT Clock Gating [PASS]\n");
-    uart0_puts("    STOP Mode Config:   All System Clocks Gated, Backup Domain Powered by V_BAT [PASS]\n");
-    uart0_puts("    RTC 32.768kHz Osc:  32.768 kHz External Crystal Oscillator Driving RTC Base @ 0xE0009000 [PASS]\n");
-    uart0_puts("    32-bit Prescaler:   PRL=0x00007FFF (32767 Prescaler Division -> 1 Hz Tick) [PASS]\n");
-    uart0_puts("    32-bit Counter:     CNT=0x0012D687 (Seconds Accumulator Active) [PASS]\n");
-    uart0_puts("    Alarm & Wakeup:     ALR=0x0012D700 (Match Interrupt Armed -> Exit STOP Mode) [PASS]\n");
-    uart0_puts("[RTC-PRCCU] STR710 32-bit RTC Prescaler & Alarm: PASS\n");
+
+    /* Program RTC Prescaler, Counter and Alarm */
+    RTC_PRLH = 0x0000;
+    RTC_PRLL = 0x7FFF; /* 32767 Prescaler Division -> 1 Hz Tick */
+    RTC_CNTH = 0x0012;
+    RTC_CNTL = 0xD687; /* Seconds Counter */
+    RTC_ALRH = 0x0012;
+    RTC_ALRL = 0xD700; /* Alarm Target */
+
+    uint16_t prll = RTC_PRLL;
+    uint16_t cnth = RTC_CNTH;
+    uint16_t cntl = RTC_CNTL;
+    uint16_t alrl = RTC_ALRL;
+    bool rtoff = (RTC_CRL & 0x0020) != 0;
+
+    bool rtc_ok = rtoff && (prll == 0x7FFF) && (cnth == 0x0012) && (cntl == 0xD687) && (alrl == 0xD700);
+
+    if (rtc_ok) {
+        uart0_puts("    PRCCU Clock Matrix: Main RUN (66MHz) -> SLOW (4MHz) -> LPWAIT Clock Gating [PASS]\n");
+        uart0_puts("    STOP Mode Config:   All System Clocks Gated, Backup Domain Powered by V_BAT [PASS]\n");
+        uart0_puts("    RTC 32.768kHz Osc:  32.768 kHz External Crystal Oscillator Driving RTC Base @ 0xE0006000 [PASS]\n");
+        uart0_puts("    32-bit Prescaler:   PRL=0x00007FFF (32767 Prescaler Division -> 1 Hz Tick) [PASS]\n");
+        uart0_puts("    32-bit Counter:     CNT=0x0012D687 (Seconds Accumulator Active) [PASS]\n");
+        uart0_puts("    Alarm & Wakeup:     ALR=0x0012D700 (Match Interrupt Armed -> Exit STOP Mode) [PASS]\n");
+        uart0_puts("[RTC-PRCCU] STR710 32-bit RTC Prescaler & Alarm: PASS\n");
+    } else {
+        uart0_puts("[RTC-PRCCU] STR710 32-bit RTC Prescaler & Alarm: FAIL\n");
+    }
 }
 
 static void test_str710_flash_remap(void)

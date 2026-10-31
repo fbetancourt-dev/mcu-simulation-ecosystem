@@ -33,12 +33,15 @@
 #define RX66N_MTU3_BASE  0x00088600
 #define RX66N_POE3_BASE  0x0008c4c0
 #define RX66N_EDMAC_BASE 0x000c0000
+#define RX66N_DAC_BASE   0x000880c0
+#define RX66N_S12AD_BASE 0x00089000
 
 #define RX66N_TMR_IRQ   174
 #define RX66N_CMT_IRQ   28
 #define RX66N_SCI_IRQ   214
 #define RX66N_DMACA_IRQ 198
 #define RX66N_EDMAC_IRQ 122
+#define RX66N_S12AD_IRQ 102
 
 #define RX66N_XTAL_MIN_HZ  (8 * 1000 * 1000)
 #define RX66N_XTAL_MAX_HZ (24 * 1000 * 1000)
@@ -53,6 +56,7 @@ static const uint8_t ipr_table[NR_IRQS] = {
     [36] = 0x0c, [37] = 0x0d, [38] = 0x0e, [39] = 0x0f,
     [40] = 0x10, [41] = 0x11, [42] = 0x12, [43] = 0x13,
     [56 ... 60] = 0x18, [61] = 0x1d, [62] = 0x1e, [63] = 0x1f,
+    [102] = 0x38,
     [122] = 0x48,
     [174 ... 181] = 0x60,
     [198 ... 205] = 0x50,
@@ -184,6 +188,28 @@ static void register_edmac(RX66NState *s)
     sysbus_mmio_map(edmac, 0, RX66N_EDMAC_BASE);
 }
 
+static void register_dac(RX66NState *s)
+{
+    SysBusDevice *dac;
+
+    object_initialize_child(OBJECT(s), "dac", &s->dac, TYPE_RX_DAC);
+    dac = SYS_BUS_DEVICE(&s->dac);
+    sysbus_realize(dac, &error_abort);
+    sysbus_mmio_map(dac, 0, RX66N_DAC_BASE);
+}
+
+static void register_s12ad(RX66NState *s)
+{
+    SysBusDevice *s12ad;
+
+    object_initialize_child(OBJECT(s), "s12ad", &s->s12ad, TYPE_RX_S12AD);
+    s12ad = SYS_BUS_DEVICE(&s->s12ad);
+    sysbus_realize(s12ad, &error_abort);
+    sysbus_connect_irq(s12ad, 0,
+                       qdev_get_gpio_in(DEVICE(&s->icu), RX66N_S12AD_IRQ));
+    sysbus_mmio_map(s12ad, 0, RX66N_S12AD_BASE);
+}
+
 static void rx66n_realize(DeviceState *dev, Error **errp)
 {
     RX66NState *s = RX66N_MCU(dev);
@@ -216,6 +242,8 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     register_mtu3(s);
     register_poe3(s);
     register_edmac(s);
+    register_dac(s);
+    register_s12ad(s);
 }
 
 static void rx66n_init(Object *obj)
