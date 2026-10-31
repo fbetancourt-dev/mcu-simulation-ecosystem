@@ -16,6 +16,7 @@
 #include "hw/arm/kinetis_spi.h"
 #include "hw/arm/kinetis_i2c.h"
 #include "hw/arm/kinetis_flexcan.h"
+#include "hw/arm/kinetis_edma.h"
 #include "qom/object.h"
 
 #define TYPE_KINETIS_K6X_SOC "kinetis-k6x-soc"
@@ -28,6 +29,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_SRAM_U_BASE    0x20000000
 
 /* Peripherals */
+#define KINETIS_EDMA_BASE      0x40008000
 #define KINETIS_FLEXCAN0_BASE  0x40024000
 #define KINETIS_SPI0_BASE      0x4002C000
 #define KINETIS_FTM0_BASE      0x40038000
@@ -93,6 +95,7 @@ struct KinetisK6xSoCState {
     KinetisSpiState spi0;
     KinetisI2cState i2c0;
     KinetisFlexcanState flexcan0;
+    KinetisEDMAState edma;
 
     Clock *sysclk;
 

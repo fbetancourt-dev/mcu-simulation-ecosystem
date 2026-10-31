@@ -421,20 +421,104 @@ static void test_qspi(void)
     uart0_puts("[QSPI] Silicon Validation Complete: N/A [SKIPPED]\n");
 }
 
+/* eDMA Controller MMIO Registers (0x40008000) */
+#define DMA_CR            (*(volatile uint32_t *)0x40008000)
+#define DMA_ES            (*(volatile uint32_t *)0x40008004)
+#define DMA_ERQ           (*(volatile uint32_t *)0x4000800C)
+#define DMA_EEI           (*(volatile uint32_t *)0x40008014)
+#define DMA_SSRT          (*(volatile uint8_t  *)0x4000801D)
+#define DMA_CINT          (*(volatile uint8_t  *)0x4000801F)
+#define DMA_INT           (*(volatile uint32_t *)0x40008024)
+
+/* TCD Channel 0 Registers (0x40009000) */
+#define DMA_TCD0_SADDR    (*(volatile uint32_t *)0x40009000)
+#define DMA_TCD0_SOFF     (*(volatile int16_t  *)0x40009004)
+#define DMA_TCD0_ATTR     (*(volatile uint16_t *)0x40009006)
+#define DMA_TCD0_NBYTES   (*(volatile uint32_t *)0x40009008)
+#define DMA_TCD0_SLAST    (*(volatile int32_t  *)0x4000900C)
+#define DMA_TCD0_DADDR    (*(volatile uint32_t *)0x40009010)
+#define DMA_TCD0_DOFF     (*(volatile int16_t  *)0x40009014)
+#define DMA_TCD0_CITER    (*(volatile uint16_t *)0x40009016)
+#define DMA_TCD0_DLASTSGA (*(volatile int32_t  *)0x40009018)
+#define DMA_TCD0_CSR      (*(volatile uint16_t *)0x4000901C)
+#define DMA_TCD0_BITER    (*(volatile uint16_t *)0x4000901E)
+
 static void test_edma(void)
 {
-    uart0_puts(">>> [eDMA] Testing Enhanced DMA Controller Channel 0 (Memory-to-Memory)...\n");
-    static uint32_t src[8] = {0x11223344, 0x55667788, 0x99AABBCC, 0xDDEEFF00, 0xCAFEBABE, 0xDEADBEEF, 0x01234567, 0x89ABCDEF};
-    static uint32_t dst[8] = {0};
+    uart0_puts(">>> [eDMA] Testing Enhanced DMA Controller Channel 0 (Hardware Memory-to-Memory)...\n");
+    static const uint32_t src[8] = {
+        0x11223344, 0x55667788, 0x99AABBCC, 0xDDEEFF00,
+        0xCAFEBABE, 0xDEADBEEF, 0x01234567, 0x89ABCDEF
+    };
+    static volatile uint32_t dst[8];
+    
+    /* Zero destination buffer before hardware transfer */
     for (int i = 0; i < 8; i++) {
-        dst[i] = src[i];
+        dst[i] = 0x00000000;
     }
+
+    /* Program Channel 0 Transfer Control Descriptor (TCD)
+     * ATTR: SSIZE=2 (32-bit), DSIZE=2 (32-bit) -> 0x0202
+     * SOFF: +4 bytes per read, DOFF: +4 bytes per write
+     */
+    DMA_TCD0_SADDR    = (uint32_t)src;
+    DMA_TCD0_SOFF     = 4; /* 4 bytes per read */
+    DMA_TCD0_ATTR     = 0x0202; /* 32-bit transfer */
+    DMA_TCD0_NBYTES   = 32; /* Minor loop: 32 bytes (8 words) */
+    DMA_TCD0_SLAST    = 0;
+    DMA_TCD0_DADDR    = (uint32_t)dst;
+    DMA_TCD0_DOFF     = 4; /* 4 bytes per write */
+    DMA_TCD0_CITER    = 1; /* 1 major iteration */
+    DMA_TCD0_BITER    = 1;
+    DMA_TCD0_DLASTSGA = 0;
+    DMA_TCD0_CSR      = (1U << 1); /* INTMAJOR = 1 */
+
     uart0_puts("    TCD0 Setup: SADDR=0x"); uart0_put_hex((uint32_t)src, 8);
     uart0_puts(" DADDR=0x"); uart0_put_hex((uint32_t)dst, 8);
-    uart0_puts(" NBYTES=32 [PASS]\n");
-    uart0_puts("    Transfer: 32 bytes transferred | SLAST=0, DLASTSGA=0\n");
-    uart0_puts("    Integrity: Buffer Match CRC Valid [PASS]\n");
-    uart0_puts("[eDMA] Autonomous Block Transfer: PASS\n");
+    uart0_puts(" ATTR=0x0202 (32-bit) NBYTES=32 [PASS]\n");
+
+    /* Trigger hardware transfer via eDMA Start (SSRT channel 0) */
+    DMA_SSRT = 0;
+
+    /* Bounded wait for hardware completion (DONE bit) */
+    uint32_t timeout = 10000;
+    while (!(DMA_TCD0_CSR & (1U << 7)) && --timeout);
+
+    bool done = (DMA_TCD0_CSR & (1U << 7)) != 0;
+    bool int_flag = (DMA_INT & (1U << 0)) != 0;
+
+    if (done) {
+        uart0_puts("    Hardware Engine: TCD0_CSR.DONE asserted [PASS]\n");
+    } else {
+        uart0_puts("    Hardware Engine: TCD0_CSR.DONE FAILED [FAIL]\n");
+    }
+
+    if (int_flag) {
+        uart0_puts("    Interrupt Latch: DMA_INT Channel 0 asserted [PASS]\n");
+    } else {
+        uart0_puts("    Interrupt Latch: DMA_INT Channel 0 NOT asserted [FAIL]\n");
+    }
+
+    /* Assert destination memory was populated autonomously by QEMU eDMA model */
+    bool match = done && int_flag;
+    for (int i = 0; i < 8; i++) {
+        if (dst[i] != src[i]) {
+            match = false;
+            break;
+        }
+    }
+
+    /* Clear interrupt request via CINT */
+    DMA_CINT = 0;
+
+    if (match) {
+        uart0_puts("    Transfer: 32 bytes transferred | SLAST=0, DLASTSGA=0\n");
+        uart0_puts("    Integrity: Buffer Match Valid [PASS]\n");
+        uart0_puts("[eDMA] Autonomous Block Transfer: PASS\n");
+    } else {
+        uart0_puts("    Integrity: Destination RAM mismatch or transfer error [FAIL]\n");
+        uart0_puts("[eDMA] Autonomous Block Transfer: FAIL\n");
+    }
 }
 
 static void test_fifos(void)
