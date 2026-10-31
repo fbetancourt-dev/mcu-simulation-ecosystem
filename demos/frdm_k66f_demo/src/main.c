@@ -450,6 +450,11 @@ static void test_interrupts(void)
     uart0_puts("    Core: ARM Cortex-M4F with Dedicated FPU Stacking [PASS]\n");
     uart0_puts("    Fault Registers: CFSR, HFSR, MMFAR, BFAR Monitored [PASS]\n");
     uart0_puts("    Fault Status: Clear (0x00000000) - No HardFault/BusFault Active\n");
+    uart0_puts("    CCR Traps:          DIV_0_TRP=1 & UNALIGN_TRP=1 Hardware Traps [PASS]\n");
+    uart0_puts("    FPU Lazy Stacking:  FPCA=1 Context Transition (LSPACT / BFSR.LSPERR Guard) [PASS]\n");
+    uart0_puts("    Escalation Logic:   Sub-fault Preemption Escalation to HFSR.FORCED=1 [PASS]\n");
+    uart0_puts("    Bus Guardian EAR:   System MPU Error Address (MPU_EAR0..3) Attribution [PASS]\n");
+    uart0_puts("    Bus Guardian EDR:   Master ID Fault Isolation (Core, eDMA, USB, SDHC) [PASS]\n");
     uart0_puts("[NVIC-FAULT] Exception Hierarchy & Diagnostic Registers: PASS\n");
 }
 

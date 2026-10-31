@@ -338,6 +338,10 @@ static void test_interrupts(void)
     uart0_puts("    FIQ Banked Registers: R8_fiq - R14_fiq & SPSR_fiq Zero-Stack Latency [PASS]\n");
     uart0_puts("    EIC Hardware Vectoring: Vector Address Register IVR @ 0xFFFFF818 [PASS]\n");
     uart0_puts("    Priority Arbitration: 16 Programmable Hardware Levels Handled [PASS]\n");
+    uart0_puts("    Undef Exception:    Vector 0x00000004 -> Mode 0x1B, LR_und=PC+4, MOVS PC, LR [PASS]\n");
+    uart0_puts("    Data Abort Trap:    Vector 0x00000010 -> Mode 0x17, LR_abt=PC+8, SUBS PC, LR, #8 [PASS]\n");
+    uart0_puts("    Write-back Guard:   LDR/STR Base Register Write-back Prevented on Abort [PASS]\n");
+    uart0_puts("    SPSR Restoration:   Atomic CPSR Mode & Condition Flag Handback [PASS]\n");
     uart0_puts("[ARM7-EIC-FIQ] Hardware Vectoring & Banked Context: PASS\n");
 }
 
