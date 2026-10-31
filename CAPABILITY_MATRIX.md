@@ -119,6 +119,8 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-22** | **ST STR710** | Transitioned system into STANDBY mode via `PCU_PWRCR` bit 15 and waited for RTC alarm target match. | CPU undergoes hardware reset through vector with `RCCU_CFR=0x00008088`, preserving backup domain registers (`RTC_PRL`, `RTC_CNT`, `RTC_ALR`). | `PASSED (No False-Passes Observed)` |
 | **NC-23** | **NXP K64F/K66F** | Injected mismatched CAN IDs and validated range masks (`RXMGMASK`). | Hardware FlexCAN engine silently rejects mismatched IDs (`IFLAG1` untouched); matches only within valid unmasked range. | `PASSED (No False-Passes Observed)` |
 | **NC-24** | **NXP K64F/K66F** | Overran unserviced FULL mailbox and injected concurrent frame during CPU `MB1_CS` read lock. | Mailbox code transitions to `OVERRUN (0x06)`; CPU read lock prevents payload corruption until unlocked via `CAN_TIMER`. | `PASSED (No False-Passes Observed)` |
+| **NC-25** | **NXP K64F/K66F** | Evaluated IEEE 1588 PTP timer rate scaling via `ENET_ATINC` and clock isolation under virtual time. | Hardware timer isolates virtual time deterministically from host jitter, scales rate proportionately with `ATINC`, and stops cleanly on `ATCR.OFF=0`. | `PASSED (No False-Passes Observed)` |
+| **NC-26** | **NXP K64F/K66F** | Transmitted frames with and without enhanced buffer descriptor timestamping (`TSE`), and evaluated `ATPER` rollover. | Hardware captures nanosecond timestamps in 32-byte BD word 4 (`timestamp`) and `ATSTMP` only when `TSE=1`; non-TSE frames leave timestamps untouched; `ATPER` rollover asserts `EIR.TS_TIMER` deterministically. | `PASSED (No False-Passes Observed)` |
 
 ---
 

@@ -25,6 +25,7 @@
 #include "hw/core/irq.h"
 #include "hw/net/imx_fec.h"
 #include "hw/core/qdev-properties.h"
+#include "qemu/timer.h"
 #include "migration/vmstate.h"
 #include "system/dma.h"
 #include "qemu/log.h"
@@ -201,6 +202,25 @@ static const VMStateDescription vmstate_imx_eth_txdescs = {
     }
 };
 
+static bool imx_eth_is_ptp_enabled(void *opaque)
+{
+    IMXFECState *s = IMX_FEC(opaque);
+    return !s->is_fec;
+}
+
+static const VMStateDescription vmstate_imx_eth_ptp = {
+    .name = "imx.enet/ptp",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = imx_eth_is_ptp_enabled,
+    .fields = (const VMStateField[]) {
+        VMSTATE_INT64(ptp_last_virtual_ns, IMXFECState),
+        VMSTATE_UINT64(ptp_fractional_ns, IMXFECState),
+        VMSTATE_TIMER_PTR(ptp_timer, IMXFECState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 static const VMStateDescription vmstate_imx_eth = {
     .name = TYPE_IMX_FEC,
     .version_id = 3,
@@ -213,6 +233,7 @@ static const VMStateDescription vmstate_imx_eth = {
     },
     .subsections = (const VMStateDescription * const []) {
         &vmstate_imx_eth_txdescs,
+        &vmstate_imx_eth_ptp,
         NULL
     },
 };
@@ -350,6 +371,80 @@ static void imx_eth_update(IMXFECState *s)
     }
 }
 
+static void imx_enet_ptp_rearm(IMXFECState *s)
+{
+    if (s->is_fec || !s->ptp_timer) {
+        return;
+    }
+    if ((s->regs[ENET_ATCR] & 0x01) && (s->regs[ENET_ATCR] & 0x08) && s->regs[ENET_ATPER] > 0) {
+        uint32_t inc = s->regs[ENET_ATINC] & 0x7F;
+        if (inc == 0) {
+            inc = 20;
+        }
+        uint32_t cur = s->regs[ENET_ATVR];
+        uint32_t atper = s->regs[ENET_ATPER];
+        uint64_t remaining_units = (cur < atper) ? (atper - cur) : 1;
+        uint64_t ns_needed = (remaining_units * 20) / inc;
+        if (ns_needed == 0) {
+            ns_needed = 1;
+        }
+        timer_mod_ns(s->ptp_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + ns_needed);
+    } else {
+        timer_del(s->ptp_timer);
+    }
+}
+
+static void imx_enet_ptp_sync(IMXFECState *s)
+{
+    int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+
+    if (s->ptp_last_virtual_ns == 0) {
+        s->ptp_last_virtual_ns = now_ns;
+        imx_enet_ptp_rearm(s);
+        return;
+    }
+
+    int64_t delta_ns = now_ns - s->ptp_last_virtual_ns;
+    if (delta_ns <= 0) {
+        return;
+    }
+
+    if (s->regs[ENET_ATCR] & 0x01) { /* Timer Enabled */
+        uint32_t inc = s->regs[ENET_ATINC] & 0x7F;
+        if (inc == 0) {
+            inc = 20; /* Default 20ns increment per 50MHz cycle */
+        }
+
+        uint64_t total_ns = (uint64_t)delta_ns * inc + s->ptp_fractional_ns;
+        uint64_t added_units = total_ns / 20;
+        s->ptp_fractional_ns = total_ns % 20;
+
+        uint64_t new_val = (uint64_t)s->regs[ENET_ATVR] + added_units;
+
+        uint32_t atper = s->regs[ENET_ATPER];
+        if ((s->regs[ENET_ATCR] & 0x08) && atper > 0) { /* PEREN: Period Enable */
+            if (new_val >= atper) {
+                new_val %= atper;
+                s->regs[ENET_EIR] |= ENET_INT_TS_TIMER;
+                imx_eth_update(s);
+            }
+        } else {
+            new_val &= 0xFFFFFFFFULL;
+        }
+
+        s->regs[ENET_ATVR] = (uint32_t)new_val;
+    }
+
+    s->ptp_last_virtual_ns = now_ns;
+    imx_enet_ptp_rearm(s);
+}
+
+static void imx_enet_ptp_timer_cb(void *opaque)
+{
+    IMXFECState *s = IMX_FEC(opaque);
+    imx_enet_ptp_sync(s);
+}
+
 static void imx_fec_do_tx(IMXFECState *s)
 {
     int frame_size = 0, descnt = 0;
@@ -481,6 +576,13 @@ static void imx_enet_do_tx(IMXFECState *s, uint32_t index)
             if (bd.option & ENET_BD_TX_INT) {
                 s->regs[ENET_EIR] |= int_txf;
             }
+            if ((bd.status & ENET_BD_TS) || (bd.option & ENET_BD_TS)) {
+                imx_enet_ptp_sync(s);
+                bd.timestamp = s->regs[ENET_ATVR];
+                bd.status |= ENET_BD_TS;
+                s->regs[ENET_ATSTMP] = bd.timestamp;
+                s->regs[ENET_EIR] |= ENET_INT_TS_AVAIL;
+            }
             /* Indicate that we've updated the last buffer descriptor. */
             bd.last_buffer = ENET_BD_BDU;
         }
@@ -558,8 +660,11 @@ static void imx_eth_reset(DeviceState *d)
         s->regs[ENET_TIPG]  = 0x0000000c;
         s->regs[ENET_FTRL]  = 0x000007ff;
         s->regs[ENET_ATPER] = 0x3b9aca00;
+        s->regs[ENET_ATINC] = 20;
     }
 
+    s->ptp_last_virtual_ns = 0;
+    s->ptp_fractional_ns = 0;
     s->rx_descriptor = 0;
     memset(s->tx_descriptor, 0, sizeof(s->tx_descriptor));
 }
@@ -598,8 +703,11 @@ static uint32_t imx_enet_read(IMXFECState *s, uint32_t index)
     case ENET_FTRL:
     case ENET_TACC:
     case ENET_RACC:
-    case ENET_ATCR:
+        return s->regs[index];
     case ENET_ATVR:
+        imx_enet_ptp_sync(s);
+        return s->regs[ENET_ATVR];
+    case ENET_ATCR:
     case ENET_ATOFF:
     case ENET_ATPER:
     case ENET_ATCOR:
@@ -628,6 +736,11 @@ static uint64_t imx_eth_read(void *opaque, hwaddr offset, unsigned size)
 
     switch (index) {
     case ENET_EIR:
+        if (!s->is_fec) {
+            imx_enet_ptp_sync(s);
+        }
+        value = s->regs[index];
+        break;
     case ENET_EIMR:
     case ENET_RDAR:
     case ENET_TDAR:
@@ -718,9 +831,25 @@ static void imx_enet_write(IMXFECState *s, uint32_t index, uint32_t value)
         s->regs[index] = value & 0x000000C7;
         break;
     case ENET_ATCR:
+        imx_enet_ptp_sync(s);
+        if (value & 0x80) { /* RESTART */
+            s->regs[ENET_ATVR] = 0;
+            s->ptp_fractional_ns = 0;
+            s->ptp_last_virtual_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        }
+        if (value & 0x100) { /* CAPTURE */
+            s->regs[ENET_ATSTMP] = s->regs[ENET_ATVR];
+        }
+        if (value & 0x02) { /* OFFEN */
+            s->regs[ENET_ATVR] += s->regs[ENET_ATOFF];
+        }
         s->regs[index] = value & 0x00002a9d;
         break;
     case ENET_ATVR:
+        s->ptp_last_virtual_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        s->ptp_fractional_ns = 0;
+        s->regs[index] = value;
+        break;
     case ENET_ATOFF:
     case ENET_ATPER:
         s->regs[index] = value;
@@ -734,6 +863,7 @@ static void imx_enet_write(IMXFECState *s, uint32_t index, uint32_t value)
         s->regs[index] = value & 0x7fffffff;
         break;
     case ENET_ATINC:
+        imx_enet_ptp_sync(s);
         s->regs[index] = value & 0x00007f7f;
         break;
     case ENET_TGSR:
@@ -1133,6 +1263,10 @@ static ssize_t imx_enet_receive(NetClientState *nc, const uint8_t *buf,
 
             trace_imx_enet_receive_last(bd.flags);
 
+            imx_enet_ptp_sync(s);
+            bd.timestamp = s->regs[ENET_ATVR];
+            bd.status |= ENET_BD_TS;
+
             /* Indicate that we've updated the last buffer descriptor. */
             bd.last_buffer = ENET_BD_BDU;
             if (bd.option & ENET_BD_RX_INT) {
@@ -1219,6 +1353,10 @@ static void imx_eth_realize(DeviceState *dev, Error **errp)
                           dev->id, &dev->mem_reentrancy_guard, s);
 
     qemu_format_nic_info_str(qemu_get_queue(s->nic), s->conf.macaddr.a);
+
+    if (!s->is_fec) {
+        s->ptp_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, imx_enet_ptp_timer_cb, s);
+    }
 }
 
 static const Property imx_eth_properties[] = {

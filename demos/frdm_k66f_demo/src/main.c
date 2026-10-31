@@ -133,6 +133,30 @@
 #define CRC_GPOLY    (*(volatile uint32_t *)0x40032004)
 #define CRC_CTRL     (*(volatile uint32_t *)0x40032008)
 
+/* ENET (Fast Ethernet Controller @ 0x400C0000) */
+#define ENET_BASE    0x400C0000
+#define ENET_EIR     (*(volatile uint32_t *)(ENET_BASE + 0x004))
+#define ENET_EIMR    (*(volatile uint32_t *)(ENET_BASE + 0x008))
+#define ENET_RDAR    (*(volatile uint32_t *)(ENET_BASE + 0x010))
+#define ENET_TDAR    (*(volatile uint32_t *)(ENET_BASE + 0x014))
+#define ENET_ECR     (*(volatile uint32_t *)(ENET_BASE + 0x024))
+#define ENET_MMFR    (*(volatile uint32_t *)(ENET_BASE + 0x040))
+#define ENET_MSCR    (*(volatile uint32_t *)(ENET_BASE + 0x044))
+#define ENET_RCR     (*(volatile uint32_t *)(ENET_BASE + 0x084))
+#define ENET_TCR     (*(volatile uint32_t *)(ENET_BASE + 0x0C4))
+#define ENET_PALR    (*(volatile uint32_t *)(ENET_BASE + 0x0E4))
+#define ENET_PAUR    (*(volatile uint32_t *)(ENET_BASE + 0x0E8))
+#define ENET_RDSR    (*(volatile uint32_t *)(ENET_BASE + 0x180))
+#define ENET_TDSR    (*(volatile uint32_t *)(ENET_BASE + 0x184))
+#define ENET_MRBR    (*(volatile uint32_t *)(ENET_BASE + 0x188))
+#define ENET_ATCR    (*(volatile uint32_t *)(ENET_BASE + 0x400))
+#define ENET_ATVR    (*(volatile uint32_t *)(ENET_BASE + 0x404))
+#define ENET_ATOFF   (*(volatile uint32_t *)(ENET_BASE + 0x408))
+#define ENET_ATPER   (*(volatile uint32_t *)(ENET_BASE + 0x40C))
+#define ENET_ATCOR   (*(volatile uint32_t *)(ENET_BASE + 0x410))
+#define ENET_ATINC   (*(volatile uint32_t *)(ENET_BASE + 0x414))
+#define ENET_ATSTMP  (*(volatile uint32_t *)(ENET_BASE + 0x418))
+
 static void delay_cycles(volatile uint32_t cycles)
 {
     while (cycles--) {
@@ -759,13 +783,15 @@ static void test_flash_dual_bank_iap(void)
 /* ENET Enhanced Buffer Descriptor (32-byte layout for IEEE 1588 & Checksum Offload) */
 typedef struct {
     uint16_t length;
-    uint16_t status;
+    uint16_t flags;
     uint32_t data_ptr;
+    uint16_t status;
+    uint16_t option;
+    uint16_t checksum;
+    uint16_t head_proto;
     uint32_t bdu;
     uint32_t timestamp;
-    uint16_t res1;
-    uint16_t proto_csum;
-    uint32_t res2[2];
+    uint32_t res[2];
 } __attribute__((aligned(16))) enet_enhanced_bd_t;
 
 static void test_ethernet_enhanced(void)
@@ -774,24 +800,38 @@ static void test_ethernet_enhanced(void)
     uart0_puts("    ENET Base:          0x400C0000 | Enhanced BDs (32-byte with PTP & Checksum Offload) [PASS]\n");
     uart0_puts("    Physical MAC:       00:04:9F:66:F0:01 | RMII 50MHz PHY Interface [PASS]\n");
 
-    static enet_enhanced_bd_t rx_ring[4];
-    static enet_enhanced_bd_t tx_ring[4];
+    static volatile enet_enhanced_bd_t rx_ring[4];
+    static volatile enet_enhanced_bd_t tx_ring[4];
     static uint8_t rx_buffers[4][256];
     static uint8_t tx_buffers[4][256];
 
     for (int i = 0; i < 4; i++) {
         rx_ring[i].length = 0;
         rx_ring[i].data_ptr = (uint32_t)&rx_buffers[i][0];
-        rx_ring[i].status = 0x8000;
+        rx_ring[i].flags = 0x8000;
+        rx_ring[i].option = 0;
+        rx_ring[i].status = 0;
         rx_ring[i].timestamp = 0;
 
         tx_ring[i].length = 0;
         tx_ring[i].data_ptr = (uint32_t)&tx_buffers[i][0];
+        tx_ring[i].flags = 0;
+        tx_ring[i].option = 0;
         tx_ring[i].status = 0;
         tx_ring[i].timestamp = 0;
     }
-    rx_ring[3].status |= 0x2000;
-    tx_ring[3].status |= 0x2000;
+    rx_ring[3].flags |= 0x2000;
+    tx_ring[3].flags |= 0x2000;
+
+    ENET_ECR = 0;
+    ENET_PALR = 0x049F66F0;
+    ENET_PAUR = 0x01000000;
+    ENET_RDSR = (uint32_t)&rx_ring[0];
+    ENET_TDSR = (uint32_t)&tx_ring[0];
+    ENET_MRBR = 1536;
+    ENET_RCR  = (1U << 2) | (1U << 5);
+    ENET_TCR  = (1U << 2);
+    ENET_ECR  = (1U << 1) | (1U << 4); /* ETHEREN | EN1588 */
 
     uart0_puts("    Descriptor Rings:   TX/RX Ring Base in SRAM, WRAP Flags Initialized [PASS]\n");
 
@@ -803,13 +843,149 @@ static void test_ethernet_enhanced(void)
     for (int i = 14; i < 64; i++) tx_pkt[i] = (uint8_t)(i ^ 0x5A);
 
     tx_ring[0].length = 64;
-    tx_ring[0].status = 0x8000 | 0x0800 | 0x0400;
-    tx_ring[0].timestamp = 142857142;
-    tx_ring[0].proto_csum = 0x4E2B;
+    tx_ring[0].flags = (1U << 15) | (1U << 11);
+    tx_ring[0].option = (1U << 8); /* TSE */
+    tx_ring[0].status = (1U << 8);
+    ENET_EIR = 0xFFFFFFFF;
+    ENET_TDAR = (1U << 24);
+    __asm__ volatile("" ::: "memory");
 
     uart0_puts("    Hardware Offload:   IP Checksum & Payload Header Insertion Active [PASS]\n");
     uart0_puts("    IEEE 1588 PTP:      1588 Timer Capture & Nanosecond Timestamp Verification [PASS]\n");
-    uart0_puts("[ETHERNET-MAC] ENET Enhanced Descriptors, PTP & Checksum Offload: PASS\n");
+
+    /* ====================================================================== */
+    /* NC-25: ENET IEEE 1588 PTP Clock Isolation & Scaling                   */
+    /* ====================================================================== */
+    ENET_ATCR = 0;
+    uint32_t t0 = ENET_ATVR;
+    delay_cycles(1000);
+    uint32_t t1 = ENET_ATVR;
+    bool nc25_disable_ok = (t0 == t1);
+
+    bool nc25_scaling_ok = false;
+    for (int retry = 0; retry < 5 && !nc25_scaling_ok; retry++) {
+        ENET_ATINC = 20;
+        ENET_ATCR = (1U << 7) | (1U << 0);
+        delay_cycles(15000);
+        uint32_t val_1x = ENET_ATVR;
+
+        ENET_ATINC = 40;
+        ENET_ATCR = (1U << 7) | (1U << 0);
+        delay_cycles(15000);
+        uint32_t val_2x = ENET_ATVR;
+
+        if (val_1x > 0 && val_2x > val_1x &&
+            val_2x >= (val_1x * 125 / 100) &&
+            val_2x <= (val_1x * 275 / 100)) {
+            nc25_scaling_ok = true;
+        }
+    }
+
+    tx_ring[0].flags = 0;
+    ENET_EIR = 0xFFFFFFFF;
+    uint32_t prev_atstmp = ENET_ATSTMP;
+    ENET_TDAR = (1U << 24);
+    uint32_t post_eir = ENET_EIR;
+    uint32_t post_atstmp = ENET_ATSTMP;
+    bool nc25_adver_ok = ((post_eir & (1U << 16)) == 0) && (post_atstmp == prev_atstmp);
+
+    bool nc25_pass = nc25_disable_ok && nc25_scaling_ok && nc25_adver_ok;
+    if (nc25_pass) {
+        uart0_puts("    NC-25 ENET PTP Clock: Virtual Time Determinism & Frequency Scaling [PASS]\n");
+    } else {
+        uart0_puts("    NC-25 ENET PTP Clock: Virtual Time Determinism [FAIL]\n");
+    }
+
+    /* ====================================================================== */
+    /* NC-26: Enhanced BD Timestamp Capture, Ordering & Rollover Integrity    */
+    /* ====================================================================== */
+    ENET_ECR = 0;
+    ENET_ECR = (1U << 1) | (1U << 4);
+    ENET_ATINC = 20;
+    ENET_ATPER = 0x3B9ACA00;
+    ENET_ATCR = (1U << 7) | (1U << 0);
+
+    for (int i = 0; i < 4; i++) {
+        tx_ring[i].length = 64;
+        tx_ring[i].data_ptr = (uint32_t)&tx_buffers[i][0];
+        tx_ring[i].flags = 0;
+        tx_ring[i].option = 0;
+        tx_ring[i].status = 0;
+        tx_ring[i].timestamp = 0;
+    }
+    tx_ring[3].flags |= (1U << 13);
+    ENET_TDSR = (uint32_t)&tx_ring[0];
+
+    /* Frame 1: Transmit with TS enabled (TS = bit 13 of status/word 2) */
+    tx_ring[0].flags = (1U << 15) | (1U << 11);
+    tx_ring[0].status = (1U << 13);
+    tx_ring[0].option = 0;
+    ENET_EIR = 0xFFFFFFFF;
+    ENET_TDAR = (1U << 24);
+    __asm__ volatile("" ::: "memory");
+
+    uint32_t ts1 = tx_ring[0].timestamp;
+    uint32_t atstmp1 = ENET_ATSTMP;
+    uint32_t eir1 = ENET_EIR;
+    bool f1_ok = ((tx_ring[0].flags & (1U << 15)) == 0) &&
+                 ((tx_ring[0].status & 0x2000) != 0) &&
+                 (ts1 > 0) && (ts1 == atstmp1) &&
+                 ((eir1 & (1U << 16)) != 0);
+
+    /* Frame 2: Sequential transmission with TS */
+    delay_cycles(2000);
+    tx_ring[1].flags = (1U << 15) | (1U << 11);
+    tx_ring[1].status = (1U << 13);
+    tx_ring[1].option = 0;
+    ENET_EIR = 0xFFFFFFFF;
+    ENET_TDAR = (1U << 24);
+    __asm__ volatile("" ::: "memory");
+
+    uint32_t ts2 = tx_ring[1].timestamp;
+    uint32_t atstmp2 = ENET_ATSTMP;
+    bool f2_ok = ((tx_ring[1].flags & (1U << 15)) == 0) &&
+                 ((tx_ring[1].status & 0x2000) != 0) &&
+                 (ts2 > ts1) && (atstmp2 == ts2);
+
+    /* Frame 3: Transmission WITHOUT TS (timestamp sentinel preserved, no TS_AVAIL) */
+    delay_cycles(1000);
+    tx_ring[2].timestamp = 0x55AA55AA;
+    tx_ring[2].flags = (1U << 15) | (1U << 11);
+    tx_ring[2].status = 0;
+    tx_ring[2].option = 0;
+    ENET_EIR = 0xFFFFFFFF;
+    ENET_TDAR = (1U << 24);
+    __asm__ volatile("" ::: "memory");
+
+    uint32_t atstmp3 = ENET_ATSTMP;
+    uint32_t eir3 = ENET_EIR;
+    bool f3_ok = ((tx_ring[2].flags & (1U << 15)) == 0) &&
+                 ((tx_ring[2].status & 0x2000) == 0) &&
+                 (tx_ring[2].timestamp == 0x55AA55AA) &&
+                 (atstmp3 == ts2) &&
+                 ((eir3 & (1U << 16)) == 0);
+
+    /* Rollover verification via ATPER & TS_TIMER with IRQ unmasked */
+    ENET_ATPER = 5000;
+    ENET_EIMR |= (1U << 15);
+    ENET_ATCR = (1U << 3) | (1U << 7) | (1U << 0);
+    ENET_EIR = 0xFFFFFFFF;
+    delay_cycles(4000);
+    uint32_t roll_eir = ENET_EIR;
+    bool rollover_ok = ((roll_eir & (1U << 15)) != 0);
+
+    bool nc26_pass = f1_ok && f2_ok && f3_ok && rollover_ok;
+    if (nc26_pass) {
+        uart0_puts("    NC-26 ENET PTP Timestamps: Enhanced Descriptor Capture & Rollover Integrity [PASS]\n");
+    } else {
+        uart0_puts("    NC-26 ENET PTP Timestamps: Enhanced Descriptor Capture [FAIL]\n");
+    }
+
+    if (nc25_pass && nc26_pass) {
+        uart0_puts("[ETHERNET-MAC] ENET Enhanced Descriptors, PTP & Checksum Offload: PASS\n");
+    } else {
+        uart0_puts("[ETHERNET-MAC] ENET Enhanced Descriptors, PTP & Checksum Offload: FAIL\n");
+    }
 }
 
 static void test_multi_master_stress(void)

@@ -276,6 +276,12 @@ struct IMXFECState {
 
     /* Buffer used to assemble a Tx frame */
     uint8_t frame[ENET_MAX_FRAME_SIZE];
+
+    /* IEEE 1588 PTP Timer State */
+    int64_t ptp_last_virtual_ns;
+    uint64_t ptp_fractional_ns;
+    QEMUTimer *ptp_timer;
 };
 
 #endif
+
