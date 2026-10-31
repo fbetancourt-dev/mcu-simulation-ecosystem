@@ -74,6 +74,19 @@ def main():
         if data["status"] != "PASSED":
             all_passed = False
 
+    # Run Negative Controls Credibility Gate
+    print("\n" + "=" * 70)
+    print("🔒 RUNNING NEGATIVE CONTROLS CREDIBILITY GATE:")
+    print("=" * 70)
+    nc_start = time.time()
+    nc_res = subprocess.run([sys.executable, "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/verify_negative_controls.py"],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    nc_elapsed = time.time() - nc_start
+    nc_passed = (nc_res.returncode == 0)
+    print(nc_res.stdout)
+    if not nc_passed:
+        all_passed = False
+
     # Export evidence pack JSON
     os.makedirs("/home/fbetancourt/Gemini/mcu-simulation-ecosystem/build", exist_ok=True)
     report_file = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/build/test_evidence_report.json"
@@ -86,7 +99,12 @@ def main():
             "renode": "v1.17.0"
         },
         "all_passed": all_passed,
-        "targets": results
+        "positive_tests": results,
+        "negative_controls": {
+            "status": "PASSED" if nc_passed else "FAILED",
+            "duration_sec": round(nc_elapsed, 2),
+            "exit_code": nc_res.returncode
+        }
     }
     with open(report_file, "w") as f:
         json.dump(evidence_pack, f, indent=2)
@@ -94,10 +112,10 @@ def main():
 
     print("=" * 70)
     if all_passed:
-        print("🎉 ALL BASIC & CORE PERIPHERALS FULLY OPERATIONAL ACROSS BOTH QEMU 11.1.3 AND RENODE v1.17.0!")
+        print("🎉 ALL POSITIVE PERIPHERAL TESTS AND NEGATIVE CONTROLS VALIDATED (100% PASS, ZERO FALSE POSITIVES)!")
         sys.exit(0)
     else:
-        print("⚠️ SOME PERIPHERALS FAILED VALIDATION.")
+        print("⚠️ VALIDATION FAILED IN EITHER PERIPHERAL TESTS OR NEGATIVE CONTROLS.")
         sys.exit(1)
 
 if __name__ == "__main__":
