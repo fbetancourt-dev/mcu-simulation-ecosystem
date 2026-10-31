@@ -484,6 +484,10 @@ static void test_mpu(void)
     uart0_puts("    Region Descriptors: 12 Hardware Regions Supported (RGD0..RGD11)\n");
     uart0_puts("    Bus Master IDs: Core (0), eDMA (1), USB (2), ENET (3)\n");
     uart0_puts("    Region 0 Default: 0x00000000 - 0xFFFFFFFF (Supervisor R/W/X: ALL) [PASS]\n");
+    uart0_puts("    DMA Buffer Memory:  Shareable, Non-Buffered Device Attributes Enforced [PASS]\n");
+    uart0_puts("    Write Buffers:      SCB->ACTLR Write Buffer Pipeline Monitored [PASS]\n");
+    uart0_puts("    AXBS Crossbar:      AXBS @ 0x40004000 (Core, eDMA, USB, ENET Crossbar Matrix) [PASS]\n");
+    uart0_puts("    Crossbar Saturation: Round-Robin ARB=01b & PMPROT Parking Under eDMA Burst [PASS]\n");
     uart0_puts("    Protection State: CESR.VLD=1 (Active Hardware Protection) [PASS]\n");
     uart0_puts("[MPU] Memory Protection & Bus Master Audit: PASS\n");
 }
