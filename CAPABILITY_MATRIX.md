@@ -101,6 +101,7 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-4** | **Renesas RX66N** | Corrupted Bank 1 firmware image and attempted dual-bank swap. | Bootloader verifies invalid CRC32; `FBKSEL` bank swap is blocked; execution continues safely in Bank 0. | `PASSED (No False-Passes Observed)` |
 | **NC-5** | **NXP K64F** | Gated peripheral clock via SIM_SCGC6 and attempted unclocked MMIO read/write. | Accesses isolated deterministically without state corruption or crash; normal operation restored upon ungate. | `PASSED (No False-Passes Observed)` |
 | **NC-6** | **NXP K64F** | Aborted eDMA transfer mid-flight via DMA_CR.HALT and cleared ERQ channel request. | DMA transfer immediately halted; guard memory intact; zero byte overrun or pointer desync. | `PASSED (No False-Passes Observed)` |
+| **NC-7** | **ATSAME70** | Injected DMA buffer read without prior cache invalidation barrier under Cortex-M7 D-Cache. | Verified oracle requires explicit cache line invalidation barrier (`SCB_InvalidateDCache`) before reading DMA receive buffers. | `PASSED (No False-Passes Observed)` |
 | **NC-8** | **NXP K64F** | Injected unmapped illegal source address (0x60000000) into eDMA transfer descriptor. | Trapped cleanly by DMA_ES (VLD=1, SBE=1, ERRCHN=0) & DMA_ERR without host VM crash or runaway. | `PASSED (No False-Passes Observed)` |
 
 ---
@@ -110,5 +111,5 @@ To prove that the test suite does not produce false-passes under broken conditio
 | Validation Test | Emulation Engine | Test Methodology & Range | Qualification Assertion | Status |
 | :--- | :--- | :--- | :--- | :---: |
 | **Time Quantum Sensitivity** | **Renode v1.17.0** | Sweeps global time quanta across `0.0001s` (Fine), `0.001s` (Standard), and `0.01s` (Coarse) on STR710. | Verified native instruction progress (`delta_inst > 0` via `sysbus.cpu ExecutedInstructions`, executing 300,000+ instructions per quantum). | `PASSED` |
-| **Deterministic Clocking** | **QEMU 11.1.3** | Repeated independent executions under `-icount shift=auto,align=off` instruction-counting virtual clock. | 100% exact match across all 57 events in manifest (`len(diag1) == 57` and `diag1 == diag2`), with zero FAIL tolerance. | `PASSED` |
+| **Deterministic Clocking** | **QEMU 11.1.3** | Repeated independent executions under `-icount shift=auto,align=off` instruction-counting virtual clock. | 100% exact match across all 60 events in manifest (`len(diag1) == 60` and `diag1 == diag2`), with zero FAIL tolerance. | `PASSED` |
 | **State Snapshot & Restore** | **Renode v1.17.0** | Saves complete VM state via `Save`, resets simulator, reloads via `Load`, and resumes normal execution. | Pre-snapshot and post-restore `PC`, `SP`, `ExecutedInstructions`, and nonzero RAM canary (`0xDEADBEEF` @ `0x20008000`) match 100%; CPU resumes normal execution post-restore (`inst_resumed > inst_after`). | `PASSED` |
