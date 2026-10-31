@@ -20,7 +20,7 @@
 
 #define DMACA_CH_BASE   0x0000
 #define DMACA_CH_SIZE   0x0040
-#define DMACA_DMAST     0x0400
+#define DMACA_DMAST     0x0200
 
 /* Channel Register Offsets (Renesas RX Family DMACA) */
 #define DMAC_DMSAR      0x00
@@ -244,7 +244,7 @@ static void rx_dmaca_init(Object *obj)
     SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
 
     memory_region_init_io(&s->iomem, obj, &rx_dmaca_ops, s,
-                          "rx.dmaca", 0x500);
+                          "rx.dmaca", 0x400);
     sysbus_init_mmio(sbd, &s->iomem);
 
     for (int i = 0; i < RX_DMACA_NUM_CHANNELS; i++) {
