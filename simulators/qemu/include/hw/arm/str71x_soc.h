@@ -72,8 +72,16 @@ struct STR71xSoCState {
 
     CharFrontend chr_uart0;
 
-    /* PRCCU */
+    /* PRCCU @ 0xA0000000 */
     uint32_t bootcr;
+    uint32_t rccu_ccr;
+    uint32_t rccu_cfr;
+    uint32_t pcu_pdivr;
+    uint32_t pcu_pwrcr;
+
+    /* APB Bridge Clock Gating Registers */
+    uint32_t apb1_ckdis; /* @ 0xC0000000 */
+    uint32_t apb2_ckdis; /* @ 0xE0000000 (Bit 0: TIM0) */
 
     /* IOPORT0 (GPIO) */
     uint32_t ioport0_pc0;
@@ -152,6 +160,9 @@ struct STR71xSoCState {
     uint16_t rtc_cntl;
     uint16_t rtc_alrh;
     uint16_t rtc_alrl;
+    QEMUTimer *rtc_timer;
+    int64_t  rtc_epoch_ns;
+    uint32_t rtc_epoch_cnt;
 
     /* WDG @ 0xE0007000 */
     uint16_t wdg_cr;

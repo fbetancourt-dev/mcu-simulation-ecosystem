@@ -543,6 +543,66 @@ def test_nc20_same70_gmac_ring_wrap():
     print("✅ [NC-20 PASS] ATSAME70 GMAC cleanly completed 2 ring laps and trapped UBR backpressure.")
     return True
 
+def test_nc21_str710_apb_clock_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-21] ST STR710: Verifying APB Clock Gating on TIM0...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "str710-eval",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.5)
+        p.stdin.write("e\n")
+        p.stdin.flush()
+        time.sleep(0.8)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    assert "NC-21 APB Clock Gating: TIM0 Suspended & Resumed Cleanly Without State Drift [PASS]" in stdout, \
+        "[NC-21 FAILED] STR710 failed to halt/resume TIM0 without state drift under APB2_CKDIS!"
+
+    print("✅ [NC-21 PASS] STR710 cleanly verified APB clock gating on TIM0.")
+    return True
+
+def test_nc22_str710_rtc_standby_wakeup():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-22] ST STR710: Verifying RTC Standby Wakeup Vector & Reset Latch...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "str710-eval",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.5)
+        p.stdin.write("7\n")
+        p.stdin.flush()
+        time.sleep(1.0)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    assert "[RTC-WAKEUP] STR710 Resumed from STANDBY via RTC Alarm Vector [PASS]" in stdout, \
+        "[NC-22 FAILED] STR710 did not wake from STANDBY via RTC alarm!"
+    assert "NC-22 RTC Standby Wake-up: Reset Vector Latched with Backup Retention [PASS]" in stdout, \
+        "[NC-22 FAILED] STR710 did not latch RCCU_CFR=0x00008088 reset vector!"
+
+    print("✅ [NC-22 PASS] STR710 cleanly verified STANDBY mode RTC alarm wake-up vector and register retention.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -570,6 +630,8 @@ def main():
         ("NC-18 (ATSAME70 D-Cache Stale RX Invalidation)", test_nc18_same70_dcache_stale_rx),
         ("NC-19 (ATSAME70 D-Cache Dirty TX Flush Barrier)", test_nc19_same70_dcache_dirty_tx),
         ("NC-20 (ATSAME70 GMAC Ring Wrap & Backpressure)", test_nc20_same70_gmac_ring_wrap),
+        ("NC-21 (ST STR710 APB TIM0 Clock Gating)", test_nc21_str710_apb_clock_gating),
+        ("NC-22 (ST STR710 RTC Standby Wakeup Vector)", test_nc22_str710_rtc_standby_wakeup),
     ]
 
     results = {}

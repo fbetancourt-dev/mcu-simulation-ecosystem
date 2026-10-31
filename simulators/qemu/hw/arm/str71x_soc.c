@@ -9,6 +9,7 @@
 #include "qapi/error.h"
 #include "system/address-spaces.h"
 #include "system/system.h"
+#include "system/runstate.h"
 #include "hw/arm/str71x_soc.h"
 #include "hw/core/qdev-properties-system.h"
 #include "hw/core/irq.h"
@@ -19,20 +20,64 @@
 /* PRCCU Operations (0xA0000000)                                              */
 /* ========================================================================== */
 
+static void str71x_rtc_check_alarm(STR71xSoCState *s);
+static uint32_t str71x_rtc_get_cnt(STR71xSoCState *s);
+
 static uint64_t str71x_prccu_read(void *opaque, hwaddr offset, unsigned size)
 {
     STR71xSoCState *s = opaque;
-    if (offset == 0x00) {
+    switch (offset) {
+    case 0x00: /* BOOTCR */
         return s->bootcr;
+    case 0x04: /* RCCU_CCR */
+        return s->rccu_ccr;
+    case 0x08: /* RCCU_CFR */
+        return s->rccu_cfr;
+    case 0x44: /* PCU_PDIVR */
+        return s->pcu_pdivr;
+    case 0x50: /* PCU_PWRCR */
+        return s->pcu_pwrcr;
+    default:
+        return 0;
     }
-    return 0;
 }
 
 static void str71x_prccu_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 {
     STR71xSoCState *s = opaque;
-    if (offset == 0x00) {
-        s->bootcr = (uint32_t)value;
+    uint32_t val = (uint32_t)value;
+
+    switch (offset) {
+    case 0x00: /* BOOTCR */
+        s->bootcr = val;
+        break;
+    case 0x04: /* RCCU_CCR */
+        s->rccu_ccr = val;
+        break;
+    case 0x08: /* RCCU_CFR */
+        s->rccu_cfr = val;
+        break;
+    case 0x44: /* PCU_PDIVR */
+        s->pcu_pdivr = val;
+        break;
+    case 0x50: /* PCU_PWRCR */
+        s->pcu_pwrcr = val;
+        if (val & (1U << 15)) {
+            /* STANDBY Mode Entry:
+             * Halt CPU and wait for RTC alarm match.
+             * If RTC alarm matches target, trigger hardware reset with RCCU_CFR = 0x00008088.
+             */
+            uint32_t cnt = str71x_rtc_get_cnt(s);
+            uint32_t alr = ((uint32_t)s->rtc_alrh << 16) | s->rtc_alrl;
+            if (cnt >= alr) {
+                s->rccu_cfr = 0x00008088; /* RTC Alarm Wake-up Reset Vector */
+                s->rtc_crl |= 0x0002;      /* ALRF latched in RTC */
+                qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
+            }
+        }
+        break;
+    default:
+        break;
     }
 }
 
@@ -50,6 +95,11 @@ static const MemoryRegionOps str71x_prccu_ops = {
 static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
 {
     STR71xSoCState *s = opaque;
+
+    /* APB1 Bridge Registers @ 0x0000 */
+    if (offset == 0x00) { /* APB1_CKDIS */
+        return s->apb1_ckdis;
+    }
 
     /* I2C0 @ 0x1000 */
     if (offset == 0x1014) { /* I2C0_DR */
@@ -317,6 +367,12 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
     STR71xSoCState *s = opaque;
     uint32_t val32 = (uint32_t)value;
 
+    /* APB1 Bridge Registers @ 0x0000 */
+    if (offset == 0x00) { /* APB1_CKDIS */
+        s->apb1_ckdis = val32;
+        return;
+    }
+
     /* I2C0 @ 0x1000 */
     if (offset == 0x1000) {
         /* Enable / Control */
@@ -464,12 +520,57 @@ static const MemoryRegionOps str71x_apb1_ops = {
 };
 
 /* ========================================================================== */
+/* RTC 32-bit Virtual Time & Alarm Scheduling                                 */
+/* ========================================================================== */
+
+static uint32_t str71x_rtc_get_cnt(STR71xSoCState *s)
+{
+    int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    int64_t elapsed_ns = now_ns - s->rtc_epoch_ns;
+    if (elapsed_ns <= 0) {
+        return s->rtc_epoch_cnt;
+    }
+    /* 1 count per second = 1,000,000,000 ns */
+    uint64_t seconds = elapsed_ns / 1000000000ULL;
+    return (uint32_t)(s->rtc_epoch_cnt + seconds);
+}
+
+static void str71x_rtc_check_alarm(STR71xSoCState *s)
+{
+    uint32_t cnt = str71x_rtc_get_cnt(s);
+    uint32_t alr = ((uint32_t)s->rtc_alrh << 16) | s->rtc_alrl;
+
+    if (cnt >= alr) {
+        s->rtc_crl |= 0x0002; /* Set ALRF (Alarm Flag) */
+        /* If CPU in STANDBY, wake up and reset via vector 0x00008088 */
+        if (s->pcu_pwrcr & (1U << 15)) {
+            s->pcu_pwrcr &= ~(1U << 15);
+            s->rccu_cfr = 0x00008088;
+            qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
+        }
+    } else {
+        /* Schedule alarm check when counter will reach alarm target */
+        uint64_t diff_sec = alr - cnt;
+        int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        int64_t expire_ns = now_ns + (int64_t)(diff_sec * 1000000000ULL);
+        timer_mod_ns(s->rtc_timer, expire_ns);
+    }
+}
+
+static void str71x_rtc_tick(void *opaque)
+{
+    STR71xSoCState *s = opaque;
+    str71x_rtc_check_alarm(s);
+}
+
+/* ========================================================================== */
 /* TIM0 Virtual Time Epoch Calculation & Event Scheduling                     */
 /* ========================================================================== */
 
 static uint16_t str71x_tim0_get_cntr(STR71xSoCState *s)
 {
-    if (!(s->tim0_cr1 & 0x0001)) {
+    /* If TIM0 disabled in CR1 or clock-gated via APB2_CKDIS bit 0 */
+    if (!(s->tim0_cr1 & 0x0001) || (s->apb2_ckdis & 0x0001)) {
         return s->tim0_epoch_val;
     }
     int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -484,7 +585,8 @@ static uint16_t str71x_tim0_get_cntr(STR71xSoCState *s)
 
 static void str71x_tim0_reschedule(STR71xSoCState *s)
 {
-    if (!(s->tim0_cr1 & 0x0001)) {
+    /* Cancel timer if disabled in CR1 or clock-gated */
+    if (!(s->tim0_cr1 & 0x0001) || (s->apb2_ckdis & 0x0001)) {
         timer_del(s->tim0_timer);
         return;
     }
@@ -520,6 +622,11 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
 {
     STR71xSoCState *s = opaque;
 
+    /* APB2 Bridge Registers @ 0x0000 */
+    if (offset == 0x00) { /* APB2_CKDIS */
+        return s->apb2_ckdis;
+    }
+
     /* XTI @ 0x1000 */
     if (offset >= 0x1000 && offset < 0x2000) {
         hwaddr xoff = offset - 0x1000;
@@ -546,8 +653,8 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
         if (roff == 0x0C) return s->rtc_prll;
         if (roff == 0x10) return s->rtc_divh;
         if (roff == 0x14) return s->rtc_divl;
-        if (roff == 0x18) return s->rtc_cnth;
-        if (roff == 0x1C) return s->rtc_cntl;
+        if (roff == 0x18) return (uint16_t)(str71x_rtc_get_cnt(s) >> 16);
+        if (roff == 0x1C) return (uint16_t)(str71x_rtc_get_cnt(s) & 0xFFFF);
         if (roff == 0x20) return s->rtc_alrh;
         if (roff == 0x24) return s->rtc_alrl;
         return 0;
@@ -635,6 +742,24 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
     STR71xSoCState *s = opaque;
     uint32_t val32 = (uint32_t)value;
 
+    /* APB2 Bridge Registers @ 0x0000 */
+    if (offset == 0x00) { /* APB2_CKDIS */
+        uint32_t old_ckdis = s->apb2_ckdis;
+        s->apb2_ckdis = val32;
+        /* Bit 0 controls TIM0 clock gating */
+        if ((old_ckdis ^ val32) & 0x0001) {
+            if (val32 & 0x0001) { /* Clock disabled (gated) */
+                s->tim0_epoch_val = str71x_tim0_get_cntr(s);
+                s->tim0_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                timer_del(s->tim0_timer);
+            } else { /* Clock restored (ungated) */
+                s->tim0_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                str71x_tim0_reschedule(s);
+            }
+        }
+        return;
+    }
+
     /* XTI @ 0x1000 */
     if (offset >= 0x1000 && offset < 0x2000) {
         hwaddr xoff = offset - 0x1000;
@@ -668,10 +793,30 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         if (roff == 0x04) { s->rtc_crl = (uint16_t)val32; return; }
         if (roff == 0x08) { s->rtc_prlh = (uint16_t)val32; return; }
         if (roff == 0x0C) { s->rtc_prll = (uint16_t)val32; return; }
-        if (roff == 0x18) { s->rtc_cnth = (uint16_t)val32; return; }
-        if (roff == 0x1C) { s->rtc_cntl = (uint16_t)val32; return; }
-        if (roff == 0x20) { s->rtc_alrh = (uint16_t)val32; return; }
-        if (roff == 0x24) { s->rtc_alrl = (uint16_t)val32; return; }
+        if (roff == 0x18) {
+            s->rtc_cnth = (uint16_t)val32;
+            s->rtc_epoch_cnt = ((uint32_t)val32 << 16) | (s->rtc_epoch_cnt & 0xFFFF);
+            s->rtc_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+            str71x_rtc_check_alarm(s);
+            return;
+        }
+        if (roff == 0x1C) {
+            s->rtc_cntl = (uint16_t)val32;
+            s->rtc_epoch_cnt = (s->rtc_epoch_cnt & 0xFFFF0000) | (val32 & 0xFFFF);
+            s->rtc_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+            str71x_rtc_check_alarm(s);
+            return;
+        }
+        if (roff == 0x20) {
+            s->rtc_alrh = (uint16_t)val32;
+            str71x_rtc_check_alarm(s);
+            return;
+        }
+        if (roff == 0x24) {
+            s->rtc_alrl = (uint16_t)val32;
+            str71x_rtc_check_alarm(s);
+            return;
+        }
         return;
     }
 
@@ -892,6 +1037,11 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     s->tim0_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->tim0_epoch_val = 0;
 
+    /* 9. Initialize RTC QEMUTimer */
+    s->rtc_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, str71x_rtc_tick, s);
+    s->rtc_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    s->rtc_epoch_cnt = 0;
+
     /* Initialize UART Chardev */
     qemu_chr_fe_set_handlers(&s->chr_uart0, str71x_uart_can_receive, str71x_uart_receive, NULL, NULL, s, NULL, true);
 
@@ -907,6 +1057,16 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     s->bspi0_rx_tail = 0;
     s->bspi0_tx_count = 0;
     s->bspi0_jedec_idx = 0;
+
+    /* Initial PRCCU & APB Clock States */
+    s->rccu_ccr = 0x00000000;
+    if (s->rccu_cfr == 0) {
+        s->rccu_cfr = 0x00008008; /* Power-On Default Reset Cause */
+    }
+    s->pcu_pdivr = 0x00000000;
+    s->pcu_pwrcr = 0x00000000;
+    s->apb1_ckdis = 0x00000000;
+    s->apb2_ckdis = 0x00000000;
 
     /* Initial C_CAN State */
     s->can_cr = 0x0001; /* Init = 1 */
@@ -934,6 +1094,38 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     memset(s->eic_sir, 0, sizeof(s->eic_sir));
 }
 
+static void str71x_soc_reset(DeviceState *dev)
+{
+    STR71xSoCState *s = STR71X_SOC(dev);
+
+    /* If reset was not triggered by RTC wake-up, reset cause to Power-On */
+    if (s->rccu_cfr != 0x00008088) {
+        s->rccu_cfr = 0x00008008;
+    }
+    s->pcu_pwrcr = 0x00000000;
+    s->apb1_ckdis = 0x00000000;
+    s->apb2_ckdis = 0x00000000;
+
+    /* Reset TIM0 */
+    s->tim0_cr1 = 0;
+    s->tim0_cr2 = 0;
+    s->tim0_sr = 0;
+    s->tim0_epoch_val = 0;
+    s->tim0_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    timer_del(s->tim0_timer);
+
+    /* Preserved across Standby: RTC_PRL, RTC_CNT, RTC_ALR */
+    /* Only reset unpreserved peripherals */
+    s->ioport0_pd = (1U << 12) | (1U << 13);
+    s->uart0_sr = 0x0002;
+    s->i2c0_dr = 0xC7;
+    s->wdg_vr = 0x00FF;
+    s->wdg_cnt = 0x00FF;
+    s->adc_csr = 0x0000;
+    s->eic_icr = 0;
+    s->eic_ier = 0;
+    s->eic_ipr = 0;
+}
 
 static const Property str71x_soc_properties[] = {
     DEFINE_PROP_CHR("chardev-uart0", STR71xSoCState, chr_uart0),
@@ -943,6 +1135,7 @@ static void str71x_soc_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     dc->realize = str71x_soc_realize;
+    device_class_set_legacy_reset(dc, str71x_soc_reset);
     device_class_set_props(dc, str71x_soc_properties);
 }
 
