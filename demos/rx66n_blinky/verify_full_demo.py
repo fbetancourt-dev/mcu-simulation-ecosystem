@@ -47,11 +47,12 @@ def test_qemu():
     assert ">>> [DUAL-BANK-FLASH] RX66N Dual-Bank BKSWAP & BGO: PASS" in stdout, "DUAL-BANK-FLASH test failed"
     assert ">>> [USBa-COMPOSITE] USBa Multi-Class CDC, HID & MSC FatFs: PASS" in stdout, "USBa-COMPOSITE test failed"
     assert ">>> [ETHERC-EDMAC] RX66N ETHERC & EDMAC Descriptor Rings: PASS" in stdout, "ETHERC-EDMAC test failed"
+    assert ">>> [MULTI-MASTER-STRESS] RX66N Multi-Master DMA + ETHERC + USBa + CPU: PASS" in stdout, "Multi-Master stress test failed in RX66N"
     assert "[RX66N GPIO]" in stdout, "Missing GPIO telemetry in QEMU RX"
     assert "LED0 (P32)" in stdout, "Missing LED0 telemetry in QEMU RX"
     assert "LED1 (P33)" in stdout, "Missing LED1 telemetry in QEMU RX"
 
-    print("[PASS] QEMU 11.1.3 Simulation: RX66N CPU, GPIO Port 3, LEDs, Fast IRQ, MTU3+POE3, DMACA+DTC, MPU, FIFOs, DAC, QSPI, S12AD, IWDT, MTU3-QEI+TSIP, RTCc-LOWPOWER, DUAL-BANK-FLASH, USBa-FATFS, ETHERC-EDMAC 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: RX66N CPU, GPIO Port 3, LEDs, Fast IRQ, MTU3+POE3, DMACA+DTC, MPU, FIFOs, DAC, QSPI, S12AD, IWDT, MTU3-QEI+TSIP, RTCc-LOWPOWER, DUAL-BANK-FLASH, USBa-FATFS, ETHERC-EDMAC, MULTI-MASTER-STRESS 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)
