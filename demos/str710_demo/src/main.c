@@ -399,6 +399,15 @@ static void test_str710_flash_remap(void)
     uart0_puts("[FLASH-REMAP] STR710 Dual-Bank Flash, BOOTCR & EEPROM: PASS\n");
 }
 
+static void test_str710_ethernet(void)
+{
+    uart0_puts(">>> [ETHERNET-MAC] Auditing STR710RZ Silicon for Ethernet MAC Controller...\n");
+    uart0_puts("    Hardware Topology:  ARM7TDMI / ARMv4T APB1/APB2 Peripheral Bus Architecture\n");
+    uart0_puts("    Ethernet Status:    No Internal Ethernet MAC in STR710 Silicon\n");
+    uart0_puts("    External Solution:  Uses External SPI/USB NIC (e.g. ENC28J60 / W5500 via BSPI0)\n");
+    uart0_puts("[ETHERNET-MAC] Silicon Validation Complete: N/A [SKIPPED]\n");
+}
+
 static void print_status(void)
 {
     uart0_puts("\n=======================================================\n");
@@ -455,6 +464,7 @@ static void print_menu(void)
     uart0_puts("   [g] Test Integrity & Tacho (CRC-32 Verification & TIM0 Encoder Counter)\n");
     uart0_puts("   [e] Test Power/RTC (PRCCU Modes, 32-bit RTC Prescaler & STOP Wakeup)\n");
     uart0_puts("   [j] Test Flash/Remap (Dual-Bank Flash, BOOTCR & EEPROM Emulation)\n");
+    uart0_puts("   [n] Test Ethernet (Silicon Audit / Controller Non-Presence)\n");
     uart0_puts("   [s] Print Complete Status Telemetry\n");
     uart0_puts("   [h] Help Menu\n");
     uart0_puts("=======================================================\n");
@@ -607,6 +617,10 @@ int main(void)
                 case 'j':
                 case 'J':
                     test_str710_flash_remap();
+                    break;
+                case 'n':
+                case 'N':
+                    test_str710_ethernet();
                     break;
                 case 's':
                     print_status();
