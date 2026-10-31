@@ -45,6 +45,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_AES_BASE     0x4006C000
 #define ATSAME70_TRNG_BASE    0x40070000
 #define ATSAME70_ICM_BASE     0x40048000
+#define ATSAME70_EEFC_BASE    0x400E0A00
+
 
 struct ATSAME70SoCState {
     /*< private >*/
@@ -60,6 +62,7 @@ struct ATSAME70SoCState {
 
     MemoryRegion pmc_iomem;
     MemoryRegion wdt_iomem;
+    MemoryRegion eefc_iomem;
 
     SamPioState pioa;
     SamUartState uart0;
@@ -78,6 +81,7 @@ struct ATSAME70SoCState {
 
     uint32_t pmc_pcsr0;
     uint32_t wdt_mr;
+    uint32_t gpnvm;
 };
 
 #endif

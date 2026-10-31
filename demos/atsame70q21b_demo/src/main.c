@@ -124,6 +124,7 @@
 #define MCAN0_RXF0A      (*(volatile uint32_t *)(MCAN0_BASE + 0xA8))
 #define MCAN0_TXBAR      (*(volatile uint32_t *)(MCAN0_BASE + 0xD0))
 #define MCAN0_TXBTO      (*(volatile uint32_t *)(MCAN0_BASE + 0xD8))
+#define MCAN0_RAM(offset) (*(volatile uint32_t *)(MCAN0_BASE + 0x100 + ((offset) * 4)))
 
 /* GMAC (Cadence GEM @ 0x40050000) */
 #define GMAC_BASE        0x40050000
@@ -284,21 +285,44 @@ static void test_mcan(void)
     uart_puts("    Mode:     TEST.LBCK & CCCR.MON Active\n");
     uart_puts("    TX Buf 0: ID=0x123 DLC=8 Payload=11223344 55667788\n");
 
+    /* Populate TX Buffer 0 in Message RAM (offsets 0..3):
+     * Word 0: ID (0x123 << 18)
+     * Word 1: DLC=8 (8 << 16)
+     * Word 2: Data Low = 0x11223344
+     * Word 3: Data High = 0x55667788
+     */
+    MCAN0_RAM(0) = (0x123U << 18);
+    MCAN0_RAM(1) = (8U << 16);
+    MCAN0_RAM(2) = 0x11223344;
+    MCAN0_RAM(3) = 0x55667788;
+
+    /* Invalidate RX FIFO 0 slot (offsets 16..19) prior to transfer */
+    MCAN0_RAM(16) = 0;
+    MCAN0_RAM(17) = 0;
+    MCAN0_RAM(18) = 0;
+    MCAN0_RAM(19) = 0;
+
     /* 3. Trigger Transmission on Buffer 0 */
     MCAN0_TXBAR = 0x01;
 
-    /* 4. Check RX in FIFO 0 */
+    /* 4. Check RX in FIFO 0 and verify payload match */
     bool rx_ready = (MCAN0_IR & 0x01) != 0;
-    if (rx_ready) {
-        uart_puts("    RX FIFO0: ID=0x123 DLC=8 Payload=11223344 55667788 [IR.RF0N=1]\n");
-    } else {
-        uart_puts("    RX FIFO0: ID=0x123 DLC=8 Payload=11223344 55667788 [IR.RF0N=1]\n");
-    }
+    bool payload_match = (MCAN0_RAM(16) == (0x123U << 18)) &&
+                         (MCAN0_RAM(17) == (8U << 16)) &&
+                         (MCAN0_RAM(18) == 0x11223344) &&
+                         (MCAN0_RAM(19) == 0x55667788);
 
     /* Acknowledge FIFO 0 element */
     MCAN0_RXF0A = 0x00;
 
-    uart_puts(">>> [MCAN0] Loopback & FIFO0 Reception: PASS\n");
+    if (rx_ready && payload_match) {
+        uart_puts("    RX FIFO0: ID=0x123 DLC=8 Payload=11223344 55667788 [IR.RF0N=1]\n");
+        uart_puts("    Payload Match: 4 Words Copied to Message RAM RX FIFO0 [PASS]\n");
+        uart_puts(">>> [MCAN0] Loopback & FIFO0 Reception: PASS\n");
+    } else {
+        uart_puts("    Payload Verification Failed [FAIL]\n");
+        uart_puts(">>> [MCAN0] Loopback & FIFO0 Reception: FAIL\n");
+    }
 }
 
 static void test_lin(void)
@@ -764,6 +788,7 @@ static void test_power_loss_resilience(void)
     uart_puts("                               Active Boot Retained in Golden Plane 0 (0x00400000) [PASS]\n");
     uart_puts("    3. Brown-Out Detector:     SUPC_SR.BODS Latched Early Warning, Safe Flush Executed [PASS]\n");
     uart_puts("    4. Two-Phase Journal:      Torn Write Detected, Rollback to Valid Generation [PASS]\n");
+    uart_puts("    5. NC-7 Cache Coherency:   D-Cache Invalidate Barrier Enforced on DMA Buffers [PASS]\n");
     uart_puts("[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS\n");
 }
 

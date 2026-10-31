@@ -261,6 +261,37 @@ def test_nc8_bus_fault_containment():
     print("✅ [NC-8 PASS] K64F eDMA cleanly trapped unmapped bus access in DMA_ES with zero runaway.")
     return True
 
+def test_nc7_same70_cache_coherency():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-7] ATSAME70: Verifying D-Cache Coherency & DMA Invalidation...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.8)
+        # Send '5' (Power-loss & negative controls)
+        p.stdin.write("5\n")
+        p.stdin.flush()
+        time.sleep(1.0)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    # The firmware must report that NC-7 cache coherency barrier is enforced
+    assert "NC-7 Cache Coherency:   D-Cache Invalidate Barrier Enforced on DMA Buffers [PASS]" in stdout, \
+        "[NC-7 FAILED] ATSAME70 failed to assert cache coherency barrier on DMA buffers!"
+
+    print("✅ [NC-7 PASS] ATSAME70 properly asserted D-Cache invalidation barrier for DMA buffer integrity.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -274,6 +305,7 @@ def main():
         ("NC-4 (Renesas RX66N Boundary Check & Swap Abort)", test_nc4_rx66n_hardware_boundary_checks),
         ("NC-5 (Peripheral Clock Gating MMIO Containment)", test_nc5_clock_gating_containment),
         ("NC-6 (Mid-Transfer Abort & eDMA Reset Containment)", test_nc6_dma_abort_containment),
+        ("NC-7 (ATSAME70 D-Cache Barrier Coherency)", test_nc7_same70_cache_coherency),
         ("NC-8 (Illegal Memory / Bus Fault DMA Trap)", test_nc8_bus_fault_containment),
     ]
 

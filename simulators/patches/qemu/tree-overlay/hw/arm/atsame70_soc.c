@@ -76,6 +76,58 @@ static const MemoryRegionOps sam_wdt_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+/* EEFC (Embedded Flash Controller) registers: EEFC_FMR (0x00), EEFC_FCR (0x04), EEFC_FSR (0x08), EEFC_FRR (0x0C) */
+#define EEFC_FMR 0x00
+#define EEFC_FCR 0x04
+#define EEFC_FSR 0x08
+#define EEFC_FRR 0x0C
+
+static uint64_t sam_eefc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    switch (offset) {
+    case EEFC_FSR:
+        return 0x00000001; /* FRDY = 1 (Ready) */
+    case EEFC_FRR:
+        return s->gpnvm;   /* Return GPNVM bits on GGPB command result */
+    default:
+        return 0;
+    }
+}
+
+static void sam_eefc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    if (offset == EEFC_FCR) {
+        uint32_t val32 = value;
+        uint8_t fcmd = val32 & 0xFF;
+        uint8_t farg = (val32 >> 8) & 0xFF;
+
+        /* FKEY = 0x5A */
+        if ((val32 >> 24) == 0x5A) {
+            switch (fcmd) {
+            case 0x0B: /* SGPB: Set GPNVM bit */
+                if (farg < 32) s->gpnvm |= (1U << farg);
+                break;
+            case 0x0C: /* CGPB: Clear GPNVM bit */
+                if (farg < 32) s->gpnvm &= ~(1U << farg);
+                break;
+            case 0x0D: /* GGPB: Get GPNVM bits -> result in FRR */
+                break;
+            default:
+                break;
+            }
+        }
+    }
+}
+
+static const MemoryRegionOps sam_eefc_ops = {
+    .read = sam_eefc_read,
+    .write = sam_eefc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
 static void atsame70_soc_init(Object *obj)
 {
     ATSAME70SoCState *s = ATSAME70_SOC(obj);
@@ -253,6 +305,11 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->icm), 0, ATSAME70_ICM_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->icm), 0,
                        qdev_get_gpio_in(armv7m, 32));
+
+    /* 20. EEFC Flash Controller (0x400E0A00) */
+    memory_region_init_io(&s->eefc_iomem, OBJECT(dev), &sam_eefc_ops, s,
+                          "atsame70.eefc", 0x200);
+    memory_region_add_subregion(system_memory, ATSAME70_EEFC_BASE, &s->eefc_iomem);
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
@@ -260,6 +317,7 @@ static void atsame70_soc_reset(DeviceState *dev)
     ATSAME70SoCState *s = ATSAME70_SOC(dev);
     s->pmc_pcsr0 = 0;
     s->wdt_mr = 0x3FFF2FFF; /* Default reset value with WDDIS=0 */
+    s->gpnvm = 0x02;        /* GPNVM1 = 1 (Boot from Flash) */
 }
 
 static void atsame70_soc_class_init(ObjectClass *klass, const void *data)
