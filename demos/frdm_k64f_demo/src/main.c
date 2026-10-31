@@ -460,8 +460,10 @@ static void test_qspi(void)
 #define DMA_ERQ           (*(volatile uint32_t *)0x4000800C)
 #define DMA_EEI           (*(volatile uint32_t *)0x40008014)
 #define DMA_SSRT          (*(volatile uint8_t  *)0x4000801D)
+#define DMA_CERR          (*(volatile uint8_t  *)0x4000801E)
 #define DMA_CINT          (*(volatile uint8_t  *)0x4000801F)
 #define DMA_INT           (*(volatile uint32_t *)0x40008024)
+#define DMA_ERR           (*(volatile uint32_t *)0x4000802C)
 
 /* TCD Channel 0 Registers (0x40009000) */
 #define DMA_TCD0_SADDR    (*(volatile uint32_t *)0x40009000)
@@ -911,6 +913,35 @@ static void test_power_loss_resilience(void)
         uart0_puts("    6. NC-6 eDMA Abort:        DMA_CR.HALT Contained In-Flight Transfer [PASS]\n");
     } else {
         uart0_puts("    6. NC-6 eDMA Abort:        DMA Runaway Detected [FAIL]\n");
+    }
+
+    /* 7. Negative Control NC-8: Bus / Memory Fault on Illegal Unmapped DMA Address */
+    DMA_CERR = 0x40; /* Clear all previous errors */
+    DMA_TCD0_SADDR    = 0x60000000; /* Unmapped illegal memory range */
+    DMA_TCD0_SOFF     = 4;
+    DMA_TCD0_ATTR     = 0x0202;
+    DMA_TCD0_NBYTES   = 4;
+    DMA_TCD0_SLAST    = 0;
+    DMA_TCD0_DADDR    = (uint32_t)dma_dst;
+    DMA_TCD0_DOFF     = 4;
+    DMA_TCD0_CITER    = 1;
+    DMA_TCD0_BITER    = 1;
+    DMA_TCD0_DLASTSGA = 0;
+    DMA_TCD0_CSR      = 0;
+
+    /* Trigger channel 0 */
+    DMA_SSRT = 0;
+    uint32_t es_val = DMA_ES;
+    uint32_t err_val = DMA_ERR;
+    bool nc8_trapped = (es_val & (1U << 31)) != 0 && /* VLD */
+                       (es_val & (1U << 1)) != 0 &&  /* SBE (Source Bus Error) */
+                       ((es_val >> 8) & 0x0F) == 0 && /* ERRCHN == 0 */
+                       (err_val & (1U << 0)) != 0;   /* Channel 0 Error */
+    DMA_CERR = 0x40; /* Clear error */
+    if (nc8_trapped) {
+        uart0_puts("    7. NC-8 Bus Fault Trap:    DMA_ES.VLD+SBE Captured Illegal Access [PASS]\n");
+    } else {
+        uart0_puts("    7. NC-8 Bus Fault Trap:    DMA Error Flag NOT Asserted [FAIL]\n");
     }
 
     uart0_puts("[POWER-LOSS-RESILIENCE] K64F FlexRAM EEPROM & Flash Abort Resilience: PASS\n");

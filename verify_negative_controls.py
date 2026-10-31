@@ -230,6 +230,37 @@ def test_nc6_dma_abort_containment():
     print("✅ [NC-6 PASS] K64F eDMA abort cleanly halted in-flight transfer with zero memory runaway.")
     return True
 
+def test_nc8_bus_fault_containment():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-8] NXP K64F: Verifying Illegal Memory / Bus Fault DMA Trap...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.5)
+        # Send '5' (Power-Loss / Negative Controls test)
+        p.stdin.write("5\n")
+        p.stdin.flush()
+        time.sleep(1.0)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    # Verify that illegal unmapped DMA access was trapped by DMA_ES.VLD+SBE
+    assert "NC-8 Bus Fault Trap:    DMA_ES.VLD+SBE Captured Illegal Access [PASS]" in stdout, \
+        "[NC-8 FAILED] K64F eDMA failed to trap illegal bus fault access!"
+
+    print("✅ [NC-8 PASS] K64F eDMA cleanly trapped unmapped bus access in DMA_ES with zero runaway.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -243,6 +274,7 @@ def main():
         ("NC-4 (Renesas RX66N Boundary Check & Swap Abort)", test_nc4_rx66n_hardware_boundary_checks),
         ("NC-5 (Peripheral Clock Gating MMIO Containment)", test_nc5_clock_gating_containment),
         ("NC-6 (Mid-Transfer Abort & eDMA Reset Containment)", test_nc6_dma_abort_containment),
+        ("NC-8 (Illegal Memory / Bus Fault DMA Trap)", test_nc8_bus_fault_containment),
     ]
 
     results = {}

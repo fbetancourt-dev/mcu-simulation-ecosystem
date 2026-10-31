@@ -125,7 +125,8 @@ static void kinetis_edma_execute_channel(KinetisEDMAState *s, int ch)
     uint32_t bytes_transferred = 0;
     uint32_t src = tcd->saddr;
     uint32_t dst = tcd->daddr;
-    bool mem_error = false;
+    bool read_error = false;
+    bool write_error = false;
 
     while (bytes_transferred < tcd->nbytes) {
         uint32_t xfer_size = unit_size;
@@ -138,14 +139,14 @@ static void kinetis_edma_execute_channel(KinetisEDMAState *s, int ch)
         res = address_space_read(&address_space_memory, src, MEMTXATTRS_UNSPECIFIED,
                                  &data, xfer_size);
         if (res != MEMTX_OK) {
-            mem_error = true;
+            read_error = true;
             break;
         }
 
         res = address_space_write(&address_space_memory, dst, MEMTXATTRS_UNSPECIFIED,
                                   &data, xfer_size);
         if (res != MEMTX_OK) {
-            mem_error = true;
+            write_error = true;
             break;
         }
 
@@ -155,9 +156,21 @@ static void kinetis_edma_execute_channel(KinetisEDMAState *s, int ch)
         bytes_transferred += xfer_size;
     }
 
-    if (mem_error) {
-        /* Error handling: set ES error, ERR bit, and trigger error IRQ if enabled */
-        s->es |= (1U << 31) | (1U << ch);
+    if (read_error || write_error) {
+        /* Error handling:
+         * ES[31] = VLD (Logical OR of all error status bits)
+         * ES[11:8] = ERRCHN (Error Channel Number)
+         * ES[1] = SBE (Source Bus Error)
+         * ES[0] = DBE (Destination Bus Error)
+         */
+        uint32_t err_bits = (1U << 31) | (((uint32_t)ch & 0x0F) << 8);
+        if (read_error) {
+            err_bits |= (1U << 1); /* SBE */
+        }
+        if (write_error) {
+            err_bits |= (1U << 0); /* DBE */
+        }
+        s->es = err_bits;
         s->err_status |= (1U << ch);
         kinetis_edma_update_err_irq(s);
         tcd->csr &= ~TCD_CSR_ACTIVE;

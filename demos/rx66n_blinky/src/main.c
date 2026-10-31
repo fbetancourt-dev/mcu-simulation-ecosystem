@@ -50,7 +50,14 @@
 #define DMAC0_DMCNT   (*(volatile uint8_t  *)0x0008201C)
 #define DMAC0_DMREQ   (*(volatile uint8_t  *)0x0008201D)
 #define DMAC0_DMSTS   (*(volatile uint8_t  *)0x0008201E)
-#define DMACA_DMAST   (*(volatile uint8_t  *)0x00082400)
+#define DMACA_DMAST   (*(volatile uint8_t  *)0x00082200)
+
+/* DTC Registers (Base 0x00082400) */
+#define DTC_DTCCR     (*(volatile uint8_t  *)0x00082400)
+#define DTC_DTCVBR    (*(volatile uint32_t *)0x00082404)
+#define DTC_DTCADMOD  (*(volatile uint8_t  *)0x00082408)
+#define DTC_DTCST     (*(volatile uint8_t  *)0x0008240C)
+#define DTC_DTCSTS    (*(volatile uint16_t *)0x0008240E)
 
 /* MTU3 Registers (Base 0x00088600) */
 #define MTU3_TCR      (*(volatile uint8_t  *)0x00088600)
@@ -270,8 +277,51 @@ static void test_dmaca_dtc(void)
     /* Clear DTIF */
     DMAC0_DMSTS = 0x00;
 
-    if (match) {
-        sci0_puts("    Autonomous Transfer: Memory-to-Memory 64-byte Block Verified [PASS]\n");
+    /* Verify Data Transfer Controller (DTC) with RAM vector and Transfer Information block */
+    static uint32_t dtc_vector_table[256] __attribute__((aligned(1024)));
+    static uint32_t dtc_info_block[4];
+    static const uint32_t dtc_src[8] = {
+        0xA1B2C3D4, 0x11223344, 0x55667788, 0x99AABBCC,
+        0xDDEEFF00, 0x0F1E2D3C, 0x4B5A6978, 0x8796A5B4
+    };
+    static volatile uint32_t dtc_dst[8];
+    for (int i = 0; i < 8; i++) dtc_dst[i] = 0;
+
+    /* Setup Transfer Information: Full-Address Mode
+     * Word 0: MRA (bits 31:24) | MRB (bits 23:16) | CRA (bits 15:0)
+     *   MRA: SZ=2 (32-bit = 0x20), SM=2 (Inc = 0x08) -> 0x28
+     *   MRB: DM=2 (Inc = 0x08) -> 0x08
+     *   CRA: 8 transfers -> 0x0008
+     * Word 1: SAR (Source Address)
+     * Word 2: DAR (Destination Address)
+     * Word 3: CRB (0)
+     */
+    dtc_info_block[0] = (0x28U << 24) | (0x08U << 16) | 0x0008U;
+    dtc_info_block[1] = (uint32_t)dtc_src;
+    dtc_info_block[2] = (uint32_t)dtc_dst;
+    dtc_info_block[3] = 0;
+
+    /* Vector 0x20 points to dtc_info_block */
+    dtc_vector_table[0x20] = (uint32_t)dtc_info_block;
+
+    /* Configure DTC Controller */
+    DTC_DTCVBR = (uint32_t)dtc_vector_table;
+    DTC_DTCCR = 0x08; /* Full address mode */
+    DTC_DTCST = 0x01; /* Enable DTC */
+
+    /* Trigger vector 0x20 via DTCSTS register */
+    DTC_DTCSTS = (0x20U << 8) | 0x01;
+
+    bool dtc_match = true;
+    for (int i = 0; i < 8; i++) {
+        if (dtc_dst[i] != dtc_src[i]) {
+            dtc_match = false;
+            break;
+        }
+    }
+
+    if (match && dtc_match) {
+        sci0_puts("    Autonomous Transfer: DMACA Ch0 64B + DTC Vector 0x20 32B [PASS]\n");
         sci0_puts(">>> [DMACA-DTC] Autonomous Transfer Pipeline: PASS\n");
     } else {
         sci0_puts("    Autonomous Transfer: Memory-to-Memory Failed [FAIL]\n");

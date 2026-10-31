@@ -36,6 +36,7 @@
 #define RX66N_DAC_BASE   0x000880c0
 #define RX66N_S12AD_BASE 0x00089000
 #define RX66N_ELC_BASE   0x0008b100
+#define RX66N_DTC_BASE   0x00082400
 
 #define RX66N_TMR_IRQ   174
 #define RX66N_CMT_IRQ   28
@@ -221,6 +222,16 @@ static void register_elc(RX66NState *s)
     sysbus_mmio_map(elc, 0, RX66N_ELC_BASE);
 }
 
+static void register_dtc(RX66NState *s)
+{
+    SysBusDevice *dtc;
+
+    object_initialize_child(OBJECT(s), "dtc", &s->dtc, TYPE_RX_DTC);
+    dtc = SYS_BUS_DEVICE(&s->dtc);
+    sysbus_realize(dtc, &error_abort);
+    sysbus_mmio_map(dtc, 0, RX66N_DTC_BASE);
+}
+
 static void rx66n_realize(DeviceState *dev, Error **errp)
 {
     RX66NState *s = RX66N_MCU(dev);
@@ -256,6 +267,7 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     register_dac(s);
     register_s12ad(s);
     register_elc(s);
+    register_dtc(s);
 }
 
 static void rx66n_init(Object *obj)

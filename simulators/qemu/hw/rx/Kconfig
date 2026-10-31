@@ -27,6 +27,9 @@ config RX_ANALOG
 config RX_ELC
     bool
 
+config RX_DTC
+    bool
+
 config RX66N_MCU
     bool
     select RX_ICU
@@ -39,6 +42,7 @@ config RX66N_MCU
     select RX_EDMAC
     select RX_ANALOG
     select RX_ELC
+    select RX_DTC
 
 config TARGET_BOARD_RX66N
     bool
