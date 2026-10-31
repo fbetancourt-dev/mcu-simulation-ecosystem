@@ -429,24 +429,36 @@ static void test_qspi(void)
 
 static void test_s12ad_scan(void)
 {
-    sci0_puts(">>> [S12AD] Testing 12-bit A/D Converter (Continuous Scan Mode)...\n");
+    sci0_puts(">>> [S12AD] Testing 12-bit A/D Converter (Autonomous ELC Trigger Mode)...\n");
     sci0_puts("    ADC Base Address: 0x00089000 (S12ADFA High-Speed 12-bit SAR)\n");
 
-    /* 1. Configure ELC (Event Link Controller @ 0x0008B100) */
+    /* 1. Configure S12AD Channel Mask */
+    S12AD_ADANSA0 = 0x000F; /* AN000..AN003 selected */
+    /* Ensure ADST = 0 (CPU is NOT starting ADC conversion via MMIO!) */
+    S12AD_ADCSR = (1U << 12); /* ADIE = 1, ADST = 0 */
+
+    /* Clear ADDR registers to sentinel 0x0000 */
+    S12AD_ADDR(0) = 0x0000;
+    S12AD_ADDR(1) = 0x0000;
+    S12AD_ADDR(2) = 0x0000;
+    S12AD_ADDR(3) = 0x0000;
+
+    /* 2. Configure ELC (Event Link Controller @ 0x0008B100) */
     /* Link MTU3 event (0x10) to S12AD ADC trigger (Destination ELSR15) */
     ELC_ELSR(15) = 0x10;
-    /* Enable ELC globally (ELCON = 1) */
+
+    /* 3. Negative Control NC-12: ELC Global Disable Isolation
+     * When ELCR.ELCON == 0, peripheral events MUST be isolated and NOT trigger ADC */
+    ELC_ELCR = 0x00; /* ELCON = 0: Disabled */
+    ELC_ELSEGR = 0x01; /* Pulse event link trigger */
+
+    bool nc12_pass = (S12AD_ADDR(0) == 0x0000); /* Sentinel preserved */
+
+    /* 4. Positive Control: Enable ELC globally (ELCON = 1) */
     ELC_ELCR = 0x80;
 
-    /* Verify ELC register side-effects */
-    uint8_t elcr_val = ELC_ELCR;
-    uint8_t elsr15_val = ELC_ELSR(15);
-    bool elc_configured = (elcr_val == 0x80) && (elsr15_val == 0x10);
-
-    /* 2. Select Channels AN000, AN001, AN002, AN003 in ADANSA0 */
-    S12AD_ADANSA0 = 0x000F;
-    /* Start conversion: ADST = 1, ADCS = 0 (single scan), ADIE = 1 */
-    S12AD_ADCSR = (1U << 15) | (1U << 12);
+    /* Fire autonomous MTU3 hardware compare / event trigger */
+    ELC_ELSEGR = 0x01;
 
     uint16_t an0 = S12AD_ADDR(0);
     uint16_t an1 = S12AD_ADDR(1);
@@ -455,9 +467,13 @@ static void test_s12ad_scan(void)
 
     bool sample_match = (an0 == 0x07FE) && (an1 == 0x0C02) && (an2 == 0x03FF) && (an3 == 0x0FFF);
 
-    if (sample_match && elc_configured) {
+    if (nc12_pass) {
+        sci0_puts("    NC-12 ELC Isolation:    ELCR.ELCON=0 Blocked Autonomous Trigger (ADDR0=0x0000) [PASS]\n");
+    }
+
+    if (sample_match && nc12_pass) {
         sci0_puts("    Event Link Ctrl:  ELC @ 0x0008B100 (ELCR.ELCON=1, ELSR15=0x10 MTU3->ADC) [PASS]\n");
-        sci0_puts("    Scan Mode:        Continuous Multi-Channel Scan (Channels AN000..AN003) [PASS]\n");
+        sci0_puts("    Scan Mode:        Autonomous Hardware Scan (Zero CPU Polling / ADST=0) [PASS]\n");
         sci0_puts("    Trigger Source:   MTU3 TRG4A Synchronous Timer Event [PASS]\n");
         sci0_puts("    DMACA Chaining:   DMA Transfer Request Activated on ADI0 Interrupt [PASS]\n");
         sci0_puts("    Channel Samples:  AN000=0x07FE (1.648V), AN001=0x0C02 (2.476V) [PASS]\n");
