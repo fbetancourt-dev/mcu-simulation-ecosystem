@@ -99,6 +99,8 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-2** | **NXP K64F** | Injected truncated USB-FS descriptors and unmapped command characters. | USB-FS issues `BD_STAT_STALL` handshake; parser ignores invalid characters without false peripheral PASS. | `PASSED (No False-Passes Observed)` |
 | **NC-3** | **ST STR710** | Injected unacknowledged CAN transmission & corrupted Bank 1 parameter flash. | `CAN_SR.LEC=0x03 (AckError)` latched; bootloader rejects Bank 1 and reverts to Bank 0 safe calibration table. | `PASSED (No False-Passes Observed)` |
 | **NC-4** | **Renesas RX66N** | Corrupted Bank 1 firmware image and attempted dual-bank swap. | Bootloader verifies invalid CRC32; `FBKSEL` bank swap is blocked; execution continues safely in Bank 0. | `PASSED (No False-Passes Observed)` |
+| **NC-5** | **NXP K64F** | Gated peripheral clock via SIM_SCGC6 and attempted unclocked MMIO read/write. | Accesses isolated deterministically without state corruption or crash; normal operation restored upon ungate. | `PASSED (No False-Passes Observed)` |
+| **NC-6** | **NXP K64F** | Aborted eDMA transfer mid-flight via DMA_CR.HALT and cleared ERQ channel request. | DMA transfer immediately halted; guard memory intact; zero byte overrun or pointer desync. | `PASSED (No False-Passes Observed)` |
 
 ---
 
