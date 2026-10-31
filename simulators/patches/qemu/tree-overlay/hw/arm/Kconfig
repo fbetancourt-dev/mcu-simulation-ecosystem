@@ -801,6 +801,9 @@ config KINETIS_ADC
 config KINETIS_CRYPTO
     bool
 
+config KINETIS_EWM
+    bool
+
 config KINETIS_K6X_SOC
     bool
     select ARM_V7M
@@ -814,6 +817,7 @@ config KINETIS_K6X_SOC
     select KINETIS_EDMA
     select KINETIS_ADC
     select KINETIS_CRYPTO
+    select KINETIS_EWM
     select IMX_FEC
     select UNIMP
 

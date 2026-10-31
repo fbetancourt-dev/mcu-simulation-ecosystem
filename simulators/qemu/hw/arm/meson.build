@@ -57,6 +57,7 @@ arm_common_ss.add(when: 'CONFIG_KINETIS_FLEXCAN', if_true: files('kinetis_flexca
 arm_common_ss.add(when: 'CONFIG_KINETIS_EDMA', if_true: files('kinetis_edma.c'))
 arm_common_ss.add(when: 'CONFIG_KINETIS_ADC', if_true: files('kinetis_adc.c'))
 arm_common_ss.add(when: 'CONFIG_KINETIS_CRYPTO', if_true: files('kinetis_crypto.c'))
+arm_common_ss.add(when: 'CONFIG_KINETIS_EWM', if_true: files('kinetis_ewm.c'))
 arm_common_ss.add(when: 'CONFIG_KINETIS_K6X_SOC', if_true: files('kinetis_k6x_soc.c'))
 arm_common_ss.add(when: 'CONFIG_FRDM_K64F', if_true: files('frdm_k64f.c'))
 arm_common_ss.add(when: 'CONFIG_STR71X_SOC', if_true: files('str71x_soc.c'))

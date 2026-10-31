@@ -109,6 +109,7 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-12** | **Renesas RX66N** | Induced peripheral event with `ELCR.ELCON=0` (global Event Link Controller disabled). | All event delivery to peripheral destinations blocked; S12AD ADC conversion untouched (sentinel `0x0000` retained). | `PASSED (No False-Passes Observed)` |
 | **NC-13** | **ATSAME70** | Injected single-byte memory tampering into memory buffer monitored by ICM SHA-256 compare mode (`CDWBN=1`). | Hardware ICM engine detects signature divergence and latches `RDM0` (Region 0 Digest Mismatch) interrupt status. | `PASSED (No False-Passes Observed)` |
 | **NC-14** | **NXP K64F** | Attempted read from RNGA output register (`RNGA_OR`) with empty FIFO and generator disabled (`GO=0`). | Hardware engine traps underflow error and latches `RNGA_SR.ORU` (bit 2) and `RNGA_SR.ERRI` (bit 3). | `PASSED (No False-Passes Observed)` |
+| **NC-15** | **NXP K64F** | Attempted out-of-window service sequence (`0xB4` then `0x2C`) to EWM before counter reached `CMPL` threshold. | Hardware EWM traps early refresh violation immediately, latching fault output and asserting IRQ 21 before timeout. | `PASSED (No False-Passes Observed)` |
 
 ---
 

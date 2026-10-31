@@ -134,6 +134,13 @@
 #define RCM_SRS0     (*(volatile uint8_t *)0x4007F000)
 #define RCM_SRS1     (*(volatile uint8_t *)0x4007F001)
 
+/* External Watchdog Monitor (EWM @ 0x40061000) */
+#define EWM_CTRL     (*(volatile uint8_t *)0x40061000)
+#define EWM_SERV     (*(volatile uint8_t *)0x40061001)
+#define EWM_CMPL     (*(volatile uint8_t *)0x40061002)
+#define EWM_CMPH     (*(volatile uint8_t *)0x40061003)
+#define EWM_CLKCTRL  (*(volatile uint8_t *)0x40061004)
+
 /* System Integration Module (SIM) Clock Gating Registers */
 #define SIM_SCGC4    (*(volatile uint32_t *)0x40048034)
 #define SIM_SCGC5    (*(volatile uint32_t *)0x40048038)
@@ -232,6 +239,15 @@ void CAN0_ORed_Message_buffer_IRQHandler(void)
 
 void CAN0_Bus_Off_IRQHandler(void)
 {
+}
+
+volatile uint32_t g_ewm_irq_count = 0;
+
+void WDOG_EWM_IRQHandler(void)
+{
+    g_ewm_irq_count++;
+    /* Clear IEN (bit 2) in EWM_CTRL to acknowledge and deassert IRQ */
+    EWM_CTRL &= ~(1U << 2);
 }
 
 static bool uart0_has_data(void)
@@ -965,6 +981,31 @@ static void test_power_loss_resilience(void)
         uart0_puts("    8. NC-14 RNGA Underflow:   RNGA_SR.ORU+ERRI Latched on Underflow [PASS]\n");
     } else {
         uart0_puts("    8. NC-14 RNGA Underflow:   Underflow Flag NOT Asserted [FAIL]\n");
+    }
+
+    /* 9. Negative Control NC-15: EWM Early Refresh Out-of-Window Fault Trap */
+    NVIC_ISER0 = (1U << 21);
+    g_ewm_irq_count = 0;
+
+    EWM_CMPL = 10;
+    EWM_CMPH = 200;
+    /* Enable EWM (EWMEN=1) with Interrupts Enabled (IEN=1) */
+    EWM_CTRL = (1U << 0) | (1U << 2);
+
+    /* Assert no interrupt prior to service */
+    bool nc15_pre_ok = (g_ewm_irq_count == 0);
+
+    /* Execute out-of-window early service: 0xB4 then 0x2C while counter < CMPL */
+    EWM_SERV = 0xB4;
+    EWM_SERV = 0x2C;
+
+    /* Out-of-window early service must immediately assert fault trap & IRQ */
+    bool nc15_early_fault_trapped = nc15_pre_ok && (g_ewm_irq_count == 1);
+
+    if (nc15_early_fault_trapped) {
+        uart0_puts("    9. NC-15 EWM Early Trap:   Out-of-Window Refresh Triggered Fault Trap [PASS]\n");
+    } else {
+        uart0_puts("    9. NC-15 EWM Early Trap:   Early Service Fault NOT Trapped [FAIL]\n");
     }
 
     uart0_puts("[POWER-LOSS-RESILIENCE] K64F FlexRAM EEPROM & Flash Abort Resilience: PASS\n");

@@ -32,6 +32,7 @@ void I2C0_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 void SPI0_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 void CAN0_ORed_Message_buffer_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 void CAN0_Bus_Off_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+void WDOG_EWM_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 
 /* Vector Table */
 __attribute__((section(".vectors"), used))
@@ -55,7 +56,7 @@ void (* const g_pfnVectors[])(void) = {
     Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 8..11 */
     Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 12..15 */
     Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 16..19 */
-    Default_Handler, Default_Handler, Default_Handler, Default_Handler, /* 20..23 */
+    Default_Handler, WDOG_EWM_IRQHandler, Default_Handler, Default_Handler, /* 20..23 */
     I2C0_IRQHandler,                                                   /* IRQ 24: I2C0 */
     Default_Handler,                                                   /* IRQ 25: I2C1 */
     SPI0_IRQHandler,                                                   /* IRQ 26: DSPI0 */
