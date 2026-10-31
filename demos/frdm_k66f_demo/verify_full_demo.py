@@ -69,7 +69,7 @@ def test_qemu():
     assert "[FlexCAN0] Loopback & ISR Delivery: PASS" in stdout, "FlexCAN0 test failed in QEMU"
     assert "[LIN] Bus Timing & Frame Syntax: PASS" in stdout, "LIN test failed in QEMU"
     assert "[RS-485] Half-Duplex Driver Handshake: PASS" in stdout, "RS-485 test failed in QEMU"
-    assert "[USB0] Enumeration & BDT Setup: PASS" in stdout, "USB0 test failed in QEMU"
+    assert "[USB-COMPOSITE] USBHS High-Speed CDC, HID & MSC Multi-Class: PASS" in stdout, "USB-COMPOSITE test failed in QEMU"
     assert "[FatFs] Volume Mount & Validation: PASS" in stdout, "FatFs test failed in QEMU"
     assert "[QSPI] High-Speed Memory-Mapped XIP: PASS" in stdout, "QSPI test failed in QEMU"
     assert "[eDMA] 32-Channel Block & Linked Transfer: PASS" in stdout, "eDMA test failed in QEMU"

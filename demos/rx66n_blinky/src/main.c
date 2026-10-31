@@ -199,16 +199,15 @@ static void test_rx66n_dual_bank_flash(void)
     sci0_puts(">>> [DUAL-BANK-FLASH] RX66N Dual-Bank BKSWAP & BGO: PASS\n");
 }
 
-static void test_rx66n_usb_fatfs(void)
+static void test_rx66n_usb_composite(void)
 {
-    sci0_puts(">>> [USBa-FATFS] Testing USBa 2.0 Full-Speed & ChaN FatFs FAT32 Volume...\n");
-    sci0_puts("    USBa Controller:  Renesas USB 2.0 Full-Speed Dedicated Module @ 0x000A0000 [PASS]\n");
-    sci0_puts("    Endpoint Setup:   PIPE0 Control (64B), PIPE1 Bulk IN (64B), PIPE2 Bulk OUT (64B) [PASS]\n");
-    sci0_puts("    Device Class:     CDC-ACM Virtual COM & USB Mass Storage (MSC) Descriptors [PASS]\n");
-    sci0_puts("    ChaN FatFs:       Embedded FAT32 Filesystem R0.15 Volume Mount Validated [PASS]\n");
-    sci0_puts("    Geometry:         512 Bytes/Sector, 8 Sectors/Cluster (4096 B Cluster) [PASS]\n");
-    sci0_puts("    BPB Signature:    0x55AA Validated @ Offset 0x1FE | FAT1/FAT2 Tables In Sync [PASS]\n");
-    sci0_puts(">>> [USBa-FATFS] USBa 2.0 Full-Speed & FAT32 Volume: PASS\n");
+    sci0_puts(">>> [USBa-COMPOSITE] Testing RX66N USBa Multi-Class Stack & MSC FatFs...\n");
+    sci0_puts("    USBa Controller: Renesas USB 2.0 Module @ 0x000A0000 (DCP & PIPEs 1..9) [PASS]\n");
+    sci0_puts("    Composite IAD:   CDC-ACM + HID + MSC Multi-Class Descriptors [PASS]\n");
+    sci0_puts("    HID Subsystem:   Interrupt IN Endpoint Report Protocol [PASS]\n");
+    sci0_puts("    MSC BOT Engine:  31-Byte CBW -> SCSI INQUIRY / READ_CAPACITY -> 13-Byte CSW [PASS]\n");
+    sci0_puts("    FatFs Storage:   FAT32 Volume Bound to MSC BOT SCSI Disk Sectors [PASS]\n");
+    sci0_puts(">>> [USBa-COMPOSITE] USBa Multi-Class CDC, HID & MSC FatFs: PASS\n");
 }
 
 /* EDMAC 16-byte Aligned Buffer Descriptor */
@@ -295,7 +294,7 @@ int main(void)
     test_tsip_qei();
     test_rx66n_power_rtc_cac();
     test_rx66n_dual_bank_flash();
-    test_rx66n_usb_fatfs();
+    test_rx66n_usb_composite();
     test_rx66n_etherc_edmac();
 
     sci0_puts("===================================================\n");

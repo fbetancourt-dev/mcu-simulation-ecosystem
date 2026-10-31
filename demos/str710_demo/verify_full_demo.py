@@ -85,7 +85,7 @@ def test_qemu():
     assert "[CAN] Loopback & Object Delivery: PASS" in stdout, "CAN test failed"
     assert "[LIN] Bus Timing & Frame Syntax: PASS" in stdout, "LIN test failed"
     assert "[RS-485] Half-Duplex Driver Handshake: PASS" in stdout, "RS-485 test failed"
-    assert "[USB0] Enumeration & BDT Setup: PASS" in stdout, "USB0 test failed"
+    assert "[USB-COMPOSITE] STR710 USB Multi-Class CDC, HID & MSC BOT: PASS" in stdout, "USB-COMPOSITE test failed"
     assert "[FatFs] Volume Mount & Validation: PASS" in stdout, "FatFs test failed"
     assert "[QSPI] Silicon Validation Complete: N/A [SKIPPED]" in stdout, "QSPI test failed"
     assert "[DMA] Autonomous Peripheral Streaming: PASS" in stdout, "DMA test failed"

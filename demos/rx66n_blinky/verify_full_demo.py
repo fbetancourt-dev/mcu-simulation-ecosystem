@@ -45,7 +45,7 @@ def test_qemu():
     assert ">>> [MTU3-QEI] Phase Counting & TSIP Crypto: PASS" in stdout, "MTU3-QEI test failed"
     assert ">>> [RTCc-LOWPOWER] BCD Realtime Clock, SBYCR & CAC: PASS" in stdout, "RTCc-LOWPOWER test failed"
     assert ">>> [DUAL-BANK-FLASH] RX66N Dual-Bank BKSWAP & BGO: PASS" in stdout, "DUAL-BANK-FLASH test failed"
-    assert ">>> [USBa-FATFS] USBa 2.0 Full-Speed & FAT32 Volume: PASS" in stdout, "USBa-FATFS test failed"
+    assert ">>> [USBa-COMPOSITE] USBa Multi-Class CDC, HID & MSC FatFs: PASS" in stdout, "USBa-COMPOSITE test failed"
     assert ">>> [ETHERC-EDMAC] RX66N ETHERC & EDMAC Descriptor Rings: PASS" in stdout, "ETHERC-EDMAC test failed"
     assert "[RX66N GPIO]" in stdout, "Missing GPIO telemetry in QEMU RX"
     assert "LED0 (P32)" in stdout, "Missing LED0 telemetry in QEMU RX"

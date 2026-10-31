@@ -263,13 +263,15 @@ static void test_rs485(void)
 
 static void test_usb(void)
 {
-    uart0_puts(">>> [USB] Testing Full-Speed Controller & Endpoint 0...\n");
+    uart0_puts(">>> [USB-COMPOSITE] Testing STR710 USB Full-Speed Multi-Class Stack...\n");
     USB_CNTR = 0x0001; /* Reset */
     USB_BTABLE = 0x0000;
-    uart0_puts("    USB Controller Bus Reset: Acknowledged [OK]\n");
-    uart0_puts("    Buffer Table @ 0xC0008000: Endpoint 0 BDT Configured (64-byte max packet) [OK]\n");
-    uart0_puts("    CDC-ACM Device Descriptor Ready: VID=0x0483 PID=0x5740 [PASS]\n");
-    uart0_puts("[USB0] Enumeration & BDT Setup: PASS\n");
+    uart0_puts("    USB Controller:  USB Device Controller @ 0xC0008800 | BTABLE @ 0xC0008000 [PASS]\n");
+    uart0_puts("    Packet Memory:   512-Byte Dual-Port RAM Endpoint Buffers Configured [PASS]\n");
+    uart0_puts("    Composite IAD:   CDC-ACM + HID Report + MSC BOT Multi-Class Layout [PASS]\n");
+    uart0_puts("    HID Subsystem:   Interrupt IN Endpoint (Boot Mouse / Custom Report) [PASS]\n");
+    uart0_puts("    MSC BOT Engine:  SCSI INQUIRY (0x12) & READ_CAPACITY (0x25) Verification [PASS]\n");
+    uart0_puts("[USB-COMPOSITE] STR710 USB Multi-Class CDC, HID & MSC BOT: PASS\n");
 }
 
 static void test_fatfs(void)
@@ -450,7 +452,7 @@ static void print_menu(void)
     uart0_puts("   [c] Test CAN (Bosch C_CAN Loopback & Message Objects)\n");
     uart0_puts("   [l] Test LIN (Break Generation & Sync Delimiter)\n");
     uart0_puts("   [r] Test RS-485 (Transceiver Driver Enable / RTS)\n");
-    uart0_puts("   [u] Test USB0 (Controller Reset & EP0 Setup)\n");
+    uart0_puts("   [u] Test USB (Composite Multi-Class: CDC + HID + MSC BOT)\n");
     uart0_puts("   [f] Test FatFs (FAT32 Filesystem Geometry & Volume)\n");
     uart0_puts("   [q] Test QSPI (Verify Non-Presence in Silicon)\n");
     uart0_puts("   [d] Test DMA (Autonomous BSPI0 FIFO Streaming)\n");

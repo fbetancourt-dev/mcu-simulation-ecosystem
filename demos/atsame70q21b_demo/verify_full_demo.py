@@ -48,7 +48,7 @@ def test_qemu():
     assert "[MCAN0] Loopback & FIFO0 Reception: PASS" in stdout, "MCAN0 test failed in QEMU"
     assert "[LIN] Hardware Frame Transmission: PASS" in stdout, "LIN test failed in QEMU"
     assert "[RS-485] Hardware Auto-Direction Control: PASS" in stdout, "RS-485 test failed in QEMU"
-    assert "[USBHS] High-Speed Enumeration: PASS" in stdout, "USBHS test failed in QEMU"
+    assert "[USB-COMPOSITE] USBHS High-Speed Multi-Class CDC, HID & MSC: PASS" in stdout, "USB-COMPOSITE test failed in QEMU"
     assert "[FatFs] Volume Mount & Validation: PASS" in stdout, "FatFs test failed in QEMU"
     assert ">>> [QSPI] Memory-Mapped External Flash: PASS" in stdout, "QSPI test failed in QEMU"
     assert ">>> [XDMAC] 24-Channel Linked-List DMA Transfer: PASS" in stdout, "XDMAC test failed in QEMU"
