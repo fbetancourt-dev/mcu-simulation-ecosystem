@@ -14,6 +14,8 @@
 #include "chardev/char-fe.h"
 #include "qom/object.h"
 
+#include "qemu/timer.h"
+
 #define TYPE_STR71X_SOC "str71x-soc"
 OBJECT_DECLARE_SIMPLE_TYPE(STR71xSoCState, STR71X_SOC)
 
@@ -28,6 +30,32 @@ OBJECT_DECLARE_SIMPLE_TYPE(STR71xSoCState, STR71X_SOC)
 #define STR71X_APB1_BASE        0xC0000000
 #define STR71X_APB2_BASE        0xE0000000
 #define STR71X_EIC_ALIAS_BASE   0xFFFFF800
+
+/* Bosch C_CAN Message Object definition */
+typedef struct {
+    uint32_t id;         /* 11-bit standard or 29-bit extended ID */
+    uint32_t mask;       /* Acceptance mask */
+    uint16_t mcr;        /* Message Control: DLC[3:0], EoB, TxRqst, RmtEn, RxIE, TxIE, IntPnd, NewDat */
+    uint8_t  data[8];    /* Data bytes */
+    bool     valid;      /* MsgVal bit in Arb2 */
+    bool     xtd;        /* Extended identifier flag */
+    bool     dir;        /* Direction: 1 = TX, 0 = RX */
+} CCanMsgObj;
+
+/* Bosch C_CAN Interface Register Set (IF1 and IF2) */
+typedef struct {
+    uint16_t crr;        /* Command Request: Busy, MsgNum[5:0] */
+    uint16_t cmr;        /* Command Mask: WR/RD, Mask, Arb, Control, ClrIntPnd, TxRqst/NewDat, DataA, DataB */
+    uint16_t msk1;       /* Mask 1 (bits 15-0) */
+    uint16_t msk2;       /* Mask 2 (bits 28-16, MDir, MXtd) */
+    uint16_t arb1;       /* Arb 1 (bits 15-0) */
+    uint16_t arb2;       /* Arb 2 (bits 28-16, Dir, Xtd, MsgVal) */
+    uint16_t mcr;        /* Message Control */
+    uint16_t da1;        /* Data A1 (bytes 0, 1) */
+    uint16_t da2;        /* Data A2 (bytes 2, 3) */
+    uint16_t db1;        /* Data B1 (bytes 4, 5) */
+    uint16_t db2;        /* Data B2 (bytes 6, 7) */
+} CCanIF;
 
 struct STR71xSoCState {
     SysBusDevice parent_obj;
@@ -69,6 +97,9 @@ struct STR71xSoCState {
     uint16_t tim0_cntr;
     uint16_t tim0_ocar;
     uint16_t tim0_ocbr;
+    QEMUTimer *tim0_timer;
+    int64_t  tim0_epoch_ns;
+    uint16_t tim0_epoch_val;
 
     /* EIC */
     uint32_t eic_icr;
@@ -91,12 +122,19 @@ struct STR71xSoCState {
     /* I2C0 */
     uint16_t i2c0_dr;
 
-    /* CAN */
+    /* Bosch C_CAN */
     uint16_t can_cr;
+    uint16_t can_sr;
+    uint16_t can_err;
+    uint16_t can_btr;
     uint16_t can_testr;
+    uint16_t can_brpe;
+    CCanIF   can_if[2];          /* IF1 (index 0) and IF2 (index 1) */
+    CCanMsgObj can_msg_ram[32];   /* 32 Internal Message Objects */
 
     /* USB */
     uint16_t usb_cntr;
 };
 
 #endif
+
