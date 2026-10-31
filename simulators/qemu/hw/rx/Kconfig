@@ -15,6 +15,9 @@ config RX_GDBSIM
 config RX_PORT
     bool
 
+config RX_DMACA
+    bool
+
 config RX66N_MCU
     bool
     select RX_ICU
@@ -22,6 +25,7 @@ config RX66N_MCU
     select RENESAS_CMT
     select RENESAS_SCI
     select RX_PORT
+    select RX_DMACA
 
 config TARGET_BOARD_RX66N
     bool

@@ -76,6 +76,12 @@ The **MCU Simulation Ecosystem** is an open-source, dual-simulator software-in-t
   - Implemented native `sam_afec.c` QOM C model with 12-bit SAR ADC, software conversion triggers, `LCDR` (Last Converted Data) read side-effect (clearing `DRDY`), and named GPIO `"dma-req"` output line (PERID 35).
   - Wired AFEC0 and XDMAC into `atsame70_soc.c` with NVIC IRQs 29 and 34, connecting `afec0` `"dma-req"` directly to `xdmac` `"request"` line 35.
   - Updated `demos/atsame70q21b_demo/src/main.c` to perform real MMIO transactions against XDMAC (Channel 0 word transfer with `BIS` verification) and AFEC0 (PGA gain, software trigger, `DRDY` assertion and side-effect clearing).
+- **Slice 3 (Renesas RX66N DMACA Controller)**:
+  - Implemented native `rx_dmaca.c` QOM C model (`TYPE_RX_DMACA`) with 8 independent DMA channels and module master enable (`DMAST`).
+  - Modeled authentic Renesas RX DMACA register map: `DMSAR` (0x00), `DMDAR` (0x04), `DMCRA` (0x08), `DMCRB` (0x0C), `DMTMD` (0x10), `DMINT` (0x13), `DMAMD` (0x14), `DMOFR` (0x18), `DMCNT` (0x1C), `DMREQ` (0x1D), and `DMSTS` (0x1E), along with complete `VMState` serialization.
+  - Executed autonomous physical memory transfers via `address_space_read` and `address_space_write` over `&address_space_memory`, with configurable transfer size (8/16/32-bit via `DMTMD.SZ`), source/destination address indexing (increment/decrement/fixed via `DMAMD.SM`/`DM`), transfer count decrement, auto-clear on completion (`DTE`/`SWREQ`), status latching (`DMSTS.DTIF`), and ICU interrupt signal assertion.
+  - Integrated into `rx66n.c` at base address `0x00082000` with 8 channel interrupts mapped to ICU IRQs 198..205.
+  - Updated `demos/rx66n_blinky/src/main.c` to configure Channel 0 for a 64-byte block transfer (16x 32-bit words), trigger via software request (`DMREQ.SWREQ`), wait on transfer completion flag (`DMSTS.DTIF`), verify destination RAM integrity, and acknowledge transfer completion.
 
 ---
 

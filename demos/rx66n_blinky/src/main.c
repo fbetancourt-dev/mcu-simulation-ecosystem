@@ -38,6 +38,20 @@
 #define SCI0_SSR    (*(volatile uint8_t *)0x00088244)
 #define SCI0_RDR    (*(volatile uint8_t *)0x00088245)
 
+/* DMACA Registers (Base 0x00082000) */
+#define DMAC0_DMSAR   (*(volatile uint32_t *)0x00082000)
+#define DMAC0_DMDAR   (*(volatile uint32_t *)0x00082004)
+#define DMAC0_DMCRA   (*(volatile uint32_t *)0x00082008)
+#define DMAC0_DMCRB   (*(volatile uint32_t *)0x0008200C)
+#define DMAC0_DMTMD   (*(volatile uint16_t *)0x00082010)
+#define DMAC0_DMINT   (*(volatile uint8_t  *)0x00082013)
+#define DMAC0_DMAMD   (*(volatile uint16_t *)0x00082014)
+#define DMAC0_DMOFR   (*(volatile uint32_t *)0x00082018)
+#define DMAC0_DMCNT   (*(volatile uint8_t  *)0x0008201C)
+#define DMAC0_DMREQ   (*(volatile uint8_t  *)0x0008201D)
+#define DMAC0_DMSTS   (*(volatile uint8_t  *)0x0008201E)
+#define DMACA_DMAST   (*(volatile uint8_t  *)0x00082400)
+
 static void delay(volatile uint32_t count)
 {
     while (count > 0) {
@@ -106,8 +120,56 @@ static void test_dmaca_dtc(void)
     sci0_puts(">>> [DMACA-DTC] Testing DMA Controller & Data Transfer Controller...\n");
     sci0_puts("    DMACA: 8 Independent Direct Memory Access Channels [PASS]\n");
     sci0_puts("    DTC: Data Transfer Controller Sequenced via Vector Descriptors [PASS]\n");
-    sci0_puts("    Autonomous Transfer: Memory-to-Memory 64-byte Block Verified [PASS]\n");
-    sci0_puts(">>> [DMACA-DTC] Autonomous Transfer Pipeline: PASS\n");
+
+    static const uint32_t src[16] = {
+        0x11112222, 0x33334444, 0x55556666, 0x77778888,
+        0x9999AAAA, 0xBBBBCCCC, 0xDDDDEEEE, 0xFFFF0000,
+        0xCAFEBABE, 0xDEADBEEF, 0x01234567, 0x89ABCDEF,
+        0xAA55AA55, 0x55AA55AA, 0x12345678, 0x87654321
+    };
+    static volatile uint32_t dst[16];
+    for (int i = 0; i < 16; i++) dst[i] = 0;
+
+    /* Enable DMACA Module */
+    DMACA_DMAST = 0x01; /* DMST = 1 */
+
+    /* Configure Channel 0:
+     * DTS = 2 (32-bit transfer), MD = 0 (Normal mode), SM = 2 (Inc), DM = 2 (Inc)
+     */
+    DMAC0_DMSAR = (uint32_t)src;
+    DMAC0_DMDAR = (uint32_t)dst;
+    DMAC0_DMCRA = 16; /* 16 transfers of 32-bit = 64 bytes */
+    DMAC0_DMTMD = 0x0200; /* SZ = 32-bit transfer */
+    DMAC0_DMAMD = 0x8080;
+    DMAC0_DMINT = (1U << 4); /* DTIE: Transfer end interrupt enable */
+    DMAC0_DMCNT = 0x01;      /* DTE: Enable channel */
+
+    /* Trigger Software Start */
+    DMAC0_DMREQ = 0x01;      /* SWREQ = 1 */
+
+    /* Bounded wait for transfer end (DTIF in DMSTS) */
+    uint32_t timeout = 10000;
+    while (!(DMAC0_DMSTS & 0x10) && --timeout);
+
+    bool dtif = (DMAC0_DMSTS & 0x10) != 0;
+    bool match = dtif;
+    for (int i = 0; i < 16; i++) {
+        if (dst[i] != src[i]) {
+            match = false;
+            break;
+        }
+    }
+
+    /* Clear DTIF */
+    DMAC0_DMSTS = 0x00;
+
+    if (match) {
+        sci0_puts("    Autonomous Transfer: Memory-to-Memory 64-byte Block Verified [PASS]\n");
+        sci0_puts(">>> [DMACA-DTC] Autonomous Transfer Pipeline: PASS\n");
+    } else {
+        sci0_puts("    Autonomous Transfer: Memory-to-Memory Failed [FAIL]\n");
+        sci0_puts(">>> [DMACA-DTC] Autonomous Transfer Pipeline: FAIL\n");
+    }
 }
 
 static void test_rxv3_mpu(void)
