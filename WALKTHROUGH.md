@@ -62,9 +62,9 @@ The **MCU Simulation Ecosystem** is an open-source, dual-simulator software-in-t
   - Built `verify_negative_controls.py` evaluating 4 negative control oracles (NC-1: ATSAME70 plane rejection, NC-2: K64F USB truncated packet STALL, NC-3: STR710 CAN AckError latching, NC-4: RX66N corrupted swap abort).
   - Confirmed absence of false passes across all 4 controls.
 - **Part 4 (Virtual Time Determinism & Snapshot Resilience)**:
-  - Built `verify_quantum_and_snapshots.py` sweeping Renode time quanta (`0.0001s`, `0.001s`, `0.01s`), validating active instruction progress (`PC_start != PC_end`).
-  - Implemented Renode SaveState/Restore checkpointing on STR710 with verified execution continuation post-restore (`PC=0x4f4 -> PC=0x570`).
-  - Verified QEMU `-icount shift=auto,align=off` instruction-counting virtual clock determinism across repeated runs with 100% matching diagnostic pass counts (43 vs 43).
+  - Built `verify_quantum_and_snapshots.py` sweeping Renode time quanta (`0.0001s`, `0.001s`, `0.01s`), validating active instruction progress (`delta_inst > 0` via `sysbus.cpu ExecutedInstructions`).
+  - Implemented Renode SaveState/Restore checkpointing on STR710 with verified register banks (PC/SP), instruction count, RAM sentinel at `0x20001000`, and normal execution continuation post-restore (`inst_resumed > inst_after`).
+  - Verified QEMU `-icount shift=auto,align=off` instruction-counting virtual clock determinism across repeated runs with zero FAIL tolerance and 100% exact 51-event manifest matching (51 vs 51 verified milestones).
 
 ---
 
@@ -92,10 +92,10 @@ Executing the master qualification runner (`python3 verify_all_ecosystem_periphe
  - NC-4 (Renesas RX66N Boundary Check & Swap Abort)       : PASSED
 
 ⏱️ VIRTUAL TIME & SNAPSHOT RESILIENCE SUMMARY:
- - renode_quantum_same70 (0.0001s, 0.001s, 0.01s)        : PASSED
+ - renode_quantum_str710 (0.0001s, 0.001s, 0.01s)        : PASSED
  - renode_quantum_k64f   (0.0001s, 0.001s, 0.01s)        : PASSED
- - renode_snapshot_restore (Save/Load/Resume)             : PASSED
- - qemu_icount_determinism (Repeated Runs 43==43)         : PASSED
+ - renode_snapshot_restore (Save/Load/RAM/Resume)         : PASSED
+ - qemu_icount_determinism (Repeated Runs 51==51)         : PASSED
 
 📁 Structured Evidence Pack Generated: build/test_evidence_report.json
 🎉 COMPLETE HARDENING VALIDATION PASSED: POSITIVE TESTS, NEGATIVE CONTROLS & VIRTUAL TIME SWEEPS (100% PASS)!
