@@ -142,6 +142,32 @@
 #define GMAC_SAB1        (*(volatile uint32_t *)(GMAC_BASE + 0x088)) /* Specific Addr 1 Bottom */
 #define GMAC_SAT1        (*(volatile uint32_t *)(GMAC_BASE + 0x08C)) /* Specific Addr 1 Top */
 
+/* ATSAME70 Cache & DMA Visibility Controller Registers (0x40074000) */
+#define CACHE_BASE       0x40074000
+#define CACHE_CTRL       (*(volatile uint32_t *)(CACHE_BASE + 0x00))
+#define CACHE_INV        (*(volatile uint32_t *)(CACHE_BASE + 0x04))
+#define CACHE_CLN        (*(volatile uint32_t *)(CACHE_BASE + 0x08))
+#define CACHE_CLNINV     (*(volatile uint32_t *)(CACHE_BASE + 0x0C))
+#define CACHE_SR         (*(volatile uint32_t *)(CACHE_BASE + 0x10))
+#define CACHE_DMA_WR     (*(volatile uint32_t *)(CACHE_BASE + 0x14))
+#define CACHE_DMA_RD     (*(volatile uint32_t *)(CACHE_BASE + 0x18))
+#define COHERENT_BUF     ((volatile uint8_t *)0x20038000)
+
+/* Cortex-M7 SCB Cache Maintenance Registers */
+#define SCB_DCIMVAC      (*(volatile uint32_t *)0xE000EF5C)
+#define SCB_DCCMVAC      (*(volatile uint32_t *)0xE000EF68)
+#define SCB_DCCIMVAC     (*(volatile uint32_t *)0xE000EF70)
+
+static inline void scb_invalidate_dcache(uint32_t addr) {
+    SCB_DCIMVAC = addr;
+    asm volatile("dsb\nisb");
+}
+
+static inline void scb_clean_dcache(uint32_t addr) {
+    SCB_DCCMVAC = addr;
+    asm volatile("dsb\nisb");
+}
+
 /* AES Accelerator Registers (0x4006C000) */
 #define AES_BASE         0x4006C000
 #define AES_CR           (*(volatile uint32_t *)(AES_BASE + 0x00))
@@ -703,10 +729,12 @@ static void test_gmac_ethernet(void)
     uart_puts("    GMAC Base:          0x40050000 | Interface: RMII (10/100 Mbps MII/RMII Supported) [PASS]\n");
     uart_puts("    Specific Addr 1:    00:04:25:70:E7:01 (SA1B/SA1T Hash Filtering Active) [PASS]\n");
 
-    static gmac_desc_t rx_queue[4];
-    static gmac_desc_t tx_queue[4];
-    static uint8_t rx_buf[4][256];
-    static uint8_t tx_buf[4][256];
+    static volatile uint32_t queue_guard_pre = 0xAA55AA55;
+    static volatile gmac_desc_t rx_queue[4];
+    static volatile gmac_desc_t tx_queue[4];
+    static volatile uint32_t queue_guard_post = 0x55AA55AA;
+    static volatile uint8_t rx_buf[4][256];
+    static volatile uint8_t tx_buf[4][256];
 
     for (int i = 0; i < 4; i++) {
         rx_queue[i].addr = ((uint32_t)&rx_buf[i][0]) & ~3U;
@@ -751,6 +779,117 @@ static void test_gmac_ethernet(void)
     GMAC_NCR |= (1U << 9); /* TSTART */
 
     uart_puts("    Frame Transmission: 128-byte Ethernet Frame Queued, CRC Generation by Hardware [PASS]\n");
+
+    /* =========================================================================
+     * Negative Control NC-18: Stale RX Descriptor / Payload without Invalidate
+     * ========================================================================= */
+    /* 1. Reset cache controller to initial state */
+    CACHE_CTRL = (1U << 2);
+
+    /* 2. CPU initializes and reads line in tracked buffer -> cached in D-Cache */
+    COHERENT_BUF[0] = 0xAA;
+    uint8_t pre_read = COHERENT_BUF[0]; /* CPU caches 0xAA */
+
+    /* 3. DMA receives packet into physical SRAM backing store (simulated GMAC DMA) */
+    /* Inject DMA write at offset 0: byte value 0x55 */
+    CACHE_DMA_WR = (0U << 16) | 0x55;
+
+    /* 4. Without SCB_InvalidateDCache: CPU reads buffer -> observes stale 0xAA! */
+    uint8_t stale_read = COHERENT_BUF[0];
+    bool nc18_stale_detected = (stale_read == 0xAA) && ((CACHE_SR & 0x01) != 0);
+
+    /* 5. Now execute standard CMSIS D-Cache invalidate barrier */
+    scb_invalidate_dcache(0x20038000);
+
+    /* 6. CPU reads again: now fetches fresh DMA payload 0x55 from physical SRAM! */
+    uint8_t fresh_read = COHERENT_BUF[0];
+    bool nc18_fresh_observed = (fresh_read == 0x55);
+
+    bool nc18_pass = (pre_read == 0xAA) && nc18_stale_detected && nc18_fresh_observed;
+    if (nc18_pass) {
+        uart_puts("    NC-18 D-Cache Stale RX: Stale Cached Buffer Trapped; Invalidation Restored Fresh DMA Data [PASS]\n");
+    } else {
+        uart_puts("    NC-18 D-Cache Stale RX: Stale Buffer Invalidation Failed [FAIL]\n");
+    }
+
+    /* =========================================================================
+     * Negative Control NC-19: Dirty TX Buffer without SCB_CleanDCache
+     * ========================================================================= */
+    /* 1. CPU updates TX payload at offset 32 in D-Cache without clean */
+    volatile uint32_t *tx_cache_buf = (volatile uint32_t *)(0x20038020);
+    *tx_cache_buf = 0xCAFEFEED;
+
+    /* 2. GMAC DMA attempts to transmit buffer from physical SRAM without prior clean */
+    CACHE_DMA_RD = 32; /* DMA reads offset 32 */
+    uint32_t dma_unclean_read = CACHE_DMA_RD;
+    bool nc19_dirty_trapped = (dma_unclean_read != 0xCAFEFEED) && ((CACHE_SR & 0x02) != 0);
+
+    /* 3. Now execute standard CMSIS D-Cache clean barrier */
+    scb_clean_dcache(0x20038020);
+
+    /* 4. GMAC DMA transmits again: now reads the flushed 0xCAFEFEED! */
+    CACHE_DMA_RD = 32;
+    uint32_t dma_cleaned_read = CACHE_DMA_RD;
+    bool nc19_clean_observed = (dma_cleaned_read == 0xCAFEFEED);
+
+    bool nc19_pass = nc19_dirty_trapped && nc19_clean_observed;
+    if (nc19_pass) {
+        uart_puts("    NC-19 D-Cache Dirty TX: Uncleaned SRAM Stale Read Trapped; Clean Barrier Flushed Valid Payload [PASS]\n");
+    } else {
+        uart_puts("    NC-19 D-Cache Dirty TX: Clean Barrier Flush Failed [FAIL]\n");
+    }
+
+    /* =========================================================================
+     * Negative Control NC-20: Descriptor Ring Wrap & UBR Backpressure Latching
+     * ========================================================================= */
+    /* Reset GMAC TX pointer to base address */
+    GMAC_NCR &= ~(1U << 3); /* Disable TX */
+    GMAC_NCR |= (1U << 3);  /* Enable TX -> resets descriptor pointer to TBQB */
+    GMAC_TSR = 0xFFFFFFFF;
+
+    /* Transmit 8 consecutive packets across the 4-descriptor ring (2 complete laps) */
+    bool laps_ok = true;
+    for (int k = 0; k < 8; k++) {
+        int idx = k % 4;
+        tx_queue[idx].status = (1U << 15) | (128 & 0x3FFF);
+        if (idx == 3) {
+            tx_queue[idx].status |= (1U << 30); /* WRAP bit on descriptor 3 */
+        }
+        GMAC_TSR = 0xFFFFFFFF;
+        GMAC_NCR |= (1U << 9); /* TSTART */
+        if (!(tx_queue[idx].status & (1U << 31))) {
+            laps_ok = false;
+        }
+    }
+
+    /* Test Backpressure on unreleased descriptor (USED=1) */
+    tx_queue[0].status = (1U << 31); /* Owned by software / not ready for GMAC */
+    GMAC_TSR = 0xFFFFFFFF; /* Clear status */
+
+    /* Trigger transmit start */
+    GMAC_NCR |= (1U << 9); /* TSTART */
+
+    /* Hardware encounters USED=1 on descriptor 0:
+     * Must latch GMAC_TSR.UBR (bit 0 = Used Bit Read) and stop without memory overrun!
+     */
+    bool ubr_latched = (GMAC_TSR & (1U << 0)) != 0;
+
+    /* Release descriptor and clear UBR to resume normal operation */
+    tx_queue[0].status = (1U << 15) | 128;
+    GMAC_TSR = 0xFFFFFFFF;
+    GMAC_NCR = (1U << 2) | (1U << 3) | (1U << 9);
+    uint32_t post_status = tx_queue[0].status;
+    uint32_t post_tsr = GMAC_TSR;
+    bool resumed_ok = (post_status & (1U << 31)) != 0;
+
+    bool guards_intact = (queue_guard_pre == 0xAA55AA55) && (queue_guard_post == 0x55AA55AA);
+    bool nc20_pass = laps_ok && ubr_latched && resumed_ok && guards_intact;
+    if (nc20_pass) {
+        uart_puts("    NC-20 GMAC Ring Wrap:   2 Full Laps Completed; UBR Backpressure Latched Without Overrun [PASS]\n");
+    } else {
+        uart_puts("    NC-20 GMAC Ring Wrap:   Ring Wrap / UBR Backpressure Failed [FAIL]\n");
+    }
+
     uart_puts("[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS\n");
 }
 

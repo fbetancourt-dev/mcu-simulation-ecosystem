@@ -1574,6 +1574,11 @@ static uint32_t nvic_readl(NVICState *s, uint32_t offset, MemTxAttrs attrs)
     }
 }
 
+void qemu_arm_cache_maintenance_hook(uint32_t op, uint32_t addr);
+__attribute__((weak)) void qemu_arm_cache_maintenance_hook(uint32_t op, uint32_t addr)
+{
+}
+
 static void nvic_writel(NVICState *s, uint32_t offset, uint32_t value,
                         MemTxAttrs attrs)
 {
@@ -2177,12 +2182,24 @@ static void nvic_writel(NVICState *s, uint32_t offset, uint32_t value,
         break;
     case 0xf50: /* ICIALLU */
     case 0xf58: /* ICIMVAU */
+        /* I-Cache maintenance: NOP in QEMU */
+        break;
     case 0xf5c: /* DCIMVAC */
+        qemu_arm_cache_maintenance_hook(0, value);
+        break;
     case 0xf60: /* DCISW */
     case 0xf64: /* DCCMVAU */
+        /* Set/Way and I-Cache unprivileged: NOP */
+        break;
     case 0xf68: /* DCCMVAC */
+        qemu_arm_cache_maintenance_hook(1, value);
+        break;
     case 0xf6c: /* DCCSW */
+        /* Set/Way clean: NOP */
+        break;
     case 0xf70: /* DCCIMVAC */
+        qemu_arm_cache_maintenance_hook(2, value);
+        break;
     case 0xf74: /* DCCISW */
     case 0xf78: /* BPIALL */
         /* Cache and branch predictor maintenance: for QEMU these always NOP */
