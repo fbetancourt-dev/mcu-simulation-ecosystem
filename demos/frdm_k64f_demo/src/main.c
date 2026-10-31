@@ -907,7 +907,10 @@ static void test_power_loss_resilience(void)
     /* Abort / Halt before completion: Clear ERQ and Halt CR */
     DMA_ERQ &= ~(1U << 0);
     DMA_CR |= (1U << 2); /* HALT */
-    bool nc6_safe = (guard_canary == 0xCAFEBABE) && !(DMA_INT & (1U << 0));
+    DMA_SSRT = 0;        /* Attempt to trigger Channel 0 while engine is halted */
+    bool nc6_safe = (guard_canary == 0xCAFEBABE) &&
+                    !(DMA_INT & (1U << 0)) &&
+                    (dma_dst[0] == 0); /* Assert transfer was suppressed while HALT was active */
     DMA_CR &= ~(1U << 2); /* Resume normal operation */
     if (nc6_safe) {
         uart0_puts("    6. NC-6 eDMA Abort:        DMA_CR.HALT Contained In-Flight Transfer [PASS]\n");
