@@ -269,6 +269,12 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     register_elc(s);
     register_dtc(s);
     s->icu.dtc = &s->dtc;
+
+    /* Hardware Event Link Routing: MTU3 Compare Match (0x10) -> ELC -> S12AD ADC */
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->mtu3), 0,
+                       qdev_get_gpio_in(DEVICE(&s->elc), 0x10));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->elc), 0,
+                       qdev_get_gpio_in(DEVICE(&s->s12ad), 0));
 }
 
 static void rx66n_init(Object *obj)

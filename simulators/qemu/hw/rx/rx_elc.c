@@ -75,14 +75,22 @@ static void rx_elc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
     } else if (offset == RX_ELC_ELSEGR) {
         s->elsegr = val8;
         if (val8 & 0x01) {
-            /* Software event SEG=1: fire event ID 0xE0 / 0x01 */
-            rx_elc_dispatch_event(s, 0xE0);
+            /* Software event SEG=1: fire event ID 0x10 (MTU3 Compare Match / Event Link) */
+            rx_elc_dispatch_event(s, 0x10);
             /* Auto-clear software event bit */
             s->elsegr &= ~0x01;
         }
     } else if (offset >= RX_ELC_ELSR_BASE && offset < RX_ELC_ELSR_BASE + 64) {
         int idx = offset - RX_ELC_ELSR_BASE;
         s->elsr[idx] = val8;
+    }
+}
+
+static void rx_elc_input_event(void *opaque, int n, int level)
+{
+    RxELCState *s = opaque;
+    if (level) {
+        rx_elc_dispatch_event(s, (uint8_t)n);
     }
 }
 
@@ -118,6 +126,9 @@ static void rx_elc_init(Object *obj)
     sysbus_init_irq(sbd, &s->s12ad_trg);
     sysbus_init_irq(sbd, &s->dmaca_trg);
     sysbus_init_irq(sbd, &s->dac_trg);
+
+    /* Allocate 256 input event lines */
+    qdev_init_gpio_in(DEVICE(obj), rx_elc_input_event, 256);
 }
 
 static const VMStateDescription vmstate_rx_elc = {

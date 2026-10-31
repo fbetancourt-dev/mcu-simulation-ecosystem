@@ -106,6 +106,7 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-9** | **Renesas RX66N** | Unarmed DTC transfer attempt with `ICU_DTCER(27)=0` while pulsing `ICU_SWINTR=1`. | Transfer gated; memory destination untouched; CPU IR flag requested instead of triggering DTC engine. | `PASSED (No False-Passes Observed)` |
 | **NC-10** | **Renesas RX66N** | Injected NULL (0x00000000) descriptor pointer into DTC vector table entry. | DTC engine aborts transfer cleanly on invalid info pointer without bus lockup or memory corruption. | `PASSED (No False-Passes Observed)` |
 | **NC-11** | **Renesas RX66N** | Asserted ICU-DTC completed autonomous hardware transfer pipeline. | Hardware automatically clears `ICU_IR` request flag upon DTC completion, suppressing spurious CPU interrupts. | `PASSED (No False-Passes Observed)` |
+| **NC-12** | **Renesas RX66N** | Induced peripheral event with `ELCR.ELCON=0` (global Event Link Controller disabled). | All event delivery to peripheral destinations blocked; S12AD ADC conversion untouched (sentinel `0x0000` retained). | `PASSED (No False-Passes Observed)` |
 
 ---
 

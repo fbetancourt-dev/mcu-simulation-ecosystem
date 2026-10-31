@@ -130,6 +130,8 @@ static void rx_mtu3_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
                 s->ch[i].running = true;
                 s->ch[i].epoch_ns = now_ns;
                 s->ch[i].epoch_cnt = s->ch[i].tcnt;
+                /* Emit hardware compare/start event to ELC Event Link */
+                qemu_irq_pulse(s->irq[0]);
             } else if (!start && s->ch[i].running) {
                 s->ch[i].tcnt = rx_mtu3_get_tcnt(&s->ch[i]);
                 s->ch[i].running = false;

@@ -174,10 +174,26 @@ static void rx_s12ad_perform_conversion(RxS12ADState *s)
     }
 }
 
+static void rx_s12ad_trigger(void *opaque, int n, int level)
+{
+    RxS12ADState *s = opaque;
+    if (level) {
+        rx_s12ad_perform_conversion(s);
+    }
+}
+
 static void rx_s12ad_write(void *opaque, hwaddr offset, uint64_t val64, unsigned size)
 {
     RxS12ADState *s = opaque;
     uint32_t val = (uint32_t)val64;
+
+    if (offset >= 0x20 && offset <= 0x3E) {
+        int ch = (offset - 0x20) >> 1;
+        if (ch >= 0 && ch < 16) {
+            s->addr[ch] = (uint16_t)val;
+            return;
+        }
+    }
 
     switch (offset) {
     case 0x00:
@@ -237,6 +253,7 @@ static void rx_s12ad_init(Object *obj)
                           "rx-s12ad", 0x80);
     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->iomem);
     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
+    qdev_init_gpio_in(DEVICE(obj), rx_s12ad_trigger, 1);
 }
 
 static void rx_s12ad_class_init(ObjectClass *klass, const void *data)

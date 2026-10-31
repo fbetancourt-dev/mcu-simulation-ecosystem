@@ -206,6 +206,16 @@ def test_nc11_rx66n_dtc_irq_clear():
     print("✅ [NC-11 PASS] RX66N DTC automatically cleared ICU_IR request flag preventing spurious CPU IRQs.")
     return True
 
+def test_nc12_rx66n_elc_isolation():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-12] Renesas RX66N: Verifying ELC Global Disable Isolation...")
+    print("----------------------------------------------------------------------")
+    stdout = _get_rx66n_output()
+    assert "NC-12 ELC Isolation:    ELCR.ELCON=0 Blocked Autonomous Trigger (ADDR0=0x0000) [PASS]" in stdout, \
+        "[NC-12 FAILED] RX66N ELC failed to block event when ELCR.ELCON=0!"
+    print("✅ [NC-12 PASS] RX66N ELC properly isolated autonomous trigger when globally disabled.")
+    return True
+
 def test_nc5_clock_gating_containment():
     print("----------------------------------------------------------------------")
     print(">>> [NC-5] NXP K64F: Verifying Peripheral Clock Gating MMIO Containment...")
@@ -348,6 +358,7 @@ def main():
         ("NC-9 (Renesas RX66N ICU DTCER Transfer Gating)", test_nc9_rx66n_dtcer_gating),
         ("NC-10 (Renesas RX66N DTC Fault Containment)", test_nc10_rx66n_dtc_descriptor_fault),
         ("NC-11 (Renesas RX66N DTC IRQ Suppression)", test_nc11_rx66n_dtc_irq_clear),
+        ("NC-12 (Renesas RX66N ELC Global Disable Isolation)", test_nc12_rx66n_elc_isolation),
     ]
 
     results = {}
