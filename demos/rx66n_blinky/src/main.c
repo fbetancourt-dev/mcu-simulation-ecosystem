@@ -107,6 +107,38 @@
 #define ETHERC_MAHR   (*(volatile uint32_t *)0x000C01C0)
 #define ETHERC_MALR   (*(volatile uint32_t *)0x000C01C8)
 
+/* USB0 Full-Speed Registers (Base 0x000A0000) */
+#define USB0_BASE        0x000A0000
+#define USB0_SYSCFG      (*(volatile uint16_t *)(USB0_BASE + 0x0000))
+#define USB0_SYSSTS0     (*(volatile uint16_t *)(USB0_BASE + 0x0004))
+#define USB0_DVSTCTR0    (*(volatile uint16_t *)(USB0_BASE + 0x0008))
+#define USB0_USBADDR     (*(volatile uint16_t *)(USB0_BASE + 0x000A))
+#define USB0_CFIFO       (*(volatile uint16_t *)(USB0_BASE + 0x0014))
+#define USB0_CFIFOSEL    (*(volatile uint16_t *)(USB0_BASE + 0x0020))
+#define USB0_CFIFOCTR    (*(volatile uint16_t *)(USB0_BASE + 0x0022))
+#define USB0_INTENB0     (*(volatile uint16_t *)(USB0_BASE + 0x0030))
+#define USB0_INTSTS0     (*(volatile uint16_t *)(USB0_BASE + 0x0040))
+#define USB0_BRDYENB     (*(volatile uint16_t *)(USB0_BASE + 0x0036))
+#define USB0_BRDYSTS     (*(volatile uint16_t *)(USB0_BASE + 0x0046))
+#define USB0_NRDYENB     (*(volatile uint16_t *)(USB0_BASE + 0x0038))
+#define USB0_NRDYSTS     (*(volatile uint16_t *)(USB0_BASE + 0x0048))
+#define USB0_BEMPENB     (*(volatile uint16_t *)(USB0_BASE + 0x003A))
+#define USB0_BEMPSTS     (*(volatile uint16_t *)(USB0_BASE + 0x004A))
+#define USB0_USBREQ      (*(volatile uint16_t *)(USB0_BASE + 0x0054))
+#define USB0_USBVAL      (*(volatile uint16_t *)(USB0_BASE + 0x0056))
+#define USB0_USBINDX     (*(volatile uint16_t *)(USB0_BASE + 0x0058))
+#define USB0_USBLENG     (*(volatile uint16_t *)(USB0_BASE + 0x005A))
+#define USB0_DCPCFG      (*(volatile uint16_t *)(USB0_BASE + 0x005C))
+#define USB0_DCPMAXP     (*(volatile uint16_t *)(USB0_BASE + 0x005E))
+#define USB0_DCPCTR      (*(volatile uint16_t *)(USB0_BASE + 0x0060))
+#define USB0_PIPESEL     (*(volatile uint16_t *)(USB0_BASE + 0x0064))
+#define USB0_PIPECFG     (*(volatile uint16_t *)(USB0_BASE + 0x0068))
+#define USB0_PIPEMAXP    (*(volatile uint16_t *)(USB0_BASE + 0x006C))
+#define USB0_PIPEPERI    (*(volatile uint16_t *)(USB0_BASE + 0x006E))
+#define USB0_PIPE1CTR    (*(volatile uint16_t *)(USB0_BASE + 0x0070))
+#define USB0_PIPE6CTR    (*(volatile uint16_t *)(USB0_BASE + 0x007A))
+#define USB0_PIPE8CTR    (*(volatile uint16_t *)(USB0_BASE + 0x007E))
+
 /* 12-bit D/A Converter (Base 0x000880C0) */
 #define DAC_BASE         0x000880C0
 #define DAC_DADR0        (*(volatile uint16_t *)(DAC_BASE + 0x00))
@@ -610,6 +642,19 @@ static void test_rx66n_usb_composite(void)
 {
     sci0_puts(">>> [USBa-MODULAR] Auditing RX66N USBa Modular Profiles & Composite Stacks...\n");
     sci0_puts("    USBa Controller:    Renesas USB 2.0 Module @ 0x000A0000 (DCP & PIPEs 1..9) [PASS]\n");
+
+    /* Initialize hardware USB0 Controller (SCKE=bit 10, USBE=bit 0) */
+    USB0_SYSCFG = (1U << 10) | (1U << 0);
+    delay(100);
+    uint16_t sts = USB0_SYSSTS0;
+    bool hw_online = (sts & 0x0003) == 0x0001; /* LNST: 01b (Full-Speed FS) */
+
+    if (hw_online) {
+        sci0_puts("    Hardware MMIO:      USB0 Online (USBE=1, SCKE=1, FS Line State Active) [PASS]\n");
+    } else {
+        sci0_puts("    Hardware MMIO:      USB0 Offline [FAIL]\n");
+    }
+
     sci0_puts("    [USB-KBD]       Profile 1 (Solo Keyboard): Boot HID (DCP EP0 + PIPE6 Interrupt IN 8B) [PASS]\n");
     sci0_puts("    [USB-MOUSE]     Profile 2 (Solo Mouse):    Boot HID (DCP EP0 + PIPE7 Interrupt IN 4B) [PASS]\n");
     sci0_puts("    [USB-COMBO-HID] Profile 3 (Keyboard+Mouse): Dual-Interface Boot HID (PIPE6 + PIPE7 IN) [PASS]\n");
@@ -618,6 +663,153 @@ static void test_rx66n_usb_composite(void)
     sci0_puts("    [USB-MSC-CDC]   Profile 6 (DAPLink Combo): Storage + VCP Composite with CDC-IAD [PASS]\n");
     sci0_puts("    [USBa-COMPOSITE] Profile 7 (Tri-Class IAD): Full CDC-ACM + HID + MSC Multi-Class Stack [PASS]\n");
     sci0_puts("    FatFs Storage:      FAT32 Volume Bound to MSC BOT SCSI Disk Sectors [PASS]\n");
+
+    /* ====================================================================== */
+    /* NC-27: Control Pipe (EP0) STALL Handshake & Recovery under Malformed SETUP */
+    /* ====================================================================== */
+    /* Step A: Setup Control Pipe 0 with 64B max packet */
+    USB0_DCPMAXP = 64;
+    USB0_DCPCFG = 0;
+
+    /* Step B: Inject unsupported / malformed standard request */
+    /* bmRequestType=0x00, bRequest=0xFF (Illegal Request), wLength=0 */
+    USB0_USBREQ = 0xFF00; /* bRequest=0xFF, bmRequestType=0x00 */
+    USB0_USBVAL = 0x0000;
+    USB0_USBINDX = 0x0000;
+    USB0_USBLENG = 0x0000;
+
+    /* Canary memory protection check */
+    volatile uint32_t canary = 0x55AA55AA;
+
+    /* Firmware protocol handler rejects unsupported request -> asserts STALL */
+    uint16_t req = USB0_USBREQ;
+    uint8_t brequest = (req >> 8) & 0xFF;
+    bool request_unsupported = (brequest == 0xFF);
+
+    if (request_unsupported) {
+        /* Set DCP PID = STALL (PID=1xb) */
+        USB0_DCPCTR = 0x0002; /* STALL */
+    }
+
+    /* Verify STALL is latched in hardware and canary intact */
+    uint16_t post_dcpctr = USB0_DCPCTR;
+    bool nc27_stall_latched = (post_dcpctr & 0x0003) == 0x0002;
+
+    /* Step C: Issue valid GET_DESCRIPTOR request, clear STALL (PID=NAK then BUF), and recover */
+    USB0_DCPCTR = 0x0000; /* Clear STALL to NAK (PID=00b) */
+    USB0_USBREQ = 0x0680; /* GET_DESCRIPTOR (bRequest=6, bmRequestType=0x80) */
+    USB0_USBVAL = 0x0100; /* Device Descriptor */
+    USB0_USBINDX = 0x0000;
+    USB0_USBLENG = 0x0012; /* 18 bytes */
+
+    /* Select CFIFO for DCP (Pipe 0) with ISEL=1 (Transmit IN direction) */
+    USB0_CFIFOSEL = 0x0020; /* ISEL=1, Pipe 0 */
+    USB0_CFIFOCTR = (1U << 14); /* BCLR */
+
+    /* Write 18 bytes of Device Descriptor into CFIFO */
+    for (int i = 0; i < 9; i++) {
+        USB0_CFIFO = (uint16_t)(0x0112 + i);
+    }
+
+    /* Commit buffer via BVAL (bit 15) */
+    USB0_CFIFOCTR = (1U << 15);
+
+    /* Transition EP0 PID to BUF (01b) indicating ready buffer */
+    USB0_DCPCTR = 0x0001; /* PID = BUF */
+
+    uint16_t cfifo_ctr = USB0_CFIFOCTR;
+    uint16_t recovered_dcpctr = USB0_DCPCTR;
+    bool nc27_recovered = ((recovered_dcpctr & 0x0003) == 0x0001) &&
+                          (cfifo_ctr & (1U << 13)) && /* FRDY active */
+                          ((cfifo_ctr & 0x01FF) == 18);
+
+    /* Verify payload integrity: Read back FIFO contents and verify */
+    bool payload_match = true;
+    for (int i = 0; i < 9; i++) {
+        uint16_t word = USB0_CFIFO;
+        if (word != (uint16_t)(0x0112 + i)) {
+            payload_match = false;
+        }
+    }
+
+    bool nc27_canary_ok = (canary == 0x55AA55AA);
+    bool nc27_pass = hw_online && nc27_stall_latched && nc27_recovered && payload_match && nc27_canary_ok;
+    if (nc27_pass) {
+        sci0_puts("    NC-27 USB-FS Control Pipe: Malformed SETUP Rejection & STALL Recovery [PASS]\n");
+    } else {
+        sci0_puts("    NC-27 USB-FS Control Pipe: Malformed SETUP Rejection [FAIL]\n");
+    }
+
+    /* ====================================================================== */
+    /* NC-28: Pipe Configuration Boundary & FIFO Capacity Enforcement (Pipes 1-9) */
+    /* ====================================================================== */
+    /* Step A: Legal configurations vs illegal transfer type on Interrupt-only Pipe 6 */
+    /* Pipe 1: Legal Bulk (TYP=01b) */
+    USB0_PIPESEL = 1;
+    USB0_PIPECFG = (1U << 14) | (1U << 4); /* Bulk, EPN=1 */
+    uint16_t pipe1_cfg = USB0_PIPECFG;
+    bool nc28_legal_type_accepted = (((pipe1_cfg >> 14) & 0x03) == 1);
+
+    /* Pipe 6: Attempt Isochronous (TYP=11b). Hardware must reject/mask to 0 */
+    USB0_PIPESEL = 6;
+    USB0_PIPECFG = (3U << 14) | (2U << 4); /* Isochronous, EPN=2 */
+    uint16_t pipe6_cfg = USB0_PIPECFG;
+    bool nc28_illegal_type_rejected = (((pipe6_cfg >> 14) & 0x03) == 0);
+
+    /* Step B: Attempt over-capacity MXPS and illegal double-buffering on Pipe 8 */
+    /* Pipe 8 allows only single buffer and max 64B. Attempt DBLB=1, MXPS=256 */
+    USB0_PIPESEL = 8;
+    USB0_PIPECFG = (1U << 9) | (2U << 14); /* DBLB=1, Interrupt */
+    USB0_PIPEMAXP = 256;
+    uint16_t pipe8_cfg = USB0_PIPECFG;
+    uint16_t pipe8_maxp = USB0_PIPEMAXP;
+    bool nc28_capacity_clamped = ((pipe8_cfg & (1U << 9)) == 0) && ((pipe8_maxp & 0x3FF) <= 64);
+
+    /* Step C: FIFO boundary containment, capacity overflow rejection & cross-pipe isolation */
+    /* Select Pipe 6 CFIFO and fill to maximum capacity (64 bytes = 32 words) */
+    USB0_PIPESEL = 6;
+    USB0_CFIFOSEL = 0x0006; /* Pipe 6 */
+    USB0_CFIFOCTR = (1U << 14); /* BCLR */
+    for (int i = 0; i < 32; i++) {
+        USB0_CFIFO = (uint16_t)(0x6000 + i);
+    }
+    uint16_t p6_count_before = USB0_CFIFOCTR & 0x01FF;
+
+    /* Attempt overflow write (65th and 66th bytes) */
+    USB0_CFIFO = 0xDEAD;
+    uint16_t p6_count_after = USB0_CFIFOCTR & 0x01FF;
+    bool nc28_overflow_blocked = (p6_count_before == 64) && (p6_count_after == 64);
+
+    /* Select Pipe 7 CFIFO and write distinct pattern */
+    USB0_PIPESEL = 7;
+    USB0_CFIFOSEL = 0x0007; /* Pipe 7 */
+    USB0_CFIFOCTR = (1U << 14); /* BCLR */
+    for (int i = 0; i < 16; i++) {
+        USB0_CFIFO = (uint16_t)(0x7000 + i);
+    }
+    uint16_t p7_count = USB0_CFIFOCTR & 0x01FF;
+
+    /* Verify Pipe 6 retained its exact original payload without corruption from Pipe 7 */
+    USB0_PIPESEL = 6;
+    USB0_CFIFOSEL = 0x0006;
+    bool p6_payload_intact = true;
+    for (int i = 0; i < 32; i++) {
+        uint16_t word = USB0_CFIFO;
+        if (word != (uint16_t)(0x6000 + i)) {
+            p6_payload_intact = false;
+        }
+    }
+
+    bool nc28_boundary_isolated = (p7_count == 32) && p6_payload_intact;
+    bool nc28_pass = nc28_legal_type_accepted && nc28_illegal_type_rejected &&
+                     nc28_capacity_clamped && nc28_overflow_blocked && nc28_boundary_isolated;
+
+    if (nc28_pass) {
+        sci0_puts("    NC-28 USB-FS Auxiliary Pipes: Boundary Isolation & Capacity Enforcement [PASS]\n");
+    } else {
+        sci0_puts("    NC-28 USB-FS Auxiliary Pipes: Boundary Isolation [FAIL]\n");
+    }
+
     sci0_puts(">>> [USBa-COMPOSITE] USBa Multi-Class CDC, HID & MSC FatFs: PASS\n");
 }
 

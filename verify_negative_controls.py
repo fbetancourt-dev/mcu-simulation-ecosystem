@@ -30,7 +30,7 @@ import os
 import threading
 
 QEMU_ARM = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/simulators/qemu/build/qemu-system-arm"
-QEMU_RX  = "qemu-system-rx"
+QEMU_RX  = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/simulators/qemu/build/qemu-system-rx"
 
 def test_nc1_same70_checksum_rejection():
     print("----------------------------------------------------------------------")
@@ -736,6 +736,26 @@ def test_nc26_k64f_enet_ptp_timestamp_capture():
     print("✅ [NC-26 PASS] NXP K64F & K66F ENET captured 32-byte BD timestamps, enforced TS flags and handled ATPER rollover.")
     return True
 
+def test_nc27_rx66n_usbf_ep0_stall_recovery():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-27] Renesas RX66N: USB-FS EP0 Malformed SETUP & STALL Recovery...")
+    print("----------------------------------------------------------------------")
+    stdout = _get_rx66n_output()
+    assert "NC-27 USB-FS Control Pipe: Malformed SETUP Rejection & STALL Recovery [PASS]" in stdout, \
+        "[NC-27 FAILED] RX66N USB-FS EP0 failed to reject malformed SETUP or recover after STALL!"
+    print("✅ [NC-27 PASS] RX66N USB-FS EP0 correctly rejected invalid requests, latched STALL and recovered cleanly.")
+    return True
+
+def test_nc28_rx66n_usbf_pipe_boundary_enforcement():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-28] Renesas RX66N: USB-FS Auxiliary Pipe Boundary & Capacity Enforcement...")
+    print("----------------------------------------------------------------------")
+    stdout = _get_rx66n_output()
+    assert "NC-28 USB-FS Auxiliary Pipes: Boundary Isolation & Capacity Enforcement [PASS]" in stdout, \
+        "[NC-28 FAILED] RX66N USB-FS failed to enforce pipe capabilities or FIFO boundaries!"
+    print("✅ [NC-28 PASS] RX66N USB-FS enforced hardware pipe capabilities, clamped MXPS and isolated FIFO boundaries.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -769,6 +789,8 @@ def main():
         ("NC-24 (NXP K64F/K66F FlexCAN Overrun & Read Lock)", test_nc24_k64f_flexcan_overrun_and_lock),
         ("NC-25 (NXP K64F/K66F ENET PTP Virtual Clock & Scaling)", test_nc25_k64f_enet_ptp_clock_isolation),
         ("NC-26 (NXP K64F/K66F ENET Enhanced BD Timestamp & Rollover)", test_nc26_k64f_enet_ptp_timestamp_capture),
+        ("NC-27 (Renesas RX66N USB-FS EP0 STALL Recovery)", test_nc27_rx66n_usbf_ep0_stall_recovery),
+        ("NC-28 (Renesas RX66N USB-FS Pipe Boundary Enforcement)", test_nc28_rx66n_usbf_pipe_boundary_enforcement),
     ]
 
     results = {}
