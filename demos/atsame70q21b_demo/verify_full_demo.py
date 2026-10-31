@@ -30,7 +30,7 @@ def test_qemu():
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     time.sleep(0.8)
-    for c in ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "4"]:
+    for c in ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "4", "5"]:
         p.stdin.write(c + "\n")
         p.stdin.flush()
         time.sleep(0.12)
@@ -65,8 +65,9 @@ def test_qemu():
     assert "[GMAC-ETHERNET] GMAC 10/100/1000, Ring Queue & Filter: PASS" in stdout, "GMAC test failed in QEMU"
     assert "[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: PASS" in stdout, "Multi-Master stress test failed in QEMU"
     assert "[PACKET-FUZZING] SAME70 Malformed Packet Injection (MCAN0 + GMAC + USBHS + USART): PASS" in stdout, "Packet fuzzing test failed in QEMU"
+    assert "[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS" in stdout, "Power-loss resilience test failed in QEMU"
 
-    print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, UART, SPI, TWIHS, MCAN, LIN, RS485, USB, FatFs, QSPI, XDMAC, FIFOs, DACC, Motor, Cache, MPU, AFEC0, WDT, CRYPTO+QDEC, RTC-CALENDAR, EEFC-GPNVM, GMAC-ETHERNET, MULTI-MASTER-STRESS, PACKET-FUZZING 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, UART, SPI, TWIHS, MCAN, LIN, RS485, USB, FatFs, QSPI, XDMAC, FIFOs, DACC, Motor, Cache, MPU, AFEC0, WDT, CRYPTO+QDEC, RTC-CALENDAR, EEFC-GPNVM, GMAC-ETHERNET, MULTI-MASTER-STRESS, PACKET-FUZZING, POWER-LOSS-RESILIENCE 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)
