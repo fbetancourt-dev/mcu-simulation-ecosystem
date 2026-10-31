@@ -63,11 +63,15 @@ The repository includes a comprehensive control center (`tools/ecosystem_launche
   ```bash
   ./tools/ecosystem_launcher.py
   ```
-- **Run Full Master Peripheral Audit (All 5 MCUs):**
+- **Run Full Master Peripheral Audit (All 5 MCUs + 28 Negative Controls + Timing Sweeps):**
   ```bash
   ./tools/ecosystem_launcher.py --audit
   # Or run directly:
   python3 verify_all_ecosystem_peripherals.py
+  ```
+- **Run Standalone Negative Controls Credibility Gate (NC-1 to NC-28):**
+  ```bash
+  python3 verify_negative_controls.py
   ```
 - **CLI Mode for Specific Target (e.g. verify or rebuild):**
   ```bash
@@ -77,7 +81,15 @@ The repository includes a comprehensive control center (`tools/ecosystem_launche
 
 ---
 
-### 2. Simulators & Patches
+### 2. Qualification Baseline & Negative Controls Gate
+
+To prove that the simulation test harness does not produce false-passes under broken hardware or corrupted firmware states, the ecosystem enforces **28 Negative Controls (NC-1 to NC-28)** covering all 5 architectures:
+- Detailed status by peripheral and qualification layer: [`CAPABILITY_MATRIX.md`](CAPABILITY_MATRIX.md)
+- Complete narrative and architecture audit walkthrough: [`WALKTHROUGH.md`](WALKTHROUGH.md)
+
+---
+
+### 3. Simulators & Patches
 
 The simulator sources in `simulators/qemu` and `simulators/renode` already have all architecture extensions integrated.
 
@@ -86,7 +98,7 @@ If you ever need to apply these patches to a fresh upstream repository of **QEMU
 
 ---
 
-### 3. Building and Simulating Individual Demos
+### 4. Building and Simulating Individual Demos
 
 #### NXP FRDM-K64F (ARM Cortex-M4F @ 120MHz):
 - **Interactive Dual-Engine Desktop GUI (QEMU 11.1.3 & Renode v1.17.0):**
