@@ -12,6 +12,8 @@
 #include "hw/arm/sam_pio.h"
 #include "hw/arm/sam_uart.h"
 #include "hw/arm/sam_pwm.h"
+#include "hw/arm/sam_afec.h"
+#include "hw/arm/sam_xdmac.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAME70_SOC "atsame70-soc"
@@ -31,6 +33,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_PIOA_BASE    0x400E0E00
 #define ATSAME70_WDT_BASE     0x400E1850
 #define ATSAME70_PWM0_BASE    0x40020000
+#define ATSAME70_AFEC0_BASE   0x4003C000
+#define ATSAME70_XDMAC_BASE   0x40078000
 
 struct ATSAME70SoCState {
     /*< private >*/
@@ -51,6 +55,8 @@ struct ATSAME70SoCState {
     SamUartState uart0;
     SamUartState usart1;
     SamPwmState pwm0;
+    SamAFECState afec0;
+    SamXDMACState xdmac;
 
     Clock *sysclk;
 
