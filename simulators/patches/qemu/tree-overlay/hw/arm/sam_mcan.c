@@ -221,6 +221,11 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
             if ((s->test & 0x10) || (s->cccr & 0x20)) {
                 s->ir |= (1U << 0); /* RF0N: New Message in RX FIFO 0 */
                 s->rxf0s = (1U << 0) | (1U << 8); /* 1 message in FIFO 0 */
+
+                /* Copy TX Buffer 0 element (idx 0..3) to RX FIFO 0 element (idx 16..19) */
+                for (int i = 0; i < 4; i++) {
+                    s->msg_ram[16 + i] = s->msg_ram[i];
+                }
             }
 
             sam_mcan_update_irq(s);
