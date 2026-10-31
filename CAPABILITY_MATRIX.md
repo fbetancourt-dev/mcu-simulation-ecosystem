@@ -117,6 +117,8 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-20** | **ATSAME70** | GMAC transmitter streams 8 consecutive frames across a 4-descriptor ring buffer with backpressure. | Cadence GEM hardware engine reloads `TBQB` on descriptor `WRAP=1`, detects unserviced descriptor `USED=1`, latches `TSR.UBR` backpressure, and resumes cleanly without memory overrun. | `PASSED (No False-Passes Observed)` |
 | **NC-21** | **ST STR710** | Clock-gated active timer via `APB2_CKDIS` bit 0 while counting and verified freeze/resume without phase drift. | Timer counter `TIM0_CNTR` halts progress immediately while gated; resumes cleanly upon ungate without lost cycles or state jump. | `PASSED (No False-Passes Observed)` |
 | **NC-22** | **ST STR710** | Transitioned system into STANDBY mode via `PCU_PWRCR` bit 15 and waited for RTC alarm target match. | CPU undergoes hardware reset through vector with `RCCU_CFR=0x00008088`, preserving backup domain registers (`RTC_PRL`, `RTC_CNT`, `RTC_ALR`). | `PASSED (No False-Passes Observed)` |
+| **NC-23** | **NXP K64F/K66F** | Injected mismatched CAN IDs and validated range masks (`RXMGMASK`). | Hardware FlexCAN engine silently rejects mismatched IDs (`IFLAG1` untouched); matches only within valid unmasked range. | `PASSED (No False-Passes Observed)` |
+| **NC-24** | **NXP K64F/K66F** | Overran unserviced FULL mailbox and injected concurrent frame during CPU `MB1_CS` read lock. | Mailbox code transitions to `OVERRUN (0x06)`; CPU read lock prevents payload corruption until unlocked via `CAN_TIMER`. | `PASSED (No False-Passes Observed)` |
 
 ---
 

@@ -603,6 +603,64 @@ def test_nc22_str710_rtc_standby_wakeup():
     print("✅ [NC-22 PASS] STR710 cleanly verified STANDBY mode RTC alarm wake-up vector and register retention.")
     return True
 
+def test_nc23_k64f_flexcan_acceptance_filters():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-23] NXP K64F/K66F: Verifying FlexCAN Acceptance Filter Rejection...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.5)
+        p.stdin.write("c\n")
+        p.stdin.flush()
+        time.sleep(0.8)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    assert "NC-23 FlexCAN Acceptance Filter: Mismatched IDs Rejected & Masked Ranges Enforced [PASS]" in stdout, \
+        "[NC-23 FAILED] FlexCAN failed to reject mismatched ID or enforce acceptance masks!"
+
+    print("✅ [NC-23 PASS] NXP K64F/K66F properly rejected mismatched IDs and enforced filter masks.")
+    return True
+
+def test_nc24_k64f_flexcan_overrun_and_lock():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-24] NXP K64F/K66F: Verifying Mailbox Overrun & Read Lock Integrity...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.5)
+        p.stdin.write("c\n")
+        p.stdin.flush()
+        time.sleep(0.8)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    assert "NC-24 FlexCAN Overrun & Lock: OVERRUN Latched & CPU Read Lock Protected Buffer [PASS]" in stdout, \
+        "[NC-24 FAILED] FlexCAN failed to latch OVERRUN or protect buffer during CPU read lock!"
+
+    print("✅ [NC-24 PASS] NXP K64F/K66F properly latched OVERRUN code and preserved buffer under read lock.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -632,6 +690,8 @@ def main():
         ("NC-20 (ATSAME70 GMAC Ring Wrap & Backpressure)", test_nc20_same70_gmac_ring_wrap),
         ("NC-21 (ST STR710 APB TIM0 Clock Gating)", test_nc21_str710_apb_clock_gating),
         ("NC-22 (ST STR710 RTC Standby Wakeup Vector)", test_nc22_str710_rtc_standby_wakeup),
+        ("NC-23 (NXP K64F/K66F FlexCAN Filter Rejection)", test_nc23_k64f_flexcan_acceptance_filters),
+        ("NC-24 (NXP K64F/K66F FlexCAN Overrun & Read Lock)", test_nc24_k64f_flexcan_overrun_and_lock),
     ]
 
     results = {}

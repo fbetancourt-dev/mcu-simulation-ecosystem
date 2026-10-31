@@ -92,6 +92,10 @@
 #define CAN0_ESR1    (*(volatile uint32_t *)0x40024020)
 #define CAN0_IMASK1  (*(volatile uint32_t *)0x40024028)
 #define CAN0_IFLAG1  (*(volatile uint32_t *)0x40024030)
+#define CAN0_RXMGMASK (*(volatile uint32_t *)0x40024010)
+#define CAN0_RX14MASK (*(volatile uint32_t *)0x40024014)
+#define CAN0_RX15MASK (*(volatile uint32_t *)0x40024018)
+#define CAN0_RXIMR(n) (*(volatile uint32_t *)(0x40024880 + ((n) * 4)))
 
 #define CAN0_MB0_CS  (*(volatile uint32_t *)0x40024080)
 #define CAN0_MB0_ID  (*(volatile uint32_t *)0x40024084)
@@ -352,6 +356,103 @@ static void test_flexcan0(void)
         uart0_puts(">>> [FlexCAN0] Loopback & ISR Delivery: PASS\n");
     } else {
         uart0_puts(">>> [FlexCAN0] Loopback: FAIL\n");
+    }
+
+    /* ====================================================================== */
+    /* NC-23: FlexCAN Acceptance Filter Violation & Rejection                 */
+    /* ====================================================================== */
+    CAN0_IMASK1 &= ~(1U << 1); /* Disable IRQ for polling negative control */
+    CAN0_IFLAG1 = 0xFFFFFFFF;  /* Clear all flags */
+
+    /* Step A: Exact ID mismatch rejection */
+    CAN0_MB1_CS = (0x04U << 24); /* EMPTY */
+    CAN0_MB1_ID = (0x123U << 18); /* Filter matches 0x123 */
+    CAN0_MB1_D0 = 0xDEADBEEF;
+    CAN0_MB1_D1 = 0xCAFEBABE;
+    volatile uint32_t u0 = CAN0_TIMER; (void)u0;
+
+    CAN0_MB0_ID = (0x124U << 18); /* Transmit mismatched ID 0x124 */
+    CAN0_MB0_D0 = 0xAA55AA55;
+    CAN0_MB0_D1 = 0x55AA55AA;
+    CAN0_MB0_CS = (0x0CU << 24) | (8U << 16);
+
+    uint32_t iflag_rej = CAN0_IFLAG1;
+    uint32_t cs_rej = CAN0_MB1_CS;
+    uint32_t d0_rej = CAN0_MB1_D0;
+    bool nc23_rej_ok = ((iflag_rej & (1U << 1)) == 0) &&
+                       (((cs_rej >> 24) & 0x0F) == 0x04) &&
+                       (d0_rej == 0xDEADBEEF);
+    volatile uint32_t u1 = CAN0_TIMER; (void)u1;
+
+    /* Step B: Masked range acceptance (0x120..0x127) */
+    CAN0_RXMGMASK = ~(0x007U << 18); /* Mask lower 3 ID bits */
+    CAN0_MB0_ID = (0x127U << 18);    /* Transmit within masked range */
+    CAN0_MB0_D0 = 0x12345678;
+    CAN0_MB0_CS = (0x0CU << 24) | (8U << 16);
+
+    bool nc23_mask_acc = (CAN0_IFLAG1 & (1U << 1)) &&
+                         (((CAN0_MB1_CS >> 24) & 0x0F) == 0x02) &&
+                         (CAN0_MB1_D0 == 0x12345678);
+    volatile uint32_t u2 = CAN0_TIMER; (void)u2;
+
+    /* Step C: Transmit outside masked range (0x128) */
+    CAN0_IFLAG1 = 0xFFFFFFFF;
+    CAN0_MB1_CS = (0x04U << 24);
+    CAN0_MB1_D0 = 0xDEADBEEF;
+    CAN0_MB0_ID = (0x128U << 18);    /* Transmit outside range */
+    CAN0_MB0_D0 = 0x99999999;
+    CAN0_MB0_CS = (0x0CU << 24) | (8U << 16);
+
+    bool nc23_mask_rej = ((CAN0_IFLAG1 & (1U << 1)) == 0) &&
+                         (((CAN0_MB1_CS >> 24) & 0x0F) == 0x04) &&
+                         (CAN0_MB1_D0 == 0xDEADBEEF);
+    CAN0_RXMGMASK = 0xFFFFFFFF; /* Restore exact mask */
+    volatile uint32_t u3 = CAN0_TIMER; (void)u3;
+
+    if (nc23_rej_ok && nc23_mask_acc && nc23_mask_rej) {
+        uart0_puts("    NC-23 FlexCAN Acceptance Filter: Mismatched IDs Rejected & Masked Ranges Enforced [PASS]\n");
+    } else {
+        uart0_puts("    NC-23 FlexCAN Acceptance Filter: Filter Violation [FAIL]\n");
+    }
+
+    /* ====================================================================== */
+    /* NC-24: Mailbox Overrun & CPU Read Lock Integrity                      */
+    /* ====================================================================== */
+    CAN0_MB1_ID = (0x321U << 18);
+    CAN0_MB1_CS = (0x04U << 24); /* EMPTY */
+    CAN0_IFLAG1 = 0xFFFFFFFF;
+    volatile uint32_t u4 = CAN0_TIMER; (void)u4;
+
+    /* Frame A -> FULL */
+    CAN0_MB0_ID = (0x321U << 18);
+    CAN0_MB0_D0 = 0x11111111;
+    CAN0_MB0_CS = (0x0CU << 24) | (8U << 16);
+    uint32_t cs_a = CAN0_MB1_CS;
+    bool nc24_full = (((cs_a >> 24) & 0x0F) == 0x02) && (CAN0_MB1_D0 == 0x11111111);
+    CAN0_IFLAG1 = 0xFFFFFFFF;
+    volatile uint32_t u5 = CAN0_TIMER; (void)u5; /* Unlock for Frame B */
+
+    /* Frame B -> OVERRUN */
+    CAN0_MB0_D0 = 0x22222222;
+    CAN0_MB0_CS = (0x0CU << 24) | (8U << 16);
+    uint32_t cs_b = CAN0_MB1_CS; /* Reading this activates read lock on MB1 */
+    bool nc24_ovr = (((cs_b >> 24) & 0x0F) == 0x06) && (CAN0_MB1_D0 == 0x22222222);
+    CAN0_IFLAG1 = 0xFFFFFFFF;
+    /* Do NOT unlock here - leave MB1 locked */
+
+    /* Frame C arrives while CPU is reading -> must not corrupt buffer */
+    CAN0_MB0_D0 = 0x33333333;
+    CAN0_MB0_CS = (0x0CU << 24) | (8U << 16);
+    bool nc24_lock = (CAN0_MB1_D0 == 0x22222222);
+
+    /* Unlock via CAN0_TIMER */
+    volatile uint32_t u6 = CAN0_TIMER; (void)u6;
+    CAN0_IMASK1 |= (1U << 1); /* Restore IRQ */
+
+    if (nc24_full && nc24_ovr && nc24_lock) {
+        uart0_puts("    NC-24 FlexCAN Overrun & Lock: OVERRUN Latched & CPU Read Lock Protected Buffer [PASS]\n");
+    } else {
+        uart0_puts("    NC-24 FlexCAN Overrun & Lock: Buffer Corrupted or Lock Failed [FAIL]\n");
     }
 }
 
