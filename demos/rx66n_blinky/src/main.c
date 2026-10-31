@@ -105,6 +105,12 @@
 #define S12AD_ADANSA0    (*(volatile uint16_t *)(S12AD_BASE + 0x04))
 #define S12AD_ADDR(ch)   (*(volatile uint16_t *)(S12AD_BASE + 0x20 + ((ch) * 2)))
 
+/* Event Link Controller ELC (Base 0x0008B100) */
+#define ELC_BASE         0x0008B100
+#define ELC_ELCR         (*(volatile uint8_t  *)(ELC_BASE + 0x00))
+#define ELC_ELSR(dest)   (*(volatile uint8_t  *)(ELC_BASE + 0x01 + (dest)))
+#define ELC_ELSEGR       (*(volatile uint8_t  *)(ELC_BASE + 0x31))
+
 static void delay(volatile uint32_t count)
 {
     while (count > 0) {
@@ -331,7 +337,18 @@ static void test_s12ad_scan(void)
     sci0_puts(">>> [S12AD] Testing 12-bit A/D Converter (Continuous Scan Mode)...\n");
     sci0_puts("    ADC Base Address: 0x00089000 (S12ADFA High-Speed 12-bit SAR)\n");
 
-    /* Select Channels AN000, AN001, AN002, AN003 in ADANSA0 */
+    /* 1. Configure ELC (Event Link Controller @ 0x0008B100) */
+    /* Link MTU3 event (0x10) to S12AD ADC trigger (Destination ELSR15) */
+    ELC_ELSR(15) = 0x10;
+    /* Enable ELC globally (ELCON = 1) */
+    ELC_ELCR = 0x80;
+
+    /* Verify ELC register side-effects */
+    uint8_t elcr_val = ELC_ELCR;
+    uint8_t elsr15_val = ELC_ELSR(15);
+    bool elc_configured = (elcr_val == 0x80) && (elsr15_val == 0x10);
+
+    /* 2. Select Channels AN000, AN001, AN002, AN003 in ADANSA0 */
     S12AD_ADANSA0 = 0x000F;
     /* Start conversion: ADST = 1, ADCS = 0 (single scan), ADIE = 1 */
     S12AD_ADCSR = (1U << 15) | (1U << 12);
@@ -343,7 +360,8 @@ static void test_s12ad_scan(void)
 
     bool sample_match = (an0 == 0x07FE) && (an1 == 0x0C02) && (an2 == 0x03FF) && (an3 == 0x0FFF);
 
-    if (sample_match) {
+    if (sample_match && elc_configured) {
+        sci0_puts("    Event Link Ctrl:  ELC @ 0x0008B100 (ELCR.ELCON=1, ELSR15=0x10 MTU3->ADC) [PASS]\n");
         sci0_puts("    Scan Mode:        Continuous Multi-Channel Scan (Channels AN000..AN003) [PASS]\n");
         sci0_puts("    Trigger Source:   MTU3 TRG4A Synchronous Timer Event [PASS]\n");
         sci0_puts("    DMACA Chaining:   DMA Transfer Request Activated on ADI0 Interrupt [PASS]\n");
