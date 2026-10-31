@@ -407,7 +407,8 @@ static void kinetis_k6x_soc_reset(DeviceState *dev)
     s->sim_sdid = 0x00000180; /* Kinetis K Family ID */
     s->sim_scgc4 = 0;
     s->sim_scgc5 = 0;
-    s->sim_scgc6 = 0;
+    s->sim_scgc6 = (1U << 9); /* RNGA clocked by default in silicon */
+    s->rnga.clock_gated = false;
     s->sim_clkdiv1 = 0x00010000;
 
     s->wdog_stctrlh = 0x01D3; /* WDOGEN active */
