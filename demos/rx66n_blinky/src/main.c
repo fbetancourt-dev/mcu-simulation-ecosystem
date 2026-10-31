@@ -85,6 +85,9 @@
 #define POE3_SPOER    (*(volatile uint8_t  *)0x0008C4CA)
 #define POE3_POECR1   (*(volatile uint8_t  *)0x0008C4CB)
 #define POE3_POECR2   (*(volatile uint16_t *)0x0008C4CC)
+#define POE3_MSR      (*(volatile uint16_t *)0x0008C4D8)
+#define POE3_FAULT_INJ (*(volatile uint8_t  *)0x0008C4F0)
+#define MTU3_TOERA_EFF (*(volatile uint8_t  *)0x0008860B)
 
 /* EDMAC Registers (Base 0x000C0000) */
 #define EDMAC_EDMR    (*(volatile uint32_t *)0x000C0000)
@@ -215,18 +218,89 @@ static void test_mtu3_poe3(void)
         sci0_puts("    Dead-Time Value: Dead-Time Register Error [FAIL]\n");
     }
 
-    /* 2. Test POE3 Emergency Shutoff:
-     * Write SPOER = 0x07 (Emergency software shutoff request on all MTU pins)
+    /* 2. Negative Control NC-16: PWM Output Protection Cutoff Under Masked Interrupts */
+    /* Precondition: verify PWM outputs are active */
+    bool pwm_active_pre = (MTU3_TOERA_EFF == 0x3F);
+
+    /* Test interrupt decoupling: Start with peripheral interrupt DISABLED (PIE1 = 0) */
+    POE3_ICSR1 = 0x0000;
+
+    /* Mask CPU interrupts so CPU CANNOT enter any ISR */
+    asm volatile("clrpsw i");
+
+    /* Invert/Trip external fault signal (simulate overcurrent/short trip on POE0#) */
+    POE3_FAULT_INJ = 1;
+
+    /* Autonomous physical shutoff check:
+     * Even with CPU interrupts masked AND peripheral PIE1=0 (no ISR, no peripheral IRQ),
+     * hardware autonomously drives PWM outputs to Hi-Z (TOERA_EFF == 0x00)!
      */
+    bool pwm_killed_autonomous = (MTU3_TOERA_EFF == 0x00) && (POE3_MSR == 0x0001);
+
+    /* Now enable PIE1 (bit 8) and verify hardware generates ICU interrupt */
+    POE3_ICSR1 |= (1U << 8);
+    bool irq_latched = (ICU_IR(162) != 0);
+
+    /* Re-enable CPU interrupts */
+    asm volatile("setpsw i");
+
+    bool nc16_pass = pwm_active_pre && pwm_killed_autonomous && irq_latched;
+    if (nc16_pass) {
+        sci0_puts("    NC-16 POE3 Auto-Trip:   PWM Outputs Killed Under Masked CPU IRQs [PASS]\n");
+    } else {
+        sci0_puts("    NC-16 POE3 Auto-Trip:   Autonomous Shutoff Failed [FAIL]\n");
+    }
+
+    /* 3. Negative Control NC-17: Outputs Blocked from Premature Recovery While Fault Active */
+    /* While physical fault input is active (POE3_FAULT_INJ == 1):
+     * Software attempts to clear the fault flag POE0F (bit 12) by writing 0:
+     */
+    POE3_ICSR1 &= ~(1U << 12);
+    /* And software attempts to re-enable PWM outputs: */
+    MTU3_TOERA = 0x3F;
+
+    /* Hardware interlock must PREVENT clearing POE0F and keep outputs in Hi-Z! */
+    bool fault_still_latched = (POE3_ICSR1 & (1U << 12)) != 0;
+    bool outputs_still_hiz = (MTU3_TOERA_EFF == 0x00);
+
+    /* Release external physical fault input */
+    POE3_FAULT_INJ = 0;
+
+    /* Critical check: Even after external fault input is released,
+     * hardware MUST retain latch and keep outputs Hi-Z until explicit W0C write!
+     */
+    bool fault_latched_post_release = (POE3_ICSR1 & (1U << 12)) != 0;
+    bool outputs_hiz_post_release = (MTU3_TOERA_EFF == 0x00);
+
+    /* Software performs valid W0C write to clear POE0F */
+    POE3_ICSR1 &= ~(1U << 12);
+    bool fault_cleared_post = (POE3_ICSR1 & (1U << 12)) == 0;
+
+    /* Re-enable outputs now that fault flag is cleared */
+    MTU3_TOERA = 0x3F;
+    bool outputs_restored = (MTU3_TOERA_EFF == 0x3F);
+
+    bool nc17_pass = fault_still_latched && outputs_still_hiz &&
+                     fault_latched_post_release && outputs_hiz_post_release &&
+                     fault_cleared_post && outputs_restored;
+    if (nc17_pass) {
+        sci0_puts("    NC-17 POE3 Fault Lock:  Outputs Blocked from Premature Recovery While Fault Active [PASS]\n");
+    } else {
+        sci0_puts("    NC-17 POE3 Fault Lock:  Premature Recovery Interlock Failed [FAIL]\n");
+    }
+
+    /* 4. Test POE3 Software Emergency Shutoff via SPOER */
     POE3_SPOER = 0x07;
     uint8_t spoer = POE3_SPOER;
+    bool spoer_hiz = (MTU3_TOERA_EFF == 0x00);
 
-    if (spoer == 0x07) {
+    if (spoer == 0x07 && spoer_hiz) {
         sci0_puts("    POE3 Protection: Emergency Port Output Enable Input Triggered [PASS]\n");
         sci0_puts("    Hardware Shutoff: All PWM Pins Forced to Safe Tri-State Immediately [PASS]\n");
     } else {
         sci0_puts("    POE3 Protection: Emergency Shutoff Trigger Failed [FAIL]\n");
     }
+    POE3_SPOER = 0x00;
 
     /* Stop counter */
     MTU3_TSTRA = 0x00;

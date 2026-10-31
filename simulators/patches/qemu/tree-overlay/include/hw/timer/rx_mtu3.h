@@ -41,6 +41,8 @@ typedef struct RxMTU3Channel {
     bool     running;
 } RxMTU3Channel;
 
+struct RxPOE3State;
+
 struct RxMTU3State {
     SysBusDevice parent_obj;
 
@@ -49,11 +51,13 @@ struct RxMTU3State {
 
     /* Common Group A Controls */
     uint8_t  toera;     /* Timer Output Master Enable Register A (0x0008860A) */
+    uint8_t  toera_eff; /* Effective PWM output enable mask post-POE3 interlock */
     uint8_t  tstra;     /* Timer Start Register A (0x00088680) */
     uint8_t  tmdr2a;    /* Timer Mode Register 2A (0x00088670) */
     uint16_t tcdr;      /* Timer Cycle Data Register */
     uint16_t tddr;      /* Timer Dead Time Data Register */
 
+    struct RxPOE3State *poe3;
     RxMTU3Channel ch[RX_MTU3_NR_CHANNELS];
 };
 
@@ -71,6 +75,14 @@ struct RxPOE3State {
     uint8_t  spoer;     /* Software Port Output Enable Register */
     uint8_t  poecr1;
     uint16_t poecr2;
+
+    /* Autonomous Hardware Fault Interlock & Pin Status */
+    bool     fault_in;   /* External POE0# pin (0 = low/fault active, 1 = high/normal) */
+    bool     hiz_active; /* Autonomous Hi-Z output cutoff state */
+    uint8_t  fault_inj;  /* Fault injection test control */
+    uint16_t mstat;      /* Port status register */
+
+    struct RxMTU3State *mtu3;
 };
 
 #endif /* HW_TIMER_RX_MTU3_H */

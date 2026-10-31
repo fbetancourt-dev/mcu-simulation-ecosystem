@@ -216,6 +216,26 @@ def test_nc12_rx66n_elc_isolation():
     print("✅ [NC-12 PASS] RX66N ELC properly isolated autonomous trigger when globally disabled.")
     return True
 
+def test_nc16_rx66n_poe3_autonomous_trip():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-16] Renesas RX66N: Verifying POE3 Autonomous PWM Cutoff Under Masked IRQs...")
+    print("----------------------------------------------------------------------")
+    stdout = _get_rx66n_output()
+    assert "NC-16 POE3 Auto-Trip:   PWM Outputs Killed Under Masked CPU IRQs [PASS]" in stdout, \
+        "[NC-16 FAILED] RX66N POE3 failed to cut off PWM outputs autonomously under masked CPU IRQs!"
+    print("✅ [NC-16 PASS] RX66N POE3 killed PWM outputs autonomously without CPU/ISR latency.")
+    return True
+
+def test_nc17_rx66n_poe3_premature_recovery_lock():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-17] Renesas RX66N: Verifying POE3 Premature Recovery Hardware Interlock...")
+    print("----------------------------------------------------------------------")
+    stdout = _get_rx66n_output()
+    assert "NC-17 POE3 Fault Lock:  Outputs Blocked from Premature Recovery While Fault Active [PASS]" in stdout, \
+        "[NC-17 FAILED] RX66N POE3 failed to lock out premature output recovery while fault input persisted!"
+    print("✅ [NC-17 PASS] RX66N POE3 blocked premature recovery and retained Hi-Z while fault condition persisted.")
+    return True
+
 def test_nc5_clock_gating_containment():
     print("----------------------------------------------------------------------")
     print(">>> [NC-5] NXP K64F: Verifying Peripheral Clock Gating MMIO Containment...")
@@ -457,6 +477,8 @@ def main():
         ("NC-13 (ATSAME70 ICM Tamper Latching)", test_nc13_same70_icm_tamper_detection),
         ("NC-14 (NXP K64F RNGA Output Underflow)", test_nc14_k64f_rnga_underflow_latching),
         ("NC-15 (NXP K64F EWM Out-of-Window Refresh Trap)", test_nc15_k64f_ewm_early_refresh_trap),
+        ("NC-16 (Renesas RX66N POE3 Autonomous PWM Cutoff)", test_nc16_rx66n_poe3_autonomous_trip),
+        ("NC-17 (Renesas RX66N POE3 Premature Recovery Lock)", test_nc17_rx66n_poe3_premature_recovery_lock),
     ]
 
     results = {}

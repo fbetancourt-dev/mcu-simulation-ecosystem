@@ -44,6 +44,7 @@
 #define RX66N_DMACA_IRQ 198
 #define RX66N_EDMAC_IRQ 122
 #define RX66N_S12AD_IRQ 102
+#define RX66N_POE3_IRQ  162
 
 #define RX66N_XTAL_MIN_HZ  (8 * 1000 * 1000)
 #define RX66N_XTAL_MAX_HZ (24 * 1000 * 1000)
@@ -60,6 +61,7 @@ static const uint8_t ipr_table[NR_IRQS] = {
     [56 ... 60] = 0x18, [61] = 0x1d, [62] = 0x1e, [63] = 0x1f,
     [102] = 0x38,
     [122] = 0x48,
+    [162] = 0x40,
     [174 ... 181] = 0x60,
     [198 ... 205] = 0x50,
     [214 ... 221] = 0x70,
@@ -175,6 +177,8 @@ static void register_poe3(RX66NState *s)
     object_initialize_child(OBJECT(s), "poe3", &s->poe3, TYPE_RX_POE3);
     poe3 = SYS_BUS_DEVICE(&s->poe3);
     sysbus_realize(poe3, &error_abort);
+    sysbus_connect_irq(poe3, 0,
+                       qdev_get_gpio_in(DEVICE(&s->icu), RX66N_POE3_IRQ));
     sysbus_mmio_map(poe3, 0, RX66N_POE3_BASE);
 }
 
@@ -269,6 +273,8 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     register_elc(s);
     register_dtc(s);
     s->icu.dtc = &s->dtc;
+    s->poe3.mtu3 = &s->mtu3;
+    s->mtu3.poe3 = &s->poe3;
 
     /* Hardware Event Link Routing: MTU3 Compare Match (0x10) -> ELC -> S12AD ADC */
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->mtu3), 0,

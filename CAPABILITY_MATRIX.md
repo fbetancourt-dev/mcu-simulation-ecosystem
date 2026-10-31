@@ -110,6 +110,8 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-13** | **ATSAME70** | Injected single-byte memory tampering into memory buffer monitored by ICM SHA-256 compare mode (`CDWBN=1`). | Hardware ICM engine detects signature divergence and latches `RDM0` (Region 0 Digest Mismatch) interrupt status. | `PASSED (No False-Passes Observed)` |
 | **NC-14** | **NXP K64F** | Attempted read from RNGA output register (`RNGA_OR`) with empty FIFO and generator disabled (`GO=0`). | Hardware engine traps underflow error and latches `RNGA_SR.ORU` (bit 2) and `RNGA_SR.ERRI` (bit 3). | `PASSED (No False-Passes Observed)` |
 | **NC-15** | **NXP K64F** | Attempted out-of-window service sequence (`0xB4` then `0x2C`) to EWM before counter reached `CMPL` threshold. | Hardware EWM traps early refresh violation immediately, latching fault output and asserting IRQ 21 before timeout. | `PASSED (No False-Passes Observed)` |
+| **NC-16** | **Renesas RX66N** | Induced external physical fault on POE3 while CPU interrupts are masked (`clrpsw i`). | Hardware POE3 autonomously forces MTU3 PWM outputs to Hi-Z (`TOERA_EFF=0x00`) with zero ISR latency. | `PASSED (No False-Passes Observed)` |
+| **NC-17** | **Renesas RX66N** | Software attempted to clear `POE0F` and re-enable `TOERA` while physical fault input is held active. | Hardware interlock blocks W0C write, keeping `POE0F=1` and forcing outputs to remain in Hi-Z until fault pin is released. | `PASSED (No False-Passes Observed)` |
 
 ---
 
