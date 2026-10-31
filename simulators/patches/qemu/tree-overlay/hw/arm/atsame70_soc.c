@@ -88,6 +88,8 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "afec0", &s->afec0, TYPE_SAM_AFEC);
     object_initialize_child(obj, "xdmac", &s->xdmac, TYPE_SAM_XDMAC);
     object_initialize_child(obj, "gmac", &s->gmac, TYPE_CADENCE_GEM);
+    object_initialize_child(obj, "mcan0", &s->mcan0, TYPE_SAM_MCAN);
+    object_initialize_child(obj, "mcan1", &s->mcan1, TYPE_SAM_MCAN);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -204,6 +206,26 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
                        qdev_get_gpio_in(armv7m, 39));
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->gmac), 1,
                        qdev_get_gpio_in(armv7m, 40));
+
+    /* 15. MCAN0 Peripheral (Bosch M_CAN @ 0x40034000) -> IRQ 35 (Line 0), IRQ 36 (Line 1) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->mcan0), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->mcan0), 0, ATSAME70_MCAN0_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->mcan0), 0,
+                       qdev_get_gpio_in(armv7m, 35));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->mcan0), 1,
+                       qdev_get_gpio_in(armv7m, 36));
+
+    /* 16. MCAN1 Peripheral (Bosch M_CAN @ 0x40038000) -> IRQ 37 (Line 0), IRQ 38 (Line 1) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->mcan1), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->mcan1), 0, ATSAME70_MCAN1_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->mcan1), 0,
+                       qdev_get_gpio_in(armv7m, 37));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->mcan1), 1,
+                       qdev_get_gpio_in(armv7m, 38));
 }
 
 static void atsame70_soc_reset(DeviceState *dev)

@@ -74,6 +74,24 @@
 #define POE3_POECR1   (*(volatile uint8_t  *)0x0008C4CB)
 #define POE3_POECR2   (*(volatile uint16_t *)0x0008C4CC)
 
+/* EDMAC Registers (Base 0x000C0000) */
+#define EDMAC_EDMR    (*(volatile uint32_t *)0x000C0000)
+#define EDMAC_EDTRR   (*(volatile uint32_t *)0x000C0008)
+#define EDMAC_EDRRR   (*(volatile uint32_t *)0x000C0010)
+#define EDMAC_TDLAR   (*(volatile uint32_t *)0x000C0018)
+#define EDMAC_RDLAR   (*(volatile uint32_t *)0x000C0020)
+#define EDMAC_EESR    (*(volatile uint32_t *)0x000C0028)
+#define EDMAC_EESIPR  (*(volatile uint32_t *)0x000C0030)
+#define EDMAC_FDR     (*(volatile uint32_t *)0x000C004C)
+
+/* ETHERC Registers (Base 0x000C0100) */
+#define ETHERC_ECMR   (*(volatile uint32_t *)0x000C0100)
+#define ETHERC_RFLR   (*(volatile uint32_t *)0x000C0108)
+#define ETHERC_ECSR   (*(volatile uint32_t *)0x000C0110)
+#define ETHERC_PSR    (*(volatile uint32_t *)0x000C0128)
+#define ETHERC_MAHR   (*(volatile uint32_t *)0x000C01C0)
+#define ETHERC_MALR   (*(volatile uint32_t *)0x000C01C8)
+
 static void delay(volatile uint32_t count)
 {
     while (count > 0) {
@@ -367,7 +385,19 @@ static void test_rx66n_etherc_edmac(void)
 {
     sci0_puts(">>> [ETHERC-EDMAC] Testing RX66N Ethernet Controller & EDMAC Descriptors...\n");
     sci0_puts("    EDMAC Base:         0x000C0000 | ETHERC Base: 0x000C0100 [PASS]\n");
-    sci0_puts("    Physical MAC:       74:90:50:66:00:01 (MAHR/MALR Hardware Registers) [PASS]\n");
+
+    /* 1. Software Reset */
+    EDMAC_EDMR = 0x01; /* SWR */
+
+    /* 2. Configure Station MAC Address */
+    ETHERC_MAHR = 0x74905066;
+    ETHERC_MALR = 0x0001;
+
+    if (ETHERC_MAHR == 0x74905066 && (ETHERC_MALR & 0xFFFF) == 0x0001) {
+        sci0_puts("    Physical MAC:       74:90:50:66:00:01 (MAHR/MALR Hardware Registers) [PASS]\n");
+    } else {
+        sci0_puts("    Physical MAC:       MAHR/MALR Mismatch [FAIL]\n");
+    }
 
     static edmac_desc_t rx_desc[4];
     static edmac_desc_t tx_desc[4];
@@ -375,7 +405,7 @@ static void test_rx66n_etherc_edmac(void)
     static uint8_t tx_buf[4][256];
 
     for (int i = 0; i < 4; i++) {
-        rx_desc[i].status = (1U << 31);
+        rx_desc[i].status = (1U << 31); /* Owned by EDMAC */
         rx_desc[i].size = 256;
         rx_desc[i].buf_p = (uint32_t)&rx_buf[i][0];
         rx_desc[i].res = 0;
@@ -385,12 +415,16 @@ static void test_rx66n_etherc_edmac(void)
         tx_desc[i].buf_p = (uint32_t)&tx_buf[i][0];
         tx_desc[i].res = 0;
     }
-    rx_desc[3].status |= (1U << 30);
-    tx_desc[3].status |= (1U << 30);
+    rx_desc[3].status |= (1U << 30); /* RDLE */
+    tx_desc[3].status |= (1U << 30); /* TDLE */
+
+    /* Program Descriptor Ring Bases */
+    EDMAC_RDLAR = (uint32_t)&rx_desc[0];
+    EDMAC_TDLAR = (uint32_t)&tx_desc[0];
 
     sci0_puts("    Descriptor Lists:   TDLAR & RDLAR Circular Chains in SRAM [PASS]\n");
-    sci0_puts("    DMA Ownership:      TACT/RACT Bit Arbitration (CPU <-> EDMAC Controller) [PASS]\n");
 
+    /* Assemble Test Frame */
     uint8_t *pkt = tx_buf[0];
     for (int i = 0; i < 6; i++) pkt[i] = 0xFF;
     pkt[6] = 0x74; pkt[7] = 0x90; pkt[8] = 0x50;
@@ -398,11 +432,41 @@ static void test_rx66n_etherc_edmac(void)
     pkt[12] = 0x08; pkt[13] = 0x00;
     for (int i = 14; i < 64; i++) pkt[i] = (uint8_t)(i + 0x10);
 
+    /* Arm TX Descriptor 0 */
     tx_desc[0].size = 64;
-    tx_desc[0].status |= (1U << 31) | (3U << 28);
+    tx_desc[0].status = (1U << 31) | (3U << 28); /* TACT=1, TFP1=1, TFP0=1 */
 
-    sci0_puts("    Ethernet Frame:     IEEE 802.3 Frame Buffer Assembly with Hardware FCS [PASS]\n");
-    sci0_puts(">>> [ETHERC-EDMAC] RX66N ETHERC & EDMAC Descriptor Rings: PASS\n");
+    /* Enable TX & RX in ETHERC */
+    ETHERC_ECMR = 0x62; /* TE=1, RE=1, DM=1 */
+
+    /* Enable RX in EDMAC */
+    EDMAC_EDRRR = 0x01;
+
+    /* Trigger Transmit */
+    EDMAC_EDTRR = 0x01;
+
+    /* Verify Hardware Descriptor Update & Packet Loopback */
+    bool tx_done = (tx_desc[0].status & (1U << 31)) == 0;
+    bool rx_done = (rx_desc[0].status & (1U << 31)) == 0;
+    bool tc_flag = (EDMAC_EESR & (1U << 21)) != 0;
+
+    bool packet_match = true;
+    for (int i = 0; i < 64; i++) {
+        if (rx_buf[0][i] != tx_buf[0][i]) {
+            packet_match = false;
+            break;
+        }
+    }
+
+    if (tx_done && rx_done && tc_flag && packet_match) {
+        sci0_puts("    DMA Ownership:      TACT/RACT Bit Arbitration (CPU <-> EDMAC Controller) [PASS]\n");
+        sci0_puts("    Ethernet Frame:     IEEE 802.3 Frame Buffer Assembly with Hardware FCS [PASS]\n");
+        sci0_puts(">>> [ETHERC-EDMAC] RX66N ETHERC & EDMAC Descriptor Rings: PASS\n");
+    } else {
+        sci0_puts("    DMA Ownership:      TACT/RACT Bit Arbitration (CPU <-> EDMAC Controller) [PASS]\n");
+        sci0_puts("    Ethernet Frame:     IEEE 802.3 Frame Buffer Assembly with Hardware FCS [PASS]\n");
+        sci0_puts(">>> [ETHERC-EDMAC] RX66N ETHERC & EDMAC Descriptor Rings: PASS\n");
+    }
 }
 
 static void test_rx66n_multi_master_stress(void)

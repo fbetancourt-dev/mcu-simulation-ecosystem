@@ -32,11 +32,13 @@
 #define RX66N_DMACA_BASE 0x00082000
 #define RX66N_MTU3_BASE  0x00088600
 #define RX66N_POE3_BASE  0x0008c4c0
+#define RX66N_EDMAC_BASE 0x000c0000
 
 #define RX66N_TMR_IRQ   174
 #define RX66N_CMT_IRQ   28
 #define RX66N_SCI_IRQ   214
 #define RX66N_DMACA_IRQ 198
+#define RX66N_EDMAC_IRQ 122
 
 #define RX66N_XTAL_MIN_HZ  (8 * 1000 * 1000)
 #define RX66N_XTAL_MAX_HZ (24 * 1000 * 1000)
@@ -51,6 +53,7 @@ static const uint8_t ipr_table[NR_IRQS] = {
     [36] = 0x0c, [37] = 0x0d, [38] = 0x0e, [39] = 0x0f,
     [40] = 0x10, [41] = 0x11, [42] = 0x12, [43] = 0x13,
     [56 ... 60] = 0x18, [61] = 0x1d, [62] = 0x1e, [63] = 0x1f,
+    [122] = 0x48,
     [174 ... 181] = 0x60,
     [198 ... 205] = 0x50,
     [214 ... 221] = 0x70,
@@ -169,6 +172,18 @@ static void register_poe3(RX66NState *s)
     sysbus_mmio_map(poe3, 0, RX66N_POE3_BASE);
 }
 
+static void register_edmac(RX66NState *s)
+{
+    SysBusDevice *edmac;
+
+    object_initialize_child(OBJECT(s), "edmac", &s->edmac, TYPE_RX_EDMAC);
+    edmac = SYS_BUS_DEVICE(&s->edmac);
+    sysbus_realize(edmac, &error_abort);
+    sysbus_connect_irq(edmac, 0,
+                       qdev_get_gpio_in(DEVICE(&s->icu), RX66N_EDMAC_IRQ));
+    sysbus_mmio_map(edmac, 0, RX66N_EDMAC_BASE);
+}
+
 static void rx66n_realize(DeviceState *dev, Error **errp)
 {
     RX66NState *s = RX66N_MCU(dev);
@@ -200,6 +215,7 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     register_dmaca(s);
     register_mtu3(s);
     register_poe3(s);
+    register_edmac(s);
 }
 
 static void rx66n_init(Object *obj)

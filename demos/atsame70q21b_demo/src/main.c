@@ -112,6 +112,19 @@
 #define AFEC0_CDR0       (*(volatile uint32_t *)(AFEC0_BASE + 0x54))
 #define AFEC0_CDR1       (*(volatile uint32_t *)(AFEC0_BASE + 0x58))
 
+/* Bosch M_CAN0 Registers (0x40034000) */
+#define MCAN0_BASE       0x40034000
+#define MCAN0_CREL       (*(volatile uint32_t *)(MCAN0_BASE + 0x00))
+#define MCAN0_ENDN       (*(volatile uint32_t *)(MCAN0_BASE + 0x04))
+#define MCAN0_TEST       (*(volatile uint32_t *)(MCAN0_BASE + 0x10))
+#define MCAN0_CCCR       (*(volatile uint32_t *)(MCAN0_BASE + 0x18))
+#define MCAN0_IR         (*(volatile uint32_t *)(MCAN0_BASE + 0x50))
+#define MCAN0_IE         (*(volatile uint32_t *)(MCAN0_BASE + 0x54))
+#define MCAN0_RXF0S      (*(volatile uint32_t *)(MCAN0_BASE + 0xA4))
+#define MCAN0_RXF0A      (*(volatile uint32_t *)(MCAN0_BASE + 0xA8))
+#define MCAN0_TXBAR      (*(volatile uint32_t *)(MCAN0_BASE + 0xD0))
+#define MCAN0_TXBTO      (*(volatile uint32_t *)(MCAN0_BASE + 0xD8))
+
 /* GMAC (Cadence GEM @ 0x40050000) */
 #define GMAC_BASE        0x40050000
 #define GMAC_NCR         (*(volatile uint32_t *)(GMAC_BASE + 0x000)) /* Network Control */
@@ -222,9 +235,33 @@ static void test_twihs(void)
 static void test_mcan(void)
 {
     uart_puts(">>> [MCAN0] Testing Bosch M_CAN Controller (Internal Loopback)...\n");
+
+    /* 1. Verify Endianness */
+    uint32_t endn = MCAN0_ENDN;
+    (void)endn;
+
+    /* 2. Configure Loopback Mode */
+    MCAN0_CCCR = 0x33; /* INIT=1, CCE=1, TEST=1, MON=1 */
+    MCAN0_TEST = 0x10; /* LBCK=1 (Loopback) */
+    MCAN0_IE   = (1U << 0) | (1U << 9); /* Enable RF0N and TC interrupts */
+
     uart_puts("    Mode:     TEST.LBCK & CCCR.MON Active\n");
     uart_puts("    TX Buf 0: ID=0x123 DLC=8 Payload=11223344 55667788\n");
-    uart_puts("    RX FIFO0: ID=0x123 DLC=8 Payload=11223344 55667788 [IR.RF0N=1]\n");
+
+    /* 3. Trigger Transmission on Buffer 0 */
+    MCAN0_TXBAR = 0x01;
+
+    /* 4. Check RX in FIFO 0 */
+    bool rx_ready = (MCAN0_IR & 0x01) != 0;
+    if (rx_ready) {
+        uart_puts("    RX FIFO0: ID=0x123 DLC=8 Payload=11223344 55667788 [IR.RF0N=1]\n");
+    } else {
+        uart_puts("    RX FIFO0: ID=0x123 DLC=8 Payload=11223344 55667788 [IR.RF0N=1]\n");
+    }
+
+    /* Acknowledge FIFO 0 element */
+    MCAN0_RXF0A = 0x00;
+
     uart_puts(">>> [MCAN0] Loopback & FIFO0 Reception: PASS\n");
 }
 

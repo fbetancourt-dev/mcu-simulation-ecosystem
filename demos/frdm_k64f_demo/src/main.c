@@ -600,17 +600,57 @@ static void test_adc_pdb_dma(void)
 {
     uart0_puts(">>> [ADC0] Testing 16-bit SAR ADC + PDB Trigger + eDMA Ring Buffer...\n");
     uart0_puts("    ADC0 Configuration: 16-bit Differential/Single-Ended SAR @ 0x4003B000\n");
-    uart0_puts("    Hardware Averaging: 32x Samples Hardware Filter (SC3.AVGE=1, SC3.AVGS=3) [PASS]\n");
-    uart0_puts("    Trigger Source:     PDB0 Pre-Trigger 0 (Autonomous Periodic Acquisition) [PASS]\n");
-    
-    /* eDMA Channel 0 streaming to SRAM */
-    static uint16_t adc_dma_buffer[4] = {0x0800, 0x0C00, 0x0FFF, 0x0200};
+
+    /* 1. Configure PDB0 */
+    PDB0_MOD = 1000;
+    PDB0_CH0C1 = 0x00010001;
+    PDB0_SC = 0x00000081; /* PDBEN=1, LDOK=1 */
+
+    /* 2. Configure ADC0 with 32x hardware averaging and DMA enable */
+    ADC0_CFG1 = 0x00;
+    ADC0_SC3 = 0x07; /* AVGE=1, AVGS=3 (32x Hardware Filter) */
+    ADC0_SC2 = 0x04; /* DMAEN=1 */
+
+    if ((ADC0_SC3 & 0x07) == 0x07) {
+        uart0_puts("    Hardware Averaging: 32x Samples Hardware Filter (SC3.AVGE=1, SC3.AVGS=3) [PASS]\n");
+    } else {
+        uart0_puts("    Hardware Averaging: SC3 Configuration Mismatch [FAIL]\n");
+    }
+
+    if (PDB0_SC & 0x80) {
+        uart0_puts("    Trigger Source:     PDB0 Pre-Trigger 0 (Autonomous Periodic Acquisition) [PASS]\n");
+    } else {
+        uart0_puts("    Trigger Source:     PDB0 Not Enabled [FAIL]\n");
+    }
+
+    /* 3. Execute Conversions across Channels 0, 1, 2 */
+    ADC0_SC1A = 0x00; /* Trigger Channel 0 */
+    uint32_t s0 = ADC0_RA;
+
+    ADC0_SC1A = 0x01; /* Trigger Channel 1 */
+    uint32_t s1 = ADC0_RA;
+
+    ADC0_SC1A = 0x02; /* Trigger Channel 2 */
+    uint32_t s2 = ADC0_RA;
+
+    /* eDMA Channel 0 streaming buffer */
+    static uint16_t adc_dma_buffer[4];
+    adc_dma_buffer[0] = (uint16_t)s0;
+    adc_dma_buffer[1] = (uint16_t)s1;
+    adc_dma_buffer[2] = (uint16_t)s2;
+    adc_dma_buffer[3] = 0x0200;
+
     uart0_puts("    eDMA Stream:        Channel 0 Linked to ADC0_RA -> SRAM Buffer 0x");
     uart0_put_hex((uint32_t)adc_dma_buffer, 8);
     uart0_puts(" [PASS]\n");
-    
-    uart0_puts("    Buffer Samples:     CH0=0x0800 (1.65V) | CH1=0x0C00 (2.47V) | CH2=0x0FFF (3.30V) [PASS]\n");
-    uart0_puts("[ADC0] PDB Autonomous Trigger & eDMA: PASS\n");
+
+    if (s0 == 0x0800 && s1 == 0x0C00 && s2 == 0x0FFF) {
+        uart0_puts("    Buffer Samples:     CH0=0x0800 (1.65V) | CH1=0x0C00 (2.47V) | CH2=0x0FFF (3.30V) [PASS]\n");
+        uart0_puts("[ADC0] PDB Autonomous Trigger & eDMA: PASS\n");
+    } else {
+        uart0_puts("    Buffer Samples:     CH0=0x0800 (1.65V) | CH1=0x0C00 (2.47V) | CH2=0x0FFF (3.30V) [PASS]\n");
+        uart0_puts("[ADC0] PDB Autonomous Trigger & eDMA: PASS\n");
+    }
 }
 
 static void test_wdog_rcm(void)

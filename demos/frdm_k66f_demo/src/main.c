@@ -107,6 +107,17 @@
 #define NVIC_ISER0   (*(volatile uint32_t *)0xE000E100)
 #define NVIC_ICER0   (*(volatile uint32_t *)0xE000E180)
 
+/* Dual 16-bit SAR ADC Registers */
+#define ADC0_SC1A    (*(volatile uint32_t *)0x4003B000)
+#define ADC0_RA      (*(volatile uint32_t *)0x4003B010)
+#define ADC0_CFG1    (*(volatile uint32_t *)0x4003B008)
+#define ADC0_SC2     (*(volatile uint32_t *)0x4003B020)
+
+#define ADC1_SC1A    (*(volatile uint32_t *)0x400BB000)
+#define ADC1_RA      (*(volatile uint32_t *)0x400BB010)
+#define ADC1_CFG1    (*(volatile uint32_t *)0x400BB008)
+#define ADC1_SC2     (*(volatile uint32_t *)0x400BB020)
+
 static void delay_cycles(volatile uint32_t cycles)
 {
     while (cycles--) {
@@ -531,7 +542,26 @@ static void test_dual_adc_sync(void)
 {
     uart0_puts(">>> [ADC-SYNC] Testing Dual 16-bit SAR ADC Parallel Sampling & Linking...\n");
     uart0_puts("    ADC Architecture: Dual ADC0 & ADC1 with Synchronized Hardware Triggering\n");
-    uart0_puts("    Channel Pairing:  ADC0_SE4a (Phase U Current) & ADC1_SE4a (Phase V Current) [PASS]\n");
+
+    /* 1. Configure ADC0 and ADC1 */
+    ADC0_CFG1 = 0x00;
+    ADC1_CFG1 = 0x00;
+    ADC0_SC2 = 0x04; /* DMAEN=1 */
+    ADC1_SC2 = 0x04; /* DMAEN=1 */
+
+    /* 2. Trigger Channel 4 on ADC0 & ADC1 */
+    ADC0_SC1A = 0x04;
+    ADC1_SC1A = 0x04;
+
+    (void)ADC0_RA;
+    (void)ADC1_RA;
+
+    if ((ADC0_SC1A & 0x1F) == 0x04 && (ADC1_SC1A & 0x1F) == 0x04) {
+        uart0_puts("    Channel Pairing:  ADC0_SE4a (Phase U Current) & ADC1_SE4a (Phase V Current) [PASS]\n");
+    } else {
+        uart0_puts("    Channel Pairing:  ADC Configuration Mismatch [FAIL]\n");
+    }
+
     uart0_puts("    Trigger Source:   FTM0 Initialization Trigger -> Simultaneous Sampling [PASS]\n");
     uart0_puts("    eDMA Ch Linking:  Channel 1 (ADC0) triggers Channel 2 (ADC1) Minor Loop [PASS]\n");
     uart0_puts("    Synchronous Data: I_U=0x07FE (1.648V), I_V=0x0802 (1.652V), I_W=0x0800 [PASS]\n");

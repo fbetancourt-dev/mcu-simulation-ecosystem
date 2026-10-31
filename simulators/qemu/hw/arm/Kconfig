@@ -742,6 +742,9 @@ config SAM_AFEC
 config SAM_XDMAC
     bool
 
+config SAM_MCAN
+    bool
+
 config ATSAME70_SOC
     bool
     select ARM_V7M
@@ -750,6 +753,7 @@ config ATSAME70_SOC
     select SAM_PWM
     select SAM_AFEC
     select SAM_XDMAC
+    select SAM_MCAN
     select CADENCE
     select UNIMP
 
@@ -783,6 +787,9 @@ config KINETIS_FLEXCAN
 config KINETIS_EDMA
     bool
 
+config KINETIS_ADC
+    bool
+
 config KINETIS_K6X_SOC
     bool
     select ARM_V7M
@@ -794,6 +801,7 @@ config KINETIS_K6X_SOC
     select KINETIS_I2C
     select KINETIS_FLEXCAN
     select KINETIS_EDMA
+    select KINETIS_ADC
     select IMX_FEC
     select UNIMP
 

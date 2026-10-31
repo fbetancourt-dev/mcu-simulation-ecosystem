@@ -783,6 +783,9 @@ config KINETIS_FLEXCAN
 config KINETIS_EDMA
     bool
 
+config KINETIS_ADC
+    bool
+
 config KINETIS_K6X_SOC
     bool
     select ARM_V7M
@@ -794,6 +797,7 @@ config KINETIS_K6X_SOC
     select KINETIS_I2C
     select KINETIS_FLEXCAN
     select KINETIS_EDMA
+    select KINETIS_ADC
     select IMX_FEC
     select UNIMP
 
