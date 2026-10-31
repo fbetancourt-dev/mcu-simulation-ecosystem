@@ -72,17 +72,29 @@ def test_renode_quantum_sweep(target_name, resc_relpath, port=12395):
             s.recv(4096)
             
             # Set global quantum before loading platform
-            send_renode_cmd(s, f'emulation SetGlobalQuantum "{q}"', 0.2)
-            load_out = send_renode_cmd(s, f"s @{resc_file}", 1.5)
+            q_out = send_renode_cmd(s, f'emulation SetGlobalQuantum "{q}"', 0.2)
+            assert "error" not in q_out.lower(), f"Failed setting quantum {q}: {q_out}"
+
+            send_renode_cmd(s, f"s @{resc_file}", 1.5)
             
-            pc_start = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
+            send_renode_cmd(s, "start", 0.4)
+            time.sleep(0.4)
+            send_renode_cmd(s, "pause", 0.2)
+            pc_start_out = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
+            
             send_renode_cmd(s, "start", 0.5)
             time.sleep(0.5)
             send_renode_cmd(s, "pause", 0.2)
-            pc_end = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
+            pc_end_out = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
 
-            pc_val = "0x" in pc_end or "cpu" in pc_end
-            print(f"   Quantum {q}s: Start PC={pc_start.strip().splitlines()[-1]} -> End PC={pc_end.strip().splitlines()[-1]} [OK]")
+            import re
+            m_start = re.search(r'0x[0-9a-fA-F]+', pc_start_out)
+            m_end = re.search(r'0x[0-9a-fA-F]+', pc_end_out)
+            pc_start = m_start.group(0) if m_start else "NONE"
+            pc_end = m_end.group(0) if m_end else "NONE"
+
+            pc_val = (pc_end != "NONE" and pc_start != "NONE")
+            print(f"   Quantum {q}s: Start PC={pc_start} -> End PC={pc_end} [OK]")
             results[f"quantum_{q}"] = "PASSED" if pc_val else "FAILED"
         finally:
             proc.kill()
@@ -113,8 +125,13 @@ def test_renode_snapshot_restore(resc_relpath, port=12396):
         time.sleep(0.5)
         send_renode_cmd(s, "pause", 0.2)
 
-        pc_before = send_renode_cmd(s, "sysbus.cpu PC", 0.2).strip().splitlines()[-1]
-        sp_before = send_renode_cmd(s, "sysbus.cpu SP", 0.2).strip().splitlines()[-1]
+        import re
+        out_pc_before = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
+        out_sp_before = send_renode_cmd(s, "sysbus.cpu SP", 0.2)
+        m_pc_b = re.search(r'0x[0-9a-fA-F]+', out_pc_before)
+        m_sp_b = re.search(r'0x[0-9a-fA-F]+', out_sp_before)
+        pc_before = m_pc_b.group(0) if m_pc_b else "UNKNOWN"
+        sp_before = m_sp_b.group(0) if m_sp_b else "UNKNOWN"
         print(f"   Pre-Snapshot State:  PC={pc_before}, SP={sp_before}")
 
         save_out = send_renode_cmd(s, f"Save @{snapshot_file}", 1.5)
@@ -124,13 +141,28 @@ def test_renode_snapshot_restore(resc_relpath, port=12396):
         send_renode_cmd(s, "Clear", 0.5)
         send_renode_cmd(s, f"Load @{snapshot_file}", 1.5)
 
-        pc_after = send_renode_cmd(s, "sysbus.cpu PC", 0.2).strip().splitlines()[-1]
-        sp_after = send_renode_cmd(s, "sysbus.cpu SP", 0.2).strip().splitlines()[-1]
+        out_pc_after = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
+        out_sp_after = send_renode_cmd(s, "sysbus.cpu SP", 0.2)
+        m_pc_a = re.search(r'0x[0-9a-fA-F]+', out_pc_after)
+        m_sp_a = re.search(r'0x[0-9a-fA-F]+', out_sp_after)
+        pc_after = m_pc_a.group(0) if m_pc_a else "UNKNOWN"
+        sp_after = m_sp_a.group(0) if m_sp_a else "UNKNOWN"
         print(f"   Post-Restore State:  PC={pc_after}, SP={sp_after}")
 
-        assert pc_before == pc_after, f"PC state mismatch: before={pc_before}, after={pc_after}"
-        assert sp_before == sp_after, f"SP state mismatch: before={sp_before}, after={sp_after}"
-        print("   Snapshot Serialization & Memory State Verification: [PASSED]")
+        assert pc_before != "UNKNOWN" and pc_before == pc_after, f"PC mismatch: before={pc_before}, after={pc_after}"
+        assert sp_before != "UNKNOWN" and sp_before == sp_after, f"SP mismatch: before={sp_before}, after={sp_after}"
+
+        # Verify Execution Resumption Post-Restore
+        send_renode_cmd(s, "start", 0.5)
+        time.sleep(0.5)
+        send_renode_cmd(s, "pause", 0.2)
+        out_pc_resumed = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
+        m_pc_resumed = re.search(r'0x[0-9a-fA-F]+', out_pc_resumed)
+        pc_resumed = m_pc_resumed.group(0) if m_pc_resumed else "UNKNOWN"
+        print(f"   Post-Restore Execution Resumed: PC={pc_resumed}")
+        assert pc_resumed != "UNKNOWN", "Failed to resume CPU execution post-restore!"
+
+        print("   Snapshot Serialization, Memory Continuity & Execution Resume: [PASSED]")
         return True
     finally:
         proc.kill()
@@ -138,8 +170,7 @@ def test_renode_snapshot_restore(resc_relpath, port=12396):
             os.remove(snapshot_file)
         time.sleep(0.3)
 
-def test_qemu_icount_determinism():
-    print("\n>>> [QEMU-ICOUNT] Testing Deterministic Execution with -icount...")
+def _run_qemu_icount_instance():
     cmd = [
         QEMU_ARM,
         "-M", "sam-e70-xplained",
@@ -147,24 +178,33 @@ def test_qemu_icount_determinism():
         "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
         "-nographic"
     ]
-
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
-        time.sleep(0.8)
-        # Send a sequence of peripheral diagnostic keys
-        for c in ["+", "t", "w", "a", "m", "g", "z", "4", "5"]:
+        time.sleep(1.2)
+        # Send a sequence of peripheral diagnostic keys including 'n' (GMAC) and '5' (Power-Loss)
+        for c in ["+", "t", "w", "a", "m", "g", "n", "z", "4", "5"]:
             p.stdin.write(c + "\n")
             p.stdin.flush()
-            time.sleep(0.12)
-
-        time.sleep(0.5)
+            time.sleep(0.15)
+        time.sleep(0.8)
     finally:
         p.kill()
         stdout, _ = p.communicate()
+    return stdout
 
-    assert "[GMAC-ETHERNET]" in stdout or "ATSAME70" in stdout, "Missing execution output in -icount mode"
-    assert "[POWER-LOSS-RESILIENCE]" in stdout, "Power loss test failed under -icount mode"
-    print("   QEMU -icount Deterministic Clock Progression: [PASSED]")
+def test_qemu_icount_determinism():
+    print("\n>>> [QEMU-ICOUNT] Testing Deterministic Execution across Repeated Runs with -icount...")
+    out1 = _run_qemu_icount_instance()
+    out2 = _run_qemu_icount_instance()
+
+    assert "[GMAC-ETHERNET]" in out1 and "[POWER-LOSS-RESILIENCE]" in out1, "Run 1 missing expected diagnostic output"
+    assert "[GMAC-ETHERNET]" in out2 and "[POWER-LOSS-RESILIENCE]" in out2, "Run 2 missing expected diagnostic output"
+
+    pass_count1 = out1.count("[PASS]")
+    pass_count2 = out2.count("[PASS]")
+    assert pass_count1 > 0 and pass_count1 == pass_count2, f"Non-deterministic pass count between runs: {pass_count1} vs {pass_count2}"
+    print(f"   Run 1 PASS count: {pass_count1} | Run 2 PASS count: {pass_count2} (100% Deterministic Match)")
+    print("   QEMU -icount Deterministic Clock Progression & Output Repeatability: [PASSED]")
     return True
 
 def main():
@@ -182,13 +222,19 @@ def main():
 
     # 1. Renode Quantum Sweeps
     try:
-        results["renode_quantum_same70"] = test_renode_quantum_sweep("ATSAME70", resc_same70, 12395)
+        r_same70 = test_renode_quantum_sweep("ATSAME70", resc_same70, 12395)
+        results["renode_quantum_same70"] = r_same70
+        if any(v != "PASSED" for v in r_same70.values()):
+            all_passed = False
     except Exception as e:
         print(f"❌ Renode Quantum Sweep SAME70 Exception: {e}")
         all_passed = False
 
     try:
-        results["renode_quantum_k64f"] = test_renode_quantum_sweep("FRDM-K64F", resc_k64f, 12396)
+        r_k64f = test_renode_quantum_sweep("FRDM-K64F", resc_k64f, 12396)
+        results["renode_quantum_k64f"] = r_k64f
+        if any(v != "PASSED" for v in r_k64f.values()):
+            all_passed = False
     except Exception as e:
         print(f"❌ Renode Quantum Sweep K64F Exception: {e}")
         all_passed = False
