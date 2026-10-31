@@ -25,6 +25,7 @@ import subprocess
 import time
 import sys
 import os
+import json
 
 def run_suite(target_name, script_path):
     print("\n" + "=" * 70)
@@ -39,15 +40,16 @@ def run_suite(target_name, script_path):
     print(res.stdout)
     if res.returncode == 0:
         print(f"✅ [{target_name}] ALL BASIC PERIPHERALS VALIDATED IN QEMU 11.1.3 & RENODE v1.17.0 ({elapsed:.2f}s)\n")
-        return True
+        return {"status": "PASSED", "duration_sec": round(elapsed, 2), "exit_code": 0}
     else:
         print(f"❌ [{target_name}] VALIDATION FAILED WITH EXIT CODE {res.returncode}\n")
-        return False
+        return {"status": "FAILED", "duration_sec": round(elapsed, 2), "exit_code": res.returncode}
 
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - MASTER PERIPHERAL AUDIT")
     print("      Emulators: QEMU 11.1.3 & Renode v1.17.0")
+    print("      Evidence Standard: CAPABILITY_MATRIX.md (Phase IV)")
     print("=" * 70)
 
     suites = [
@@ -66,11 +68,29 @@ def main():
     print("📊 MASTER PERIPHERAL VALIDATION SUMMARY:")
     print("=" * 70)
     all_passed = True
-    for name, status in results.items():
-        status_str = "PASSED (100%)" if status else "FAILED"
+    for name, data in results.items():
+        status_str = f"PASSED (100% in {data['duration_sec']}s)" if data["status"] == "PASSED" else f"FAILED (code {data['exit_code']})"
         print(f" - {name:<40}: {status_str}")
-        if not status:
+        if data["status"] != "PASSED":
             all_passed = False
+
+    # Export evidence pack JSON
+    os.makedirs("/home/fbetancourt/Gemini/mcu-simulation-ecosystem/build", exist_ok=True)
+    report_file = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/build/test_evidence_report.json"
+    evidence_pack = {
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime()),
+        "specification": "CAPABILITY_MATRIX.md",
+        "phase": "Phase IV (Declarative Truth & Tool Qualification)",
+        "emulators": {
+            "qemu": "11.1.3",
+            "renode": "v1.17.0"
+        },
+        "all_passed": all_passed,
+        "targets": results
+    }
+    with open(report_file, "w") as f:
+        json.dump(evidence_pack, f, indent=2)
+    print(f"\n📁 Structured Evidence Pack Generated: {report_file}")
 
     print("=" * 70)
     if all_passed:
