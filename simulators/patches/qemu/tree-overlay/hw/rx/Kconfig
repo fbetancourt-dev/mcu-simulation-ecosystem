@@ -1,0 +1,36 @@
+config RX62N_MCU
+    bool
+    select RX_ICU
+    select RENESAS_TMR
+    select RENESAS_CMT
+    select RENESAS_SCI
+
+config RX_GDBSIM
+    bool
+    default y
+    depends on RX && FDT
+    select DEVICE_TREE
+    select RX62N_MCU
+
+config RX_PORT
+    bool
+
+config RX_DMACA
+    bool
+
+config RX66N_MCU
+    bool
+    select RX_ICU
+    select RENESAS_TMR
+    select RENESAS_CMT
+    select RENESAS_SCI
+    select RX_PORT
+    select RX_DMACA
+    select RX_MTU3
+
+config TARGET_BOARD_RX66N
+    bool
+    default y
+    depends on RX
+    select RX66N_MCU
+

@@ -26,6 +26,7 @@ config RX66N_MCU
     select RENESAS_SCI
     select RX_PORT
     select RX_DMACA
+    select RX_MTU3
 
 config TARGET_BOARD_RX66N
     bool

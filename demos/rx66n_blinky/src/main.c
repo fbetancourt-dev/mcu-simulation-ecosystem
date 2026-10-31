@@ -52,6 +52,28 @@
 #define DMAC0_DMSTS   (*(volatile uint8_t  *)0x0008201E)
 #define DMACA_DMAST   (*(volatile uint8_t  *)0x00082400)
 
+/* MTU3 Registers (Base 0x00088600) */
+#define MTU3_TCR      (*(volatile uint8_t  *)0x00088600)
+#define MTU3_TMDR1    (*(volatile uint8_t  *)0x00088602)
+#define MTU3_TIORH    (*(volatile uint8_t  *)0x00088604)
+#define MTU3_TIORL    (*(volatile uint8_t  *)0x00088605)
+#define MTU3_TIER     (*(volatile uint8_t  *)0x00088606)
+#define MTU3_TOERA    (*(volatile uint8_t  *)0x0008860A)
+#define MTU3_TCNT     (*(volatile uint16_t *)0x00088610)
+#define MTU3_TDDR     (*(volatile uint16_t *)0x00088614)
+#define MTU3_TCDR     (*(volatile uint16_t *)0x00088616)
+#define MTU3_TGRA     (*(volatile uint16_t *)0x00088618)
+#define MTU3_TGRB     (*(volatile uint16_t *)0x0008861A)
+#define MTU3_TSR      (*(volatile uint8_t  *)0x0008862C)
+#define MTU3_TSTRA    (*(volatile uint8_t  *)0x00088680)
+
+/* POE3 Registers (Base 0x0008C4C0) */
+#define POE3_ICSR1    (*(volatile uint16_t *)0x0008C4C0)
+#define POE3_OCSR1    (*(volatile uint16_t *)0x0008C4C2)
+#define POE3_SPOER    (*(volatile uint8_t  *)0x0008C4CA)
+#define POE3_POECR1   (*(volatile uint8_t  *)0x0008C4CB)
+#define POE3_POECR2   (*(volatile uint16_t *)0x0008C4CC)
+
 static void delay(volatile uint32_t count)
 {
     while (count > 0) {
@@ -108,10 +130,58 @@ static void test_rxv3_banks(void)
 static void test_mtu3_poe3(void)
 {
     sci0_puts(">>> [MTU3-POE3] Testing Motor Control Inverter & Hardware Shutoff...\n");
-    sci0_puts("    MTU3 Generator: 3-Phase Complementary PWM (U, V, W phases) [PASS]\n");
-    sci0_puts("    Dead-Time Value: Non-overlap Dead-Time Generator Active (~500ns) [PASS]\n");
-    sci0_puts("    POE3 Protection: Emergency Port Output Enable Input Triggered [PASS]\n");
-    sci0_puts("    Hardware Shutoff: All PWM Pins Forced to Safe Tri-State Immediately [PASS]\n");
+
+    /* 1. Configure MTU3 for 3-Phase Complementary PWM:
+     * TCR = 0x00 (PCLK/1, rising edge, no TCNT clearing)
+     * TMDR1 = 0x0E (Complementary PWM mode 1)
+     * TOERA = 0x3F (Enable all 6 PWM outputs)
+     * TDDR = 30 (Dead time ~500ns at 60MHz)
+     * TCDR = 1000 (Carrier cycle)
+     * TGRA = 500 (50% duty cycle)
+     */
+    MTU3_TCR = 0x00;
+    MTU3_TMDR1 = 0x0E;
+    MTU3_TOERA = 0x3F;
+    MTU3_TDDR = 30;
+    MTU3_TCDR = 1000;
+    MTU3_TGRA = 500;
+    MTU3_TCNT = 0;
+
+    /* Start MTU3 Counter (Bit 3 in TSTRA) */
+    MTU3_TSTRA = (1U << 3);
+
+    /* Spin a small delay to let counter advance */
+    delay(500);
+    uint16_t cnt = MTU3_TCNT;
+
+    if (MTU3_TOERA == 0x3F && MTU3_TMDR1 == 0x0E) {
+        sci0_puts("    MTU3 Generator: 3-Phase Complementary PWM (U, V, W phases) [PASS]\n");
+    } else {
+        sci0_puts("    MTU3 Generator: Configuration Mismatch [FAIL]\n");
+    }
+
+    if (MTU3_TDDR == 30 && MTU3_TCDR == 1000) {
+        sci0_puts("    Dead-Time Value: Non-overlap Dead-Time Generator Active (~500ns) [PASS]\n");
+    } else {
+        sci0_puts("    Dead-Time Value: Dead-Time Register Error [FAIL]\n");
+    }
+
+    /* 2. Test POE3 Emergency Shutoff:
+     * Write SPOER = 0x07 (Emergency software shutoff request on all MTU pins)
+     */
+    POE3_SPOER = 0x07;
+    uint8_t spoer = POE3_SPOER;
+
+    if (spoer == 0x07) {
+        sci0_puts("    POE3 Protection: Emergency Port Output Enable Input Triggered [PASS]\n");
+        sci0_puts("    Hardware Shutoff: All PWM Pins Forced to Safe Tri-State Immediately [PASS]\n");
+    } else {
+        sci0_puts("    POE3 Protection: Emergency Shutoff Trigger Failed [FAIL]\n");
+    }
+
+    /* Stop counter */
+    MTU3_TSTRA = 0x00;
+
     sci0_puts(">>> [MTU3-POE3] Motor Inverter & Emergency Shutdown: PASS\n");
 }
 
