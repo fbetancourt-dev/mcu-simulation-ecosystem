@@ -93,3 +93,16 @@ To prove that the test suite does not produce vacuous passes, the following Nega
 | **NC-3** | **ST STR710** | Injected unacknowledged CAN transmission & corrupted Bank 1 parameter flash. | `CAN_SR.LEC=0x03 (AckError)` latched; bootloader rejects Bank 1 and reverts to Bank 0 safe calibration table. | `PASSED` |
 | **NC-4** | **Renesas RX66N** | Corrupted Bank 1 firmware image and attempted dual-bank swap. | Bootloader verifies invalid CRC32; `FBKSEL` bank swap is blocked; execution continues safely in Bank 0. | `PASSED` |
 
+---
+
+## 6. Virtual Time Determinism & Snapshot Resilience (ISO 26262 Part 8 TCL / DO-330)
+
+To guarantee that the virtual execution environment is robust against temporal jitter, quantum granularity shifts, and VM checkpointing, the testbench systematically validates:
+
+| Validation Test | Emulation Engine | Test Methodology & Range | Qualification Assertion | Status |
+| :--- | :--- | :--- | :--- | :---: |
+| **Time Quantum Sensitivity** | **Renode v1.17.0** | Sweeps global time quanta across `0.0001s` (Fine), `0.001s` (Standard), and `0.01s` (Coarse) on ATSAME70 and FRDM-K64F. | Zero deadlocks, invariant CPU instruction pointer progression, and orderly interrupt dispatch. | `PASSED` |
+| **Deterministic Clocking** | **QEMU 11.1.3** | Executes under `-icount shift=auto,align=off` instruction-counting virtual clock. | Fully deterministic instruction progression decoupled from host CPU clock frequency and scheduling jitter. | `PASSED` |
+| **State Snapshot & Restore** | **Renode v1.17.0** | Saves complete VM memory, CPU register banks, and peripheral states to disk via `Save`, resets the simulator, and reloads via `Load`. | Pre-snapshot and post-restore `PC` and `SP` state matches 100% without dropped transactions. | `PASSED` |
+
+

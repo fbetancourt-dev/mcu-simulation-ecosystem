@@ -87,6 +87,19 @@ def main():
     if not nc_passed:
         all_passed = False
 
+    # Run Quantum Sensitivity & State Snapshot Resilience
+    print("\n" + "=" * 70)
+    print("⏱️ RUNNING VIRTUAL TIME QUANTUM & SNAPSHOT RESILIENCE SUITE:")
+    print("=" * 70)
+    qs_start = time.time()
+    qs_res = subprocess.run([sys.executable, "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/verify_quantum_and_snapshots.py"],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    qs_elapsed = time.time() - qs_start
+    qs_passed = (qs_res.returncode == 0)
+    print(qs_res.stdout)
+    if not qs_passed:
+        all_passed = False
+
     # Export evidence pack JSON
     os.makedirs("/home/fbetancourt/Gemini/mcu-simulation-ecosystem/build", exist_ok=True)
     report_file = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/build/test_evidence_report.json"
@@ -104,6 +117,11 @@ def main():
             "status": "PASSED" if nc_passed else "FAILED",
             "duration_sec": round(nc_elapsed, 2),
             "exit_code": nc_res.returncode
+        },
+        "quantum_and_snapshots": {
+            "status": "PASSED" if qs_passed else "FAILED",
+            "duration_sec": round(qs_elapsed, 2),
+            "exit_code": qs_res.returncode
         }
     }
     with open(report_file, "w") as f:
@@ -112,10 +130,10 @@ def main():
 
     print("=" * 70)
     if all_passed:
-        print("🎉 ALL POSITIVE PERIPHERAL TESTS AND NEGATIVE CONTROLS VALIDATED (100% PASS, ZERO FALSE POSITIVES)!")
+        print("🎉 COMPLETE HARDENING VALIDATION PASSED: POSITIVE TESTS, NEGATIVE CONTROLS & VIRTUAL TIME SWEEPS (100% PASS)!")
         sys.exit(0)
     else:
-        print("⚠️ VALIDATION FAILED IN EITHER PERIPHERAL TESTS OR NEGATIVE CONTROLS.")
+        print("⚠️ QUALIFICATION AUDIT FAILED.")
         sys.exit(1)
 
 if __name__ == "__main__":
