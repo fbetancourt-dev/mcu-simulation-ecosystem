@@ -105,6 +105,11 @@ static void kinetis_edma_execute_channel(KinetisEDMAState *s, int ch)
 {
     KinetisEDMATCD *tcd = &s->tcd[ch];
 
+    /* Check if eDMA engine is halted via DMA_CR[HALT] (Bit 2) */
+    if (s->cr & (1U << 2)) {
+        return;
+    }
+
     if (tcd->nbytes == 0 || tcd->citer == 0) {
         return;
     }
