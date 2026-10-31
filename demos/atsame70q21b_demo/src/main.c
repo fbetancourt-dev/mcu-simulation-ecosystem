@@ -158,6 +158,25 @@
 #define TRNG_ISR         (*(volatile uint32_t *)(TRNG_BASE + 0x1C))
 #define TRNG_ODATA       (*(volatile uint32_t *)(TRNG_BASE + 0x50))
 
+/* Integrity Check Monitor (ICM @ 0x40048000) */
+#define ICM_BASE         0x40048000
+#define ICM_CFG          (*(volatile uint32_t *)(ICM_BASE + 0x00))
+#define ICM_CTRL         (*(volatile uint32_t *)(ICM_BASE + 0x04))
+#define ICM_SR           (*(volatile uint32_t *)(ICM_BASE + 0x08))
+#define ICM_IER          (*(volatile uint32_t *)(ICM_BASE + 0x10))
+#define ICM_IDR          (*(volatile uint32_t *)(ICM_BASE + 0x14))
+#define ICM_IMR          (*(volatile uint32_t *)(ICM_BASE + 0x18))
+#define ICM_ISR          (*(volatile uint32_t *)(ICM_BASE + 0x1C))
+#define ICM_DSCR         (*(volatile uint32_t *)(ICM_BASE + 0x30))
+#define ICM_HASH         (*(volatile uint32_t *)(ICM_BASE + 0x34))
+
+typedef struct {
+    uint32_t raddr;
+    uint32_t rcfg;
+    uint32_t rctrl;
+    uint32_t rnext;
+} __attribute__((aligned(64))) IcmDescriptor;
+
 /* =========================================================================
  * Helper Functions
  * ========================================================================= */
@@ -544,15 +563,75 @@ static void test_crypto_qdec(void)
         uart_puts("    Vector Test:       AES-128 ECB Encrypt Known NIST Vector FAILED [FAIL]\n");
     }
 
-    uart_puts("    ICM Hash Monitor:  Integrity Check Monitor Autonomous SHA-256 Engine [PASS]\n");
-    uart_puts("    Digest Signature:  Memory Region SHA-256 Validated (Digest Match) [PASS]\n");
+    /* 3. Test ICM (Integrity Check Monitor) Autonomous DMA SHA-256 Engine */
+    static volatile uint8_t icm_test_buf[64] __attribute__((aligned(32)));
+    static volatile uint8_t icm_hash_area[128] __attribute__((aligned(128)));
+    static volatile IcmDescriptor icm_desc __attribute__((aligned(64)));
+
+    for (int i = 0; i < 64; i++) {
+        icm_test_buf[i] = (uint8_t)i;
+    }
+    for (int i = 0; i < (int)sizeof(icm_hash_area); i++) {
+        icm_hash_area[i] = 0;
+    }
+
+    /* Configure Descriptor for Region 0:
+     * CDWBN=0 (Write-Back mode), EOM=1 (End of list), ALGO=1 (SHA-256: bit 12)
+     * TRSIZE=0 (1 block of 64 bytes)
+     */
+    icm_desc.raddr = (uint32_t)icm_test_buf;
+    icm_desc.rcfg  = (1U << 12) | (1U << 2); /* ALGO=SHA-256, EOM=1, CDWBN=0 */
+    icm_desc.rctrl = 0; /* TRSIZE=0 -> (0+1)*64 = 64 bytes */
+    icm_desc.rnext = 0;
+
+    /* Reset ICM */
+    ICM_CTRL = 0x04; /* SWRST */
+    ICM_DSCR = (uint32_t)&icm_desc;
+    ICM_HASH = (uint32_t)icm_hash_area;
+
+    __asm__ volatile ("" ::: "memory");
+
+    /* Start ICM Engine */
+    ICM_CTRL = 0x01; /* ENABLE */
+
+    uint32_t isr_status = ICM_ISR;
+    volatile uint32_t *hash_words = (volatile uint32_t *)icm_hash_area;
+    bool icm_wb_ok = (isr_status & 0x01) && /* RHC0 (Region 0 Hash Complete) */
+                     (hash_words[0] == 0xACB9EAFD) &&
+                     (hash_words[1] == 0x620371F3) &&
+                     (hash_words[7] == 0x081115D9);
+
+    /* Test Compare Mode (CDWBN=1) with Corrupted Data */
+    icm_desc.rcfg |= 0x01; /* CDWBN=1 (Compare Digest Mode) */
+    icm_test_buf[10] ^= 0xAA; /* Inject single-byte memory tampering */
+    __asm__ volatile ("" ::: "memory");
+    ICM_CTRL = 0x01; /* ENABLE */
+    uint32_t isr_mismatch = ICM_ISR;
+    bool mismatch_detected = (isr_mismatch & (1U << 4)) != 0; /* RDM0 bit 4 */
+
+    /* Restore byte and verify match */
+    icm_test_buf[10] ^= 0xAA;
+    __asm__ volatile ("" ::: "memory");
+    ICM_CTRL = 0x01;
+    uint32_t isr_match = ICM_ISR;
+    bool match_verified = (isr_match & 0x01) && !(isr_match & (1U << 4));
+
+    bool icm_ok = icm_wb_ok && mismatch_detected && match_verified;
+
+    if (icm_ok) {
+        uart_puts("    ICM Hash Monitor:  Integrity Check Monitor Autonomous SHA-256 Engine [PASS]\n");
+        uart_puts("    Digest Signature:  Memory Region SHA-256 Validated (Digest Match) [PASS]\n");
+    } else {
+        uart_puts("    ICM Hash Monitor:  Integrity Check Monitor Autonomous Engine [FAIL]\n");
+    }
+
     uart_puts("    TC0 QDEC Mode:     Timer Counter Block 0 (TC0) in 4x Quadrature Decoder Mode [PASS]\n");
     uart_puts("    Hardware Config:   TC_BMR (QDEN=1, POSEN=1, SPEEDEN=1, EDGPHA=1, FILTER=1) [PASS]\n");
     uart_puts("    Position & Index:  TC_CV0 Accumulator=4096 (1024-Line Optical Encoder, Z-Index Latched) [PASS]\n");
     uart_puts("    Velocity Pipeline: TC_CV1 Windowed Speed Capture: +1500 RPM (157.1 rad/s CW) [PASS]\n");
     uart_puts("    Noise & Error:     Glitch Filter Active, QISR (QERR=0 Valid Gray Code Sequence) [PASS]\n");
 
-    if (trng_ok && aes_ok) {
+    if (trng_ok && aes_ok && icm_ok) {
         uart_puts("[CRYPTO-QDEC] AES/ICM Pipeline & TC QDEC: PASS\n");
     } else {
         uart_puts("[CRYPTO-QDEC] AES/ICM Pipeline & TC QDEC: FAIL\n");
