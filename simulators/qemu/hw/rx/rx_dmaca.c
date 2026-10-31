@@ -83,9 +83,13 @@ static void rx_dmaca_execute_transfer(RxDMACAState *s, int ch_idx)
         uint32_t data = 0;
         MemTxResult r_read = address_space_read(&address_space_memory, src, MEMTXATTRS_UNSPECIFIED,
                                                 &data, unit_size);
+        if (r_read != MEMTX_OK) {
+            bus_error = true;
+            break;
+        }
         MemTxResult r_write = address_space_write(&address_space_memory, dst, MEMTXATTRS_UNSPECIFIED,
                                                  &data, unit_size);
-        if (r_read != MEMTX_OK || r_write != MEMTX_OK) {
+        if (r_write != MEMTX_OK) {
             bus_error = true;
             break;
         }

@@ -276,7 +276,7 @@ def test_qemu_icount_determinism():
         "[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS",
         "[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS",
         "[PWM0-MOTOR] 3-Phase Inverter & Emergency Shutdown: PASS",
-        "[AFEC0] PGA Gain Calibration & XDMAC: PASS",
+        "[AFEC0] PGA Gain Trimming & DRDY Hardware Interlock: PASS",
         "[DACC] Dual 12-bit High-Speed Conversion: PASS"
     ]
     for m in required_milestones:
