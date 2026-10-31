@@ -30,7 +30,7 @@ To eliminate ambiguity between virtual emulation artifacts, software driver logi
 | **NXP FRDM-K66F** | `MK66FN2M0VMD18` | Cortex-M4F @ 180 MHz | 2048 KB Dual-Bank | 256 KB SRAM | Features 3 DSPI modules (SPI0, SPI1, SPI2) and 256 KB SRAM (192 KB SRAM_L/U + 64 KB TCM). **No native QuadSPI (QSPI/XIP) hardware peripheral block in silicon** (present in K68/K8x or i.MX RT). High-Speed USB 480 Mbps with on-chip UTMI transceiver. |
 | **Microchip ATSAME70** | `ATSAME70Q21B` | Cortex-M7 @ 300 MHz | 2048 KB Dual-Bank | 384 KB SRAM | **10/100 Mbps Fast Ethernet** (MII/RMII). The GMAC block does not support Gigabit Ethernet. GPNVM bits 5:2 are free; GPNVM bit 1 is Flash/ROM boot selection. **Dual-plane bank swap is managed via software bootloader logic in EEFC/Flash, not a dedicated hardware auto-swap register.** |
 | **Renesas Target Board** | `R5F566NNHDFP` / `R5F566NDDFP` | RXv3 CISC @ 120 MHz | 1024/512 KB Dual-Bank | 640 KB SRAM | Includes 32 KB dedicated Data Flash with Background Operation (BGO) and dual-bank swap via `FBKSEL`. In QEMU, core execution is provided by an adapted `TYPE_RX62N_CPU` core wrapper for functional instruction execution. |
-| **STMicroelectronics** | `STR710FZ2T6` | ARM7TDMI @ 66 MHz | 272 KB Flash | 64 KB SRAM | Embedded Interrupt Controller (EIC), Bosch C_CAN, BSPI, APB1/APB2 bridges. In QEMU, the SoC model instantiates an `arm926` core type as an execution placeholder mapped to the STR710 memory map. **No Ethernet MAC, No Hardware MPU, No DAC, No Hardware CRC**. |
+| **STMicroelectronics** | `STR710FZ2T6` | ARM7TDMI @ 66 MHz | 272 KB Flash | 64 KB SRAM | Embedded Interrupt Controller (EIC), Bosch C_CAN, BSPI, APB1/APB2 bridges. In QEMU, the SoC model instantiates an `arm926` core type as an execution placeholder mapped to the STR710 memory map. **No Ethernet MAC, No Hardware MPU, No DAC, No Hardware CRC, No Central DMA Controller** (relies on BSPI/UART peripheral FIFOs). |
 
 ---
 
@@ -56,7 +56,7 @@ To eliminate ambiguity between virtual emulation artifacts, software driver logi
 | **9. USB Controller (FS/HS OTG)** | `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)|
 | **10. FatFs Storage Stack** | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) |
 | **11. QSPI Flash Interface** | `NOT_IN_SILICON` | `NOT_IN_SILICON` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `NOT_IN_SILICON` |
-| **12. DMA Autonomous Transfer** | `VERIFIED_HW_EMULATED` (eDMA) | `VERIFIED_HW_EMULATED` (eDMA) | `FIRMWARE_ONLY` (Desc/Copy) | `VERIFIED_HW_EMULATED` (DMACA) | `VERIFIED_HW_EMULATED` (DMA) |
+| **12. DMA Autonomous Transfer** | `VERIFIED_HW_EMULATED` (eDMA) | `VERIFIED_HW_EMULATED` (eDMA) | `VERIFIED_HW_EMULATED` (XDMAC)| `VERIFIED_HW_EMULATED` (DMACA) | `NOT_IN_SILICON` |
 | **13. Hardware FIFO Management** | `FIRMWARE_ONLY` (Queue Logic)| `FIRMWARE_ONLY` (Queue Logic)| `FIRMWARE_ONLY` (Queue Logic)| `FIRMWARE_ONLY` (Queue Logic)| `FIRMWARE_ONLY` (Queue Logic)|
 | **14. Digital-to-Analog Converter** | `VERIFIED_HW_EMULATED` (12-bit)| `VERIFIED_HW_EMULATED` (12-bit)| `VERIFIED_HW_EMULATED` (DACC) | `VERIFIED_HW_EMULATED` (12-bit)| `NOT_IN_SILICON` |
 | **15. Motor Control & Fault Brake** | `VERIFIED_HW_EMULATED` (FTM0) | `VERIFIED_HW_EMULATED` (FTM0) | `VERIFIED_HW_EMULATED` (PWM0) | `VERIFIED_HW_EMULATED` (MTU3+POE3)| `VERIFIED_HW_EMULATED` (TIM0) |

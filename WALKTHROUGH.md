@@ -66,6 +66,17 @@ The **MCU Simulation Ecosystem** is an open-source, dual-simulator software-in-t
   - Implemented Renode SaveState/Restore checkpointing on STR710 with verified register banks (PC/SP), instruction count, non-zero RAM canary (`0xDEADBEEF` at `0x20008000` outside all mode stacks), explicit Clear verification, and normal execution continuation post-restore (`inst_resumed > inst_after`).
   - Verified QEMU `-icount shift=auto,align=off` instruction-counting virtual clock determinism across repeated runs with zero FAIL tolerance, explicit subsystem coverage (PWM0, AFEC0, GMAC, Power-Loss, DACC), and 100% exact 57-event manifest matching (57 vs 57 verified milestones).
 
+### Phase V: Authentic Hardware Peripheral Models (Closing Emulation Stubs)
+- **Slice 1 (NXP Kinetis eDMA Engine)**:
+  - Implemented native `kinetis_edma.c` QOM C model with 16 channels and Transfer Control Descriptors (TCDs).
+  - Executed autonomous physical memory transfers via `address_space_read` and `address_space_write` over `&address_space_memory`, with ATTR transfer sizing (8/16/32-bit), per-transfer SOFF/DOFF step progression, major loop final adjustment (SLAST/DLASTSGA), bus fault detection, and sub-word MMIO register packing.
+  - Updated FRDM-K64F and FRDM-K66F firmwares to configure 32-bit TCDs, trigger transfers via `SSRT`, wait on bounded `DONE` loops, and assert `DMA_INT` interrupt flags.
+- **Slice 2 (Microchip ATSAME70 AFEC0 & XDMAC Controllers)**:
+  - Implemented native `sam_xdmac.c` QOM C model with 24 channels, memory-to-memory block transfers, and peripheral-triggered microblock transfers via physical address space.
+  - Implemented native `sam_afec.c` QOM C model with 12-bit SAR ADC, software conversion triggers, `LCDR` (Last Converted Data) read side-effect (clearing `DRDY`), and named GPIO `"dma-req"` output line (PERID 35).
+  - Wired AFEC0 and XDMAC into `atsame70_soc.c` with NVIC IRQs 29 and 34, connecting `afec0` `"dma-req"` directly to `xdmac` `"request"` line 35.
+  - Updated `demos/atsame70q21b_demo/src/main.c` to perform real MMIO transactions against XDMAC (Channel 0 word transfer with `BIS` verification) and AFEC0 (PGA gain, software trigger, `DRDY` assertion and side-effect clearing).
+
 ---
 
 ## 3. Master Testbench Validation Summary

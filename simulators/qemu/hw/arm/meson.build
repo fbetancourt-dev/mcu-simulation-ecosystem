@@ -40,6 +40,8 @@ arm_common_ss.add(when: 'CONFIG_STM32L4X5_SOC', if_true: files('stm32l4x5_soc.c'
 arm_common_ss.add(when: 'CONFIG_SAM_PIO', if_true: files('sam_pio.c'))
 arm_common_ss.add(when: 'CONFIG_SAM_UART', if_true: files('sam_uart.c'))
 arm_common_ss.add(when: 'CONFIG_SAM_PWM', if_true: files('sam_pwm.c'))
+arm_common_ss.add(when: 'CONFIG_SAM_AFEC', if_true: files('sam_afec.c'))
+arm_common_ss.add(when: 'CONFIG_SAM_XDMAC', if_true: files('sam_xdmac.c'))
 arm_common_ss.add(when: 'CONFIG_ATSAME70_SOC', if_true: files('atsame70_soc.c'))
 arm_common_ss.add(when: 'CONFIG_SAM_E70_XPLAINED', if_true: files('sam_e70_xplained.c'))
 arm_common_ss.add(when: 'CONFIG_KINETIS_PORT', if_true: files('kinetis_port.c'))

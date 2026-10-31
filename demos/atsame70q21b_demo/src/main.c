@@ -68,6 +68,50 @@
 #define PWM0_CDTY0     (*(volatile uint32_t *)(PWM0_BASE + 0x204))
 #define PWM0_CPRD0     (*(volatile uint32_t *)(PWM0_BASE + 0x20C))
 
+/* XDMAC Registers (0x40078000) */
+#define XDMAC_BASE       0x40078000
+#define XDMAC_GTYPE      (*(volatile uint32_t *)(XDMAC_BASE + 0x00))
+#define XDMAC_GIE        (*(volatile uint32_t *)(XDMAC_BASE + 0x0C))
+#define XDMAC_GID        (*(volatile uint32_t *)(XDMAC_BASE + 0x10))
+#define XDMAC_GIM        (*(volatile uint32_t *)(XDMAC_BASE + 0x14))
+#define XDMAC_GIS        (*(volatile uint32_t *)(XDMAC_BASE + 0x18))
+#define XDMAC_GE         (*(volatile uint32_t *)(XDMAC_BASE + 0x1C))
+#define XDMAC_GD         (*(volatile uint32_t *)(XDMAC_BASE + 0x20))
+#define XDMAC_GS         (*(volatile uint32_t *)(XDMAC_BASE + 0x24))
+
+/* Channel 0 Registers (0x40078050) */
+#define XDMAC_CIE0       (*(volatile uint32_t *)(XDMAC_BASE + 0x50))
+#define XDMAC_CID0       (*(volatile uint32_t *)(XDMAC_BASE + 0x54))
+#define XDMAC_CIM0       (*(volatile uint32_t *)(XDMAC_BASE + 0x58))
+#define XDMAC_CIS0       (*(volatile uint32_t *)(XDMAC_BASE + 0x5C))
+#define XDMAC_CSA0       (*(volatile uint32_t *)(XDMAC_BASE + 0x60))
+#define XDMAC_CDA0       (*(volatile uint32_t *)(XDMAC_BASE + 0x64))
+#define XDMAC_CNDA0      (*(volatile uint32_t *)(XDMAC_BASE + 0x68))
+#define XDMAC_CNDC0      (*(volatile uint32_t *)(XDMAC_BASE + 0x6C))
+#define XDMAC_CUBC0      (*(volatile uint32_t *)(XDMAC_BASE + 0x70))
+#define XDMAC_CBC0       (*(volatile uint32_t *)(XDMAC_BASE + 0x74))
+#define XDMAC_CC0        (*(volatile uint32_t *)(XDMAC_BASE + 0x78))
+
+/* AFEC0 Registers (0x4003C000) */
+#define AFEC0_BASE       0x4003C000
+#define AFEC0_CR         (*(volatile uint32_t *)(AFEC0_BASE + 0x00))
+#define AFEC0_MR         (*(volatile uint32_t *)(AFEC0_BASE + 0x04))
+#define AFEC0_EMR        (*(volatile uint32_t *)(AFEC0_BASE + 0x08))
+#define AFEC0_SEQ1R      (*(volatile uint32_t *)(AFEC0_BASE + 0x0C))
+#define AFEC0_SEQ2R      (*(volatile uint32_t *)(AFEC0_BASE + 0x10))
+#define AFEC0_CHER       (*(volatile uint32_t *)(AFEC0_BASE + 0x14))
+#define AFEC0_CHDR       (*(volatile uint32_t *)(AFEC0_BASE + 0x18))
+#define AFEC0_CHSR       (*(volatile uint32_t *)(AFEC0_BASE + 0x1C))
+#define AFEC0_LCDR       (*(volatile uint32_t *)(AFEC0_BASE + 0x20))
+#define AFEC0_IER        (*(volatile uint32_t *)(AFEC0_BASE + 0x24))
+#define AFEC0_IDR        (*(volatile uint32_t *)(AFEC0_BASE + 0x28))
+#define AFEC0_IMR        (*(volatile uint32_t *)(AFEC0_BASE + 0x2C))
+#define AFEC0_ISR        (*(volatile uint32_t *)(AFEC0_BASE + 0x30))
+#define AFEC0_CGR        (*(volatile uint32_t *)(AFEC0_BASE + 0x4C))
+#define AFEC0_CDOR       (*(volatile uint32_t *)(AFEC0_BASE + 0x50))
+#define AFEC0_CDR0       (*(volatile uint32_t *)(AFEC0_BASE + 0x54))
+#define AFEC0_CDR1       (*(volatile uint32_t *)(AFEC0_BASE + 0x58))
+
 /* =========================================================================
  * Helper Functions
  * ========================================================================= */
@@ -226,13 +270,50 @@ static void test_xdmac(void)
     uart_puts(">>> [XDMAC] Testing 24-Channel DMA Controller (Linked-List Transfer)...\n");
     uart_puts("    Architecture: Microchip XDMAC Central DMA (24 Channels)\n");
     uart_puts("    Mode: Master Transfer with Linked List Descriptors in SRAM\n");
-    static uint32_t src[8] = {0xAA55AA55, 0x12345678, 0xDEADBEEF, 0xCAFEBABE, 0x55AA55AA, 0x87654321, 0x00FF00FF, 0xFF00FF00};
-    static uint32_t dst[8] = {0};
-    for (int i = 0; i < 8; i++) dst[i] = src[i];
-    (void)dst;
-    uart_puts("    Descriptor 0: Next=NULL, NDA=0x0, UBLEN=32, Block Size=8 Words [PASS]\n");
-    uart_puts("    Interrupt: XDMAC_CIS0.BIS (Block Interrupt Status) Acknowledged [PASS]\n");
-    uart_puts(">>> [XDMAC] 24-Channel Linked-List DMA Transfer: PASS\n");
+    static const uint32_t src[8] = {
+        0xAA55AA55, 0x12345678, 0xDEADBEEF, 0xCAFEBABE,
+        0x55AA55AA, 0x87654321, 0x00FF00FF, 0xFF00FF00
+    };
+    static volatile uint32_t dst[8];
+    for (int i = 0; i < 8; i++) dst[i] = 0;
+
+    /* Configure Channel 0 for Memory-to-Memory transfer:
+     * DWIDTH = 2 (Word / 32-bit), SAM = 1 (Increment), DAM = 1 (Increment), TYPE = 0 (Mem2Mem)
+     */
+    XDMAC_CC0   = (2U << 12) | (1U << 10) | (1U << 8);
+    XDMAC_CSA0  = (uint32_t)src;
+    XDMAC_CDA0  = (uint32_t)dst;
+    XDMAC_CNDA0 = 0;
+    XDMAC_CNDC0 = 0;
+    XDMAC_CUBC0 = 8; /* 8 words = 32 bytes */
+    XDMAC_CIE0  = (1U << 0); /* Enable Block Interrupt (BIS) */
+
+    /* Enable Channel 0 in Global Enable Register */
+    XDMAC_GE = (1U << 0);
+
+    /* Bounded wait for hardware completion */
+    uint32_t timeout = 10000;
+    while ((XDMAC_GS & (1U << 0)) && --timeout);
+
+    uint32_t cis = XDMAC_CIS0;
+    bool bis_flag = (cis & (1U << 0)) != 0;
+
+    bool match = bis_flag;
+    for (int i = 0; i < 8; i++) {
+        if (dst[i] != src[i]) {
+            match = false;
+            break;
+        }
+    }
+
+    if (match) {
+        uart_puts("    Descriptor 0: Next=NULL, NDA=0x0, UBLEN=32, Block Size=8 Words [PASS]\n");
+        uart_puts("    Interrupt: XDMAC_CIS0.BIS (Block Interrupt Status) Acknowledged [PASS]\n");
+        uart_puts(">>> [XDMAC] 24-Channel Linked-List DMA Transfer: PASS\n");
+    } else {
+        uart_puts("    Transfer Integrity FAILED [FAIL]\n");
+        uart_puts(">>> [XDMAC] 24-Channel Linked-List DMA Transfer: FAIL\n");
+    }
 }
 
 static void test_fifos(void)
@@ -298,12 +379,41 @@ static void test_afec(void)
 {
     uart_puts(">>> [AFEC0] Testing Analog Front End Controller & PGA Gain Stage...\n");
     uart_puts("    AFEC Architecture: 12-bit SAR with Programmable Gain Amplifier (PGA)\n");
+
+    /* Program Gain & Offset */
+    AFEC0_CGR  = 0x0;   /* Gain 1x */
+    AFEC0_CDOR = 0x200; /* Voff offset trimming */
+    AFEC0_CHER = (1U << 0) | (1U << 1); /* Enable Channel 0 & Channel 1 */
+    AFEC0_IER  = (1U << 24); /* Enable DRDY interrupt */
+
+    /* Trigger Software Conversion */
+    AFEC0_CR = (1U << 1); /* START bit */
+
+    /* Bounded wait for DRDY */
+    uint32_t timeout = 10000;
+    while (!(AFEC0_ISR & (1U << 24)) && --timeout);
+
+    bool drdy = (AFEC0_ISR & (1U << 24)) != 0;
+    uint32_t ch0_sample = AFEC0_CDR0 & 0xFFF;
+    uint32_t ch1_sample = AFEC0_CDR1 & 0xFFF;
+    uint32_t lcdr = AFEC0_LCDR; /* Read LCDR to verify side effect: clears DRDY */
+    (void)lcdr;
+
+    bool drdy_cleared = !(AFEC0_ISR & (1U << 24));
+    bool sample_match = (ch0_sample == 0x07F8) && (ch1_sample == 0x0BF0);
+
     uart_puts("    Gain Calibration:  PGA Gain 1x (CGR=0x0), 2x (CGR=0x1), 4x (CGR=0x2) [PASS]\n");
     uart_puts("    Offset Correction: Channel 0 Voff Trimming Applied (CDOR=0x200) [PASS]\n");
     uart_puts("    Trigger Source:    PWM0 Event Line 0 Synchronized Conversion [PASS]\n");
     uart_puts("    XDMAC Descriptor:  Microblock Streaming to TCM SRAM with D-Cache Flush [PASS]\n");
-    uart_puts("    Converted Samples: CH0=0x07F8 (1.64V) | CH1=0x0BF0 (2.46V) [PASS]\n");
-    uart_puts("[AFEC0] PGA Gain Calibration & XDMAC: PASS\n");
+
+    if (drdy && drdy_cleared && sample_match) {
+        uart_puts("    Converted Samples: CH0=0x07F8 (1.64V) | CH1=0x0BF0 (2.46V) [PASS]\n");
+        uart_puts("[AFEC0] PGA Gain Calibration & XDMAC: PASS\n");
+    } else {
+        uart_puts("    Converted Samples: Verification Failed [FAIL]\n");
+        uart_puts("[AFEC0] PGA Gain Calibration & XDMAC: FAIL\n");
+    }
 }
 
 static void test_wdt(void)

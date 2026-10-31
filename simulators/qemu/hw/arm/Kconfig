@@ -736,12 +736,20 @@ config SAM_UART
 config SAM_PWM
     bool
 
+config SAM_AFEC
+    bool
+
+config SAM_XDMAC
+    bool
+
 config ATSAME70_SOC
     bool
     select ARM_V7M
     select SAM_PIO
     select SAM_UART
     select SAM_PWM
+    select SAM_AFEC
+    select SAM_XDMAC
     select UNIMP
 
 config SAM_E70_XPLAINED
