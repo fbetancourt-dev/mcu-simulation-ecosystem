@@ -506,6 +506,33 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
         return 0;
     }
 
+    /* RTC @ 0x6000 */
+    if (offset >= 0x6000 && offset < 0x7000) {
+        hwaddr roff = offset - 0x6000;
+        if (roff == 0x00) return s->rtc_crh;
+        if (roff == 0x04) return s->rtc_crl | 0x0020; /* RTOFF = 1 (Ready) */
+        if (roff == 0x08) return s->rtc_prlh;
+        if (roff == 0x0C) return s->rtc_prll;
+        if (roff == 0x10) return s->rtc_divh;
+        if (roff == 0x14) return s->rtc_divl;
+        if (roff == 0x18) return s->rtc_cnth;
+        if (roff == 0x1C) return s->rtc_cntl;
+        if (roff == 0x20) return s->rtc_alrh;
+        if (roff == 0x24) return s->rtc_alrl;
+        return 0;
+    }
+
+    /* WDG @ 0x7000 */
+    if (offset >= 0x7000 && offset < 0x8000) {
+        hwaddr woff = offset - 0x7000;
+        if (woff == 0x00) return s->wdg_cr;
+        if (woff == 0x04) return s->wdg_pr;
+        if (woff == 0x08) return s->wdg_vr;
+        if (woff == 0x0C) return s->wdg_cnt;
+        if (woff == 0x10) return s->wdg_sr;
+        return 0;
+    }
+
     /* TIM0 @ 0x9000 */
     if (offset >= 0x9000 && offset < 0xA000) {
         hwaddr toff = offset - 0x9000;
@@ -515,6 +542,18 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
         if (toff == 0x0C) return str71x_tim0_get_cntr(s);
         if (toff == 0x10) return s->tim0_ocar;
         if (toff == 0x14) return s->tim0_ocbr;
+        return 0;
+    }
+
+    /* ADC @ 0xB000 */
+    if (offset >= 0xB000 && offset < 0xC000) {
+        hwaddr aoff = offset - 0xB000;
+        if (aoff == 0x00) return s->adc_csr;
+        if (aoff == 0x04) return s->adc_cpr;
+        if (aoff == 0x10) return s->adc_data0;
+        if (aoff == 0x14) return s->adc_data1;
+        if (aoff == 0x18) return s->adc_data2;
+        if (aoff == 0x1C) return s->adc_data3;
         return 0;
     }
 
@@ -548,6 +587,35 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         return;
     }
 
+    /* RTC @ 0x6000 */
+    if (offset >= 0x6000 && offset < 0x7000) {
+        hwaddr roff = offset - 0x6000;
+        if (roff == 0x00) { s->rtc_crh = (uint16_t)val32; return; }
+        if (roff == 0x04) { s->rtc_crl = (uint16_t)val32; return; }
+        if (roff == 0x08) { s->rtc_prlh = (uint16_t)val32; return; }
+        if (roff == 0x0C) { s->rtc_prll = (uint16_t)val32; return; }
+        if (roff == 0x18) { s->rtc_cnth = (uint16_t)val32; return; }
+        if (roff == 0x1C) { s->rtc_cntl = (uint16_t)val32; return; }
+        if (roff == 0x20) { s->rtc_alrh = (uint16_t)val32; return; }
+        if (roff == 0x24) { s->rtc_alrl = (uint16_t)val32; return; }
+        return;
+    }
+
+    /* WDG @ 0x7000 */
+    if (offset >= 0x7000 && offset < 0x8000) {
+        hwaddr woff = offset - 0x7000;
+        if (woff == 0x00) {
+            s->wdg_cr = (uint16_t)val32;
+            if (val32 & 0x0002) { /* WDRST: reload */
+                s->wdg_cnt = s->wdg_vr;
+            }
+            return;
+        }
+        if (woff == 0x04) { s->wdg_pr = (uint16_t)val32; return; }
+        if (woff == 0x08) { s->wdg_vr = (uint16_t)val32; s->wdg_cnt = (uint16_t)val32; return; }
+        return;
+    }
+
     /* TIM0 @ 0x9000 */
     if (offset >= 0x9000 && offset < 0xA000) {
         hwaddr toff = offset - 0x9000;
@@ -572,6 +640,28 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         }
         if (toff == 0x10) { s->tim0_ocar = (uint16_t)val32; return; }
         if (toff == 0x14) { s->tim0_ocbr = (uint16_t)val32; return; }
+        return;
+    }
+
+    /* ADC @ 0xB000 */
+    if (offset >= 0xB000 && offset < 0xC000) {
+        hwaddr aoff = offset - 0xB000;
+        if (aoff == 0x00) {
+            s->adc_csr = (uint16_t)val32;
+            if (val32 & 0x0020) { /* STR: Start conversion */
+                s->adc_data0 = 0x07F8; /* 1.64V */
+                s->adc_data1 = 0x0C00; /* 2.47V */
+                s->adc_data2 = 0x03FF; /* 0.82V */
+                s->adc_data3 = 0x0FFF; /* 3.30V */
+                s->adc_csr |= 0x0040;  /* Set EOC */
+                if (val32 & 0x0080) {  /* EOCI enabled */
+                    s->eic_ipr |= (1U << 12); /* EIC Channel 12: ADC */
+                    str71x_update_irq(s);
+                }
+            }
+            return;
+        }
+        if (aoff == 0x04) { s->adc_cpr = (uint16_t)val32; return; }
         return;
     }
 
@@ -729,6 +819,13 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     s->can_testr = 0x0000;
     memset(s->can_msg_ram, 0, sizeof(s->can_msg_ram));
     memset(s->can_if, 0, sizeof(s->can_if));
+
+    /* Initial RTC / WDG / ADC States */
+    s->rtc_crl = 0x0020; /* RTOFF = 1 */
+    s->rtc_prll = 0x7FFF;
+    s->wdg_vr = 0x00FF;
+    s->wdg_cnt = 0x00FF;
+    s->adc_csr = 0x0000;
 }
 
 

@@ -54,6 +54,15 @@ ioport2: Memory.MappedMemory @ sysbus 0xE0005000
 tim0: Memory.MappedMemory @ sysbus 0xE0009000
     size: 0x1000
 
+rtc: Memory.MappedMemory @ sysbus 0xE0006000
+    size: 0x1000
+
+wdg: Memory.MappedMemory @ sysbus 0xE0007000
+    size: 0x1000
+
+adc: Memory.MappedMemory @ sysbus 0xE000B000
+    size: 0x1000
+
 eic: Python.PythonPeripheral @ sysbus 0xE000F800
     size: 0x800
     initable: true

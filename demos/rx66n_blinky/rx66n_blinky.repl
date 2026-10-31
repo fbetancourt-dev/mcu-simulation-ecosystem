@@ -26,3 +26,9 @@ poe3: Memory.MappedMemory @ sysbus 0x0008C4C0
 
 edmac: Memory.MappedMemory @ sysbus 0x000C0000
     size: 0x1000
+
+dac: Memory.MappedMemory @ sysbus 0x000880C0
+    size: 0x20
+
+s12ad: Memory.MappedMemory @ sysbus 0x00089000
+    size: 0x100

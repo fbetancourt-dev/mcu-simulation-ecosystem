@@ -742,6 +742,12 @@ config SAM_AFEC
 config SAM_XDMAC
     bool
 
+config SAM_MCAN
+    bool
+
+config SAM_CRYPTO
+    bool
+
 config ATSAME70_SOC
     bool
     select ARM_V7M
@@ -750,6 +756,8 @@ config ATSAME70_SOC
     select SAM_PWM
     select SAM_AFEC
     select SAM_XDMAC
+    select SAM_MCAN
+    select SAM_CRYPTO
     select CADENCE
     select UNIMP
 
