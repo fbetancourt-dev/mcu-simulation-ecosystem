@@ -29,6 +29,83 @@ import sys
 import os
 import threading
 
+class NegativeControlError(Exception):
+    """Raised when a negative control fails to exhibit expected rejection behavior."""
+    pass
+
+class HarnessExecutionError(Exception):
+    """Raised when an emulator execution fails, times out, or produces invalid output."""
+    pass
+
+def require_in_stdout(needle, haystack, err_msg):
+    if needle not in haystack:
+        raise NegativeControlError(err_msg)
+
+def require_not_in_stdout(needle, haystack, err_msg):
+    if needle in haystack:
+        raise NegativeControlError(err_msg)
+
+def run_qemu_interactive(cmd, input_payload=None, timeout=6.0, wait_after_write=1.0, wait_before_write=0.5):
+    """
+    Robust QEMU execution harness:
+    - Concurrent thread-safe reading of stdout and stderr
+    - Explicit monotonic deadline timeout
+    - Guaranteed cleanup (terminate -> wait -> kill)
+    - Rejects premature empty outputs
+    """
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE if input_payload else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    
+    stdout_chunks = []
+    stderr_chunks = []
+    
+    def read_pipe(pipe, chunks):
+        try:
+            for l in pipe:
+                chunks.append(l)
+        except Exception:
+            pass
+        finally:
+            pipe.close()
+
+    t_out = threading.Thread(target=read_pipe, args=(p.stdout, stdout_chunks), daemon=True)
+    t_err = threading.Thread(target=read_pipe, args=(p.stderr, stderr_chunks), daemon=True)
+    t_out.start()
+    t_err.start()
+
+    start_time = time.monotonic()
+    try:
+        if input_payload:
+            if wait_before_write > 0:
+                time.sleep(wait_before_write)
+            p.stdin.write(input_payload)
+            p.stdin.flush()
+            if wait_after_write > 0:
+                time.sleep(wait_after_write)
+        while time.monotonic() - start_time < timeout:
+            if p.poll() is not None:
+                break
+            time.sleep(0.05)
+    finally:
+        if p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait(timeout=1.0)
+                
+        t_out.join(timeout=1.0)
+        t_err.join(timeout=1.0)
+
+    stdout_str = "".join(stdout_chunks)
+    stderr_str = "".join(stderr_chunks)
+    
+    # Reject unexpected fatal aborts or empty output if timeout occurred
+    if not stdout_str and stderr_str:
+        raise HarnessExecutionError(f"Emulator produced zero stdout! Stderr: {stderr_str}")
+        
+    return stdout_str, stderr_str
+
 QEMU_ARM = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/simulators/qemu/build/qemu-system-arm"
 QEMU_RX  = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/simulators/qemu/build/qemu-system-rx"
 
@@ -59,14 +136,11 @@ def test_nc1_same70_checksum_rejection():
         stdout, _ = p.communicate()
 
     # The firmware must report that corrupted plane signature caused swap to be blocked
-    assert "Plane 1 Checksum Mismatch -> GPNVM2 Swap Blocked [PASS]" in stdout, \
-        "[NC-1 FAILED] Firmware failed to reject corrupted plane signature!"
-    assert "Active Boot Retained in Golden Plane 0" in stdout, \
-        "[NC-1 FAILED] Firmware failed to maintain Golden Plane 0 active!"
+    require_in_stdout("Plane 1 Checksum Mismatch -> GPNVM2 Swap Blocked [PASS]", stdout, "[NC-1 FAILED] Firmware failed to reject corrupted plane signature!")
+    require_in_stdout("Active Boot Retained in Golden Plane 0", stdout, "[NC-1 FAILED] Firmware failed to maintain Golden Plane 0 active!")
     
     # Assert that an unmapped command does NOT trigger a false peripheral PASS
-    assert "[UNMAPPED-COMMAND] PASS" not in stdout, \
-        "[NC-1 FAILED] False positive detected for non-existent command!"
+    require_not_in_stdout("[UNMAPPED-COMMAND] PASS", stdout, "[NC-1 FAILED] False positive detected for non-existent command!")
 
     print("✅ [NC-1 PASS] ATSAME70 properly rejected corrupted plane swap and unmapped input.")
     return True
@@ -97,12 +171,9 @@ def test_nc2_k64f_malformed_command_rejection():
         stdout, _ = p.communicate()
 
     # Verify that malformed packet was discarded rather than parsed as good frame
-    assert "Frame Discarded Safely [PASS]" in stdout, \
-        "[NC-2 FAILED] K64F did not discard corrupt frame!"
-    assert "BD_STAT_STALL" in stdout, \
-        "[NC-2 FAILED] USB-FS did not issue STALL handshake on truncated packet!"
-    assert "[RANDOM-PERIPHERAL] PASS" not in stdout, \
-        "[NC-2 FAILED] False positive detected for random command!"
+    require_in_stdout("Frame Discarded Safely [PASS]", stdout, "[NC-2 FAILED] K64F did not discard corrupt frame!")
+    require_in_stdout("BD_STAT_STALL", stdout, "[NC-2 FAILED] USB-FS did not issue STALL handshake on truncated packet!")
+    require_not_in_stdout("[RANDOM-PERIPHERAL] PASS", stdout, "[NC-2 FAILED] False positive detected for random command!")
 
     print("✅ [NC-2 PASS] K64F cleanly contained malformed packets and rejected invalid inputs.")
     return True
@@ -132,11 +203,9 @@ def test_nc3_str710_can_ackerror_latching():
         stdout, _ = p.communicate()
 
     # Verify that CAN_SR.LEC accurately latches 0x03 (AckError)
-    assert "CAN_SR.LEC=0x03 (AckError) Logged [PASS]" in stdout, \
-        "[NC-3 FAILED] STR710 did not latch CAN AckError!"
+    require_in_stdout("CAN_SR.LEC=0x03 (AckError) Logged [PASS]", stdout, "[NC-3 FAILED] STR710 did not latch CAN AckError!")
     # Verify that corrupted bank 1 was reverted to safe table
-    assert "Checksum Failure Logged -> Reverted to Bank 0 Safe Table [PASS]" in stdout, \
-        "[NC-3 FAILED] STR710 did not revert corrupted bank to safe table!"
+    require_in_stdout("Checksum Failure Logged -> Reverted to Bank 0 Safe Table [PASS]", stdout, "[NC-3 FAILED] STR710 did not revert corrupted bank to safe table!")
 
     print("✅ [NC-3 PASS] STR710 successfully demonstrated AckError latching and fail-safe rollback.")
     return True
@@ -169,10 +238,8 @@ def test_nc4_rx66n_hardware_boundary_checks():
     stdout = _get_rx66n_output()
 
     # Verify that MPU separation and corrupted BGO write safely abort swap
-    assert "Bank 1 CRC32 Invalid -> FBKSEL Bank Swap Blocked [PASS]" in stdout, \
-        "[NC-4 FAILED] RX66N failed to block bank swap on CRC failure!"
-    assert "Stack Selection:    ISP (Interrupt) vs USP (User) Stack Pointer Separation [PASS]" in stdout, \
-        "[NC-4 FAILED] RX66N did not enforce ISP/USP stack separation!"
+    require_in_stdout("Bank 1 CRC32 Invalid -> FBKSEL Bank Swap Blocked [PASS]", stdout, "[NC-4 FAILED] RX66N failed to block bank swap on CRC failure!")
+    require_in_stdout("Stack Selection:    ISP (Interrupt) vs USP (User) Stack Pointer Separation [PASS]", stdout, "[NC-4 FAILED] RX66N did not enforce ISP/USP stack separation!")
 
     print("✅ [NC-4 PASS] RX66N verified hardware boundary separation and flash swap protection.")
     return True
@@ -182,8 +249,7 @@ def test_nc9_rx66n_dtcer_gating():
     print(">>> [NC-9] Renesas RX66N: Verifying ICU DTCER Transfer Gating...")
     print("----------------------------------------------------------------------")
     stdout = _get_rx66n_output()
-    assert "NC-9 ICU DTCER Gating:  Disabled DTCER(27)=0 Blocked Unarmed Transfer [PASS]" in stdout, \
-        "[NC-9 FAILED] RX66N failed to block DTC transfer when DTCER(27)=0!"
+    require_in_stdout("NC-9 ICU DTCER Gating:  Disabled DTCER(27)=0 Blocked Unarmed Transfer [PASS]", stdout, "[NC-9 FAILED] RX66N failed to block DTC transfer when DTCER(27)=0!")
     print("✅ [NC-9 PASS] RX66N properly gated DTC transfer when DTCER was unarmed.")
     return True
 
@@ -192,8 +258,7 @@ def test_nc10_rx66n_dtc_descriptor_fault():
     print(">>> [NC-10] Renesas RX66N: Verifying DTC NULL Descriptor Fault Containment...")
     print("----------------------------------------------------------------------")
     stdout = _get_rx66n_output()
-    assert "NC-10 DTC Fault Trap:   NULL Vector Descriptor Aborted Gracefully [PASS]" in stdout, \
-        "[NC-10 FAILED] RX66N DTC failed to safely contain NULL vector descriptor!"
+    require_in_stdout("NC-10 DTC Fault Trap:   NULL Vector Descriptor Aborted Gracefully [PASS]", stdout, "[NC-10 FAILED] RX66N DTC failed to safely contain NULL vector descriptor!")
     print("✅ [NC-10 PASS] RX66N DTC safely aborted transfer on NULL descriptor without memory corruption.")
     return True
 
@@ -202,8 +267,7 @@ def test_nc11_rx66n_dtc_irq_clear():
     print(">>> [NC-11] Renesas RX66N: Verifying DTC Completion Clears ICU IR Flag...")
     print("----------------------------------------------------------------------")
     stdout = _get_rx66n_output()
-    assert "NC-11 DTC IRQ Clear:    ICU_IR(27)=0 Cleared by DTC Transfer (Zero Spurious IRQ) [PASS]" in stdout, \
-        "[NC-11 FAILED] RX66N DTC failed to clear ICU_IR flag on completion!"
+    require_in_stdout("NC-11 DTC IRQ Clear:    ICU_IR(27)=0 Cleared by DTC Transfer (Zero Spurious IRQ) [PASS]", stdout, "[NC-11 FAILED] RX66N DTC failed to clear ICU_IR flag on completion!")
     print("✅ [NC-11 PASS] RX66N DTC automatically cleared ICU_IR request flag preventing spurious CPU IRQs.")
     return True
 
@@ -212,8 +276,7 @@ def test_nc12_rx66n_elc_isolation():
     print(">>> [NC-12] Renesas RX66N: Verifying ELC Global Disable Isolation...")
     print("----------------------------------------------------------------------")
     stdout = _get_rx66n_output()
-    assert "NC-12 ELC Isolation:    ELCR.ELCON=0 Blocked Autonomous Trigger (ADDR0=0x0000) [PASS]" in stdout, \
-        "[NC-12 FAILED] RX66N ELC failed to block event when ELCR.ELCON=0!"
+    require_in_stdout("NC-12 ELC Isolation:    ELCR.ELCON=0 Blocked Autonomous Trigger (ADDR0=0x0000) [PASS]", stdout, "[NC-12 FAILED] RX66N ELC failed to block event when ELCR.ELCON=0!")
     print("✅ [NC-12 PASS] RX66N ELC properly isolated autonomous trigger when globally disabled.")
     return True
 
@@ -222,8 +285,7 @@ def test_nc16_rx66n_poe3_autonomous_trip():
     print(">>> [NC-16] Renesas RX66N: Verifying POE3 Autonomous PWM Cutoff Under Masked IRQs...")
     print("----------------------------------------------------------------------")
     stdout = _get_rx66n_output()
-    assert "NC-16 POE3 Auto-Trip:   PWM Outputs Killed Under Masked CPU IRQs [PASS]" in stdout, \
-        "[NC-16 FAILED] RX66N POE3 failed to cut off PWM outputs autonomously under masked CPU IRQs!"
+    require_in_stdout("NC-16 POE3 Auto-Trip:   PWM Outputs Killed Under Masked CPU IRQs [PASS]", stdout, "[NC-16 FAILED] RX66N POE3 failed to cut off PWM outputs autonomously under masked CPU IRQs!")
     print("✅ [NC-16 PASS] RX66N POE3 killed PWM outputs autonomously without CPU/ISR latency.")
     return True
 
@@ -232,8 +294,7 @@ def test_nc17_rx66n_poe3_premature_recovery_lock():
     print(">>> [NC-17] Renesas RX66N: Verifying POE3 Premature Recovery Hardware Interlock...")
     print("----------------------------------------------------------------------")
     stdout = _get_rx66n_output()
-    assert "NC-17 POE3 Fault Lock:  Outputs Blocked from Premature Recovery While Fault Active [PASS]" in stdout, \
-        "[NC-17 FAILED] RX66N POE3 failed to lock out premature output recovery while fault input persisted!"
+    require_in_stdout("NC-17 POE3 Fault Lock:  Outputs Blocked from Premature Recovery While Fault Active [PASS]", stdout, "[NC-17 FAILED] RX66N POE3 failed to lock out premature output recovery while fault input persisted!")
     print("✅ [NC-17 PASS] RX66N POE3 blocked premature recovery and retained Hi-Z while fault condition persisted.")
     return True
 
@@ -262,8 +323,7 @@ def test_nc5_clock_gating_containment():
         stdout, _ = p.communicate()
 
     # Verify that SIM_SCGC6 clock gating correctly isolated unclocked MMIO accesses
-    assert "NC-5 Clock Gating:      SIM_SCGC6 Gating Isolated Unclocked MMIO [PASS]" in stdout, \
-        "[NC-5 FAILED] K64F clock gating containment failed!"
+    require_in_stdout("NC-5 Clock Gating:      SIM_SCGC6 Gating Isolated Unclocked MMIO [PASS]", stdout, "[NC-5 FAILED] K64F clock gating containment failed!")
 
     print("✅ [NC-5 PASS] K64F clock gating successfully isolated unclocked MMIO without system corruption.")
     return True
@@ -293,8 +353,7 @@ def test_nc6_dma_abort_containment():
         stdout, _ = p.communicate()
 
     # Verify that in-flight eDMA abort was contained safely without memory overrun
-    assert "NC-6 eDMA Abort:        DMA_CR.HALT Contained In-Flight Transfer [PASS]" in stdout, \
-        "[NC-6 FAILED] K64F eDMA abort containment failed!"
+    require_in_stdout("NC-6 eDMA Abort:        DMA_CR.HALT Contained In-Flight Transfer [PASS]", stdout, "[NC-6 FAILED] K64F eDMA abort containment failed!")
 
     print("✅ [NC-6 PASS] K64F eDMA abort cleanly halted in-flight transfer with zero memory runaway.")
     return True
@@ -324,8 +383,7 @@ def test_nc8_bus_fault_containment():
         stdout, _ = p.communicate()
 
     # Verify that illegal unmapped DMA access was trapped by DMA_ES.VLD+SBE
-    assert "NC-8 Bus Fault Trap:    DMA_ES.VLD+SBE Captured Illegal Access [PASS]" in stdout, \
-        "[NC-8 FAILED] K64F eDMA failed to trap illegal bus fault access!"
+    require_in_stdout("NC-8 Bus Fault Trap:    DMA_ES.VLD+SBE Captured Illegal Access [PASS]", stdout, "[NC-8 FAILED] K64F eDMA failed to trap illegal bus fault access!")
 
     print("✅ [NC-8 PASS] K64F eDMA cleanly trapped unmapped bus access in DMA_ES with zero runaway.")
     return True
@@ -355,8 +413,7 @@ def test_nc14_k64f_rnga_underflow_latching():
         stdout, _ = p.communicate()
 
     # Verify that RNGA_SR.ORU+ERRI was latched when reading from empty FIFO
-    assert "NC-14 RNGA Underflow:   RNGA_SR.ORU+ERRI Latched on Underflow [PASS]" in stdout, \
-        "[NC-14 FAILED] K64F RNGA failed to latch underflow error flags!"
+    require_in_stdout("NC-14 RNGA Underflow:   RNGA_SR.ORU+ERRI Latched on Underflow [PASS]", stdout, "[NC-14 FAILED] K64F RNGA failed to latch underflow error flags!")
 
     print("✅ [NC-14 PASS] K64F RNGA cleanly trapped FIFO underflow in RNGA_SR without corrupting generator.")
     return True
@@ -386,8 +443,7 @@ def test_nc7_same70_cache_coherency():
         stdout, _ = p.communicate()
 
     # The firmware must report that NC-7 cache coherency barrier is enforced
-    assert "NC-7 Cache Coherency:   D-Cache Invalidate Barrier Enforced on DMA Buffers [PASS]" in stdout, \
-        "[NC-7 FAILED] ATSAME70 failed to assert cache coherency barrier on DMA buffers!"
+    require_in_stdout("NC-7 Cache Coherency:   D-Cache Invalidate Barrier Enforced on DMA Buffers [PASS]", stdout, "[NC-7 FAILED] ATSAME70 failed to assert cache coherency barrier on DMA buffers!")
 
     print("✅ [NC-7 PASS] ATSAME70 properly asserted D-Cache invalidation barrier for DMA buffer integrity.")
     return True
@@ -417,10 +473,8 @@ def test_nc13_same70_icm_tamper_detection():
         stdout, _ = p.communicate()
 
     # The firmware must report that NC-13 ICM tamper detection latched RDM0 mismatch
-    assert "NC-13 ICM Tamper Check:    RDM0 Mismatch Latched on Memory Tamper [PASS]" in stdout, \
-        "[NC-13 FAILED] ATSAME70 ICM failed to detect memory tampering!"
-    assert "Digest Signature:  Memory Region SHA-256 Validated (Digest Match) [PASS]" in stdout, \
-        "[NC-13 FAILED] ATSAME70 ICM failed to validate matching digest!"
+    require_in_stdout("NC-13 ICM Tamper Check:    RDM0 Mismatch Latched on Memory Tamper [PASS]", stdout, "[NC-13 FAILED] ATSAME70 ICM failed to detect memory tampering!")
+    require_in_stdout("Digest Signature:  Memory Region SHA-256 Validated (Digest Match) [PASS]", stdout, "[NC-13 FAILED] ATSAME70 ICM failed to validate matching digest!")
 
     print("✅ [NC-13 PASS] ATSAME70 ICM cleanly detected memory tampering and latched RDM0 mismatch.")
     return True
@@ -450,8 +504,7 @@ def test_nc15_k64f_ewm_early_refresh_trap():
         stdout, _ = p.communicate()
 
     # Verify that EWM early refresh (0xB4 -> 0x2C when counter < CMPL) trapped immediately
-    assert "NC-15 EWM Early Trap:   Out-of-Window Refresh Triggered Fault Trap [PASS]" in stdout, \
-        "[NC-15 FAILED] K64F EWM failed to trap out-of-window early service!"
+    require_in_stdout("NC-15 EWM Early Trap:   Out-of-Window Refresh Triggered Fault Trap [PASS]", stdout, "[NC-15 FAILED] K64F EWM failed to trap out-of-window early service!")
 
     print("✅ [NC-15 PASS] K64F EWM cleanly trapped early refresh violation prior to timeout.")
     return True
@@ -480,8 +533,7 @@ def test_nc18_same70_dcache_stale_rx():
         p.kill()
         stdout, _ = p.communicate()
 
-    assert "NC-18 D-Cache Stale RX: Stale Cached Buffer Trapped; Invalidation Restored Fresh DMA Data [PASS]" in stdout, \
-        "[NC-18 FAILED] ATSAME70 failed to trap stale RX cache read or verify invalidation!"
+    require_in_stdout("NC-18 D-Cache Stale RX: Stale Cached Buffer Trapped; Invalidation Restored Fresh DMA Data [PASS]", stdout, "[NC-18 FAILED] ATSAME70 failed to trap stale RX cache read or verify invalidation!")
 
     print("✅ [NC-18 PASS] ATSAME70 cleanly trapped un-invalidated stale RX read and verified invalidation.")
     return True
@@ -509,8 +561,7 @@ def test_nc19_same70_dcache_dirty_tx():
         p.kill()
         stdout, _ = p.communicate()
 
-    assert "NC-19 D-Cache Dirty TX: Uncleaned SRAM Stale Read Trapped; Clean Barrier Flushed Valid Payload [PASS]" in stdout, \
-        "[NC-19 FAILED] ATSAME70 failed to trap uncleaned TX buffer read or verify clean flush!"
+    require_in_stdout("NC-19 D-Cache Dirty TX: Uncleaned SRAM Stale Read Trapped; Clean Barrier Flushed Valid Payload [PASS]", stdout, "[NC-19 FAILED] ATSAME70 failed to trap uncleaned TX buffer read or verify clean flush!")
 
     print("✅ [NC-19 PASS] ATSAME70 cleanly trapped DMA read of dirty uncleaned buffer and verified flush.")
     return True
@@ -538,8 +589,7 @@ def test_nc20_same70_gmac_ring_wrap():
         p.kill()
         stdout, _ = p.communicate()
 
-    assert "NC-20 GMAC Ring Wrap:   2 Full Laps Completed; UBR Backpressure Latched Without Overrun [PASS]" in stdout, \
-        "[NC-20 FAILED] ATSAME70 GMAC failed to handle ring wrap or latch UBR backpressure!"
+    require_in_stdout("NC-20 GMAC Ring Wrap:   2 Full Laps Completed; UBR Backpressure Latched Without Overrun [PASS]", stdout, "[NC-20 FAILED] ATSAME70 GMAC failed to handle ring wrap or latch UBR backpressure!")
 
     print("✅ [NC-20 PASS] ATSAME70 GMAC cleanly completed 2 ring laps and trapped UBR backpressure.")
     return True
@@ -567,8 +617,7 @@ def test_nc21_str710_apb_clock_gating():
         p.kill()
         stdout, _ = p.communicate()
 
-    assert "NC-21 APB Clock Gating: TIM0 Suspended & Resumed Cleanly Without State Drift [PASS]" in stdout, \
-        "[NC-21 FAILED] STR710 failed to halt/resume TIM0 without state drift under APB2_CKDIS!"
+    require_in_stdout("NC-21 APB Clock Gating: TIM0 Suspended & Resumed Cleanly Without State Drift [PASS]", stdout, "[NC-21 FAILED] STR710 failed to halt/resume TIM0 without state drift under APB2_CKDIS!")
 
     print("✅ [NC-21 PASS] STR710 cleanly verified APB clock gating on TIM0.")
     return True
@@ -596,10 +645,8 @@ def test_nc22_str710_rtc_standby_wakeup():
         p.kill()
         stdout, _ = p.communicate()
 
-    assert "[RTC-WAKEUP] STR710 Resumed from STANDBY via RTC Alarm Vector [PASS]" in stdout, \
-        "[NC-22 FAILED] STR710 did not wake from STANDBY via RTC alarm!"
-    assert "NC-22 RTC Standby Wake-up: Reset Vector Latched with Backup Retention [PASS]" in stdout, \
-        "[NC-22 FAILED] STR710 did not latch RCCU_CFR=0x00008088 reset vector!"
+    require_in_stdout("[RTC-WAKEUP] STR710 Resumed from STANDBY via RTC Alarm Vector [PASS]", stdout, "[NC-22 FAILED] STR710 did not wake from STANDBY via RTC alarm!")
+    require_in_stdout("NC-22 RTC Standby Wake-up: Reset Vector Latched with Backup Retention [PASS]", stdout, "[NC-22 FAILED] STR710 did not latch RCCU_CFR=0x00008088 reset vector!")
 
     print("✅ [NC-22 PASS] STR710 cleanly verified STANDBY mode RTC alarm wake-up vector and register retention.")
     return True
@@ -627,8 +674,7 @@ def test_nc23_k64f_flexcan_acceptance_filters():
         p.kill()
         stdout, _ = p.communicate()
 
-    assert "NC-23 FlexCAN Acceptance Filter: Mismatched IDs Rejected & Masked Ranges Enforced [PASS]" in stdout, \
-        "[NC-23 FAILED] FlexCAN failed to reject mismatched ID or enforce acceptance masks!"
+    require_in_stdout("NC-23 FlexCAN Acceptance Filter: Mismatched IDs Rejected & Masked Ranges Enforced [PASS]", stdout, "[NC-23 FAILED] FlexCAN failed to reject mismatched ID or enforce acceptance masks!")
 
     print("✅ [NC-23 PASS] NXP K64F/K66F properly rejected mismatched IDs and enforced filter masks.")
     return True
@@ -656,8 +702,7 @@ def test_nc24_k64f_flexcan_overrun_and_lock():
         p.kill()
         stdout, _ = p.communicate()
 
-    assert "NC-24 FlexCAN Overrun & Lock: OVERRUN Latched & CPU Read Lock Protected Buffer [PASS]" in stdout, \
-        "[NC-24 FAILED] FlexCAN failed to latch OVERRUN or protect buffer during CPU read lock!"
+    require_in_stdout("NC-24 FlexCAN Overrun & Lock: OVERRUN Latched & CPU Read Lock Protected Buffer [PASS]", stdout, "[NC-24 FAILED] FlexCAN failed to latch OVERRUN or protect buffer during CPU read lock!")
 
     print("✅ [NC-24 PASS] NXP K64F/K66F properly latched OVERRUN code and preserved buffer under read lock.")
     return True
@@ -707,13 +752,11 @@ def test_nc25_k64f_enet_ptp_clock_isolation():
 
     # Evaluate on K64F
     out_k64 = _run_enet_ptp_check("frdm-k64f", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf")
-    assert "NC-25 ENET PTP Clock: Virtual Time Determinism & Frequency Scaling [PASS]" in out_k64, \
-        f"[NC-25 FAILED on K64F]\n{out_k64}"
+    require_in_stdout("NC-25 ENET PTP Clock: Virtual Time Determinism & Frequency Scaling [PASS]", out_k64, f"[NC-25 FAILED on K64F]\n{out_k64}")
 
     # Evaluate on K66F
     out_k66 = _run_enet_ptp_check("mk66fn2m0", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/build/frdm_k66f_demo.elf")
-    assert "NC-25 ENET PTP Clock: Virtual Time Determinism & Frequency Scaling [PASS]" in out_k66, \
-        f"[NC-25 FAILED on K66F]\n{out_k66}"
+    require_in_stdout("NC-25 ENET PTP Clock: Virtual Time Determinism & Frequency Scaling [PASS]", out_k66, f"[NC-25 FAILED on K66F]\n{out_k66}")
 
     print("✅ [NC-25 PASS] NXP K64F & K66F ENET PTP Clock isolated from host jitter, scaled rate and rejected false triggers.")
     return True
@@ -725,13 +768,11 @@ def test_nc26_k64f_enet_ptp_timestamp_capture():
 
     # Evaluate on K64F
     out_k64 = _run_enet_ptp_check("frdm-k64f", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf")
-    assert "NC-26 ENET PTP Timestamps: Enhanced Descriptor Capture & Rollover Integrity [PASS]" in out_k64, \
-        f"[NC-26 FAILED on K64F]\n{out_k64}"
+    require_in_stdout("NC-26 ENET PTP Timestamps: Enhanced Descriptor Capture & Rollover Integrity [PASS]", out_k64, f"[NC-26 FAILED on K64F]\n{out_k64}")
 
     # Evaluate on K66F
     out_k66 = _run_enet_ptp_check("mk66fn2m0", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/build/frdm_k66f_demo.elf")
-    assert "NC-26 ENET PTP Timestamps: Enhanced Descriptor Capture & Rollover Integrity [PASS]" in out_k66, \
-        f"[NC-26 FAILED on K66F]\n{out_k66}"
+    require_in_stdout("NC-26 ENET PTP Timestamps: Enhanced Descriptor Capture & Rollover Integrity [PASS]", out_k66, f"[NC-26 FAILED on K66F]\n{out_k66}")
 
     print("✅ [NC-26 PASS] NXP K64F & K66F ENET captured 32-byte BD timestamps, enforced TS flags and handled ATPER rollover.")
     return True
@@ -741,8 +782,7 @@ def test_nc27_rx66n_usbf_ep0_stall_recovery():
     print(">>> [NC-27] Renesas RX66N: USB-FS EP0 Malformed SETUP & STALL Recovery...")
     print("----------------------------------------------------------------------")
     stdout = _get_rx66n_output()
-    assert "NC-27 USB-FS Control Pipe: Malformed SETUP Rejection & STALL Recovery [PASS]" in stdout, \
-        "[NC-27 FAILED] RX66N USB-FS EP0 failed to reject malformed SETUP or recover after STALL!"
+    require_in_stdout("NC-27 USB-FS Control Pipe: Malformed SETUP Rejection & STALL Recovery [PASS]", stdout, "[NC-27 FAILED] RX66N USB-FS EP0 failed to reject malformed SETUP or recover after STALL!")
     print("✅ [NC-27 PASS] RX66N USB-FS EP0 correctly rejected invalid requests, latched STALL and recovered cleanly.")
     return True
 
@@ -751,8 +791,7 @@ def test_nc28_rx66n_usbf_pipe_boundary_enforcement():
     print(">>> [NC-28] Renesas RX66N: USB-FS Auxiliary Pipe Boundary & Capacity Enforcement...")
     print("----------------------------------------------------------------------")
     stdout = _get_rx66n_output()
-    assert "NC-28 USB-FS Auxiliary Pipes: Boundary Isolation & Capacity Enforcement [PASS]" in stdout, \
-        "[NC-28 FAILED] RX66N USB-FS failed to enforce pipe capabilities or FIFO boundaries!"
+    require_in_stdout("NC-28 USB-FS Auxiliary Pipes: Boundary Isolation & Capacity Enforcement [PASS]", stdout, "[NC-28 FAILED] RX66N USB-FS failed to enforce pipe capabilities or FIFO boundaries!")
     print("✅ [NC-28 PASS] RX66N USB-FS enforced hardware pipe capabilities, clamped MXPS and isolated FIFO boundaries.")
     return True
 
