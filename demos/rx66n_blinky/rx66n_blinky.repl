@@ -7,7 +7,22 @@ flash: Memory.MappedMemory @ sysbus 0xFFE00000
     size: 0x00200000
 
 sram: Memory.MappedMemory @ sysbus 0x00000000
-    size: 0x0008C000
+    size: 0x00080000
+
+dmaca: Memory.MappedMemory @ sysbus 0x00082000
+    size: 0x1000
+
+sci0: Memory.MappedMemory @ sysbus 0x00088240
+    size: 0x100
+
+mtu3: Memory.MappedMemory @ sysbus 0x00088600
+    size: 0x100
 
 port3: Memory.MappedMemory @ sysbus 0x0008C000
+    size: 0x1000
+
+poe3: Memory.MappedMemory @ sysbus 0x0008C4C0
+    size: 0x100
+
+edmac: Memory.MappedMemory @ sysbus 0x000C0000
     size: 0x1000

@@ -20,6 +20,7 @@
 #include "hw/rx/rx_port.h"
 #include "hw/rx/rx_dmaca.h"
 #include "hw/timer/rx_mtu3.h"
+#include "hw/rx/rx_edmac.h"
 #include "qom/object.h"
 
 #define TYPE_RX66N_MCU "rx66n-mcu"
@@ -43,6 +44,7 @@ struct RX66NState {
     RxDMACAState dmaca;
     RxMTU3State mtu3;
     RxPOE3State poe3;
+    RxEDMACState edmac;
 
     MemoryRegion *sysmem;
     MemoryRegion iram;

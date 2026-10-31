@@ -219,6 +219,9 @@ static void kinetis_k6x_soc_init(Object *obj)
     object_initialize_child(obj, "flexcan0", &s->flexcan0, TYPE_KINETIS_FLEXCAN);
     object_initialize_child(obj, "edma", &s->edma, TYPE_KINETIS_EDMA);
     object_initialize_child(obj, "enet", &s->enet, TYPE_IMX_ENET);
+    object_initialize_child(obj, "adc0", &s->adc0, TYPE_KINETIS_ADC);
+    object_initialize_child(obj, "adc1", &s->adc1, TYPE_KINETIS_ADC);
+    object_initialize_child(obj, "pdb0", &s->pdb0, TYPE_KINETIS_PDB);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 
@@ -353,6 +356,24 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(sbd, 0, KINETIS_ENET_BASE);
     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_ENET_TX_IRQ));
     sysbus_connect_irq(sbd, 1, qdev_get_gpio_in(armv7m, KINETIS_ENET_RX_IRQ));
+
+    /* Configure ADC0 (@ 0x4003B000) */
+    sbd = SYS_BUS_DEVICE(&s->adc0);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_ADC0_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_ADC0_IRQ));
+
+    /* Configure ADC1 (@ 0x400BB000) */
+    sbd = SYS_BUS_DEVICE(&s->adc1);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_ADC1_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_ADC1_IRQ));
+
+    /* Configure PDB0 (@ 0x40036000) */
+    sbd = SYS_BUS_DEVICE(&s->pdb0);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_PDB0_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_PDB0_IRQ));
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)
