@@ -92,6 +92,7 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "mcan1", &s->mcan1, TYPE_SAM_MCAN);
     object_initialize_child(obj, "trng", &s->trng, TYPE_SAM_TRNG);
     object_initialize_child(obj, "aes", &s->aes, TYPE_SAM_AES);
+    object_initialize_child(obj, "icm", &s->icm, TYPE_SAM_ICM);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -244,6 +245,14 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->aes), 0, ATSAME70_AES_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->aes), 0,
                        qdev_get_gpio_in(armv7m, 33));
+
+    /* 19. ICM Peripheral (0x40048000) -> IRQ 32 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->icm), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->icm), 0, ATSAME70_ICM_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->icm), 0,
+                       qdev_get_gpio_in(armv7m, 32));
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
