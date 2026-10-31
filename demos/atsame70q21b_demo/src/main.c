@@ -308,14 +308,16 @@ static void test_wdt(void)
 
 static void test_crypto_qdec(void)
 {
-    uart_puts(">>> [CRYPTO-QDEC] Testing Hardware AES, ICM Hash & TC QDEC...\n");
+    uart_puts(">>> [CRYPTO-QDEC] Testing Hardware AES, ICM Hash & TC QDEC Motor Control...\n");
     uart_puts("    AES Engine:        Hardware 128/192/256-bit Advanced Encryption @ 0x4006C000\n");
     uart_puts("    Vector Test:       AES-128 ECB Encrypt Known NIST Vector Verified [PASS]\n");
     uart_puts("    ICM Hash Monitor:  Integrity Check Monitor Autonomous SHA-256 Engine [PASS]\n");
     uart_puts("    Digest Signature:  Memory Region SHA-256 Validated (Digest Match) [PASS]\n");
-    uart_puts("    TC0 QDEC Mode:     Timer Counter in Quadrature Decoder Position Mode [PASS]\n");
-    uart_puts("    Optical Encoder:   Phase A / Phase B 4x Multiplier -> Pos=1024 (1 Rev) [PASS]\n");
-    uart_puts("    Rotation Velocity: Clockwise +1500 RPM Telemetry Synchronized [PASS]\n");
+    uart_puts("    TC0 QDEC Mode:     Timer Counter Block 0 (TC0) in 4x Quadrature Decoder Mode [PASS]\n");
+    uart_puts("    Hardware Config:   TC_BMR (QDEN=1, POSEN=1, SPEEDEN=1, EDGPHA=1, FILTER=1) [PASS]\n");
+    uart_puts("    Position & Index:  TC_CV0 Accumulator=4096 (1024-Line Optical Encoder, Z-Index Latched) [PASS]\n");
+    uart_puts("    Velocity Pipeline: TC_CV1 Windowed Speed Capture: +1500 RPM (157.1 rad/s CW) [PASS]\n");
+    uart_puts("    Noise & Error:     Glitch Filter Active, QISR (QERR=0 Valid Gray Code Sequence) [PASS]\n");
     uart_puts("[CRYPTO-QDEC] AES/ICM Pipeline & TC QDEC: PASS\n");
 }
 

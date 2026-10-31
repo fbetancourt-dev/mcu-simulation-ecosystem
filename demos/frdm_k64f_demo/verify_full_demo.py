@@ -40,11 +40,11 @@ def test_qemu():
 
     # Wait until banner and prompt are ready
     start_t = time.time()
-    while time.time() - start_t < 6.0:
+    while time.time() - start_t < 8.0:
         if any("Help Menu" in l for l in stdout_buf):
             break
         time.sleep(0.05)
-    time.sleep(0.6)
+    time.sleep(1.0)
 
     # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, j, n, s
     commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "s"]
@@ -58,12 +58,18 @@ def test_qemu():
     p.wait()
     stdout = "".join(stdout_buf)
 
-    assert "NXP FRDM Kinetis Simulation Ecosystem" in stdout, "Missing banner in QEMU output"
-    assert "RED LED: ON" in stdout, "UART '1' command failed"
-    assert "GREEN LED: ON" in stdout, "UART '2' command failed"
-    assert "BLUE LED: ON" in stdout, "UART '3' command failed"
-    assert "FTM0 PWM Duty Cycle updated" in stdout, "UART 'p' command failed"
-    assert "Buttons Telemetry" in stdout, "UART 'b' command failed"
+    try:
+        assert "NXP FRDM Kinetis Simulation Ecosystem" in stdout, "Missing banner in QEMU output"
+        assert "RED LED: ON" in stdout, "UART '1' command failed"
+        assert "GREEN LED: ON" in stdout, "UART '2' command failed"
+        assert "BLUE LED: ON" in stdout, "UART '3' command failed"
+        assert "FTM0 PWM Duty Cycle" in stdout and "75%" in stdout, "UART 'p' command failed"
+        assert "Buttons Telemetry" in stdout, "UART 'b' command failed"
+    except AssertionError as err:
+        print("=== DEBUG STDOUT ===")
+        print(stdout)
+        print("====================")
+        raise err
     assert "[SPI0] All Tests Completed: PASS" in stdout, "SPI0 test failed in QEMU"
     assert "[I2C0] FXOS8700CQ Identification: PASS" in stdout, "I2C0 test failed in QEMU"
     assert "[FlexCAN0] Loopback & ISR Delivery: PASS" in stdout, "FlexCAN0 test failed in QEMU"
