@@ -38,6 +38,10 @@ class HarnessExecutionError(Exception):
     pass
 
 def require_in_stdout(needle, haystack, err_msg):
+    if not haystack:
+        raise NegativeControlError(f"Empty stdout received! Expected: {needle}")
+    if "[FAIL]" in haystack:
+        raise NegativeControlError(f"Fatal [FAIL] marker detected in stdout! Detail: {err_msg}")
     if needle not in haystack:
         raise NegativeControlError(err_msg)
 
@@ -51,7 +55,7 @@ def run_qemu_interactive(cmd, input_payload=None, timeout=6.0, wait_after_write=
     - Concurrent thread-safe reading of stdout and stderr
     - Explicit monotonic deadline timeout
     - Guaranteed cleanup (terminate -> wait -> kill)
-    - Rejects premature empty outputs
+    - Rejects premature empty outputs and failure codes
     """
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE if input_payload else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     
@@ -100,9 +104,12 @@ def run_qemu_interactive(cmd, input_payload=None, timeout=6.0, wait_after_write=
     stdout_str = "".join(stdout_chunks)
     stderr_str = "".join(stderr_chunks)
     
-    # Reject unexpected fatal aborts or empty output if timeout occurred
-    if not stdout_str and stderr_str:
+    if not stdout_str and not stderr_str:
+        raise HarnessExecutionError("Emulator produced completely empty output (zero stdout and zero stderr)!")
+    if not stdout_str:
         raise HarnessExecutionError(f"Emulator produced zero stdout! Stderr: {stderr_str}")
+    if p.returncode not in (0, None, -15, -9, 143, 137):  # normal exit or SIGTERM/SIGKILL
+        raise HarnessExecutionError(f"Emulator exited with unexpected error code: {p.returncode}! Stderr: {stderr_str}")
         
     return stdout_str, stderr_str
 
@@ -122,18 +129,9 @@ def test_nc1_same70_checksum_rejection():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    
     # Send '5' (Power-Loss / Flash Abort test)
     # Then send illegal command '?'
-    try:
-        time.sleep(0.8)
-        p.stdin.write("5\n?\n")
-        p.stdin.flush()
-        time.sleep(1.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n?\n", timeout=6.0, wait_before_write=0.8, wait_after_write=1.0)
 
     # The firmware must report that corrupted plane signature caused swap to be blocked
     require_in_stdout("Plane 1 Checksum Mismatch -> GPNVM2 Swap Blocked [PASS]", stdout, "[NC-1 FAILED] Firmware failed to reject corrupted plane signature!")
@@ -157,18 +155,7 @@ def test_nc2_k64f_malformed_command_rejection():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.5)
-        # Send '4' (Malformed Packet Fuzzing)
-        # Then send invalid character sequence 'X'
-        p.stdin.write("4\nX\n")
-        p.stdin.flush()
-        time.sleep(1.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="4\nX\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
 
     # Verify that malformed packet was discarded rather than parsed as good frame
     require_in_stdout("Frame Discarded Safely [PASS]", stdout, "[NC-2 FAILED] K64F did not discard corrupt frame!")
@@ -190,17 +177,7 @@ def test_nc3_str710_can_ackerror_latching():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.5)
-        # Send '4' (Packet Fuzzing) and '5' (Power-Loss / Flash Abort)
-        p.stdin.write("4\n5\n")
-        p.stdin.flush()
-        time.sleep(1.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="4\n5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
 
     # Verify that CAN_SR.LEC accurately latches 0x03 (AckError)
     require_in_stdout("CAN_SR.LEC=0x03 (AckError) Logged [PASS]", stdout, "[NC-3 FAILED] STR710 did not latch CAN AckError!")
@@ -221,12 +198,7 @@ def _get_rx66n_output():
             "-bios", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.bin",
             "-nographic"
         ]
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        try:
-            time.sleep(2.0)
-        finally:
-            p.kill()
-            stdout, _ = p.communicate()
+        stdout, _ = run_qemu_interactive(cmd, timeout=6.0, wait_after_write=1.0)
         _rx66n_output_cache = stdout
     return _rx66n_output_cache
 
@@ -310,17 +282,7 @@ def test_nc5_clock_gating_containment():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.5)
-        # Send '5' (Power-Loss / Negative Controls test)
-        p.stdin.write("5\n")
-        p.stdin.flush()
-        time.sleep(1.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
 
     # Verify that SIM_SCGC6 clock gating correctly isolated unclocked MMIO accesses
     require_in_stdout("NC-5 Clock Gating:      SIM_SCGC6 Gating Isolated Unclocked MMIO [PASS]", stdout, "[NC-5 FAILED] K64F clock gating containment failed!")
@@ -340,17 +302,7 @@ def test_nc6_dma_abort_containment():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.5)
-        # Send '5' (Power-Loss / Negative Controls test)
-        p.stdin.write("5\n")
-        p.stdin.flush()
-        time.sleep(1.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
 
     # Verify that in-flight eDMA abort was contained safely without memory overrun
     require_in_stdout("NC-6 eDMA Abort:        DMA_CR.HALT Contained In-Flight Transfer [PASS]", stdout, "[NC-6 FAILED] K64F eDMA abort containment failed!")
@@ -370,17 +322,7 @@ def test_nc8_bus_fault_containment():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.5)
-        # Send '5' (Power-Loss / Negative Controls test)
-        p.stdin.write("5\n")
-        p.stdin.flush()
-        time.sleep(1.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
 
     # Verify that illegal unmapped DMA access was trapped by DMA_ES.VLD+SBE
     require_in_stdout("NC-8 Bus Fault Trap:    DMA_ES.VLD+SBE Captured Illegal Access [PASS]", stdout, "[NC-8 FAILED] K64F eDMA failed to trap illegal bus fault access!")
@@ -400,17 +342,7 @@ def test_nc14_k64f_rnga_underflow_latching():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.5)
-        # Send '5' (Power-Loss / Negative Controls test)
-        p.stdin.write("5\n")
-        p.stdin.flush()
-        time.sleep(1.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
 
     # Verify that RNGA_SR.ORU+ERRI was latched when reading from empty FIFO
     require_in_stdout("NC-14 RNGA Underflow:   RNGA_SR.ORU+ERRI Latched on Underflow [PASS]", stdout, "[NC-14 FAILED] K64F RNGA failed to latch underflow error flags!")
@@ -430,17 +362,7 @@ def test_nc7_same70_cache_coherency():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.8)
-        # Send '5' (Power-loss & negative controls)
-        p.stdin.write("5\n")
-        p.stdin.flush()
-        time.sleep(1.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.8, wait_after_write=1.0)
 
     # The firmware must report that NC-7 cache coherency barrier is enforced
     require_in_stdout("NC-7 Cache Coherency:   D-Cache Invalidate Barrier Enforced on DMA Buffers [PASS]", stdout, "[NC-7 FAILED] ATSAME70 failed to assert cache coherency barrier on DMA buffers!")
@@ -460,17 +382,7 @@ def test_nc13_same70_icm_tamper_detection():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.8)
-        # Send 'g' (Crypto & ICM test)
-        p.stdin.write("g\n")
-        p.stdin.flush()
-        time.sleep(1.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="g\n", timeout=6.0, wait_before_write=0.8, wait_after_write=1.0)
 
     # The firmware must report that NC-13 ICM tamper detection latched RDM0 mismatch
     require_in_stdout("NC-13 ICM Tamper Check:    RDM0 Mismatch Latched on Memory Tamper [PASS]", stdout, "[NC-13 FAILED] ATSAME70 ICM failed to detect memory tampering!")
@@ -491,17 +403,7 @@ def test_nc15_k64f_ewm_early_refresh_trap():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.5)
-        # Send '5' (Power-Loss / Negative Controls test)
-        p.stdin.write("5\n")
-        p.stdin.flush()
-        time.sleep(1.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
 
     # Verify that EWM early refresh (0xB4 -> 0x2C when counter < CMPL) trapped immediately
     require_in_stdout("NC-15 EWM Early Trap:   Out-of-Window Refresh Triggered Fault Trap [PASS]", stdout, "[NC-15 FAILED] K64F EWM failed to trap out-of-window early service!")
@@ -521,17 +423,7 @@ def test_nc18_same70_dcache_stale_rx():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.8)
-        # Send 'n' (GMAC Ethernet & D-Cache Coherency test)
-        p.stdin.write("n\n")
-        p.stdin.flush()
-        time.sleep(1.2)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="n\n", timeout=6.0, wait_before_write=0.8, wait_after_write=1.2)
 
     require_in_stdout("NC-18 D-Cache Stale RX: Stale Cached Buffer Trapped; Invalidation Restored Fresh DMA Data [PASS]", stdout, "[NC-18 FAILED] ATSAME70 failed to trap stale RX cache read or verify invalidation!")
 
@@ -550,16 +442,7 @@ def test_nc19_same70_dcache_dirty_tx():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.8)
-        p.stdin.write("n\n")
-        p.stdin.flush()
-        time.sleep(1.2)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="n\n", timeout=6.0, wait_before_write=0.8, wait_after_write=1.2)
 
     require_in_stdout("NC-19 D-Cache Dirty TX: Uncleaned SRAM Stale Read Trapped; Clean Barrier Flushed Valid Payload [PASS]", stdout, "[NC-19 FAILED] ATSAME70 failed to trap uncleaned TX buffer read or verify clean flush!")
 
@@ -578,16 +461,7 @@ def test_nc20_same70_gmac_ring_wrap():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.8)
-        p.stdin.write("n\n")
-        p.stdin.flush()
-        time.sleep(1.2)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="n\n", timeout=6.0, wait_before_write=0.8, wait_after_write=1.2)
 
     require_in_stdout("NC-20 GMAC Ring Wrap:   2 Full Laps Completed; UBR Backpressure Latched Without Overrun [PASS]", stdout, "[NC-20 FAILED] ATSAME70 GMAC failed to handle ring wrap or latch UBR backpressure!")
 
@@ -606,16 +480,7 @@ def test_nc21_str710_apb_clock_gating():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.5)
-        p.stdin.write("e\n")
-        p.stdin.flush()
-        time.sleep(0.8)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="e\n", timeout=6.0, wait_before_write=0.5, wait_after_write=0.8)
 
     require_in_stdout("NC-21 APB Clock Gating: TIM0 Suspended & Resumed Cleanly Without State Drift [PASS]", stdout, "[NC-21 FAILED] STR710 failed to halt/resume TIM0 without state drift under APB2_CKDIS!")
 
@@ -634,16 +499,7 @@ def test_nc22_str710_rtc_standby_wakeup():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.5)
-        p.stdin.write("7\n")
-        p.stdin.flush()
-        time.sleep(1.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="7\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
 
     require_in_stdout("[RTC-WAKEUP] STR710 Resumed from STANDBY via RTC Alarm Vector [PASS]", stdout, "[NC-22 FAILED] STR710 did not wake from STANDBY via RTC alarm!")
     require_in_stdout("NC-22 RTC Standby Wake-up: Reset Vector Latched with Backup Retention [PASS]", stdout, "[NC-22 FAILED] STR710 did not latch RCCU_CFR=0x00008088 reset vector!")
@@ -663,16 +519,7 @@ def test_nc23_k64f_flexcan_acceptance_filters():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.5)
-        p.stdin.write("c\n")
-        p.stdin.flush()
-        time.sleep(0.8)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="c\n", timeout=6.0, wait_before_write=0.5, wait_after_write=0.8)
 
     require_in_stdout("NC-23 FlexCAN Acceptance Filter: Mismatched IDs Rejected & Masked Ranges Enforced [PASS]", stdout, "[NC-23 FAILED] FlexCAN failed to reject mismatched ID or enforce acceptance masks!")
 
@@ -691,16 +538,7 @@ def test_nc24_k64f_flexcan_overrun_and_lock():
         "-nographic"
     ]
 
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    try:
-        time.sleep(0.5)
-        p.stdin.write("c\n")
-        p.stdin.flush()
-        time.sleep(0.8)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout, _ = run_qemu_interactive(cmd, input_payload="c\n", timeout=6.0, wait_before_write=0.5, wait_after_write=0.8)
 
     require_in_stdout("NC-24 FlexCAN Overrun & Lock: OVERRUN Latched & CPU Read Lock Protected Buffer [PASS]", stdout, "[NC-24 FAILED] FlexCAN failed to latch OVERRUN or protect buffer during CPU read lock!")
 
@@ -714,36 +552,59 @@ def _run_enet_ptp_check(machine, elf_path):
         "-kernel", elf_path,
         "-nographic"
     ]
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     stdout_buf = []
-    def reader():
-        for line in p.stdout:
-            stdout_buf.append(line)
-    t = threading.Thread(target=reader, daemon=True)
-    t.start()
+    stderr_buf = []
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    
+    def read_stream(stream, buf):
+        try:
+            for line in stream:
+                buf.append(line)
+        except Exception:
+            pass
+        finally:
+            stream.close()
 
-    # Readiness detection: wait for prompt/banner
-    start_t = time.time()
-    while time.time() - start_t < 3.0:
-        if any("Help Menu" in l for l in stdout_buf) or any("FRDM>" in l for l in stdout_buf):
-            break
-        time.sleep(0.05)
-    time.sleep(0.3)
+    t_out = threading.Thread(target=read_stream, args=(p.stdout, stdout_buf), daemon=True)
+    t_err = threading.Thread(target=read_stream, args=(p.stderr, stderr_buf), daemon=True)
+    t_out.start()
+    t_err.start()
 
-    p.stdin.write("n\n")
-    p.stdin.flush()
+    start_t = time.monotonic()
+    try:
+        # Readiness detection: wait for prompt/banner
+        while time.monotonic() - start_t < 4.0:
+            if any("Help Menu" in l for l in stdout_buf) or any("FRDM>" in l for l in stdout_buf):
+                break
+            time.sleep(0.05)
+        time.sleep(0.3)
 
-    # Collect output until completion marker or timeout
-    start_t = time.time()
-    while time.time() - start_t < 4.0:
-        if any("[ETHERNET-MAC]" in l for l in stdout_buf):
-            break
-        time.sleep(0.05)
-    time.sleep(0.5)
+        p.stdin.write("n\n")
+        p.stdin.flush()
 
-    p.kill()
-    p.wait()
-    return "".join(stdout_buf)
+        # Collect output until completion marker or timeout
+        start_t = time.monotonic()
+        while time.monotonic() - start_t < 5.0:
+            if any("[ETHERNET-MAC]" in l for l in stdout_buf):
+                break
+            time.sleep(0.05)
+        time.sleep(0.5)
+    finally:
+        if p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait(timeout=1.0)
+        t_out.join(timeout=1.0)
+        t_err.join(timeout=1.0)
+
+    out_str = "".join(stdout_buf)
+    err_str = "".join(stderr_buf)
+    if not out_str:
+        raise HarnessExecutionError(f"PTP check produced zero stdout! Stderr: {err_str}")
+    return out_str
 
 def test_nc25_k64f_enet_ptp_clock_isolation():
     print("----------------------------------------------------------------------")
