@@ -340,6 +340,39 @@ def test_nc7_same70_cache_coherency():
     print("✅ [NC-7 PASS] ATSAME70 properly asserted D-Cache invalidation barrier for DMA buffer integrity.")
     return True
 
+def test_nc13_same70_icm_tamper_detection():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-13] ATSAME70: Verifying ICM Autonomous SHA-256 Tamper Latching...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.8)
+        # Send 'g' (Crypto & ICM test)
+        p.stdin.write("g\n")
+        p.stdin.flush()
+        time.sleep(1.0)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    # The firmware must report that NC-13 ICM tamper detection latched RDM0 mismatch
+    assert "NC-13 ICM Tamper Check:    RDM0 Mismatch Latched on Memory Tamper [PASS]" in stdout, \
+        "[NC-13 FAILED] ATSAME70 ICM failed to detect memory tampering!"
+    assert "Digest Signature:  Memory Region SHA-256 Validated (Digest Match) [PASS]" in stdout, \
+        "[NC-13 FAILED] ATSAME70 ICM failed to validate matching digest!"
+
+    print("✅ [NC-13 PASS] ATSAME70 ICM cleanly detected memory tampering and latched RDM0 mismatch.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -359,6 +392,7 @@ def main():
         ("NC-10 (Renesas RX66N DTC Fault Containment)", test_nc10_rx66n_dtc_descriptor_fault),
         ("NC-11 (Renesas RX66N DTC IRQ Suppression)", test_nc11_rx66n_dtc_irq_clear),
         ("NC-12 (Renesas RX66N ELC Global Disable Isolation)", test_nc12_rx66n_elc_isolation),
+        ("NC-13 (ATSAME70 ICM Tamper Latching)", test_nc13_same70_icm_tamper_detection),
     ]
 
     results = {}
