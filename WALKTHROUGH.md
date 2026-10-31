@@ -82,6 +82,11 @@ The **MCU Simulation Ecosystem** is an open-source, dual-simulator software-in-t
   - Executed autonomous physical memory transfers via `address_space_read` and `address_space_write` over `&address_space_memory`, with configurable transfer size (8/16/32-bit via `DMTMD.SZ`), source/destination address indexing (increment/decrement/fixed via `DMAMD.SM`/`DM`), transfer count decrement, auto-clear on completion (`DTE`/`SWREQ`), status latching (`DMSTS.DTIF`), and ICU interrupt signal assertion.
   - Integrated into `rx66n.c` at base address `0x00082000` with 8 channel interrupts mapped to ICU IRQs 198..205.
   - Updated `demos/rx66n_blinky/src/main.c` to configure Channel 0 for a 64-byte block transfer (16x 32-bit words), trigger via software request (`DMREQ.SWREQ`), wait on transfer completion flag (`DMSTS.DTIF`), verify destination RAM integrity, and acknowledge transfer completion.
+- **Slice 4 (STMicroelectronics STR710 BSPI 10-Word Hardware FIFOs)**:
+  - Upgraded STR710 APB1 BSPI0 model in `str71x_soc.c` with authentic 10-word transmit and receive FIFO hardware queues (`uint16_t bspi0_rx_fifo[10]`, `bspi0_tx_fifo[10]`).
+  - Implemented hardware control and status registers `BSPI0_CSR1` (0x08), `BSPI0_CSR2` (0x0C), and `BSPI0_CLK` (0x10), dynamically managing `TFF` (Transmit FIFO Full, bit 3), `RFF` (Receive FIFO Full, bit 2), `RFNE` (Receive FIFO Not Empty, bit 4), and `TFNE` (Transmit FIFO Not Empty, bit 1).
+  - Modeled circular pointer mechanics with automated empty resets and multi-byte JEDEC SPI flash ID sequencing (`0xEF4018`).
+  - Updated `demos/str710_demo/src/main.c` (`test_fifos()`) to execute an authentic 10-word hardware burst against `BSPI0_TxR`, assert `BSPI0_CSR2` flags (`RFF` and `RFNE`), pop all 10 words sequentially from `BSPI0_RxR` with value matching, and assert that the FIFO is empty (`RFNE == 0`).
 
 ---
 
