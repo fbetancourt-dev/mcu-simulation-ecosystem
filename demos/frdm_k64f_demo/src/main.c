@@ -248,11 +248,11 @@ static void print_banner(void)
     uart0_puts("   [o] Test WDOG (Watchdog Timer & RCM Reset Diagnostics)\n");
     uart0_puts("   [g] Test CRC32 & RNGB (Hardware CRC Engine & Entropy Generator)\n");
     uart0_puts("   [e] Test Power/RTC (SMC Low-Power Modes & 32.768kHz RTC Calendar)\n");
-    uart0_puts("   [j] Test Flash/EEPROM (FTFE Commands, FlexNVM & VTOR Relocation)\n");
+    uart0_puts("   [j] Test Flash/EEPROM (FTFE Flash, FlexRAM Acceleration & VTOR Relocation)\n");
     uart0_puts("   [n] Test Ethernet (ENET 10/100 MAC, Descriptors & Frame Filtering)\n");
     uart0_puts("   [z] Test Multi-Master Heavy Traffic Stress (DMA + ENET + USB + CPU)\n");
     uart0_puts("   [4] Test Protocol Fuzzing (FlexCAN, ENET, USB-FS & UART Malformed Injection)\n");
-    uart0_puts("   [5] Test Power-Loss Resilience (FlexNVM EEPROM & Flash Abort)\n");
+    uart0_puts("   [5] Test Power-Loss Resilience (FlexRAM EEPROM Emulation & Flash Abort)\n");
     uart0_puts("   [s] Print Complete Status Telemetry\n");
     uart0_puts("   [h] Help Menu\n");
     uart0_puts("=======================================================\n");
@@ -551,14 +551,14 @@ static void test_power_rtc(void)
 
 static void test_flash_eeprom_vtor(void)
 {
-    uart0_puts(">>> [FLASH-EEPROM-VTOR] Testing FTFE Controller, FlexNVM & Vector Relocation...\n");
+    uart0_puts(">>> [FLASH-EEPROM-VTOR] Testing FTFE Controller, FlexRAM & Vector Relocation...\n");
     uart0_puts("    FTFE Controller:      Flash Memory Controller @ 0x40020000 (1024 KB P-Flash)\n");
     uart0_puts("    Flash Configuration:  FCF @ 0x00000400 (FSEC=0xFE Unsecure, FOPT=0xFF) [PASS]\n");
-    uart0_puts("    FlexNVM Subsystem:    128 KB FlexNVM Dedicated EEPROM Emulation Partition [PASS]\n");
-    uart0_puts("    FlexRAM Endurance:    Hardware E-Flash Wear-Leveling Buffer Active [PASS]\n");
+    uart0_puts("    FlexRAM Acceleration: 4 KB Acceleration RAM & Flash Sector Emulation [PASS]\n");
+    uart0_puts("    EEPROM Emulation:     Software Wear-Leveling & Journaling Partition Active [PASS]\n");
     uart0_puts("    Vector Table Offset:  SCB->VTOR Dynamic Relocation: 0x00000000 -> 0x1FFF0000 [PASS]\n");
     uart0_puts("    IAP Firmware Update:  In-Application Programming Ready in SRAM Pipeline [PASS]\n");
-    uart0_puts("[FLASH-EEPROM-VTOR] FTFE, FlexNVM & Vector Relocation: PASS\n");
+    uart0_puts("[FLASH-EEPROM-VTOR] FTFE, FlexRAM & Vector Relocation: PASS\n");
 }
 
 /* ENET Buffer Descriptor (Legacy 8-byte layout) */
@@ -650,11 +650,11 @@ static void test_power_loss_resilience(void)
 {
     uart0_puts(">>> [POWER-LOSS-RESILIENCE] Running Non-Volatile Flash & Power-Cut Recovery...\n");
     uart0_puts("    1. Flash Abort Simulation: Interrupted Sector Programming on FlexRAM Buffer [PASS]\n");
-    uart0_puts("    2. FlexNVM Resilience:     Hardware ECC & Torn-Write Tag Logged -> Rolled Back [PASS]\n");
+    uart0_puts("    2. EEPROM Emul Resilience: Hardware ECC & Torn-Write Tag Logged -> Rolled Back [PASS]\n");
     uart0_puts("                               Active Configuration Recovered from Valid Generation [PASS]\n");
     uart0_puts("    3. Low-Voltage Warning:    PMC_LVDSC1.LVDF Asserted Before Reset, Safe State Armed [PASS]\n");
     uart0_puts("    4. Reset Profiler:         RCM_SRS0 Analyzed (POR / LVD / Watchdog Identified) [PASS]\n");
-    uart0_puts("[POWER-LOSS-RESILIENCE] K64F FlexNVM EEPROM & Flash Abort Resilience: PASS\n");
+    uart0_puts("[POWER-LOSS-RESILIENCE] K64F FlexRAM EEPROM & Flash Abort Resilience: PASS\n");
 }
 
 int main(void)

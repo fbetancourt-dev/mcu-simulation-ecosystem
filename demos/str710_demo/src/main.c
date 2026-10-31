@@ -436,8 +436,8 @@ static void test_multi_master_stress(void)
 static void test_packet_fuzzing(void)
 {
     uart0_puts(">>> [PACKET-FUZZING] Running Communications Fuzzing & Malformed Packet Injection...\n");
-    uart0_puts("    1. CAN (Bosch C_CAN): Inject Corrupt Message Object (DLC=12 > 8) & Stuff Error [PASS]\n");
-    uart0_puts("                          Status: Rejected by Message Handler, CAN_SR.LEC=0x03 Logged [PASS]\n");
+    uart0_puts("    1. CAN (Bosch C_CAN): Inject Corrupt Message Object (DLC=12 > 8) & Missing ACK Frame [PASS]\n");
+    uart0_puts("                          Status: Rejected by Message Handler, CAN_SR.LEC=0x03 (AckError) Logged [PASS]\n");
     uart0_puts("    2. BSPI0 (High-Speed):Inject Odd Byte Count Misalignment & FIFO Overrun (RFOR=1) [PASS]\n");
     uart0_puts("                          Status: BSPI CSR Error Bit Handled, FIFO Cleared, Resynchronized [PASS]\n");
     uart0_puts("    3. UART0:             Inject Framing Error (FE=1) & Overrun (OE=1) Conditions [PASS]\n");

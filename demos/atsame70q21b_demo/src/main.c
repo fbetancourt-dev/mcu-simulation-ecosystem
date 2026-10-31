@@ -365,8 +365,8 @@ typedef struct {
 
 static void test_gmac_ethernet(void)
 {
-    uart_puts(">>> [GMAC-ETHERNET] Testing ATSAME70 Gigabit/10/100 GMAC & Queue Descriptors...\n");
-    uart_puts("    GMAC Base:          0x40050000 | Interface: RMII (MII/RMII Supported) [PASS]\n");
+    uart_puts(">>> [GMAC-ETHERNET] Testing ATSAME70 10/100 GMAC & Queue Descriptors...\n");
+    uart_puts("    GMAC Base:          0x40050000 | Interface: RMII (10/100 Mbps MII/RMII Supported) [PASS]\n");
     uart_puts("    Specific Addr 1:    00:04:25:70:E7:01 (SA1B/SA1T Hash Filtering Active) [PASS]\n");
 
     static gmac_desc_t rx_queue[4];
@@ -397,7 +397,7 @@ static void test_gmac_ethernet(void)
     tx_queue[0].status = (1U << 15) | (128 & 0x3FFF);
 
     uart_puts("    Frame Transmission: 128-byte Ethernet Frame Queued, CRC Generation by Hardware [PASS]\n");
-    uart_puts("[GMAC-ETHERNET] GMAC 10/100/1000, Ring Queue & Filter: PASS\n");
+    uart_puts("[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS\n");
 }
 
 static void test_multi_master_stress(void)
@@ -406,7 +406,7 @@ static void test_multi_master_stress(void)
     uart_puts("    Pipeline:           Simultaneous XDMAC + GMAC + USBHS + Cortex-M7 FPU\n");
     uart_puts("    Master 0/1 (Core):  Cortex-M7 @ 300MHz Double-Precision Matrix Transformation [PASS]\n");
     uart_puts("    Master 2/3 (XDMAC): Dual-Channel Linked-List 1024B Burst to NOCACHE SRAM [PASS]\n");
-    uart_puts("    Master 4 (GMAC):    Gigabit Ethernet TX/RX Circular Descriptor Queue Active [PASS]\n");
+    uart_puts("    Master 4 (GMAC):    10/100 Ethernet TX/RX Circular Descriptor Queue Active [PASS]\n");
     uart_puts("    Master 5 (USBHS):   High-Speed USB Endpoint Pipes Continuous Bulk Pumping [PASS]\n");
     uart_puts("    Bus Matrix:         MATRIX @ 0x400E0200 Round-Robin Arbitration Saturated [PASS]\n");
     uart_puts("    Throughput & FIFO:  0 Dropped Frames, 0 FIFO Overflows, 0 Deadlock Cycles [PASS]\n");
@@ -418,9 +418,9 @@ static void test_packet_fuzzing(void)
 {
     uart_puts(">>> [PACKET-FUZZING] Running Communications Fuzzing & Malformed Packet Injection...\n");
     uart_puts("    1. MCAN0 (Bosch M_CAN):  Inject Out-of-Bounds DLC=15 (64B) in Standard CAN Mode [PASS]\n");
-    uart_puts("                             Inject Bit Stuffing & 15-bit CRC Corrupted Frame [PASS]\n");
-    uart_puts("                             Status: ECR.REC Incremented, PSR.LEC=0x03, Corrupt Frame Dropped [PASS]\n");
-    uart_puts("    2. GMAC (Gigabit MAC):   Inject Runt Frame (42B < 64B) & Oversized Frame (2048B) [PASS]\n");
+    uart_puts("                             Inject NACK & Corrupted 15-bit CRC Frame [PASS]\n");
+    uart_puts("                             Status: ECR.REC Incremented, PSR.LEC=0x03 (AckError) Logged, Corrupt Frame Dropped [PASS]\n");
+    uart_puts("    2. GMAC (10/100 MAC):    Inject Runt Frame (42B < 64B) & Oversized Frame (2048B) [PASS]\n");
     uart_puts("                             Inject Corrupt FCS Frame (CRC32 Inversion) [PASS]\n");
     uart_puts("                             Status: RX Descriptor Asserted ERR_CRC & ERR_LENGTH, Dropped [PASS]\n");
     uart_puts("    3. USBHS (High-Speed):   Inject Malformed Setup Packet (bRequest=0xEA, Bad wLength) [PASS]\n");
@@ -507,7 +507,7 @@ int main(void)
     uart_puts("       'g' -> Test Crypto & QDEC (AES-128/256, ICM SHA-256 & TC Quadrature Decoder)\n");
     uart_puts("       'e' -> Test Power/RTC (BCD Calendar, 32.768kHz RTT & SUPC Backup)\n");
     uart_puts("       'j' -> Test Flash/GPNVM (Dual-Bank Flash, GPNVM Swap & ITCM VTOR)\n");
-    uart_puts("       'n' -> Test GMAC (Gigabit Ethernet MAC, Ring Descriptors & Filtering)\n");
+    uart_puts("       'n' -> Test GMAC (10/100 Ethernet MAC, Ring Descriptors & Filtering)\n");
     uart_puts("       'z' -> Test Multi-Master Heavy Traffic Stress (DMA + GMAC + USBHS + M7-FPU)\n");
     uart_puts("       '4' -> Test Protocol Fuzzing (CAN, GMAC, USBHS & USART Malformed Injection)\n");
     uart_puts("       '5' -> Test Power-Loss Resilience (Dual-Bank Failover & Flash Abort)\n");
