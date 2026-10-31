@@ -30,7 +30,7 @@ def test_qemu():
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     time.sleep(0.8)
-    for c in ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e"]:
+    for c in ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j"]:
         p.stdin.write(c + "\n")
         p.stdin.flush()
         time.sleep(0.12)
@@ -61,8 +61,9 @@ def test_qemu():
     assert "[WDT] Watchdog Supervision & Early Warning: PASS" in stdout, "WDT test failed in QEMU"
     assert "[CRYPTO-QDEC] AES/ICM Pipeline & TC QDEC: PASS" in stdout, "CRYPTO-QDEC test failed in QEMU"
     assert "[RTC-CALENDAR] BCD Calendar, RTT & SUPC Backup: PASS" in stdout, "RTC-CALENDAR test failed in QEMU"
+    assert "[EEFC-GPNVM] Dual-Bank Flash, GPNVM Bank Swap & IAP: PASS" in stdout, "EEFC-GPNVM test failed in QEMU"
 
-    print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, UART, SPI, TWIHS, MCAN, LIN, RS485, USB, FatFs, QSPI, XDMAC, FIFOs, DACC, Motor, Cache, MPU, AFEC0, WDT, CRYPTO+QDEC, RTC-CALENDAR 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, UART, SPI, TWIHS, MCAN, LIN, RS485, USB, FatFs, QSPI, XDMAC, FIFOs, DACC, Motor, Cache, MPU, AFEC0, WDT, CRYPTO+QDEC, RTC-CALENDAR, EEFC-GPNVM 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)

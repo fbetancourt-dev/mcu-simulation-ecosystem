@@ -44,11 +44,13 @@ def test_qemu():
     assert ">>> [IWDT] Independent Watchdog & Safety Diagnostics: PASS" in stdout, "IWDT test failed"
     assert ">>> [MTU3-QEI] Phase Counting & TSIP Crypto: PASS" in stdout, "MTU3-QEI test failed"
     assert ">>> [RTCc-LOWPOWER] BCD Realtime Clock, SBYCR & CAC: PASS" in stdout, "RTCc-LOWPOWER test failed"
+    assert ">>> [DUAL-BANK-FLASH] RX66N Dual-Bank BKSWAP & BGO: PASS" in stdout, "DUAL-BANK-FLASH test failed"
+    assert ">>> [USBa-FATFS] USBa 2.0 Full-Speed & FAT32 Volume: PASS" in stdout, "USBa-FATFS test failed"
     assert "[RX66N GPIO]" in stdout, "Missing GPIO telemetry in QEMU RX"
     assert "LED0 (P32)" in stdout, "Missing LED0 telemetry in QEMU RX"
     assert "LED1 (P33)" in stdout, "Missing LED1 telemetry in QEMU RX"
 
-    print("[PASS] QEMU 11.1.3 Simulation: RX66N CPU, GPIO Port 3, LEDs, Fast IRQ, MTU3+POE3, DMACA+DTC, MPU, FIFOs, DAC, QSPI, S12AD, IWDT, MTU3-QEI+TSIP, RTCc-LOWPOWER 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: RX66N CPU, GPIO Port 3, LEDs, Fast IRQ, MTU3+POE3, DMACA+DTC, MPU, FIFOs, DAC, QSPI, S12AD, IWDT, MTU3-QEI+TSIP, RTCc-LOWPOWER, DUAL-BANK-FLASH, USBa-FATFS 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)
