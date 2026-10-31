@@ -56,7 +56,7 @@ To eliminate ambiguity between virtual emulation artifacts, software driver logi
 | **9. USB Controller (FS/HS OTG)** | `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)|
 | **10. FatFs Storage Stack** | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) |
 | **11. QSPI Flash Interface** | `NOT_IN_SILICON` | `NOT_IN_SILICON` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `NOT_IN_SILICON` |
-| **12. DMA Autonomous Transfer** | `VERIFIED_HW_EMULATED` (eDMA) | `VERIFIED_HW_EMULATED` (eDMA) | `VERIFIED_HW_EMULATED` (XDMAC)| `VERIFIED_HW_EMULATED` (DMACA) | `NOT_IN_SILICON` |
+| **12. DMA Autonomous Transfer** | `VERIFIED_HW_EMULATED` (eDMA) | `VERIFIED_HW_EMULATED` (eDMA) | `VERIFIED_HW_EMULATED` (XDMAC)| `VERIFIED_HW_EMULATED` (DMACA + DTC) | `NOT_IN_SILICON` |
 | **13. Hardware FIFO Management** | `FIRMWARE_ONLY` (Queue Logic)| `FIRMWARE_ONLY` (Queue Logic)| `FIRMWARE_ONLY` (Queue Logic)| `FIRMWARE_ONLY` (Queue Logic)| `VERIFIED_HW_EMULATED` (BSPI0 FIFO)|
 | **14. Digital-to-Analog Converter** | `VERIFIED_HW_EMULATED` (12-bit)| `VERIFIED_HW_EMULATED` (12-bit)| `VERIFIED_HW_EMULATED` (DACC) | `VERIFIED_HW_EMULATED` (12-bit)| `NOT_IN_SILICON` |
 | **15. Motor Control & Fault Brake** | `VERIFIED_HW_EMULATED` (FTM0) | `VERIFIED_HW_EMULATED` (FTM0) | `VERIFIED_HW_EMULATED` (PWM0) | `VERIFIED_HW_EMULATED` (MTU3+POE3+ELC)| `VERIFIED_HW_EMULATED` (TIM0) |
