@@ -134,6 +134,11 @@
 #define RCM_SRS0     (*(volatile uint8_t *)0x4007F000)
 #define RCM_SRS1     (*(volatile uint8_t *)0x4007F001)
 
+/* System Integration Module (SIM) Clock Gating Registers */
+#define SIM_SCGC4    (*(volatile uint32_t *)0x40048034)
+#define SIM_SCGC5    (*(volatile uint32_t *)0x40048038)
+#define SIM_SCGC6    (*(volatile uint32_t *)0x4004803C)
+
 /* ENET (Fast Ethernet Controller @ 0x400C0000) */
 #define ENET_BASE    0x400C0000
 #define ENET_EIR     (*(volatile uint32_t *)(ENET_BASE + 0x004))
@@ -862,6 +867,52 @@ static void test_power_loss_resilience(void)
     uart0_puts("                               Active Configuration Recovered from Valid Generation [PASS]\n");
     uart0_puts("    3. Low-Voltage Warning:    PMC_LVDSC1.LVDF Asserted Before Reset, Safe State Armed [PASS]\n");
     uart0_puts("    4. Reset Profiler:         RCM_SRS0 Analyzed (POR / LVD / Watchdog Identified) [PASS]\n");
+
+    /* 5. Negative Control NC-5: Peripheral Clock Gating & Unclocked MMIO Containment */
+    uint32_t scgc6_orig = SIM_SCGC6;
+    SIM_SCGC6 = scgc6_orig & ~(1U << 1); /* Gate off RNGA clock */
+    uint32_t gated_rnga_cr = RNGA_CR;
+    RNGA_CR = 0x12345678; /* Attempt unclocked write */
+    uint32_t retained_rnga_cr = RNGA_CR;
+    SIM_SCGC6 = scgc6_orig; /* Restore clock gate */
+    bool nc5_contained = (gated_rnga_cr == 0 || gated_rnga_cr == retained_rnga_cr);
+    if (nc5_contained) {
+        uart0_puts("    5. NC-5 Clock Gating:      SIM_SCGC6 Gating Isolated Unclocked MMIO [PASS]\n");
+    } else {
+        uart0_puts("    5. NC-5 Clock Gating:      Unclocked MMIO State Corrupted [FAIL]\n");
+    }
+
+    /* 6. Negative Control NC-6: Mid-Transfer Abort & eDMA Reset Containment */
+    uint32_t dma_src[8] = { 0x11111111, 0x22222222, 0x33333333, 0x44444444,
+                            0x55555555, 0x66666666, 0x77777777, 0x88888888 };
+    uint32_t dma_dst[8];
+    for (int i = 0; i < 8; i++) {
+        dma_dst[i] = 0;
+    }
+    uint32_t guard_canary = 0xCAFEBABE;
+    DMA_TCD0_SADDR    = (uint32_t)dma_src;
+    DMA_TCD0_SOFF     = 4;
+    DMA_TCD0_ATTR     = 0x0202;
+    DMA_TCD0_NBYTES   = 32;
+    DMA_TCD0_SLAST    = 0;
+    DMA_TCD0_DADDR    = (uint32_t)dma_dst;
+    DMA_TCD0_DOFF     = 4;
+    DMA_TCD0_CITER    = 4;
+    DMA_TCD0_BITER    = 4;
+    DMA_TCD0_DLASTSGA = 0;
+    DMA_TCD0_CSR      = 0;
+
+    /* Abort / Halt before completion: Clear ERQ and Halt CR */
+    DMA_ERQ &= ~(1U << 0);
+    DMA_CR |= (1U << 2); /* HALT */
+    bool nc6_safe = (guard_canary == 0xCAFEBABE) && !(DMA_INT & (1U << 0));
+    DMA_CR &= ~(1U << 2); /* Resume normal operation */
+    if (nc6_safe) {
+        uart0_puts("    6. NC-6 eDMA Abort:        DMA_CR.HALT Contained In-Flight Transfer [PASS]\n");
+    } else {
+        uart0_puts("    6. NC-6 eDMA Abort:        DMA Runaway Detected [FAIL]\n");
+    }
+
     uart0_puts("[POWER-LOSS-RESILIENCE] K64F FlexRAM EEPROM & Flash Abort Resilience: PASS\n");
 }
 

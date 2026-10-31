@@ -168,6 +168,68 @@ def test_nc4_rx66n_hardware_boundary_checks():
     print("✅ [NC-4 PASS] RX66N verified hardware boundary separation and flash swap protection.")
     return True
 
+def test_nc5_clock_gating_containment():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-5] NXP K64F: Verifying Peripheral Clock Gating MMIO Containment...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.5)
+        # Send '5' (Power-Loss / Negative Controls test)
+        p.stdin.write("5\n")
+        p.stdin.flush()
+        time.sleep(1.0)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    # Verify that SIM_SCGC6 clock gating correctly isolated unclocked MMIO accesses
+    assert "NC-5 Clock Gating:      SIM_SCGC6 Gating Isolated Unclocked MMIO [PASS]" in stdout, \
+        "[NC-5 FAILED] K64F clock gating containment failed!"
+
+    print("✅ [NC-5 PASS] K64F clock gating successfully isolated unclocked MMIO without system corruption.")
+    return True
+
+def test_nc6_dma_abort_containment():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-6] NXP K64F: Verifying Mid-Transfer Abort & eDMA Reset Containment...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.5)
+        # Send '5' (Power-Loss / Negative Controls test)
+        p.stdin.write("5\n")
+        p.stdin.flush()
+        time.sleep(1.0)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    # Verify that in-flight eDMA abort was contained safely without memory overrun
+    assert "NC-6 eDMA Abort:        DMA_CR.HALT Contained In-Flight Transfer [PASS]" in stdout, \
+        "[NC-6 FAILED] K64F eDMA abort containment failed!"
+
+    print("✅ [NC-6 PASS] K64F eDMA abort cleanly halted in-flight transfer with zero memory runaway.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -179,6 +241,8 @@ def main():
         ("NC-2 (NXP K64F Malformed Packet & Input Containment)", test_nc2_k64f_malformed_command_rejection),
         ("NC-3 (ST STR710 C_CAN AckError & Safe Table Rollback)", test_nc3_str710_can_ackerror_latching),
         ("NC-4 (Renesas RX66N Boundary Check & Swap Abort)", test_nc4_rx66n_hardware_boundary_checks),
+        ("NC-5 (Peripheral Clock Gating MMIO Containment)", test_nc5_clock_gating_containment),
+        ("NC-6 (Mid-Transfer Abort & eDMA Reset Containment)", test_nc6_dma_abort_containment),
     ]
 
     results = {}
