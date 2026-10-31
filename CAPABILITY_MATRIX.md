@@ -69,8 +69,8 @@ To eliminate ambiguity between virtual emulation artifacts, software driver logi
 | **22. Non-Volatile Flash & Boot Swap** | `FIRMWARE_ONLY` (FlexRAM)| `VERIFIED_HW_EMULATED` (Dual-Bank)| `FIRMWARE_ONLY` (SW Boot Swap)| `VERIFIED_HW_EMULATED` (FBKSEL)| `VERIFIED_HW_EMULATED` (BOOTCR Remap)|
 | **23. Ethernet MAC & Descriptors** | `FIRMWARE_ONLY` (Desc/Stub)| `FIRMWARE_ONLY` (Desc/Stub)| `FIRMWARE_ONLY` (Desc/Stub)| `VERIFIED_HW_EMULATED` (EDMAC)| `NOT_IN_SILICON` |
 | **24. Multi-Master Stress Campaign** | `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop)|
-| **25. Protocol Malformed Fuzzing** | `FIRMWARE_ONLY` (Parser Bound)| `FIRMWARE_ONLY` (Parser Bound)| `FIRMWARE_ONLY` (Parser Bound)| `FIRMWARE_ONLY` (Parser Bound)| `FIRMWARE_ONLY` (Parser Bound)|
-| **26. Power-Loss Recovery Suite** | `FIRMWARE_ONLY` (Journal/Tear)| `FIRMWARE_ONLY` (Journal/Tear)| `FIRMWARE_ONLY` (Journal/Tear)| `FIRMWARE_ONLY` (Journal/Tear)| `FIRMWARE_ONLY` (Journal/Tear)|
+| **25. Protocol Malformed Fuzzing** | `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)|
+| **26. Power-Loss Recovery Suite** | `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)|
 
 ---
 
