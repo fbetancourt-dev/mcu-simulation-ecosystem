@@ -455,6 +455,94 @@ def test_nc15_k64f_ewm_early_refresh_trap():
     print("✅ [NC-15 PASS] K64F EWM cleanly trapped early refresh violation prior to timeout.")
     return True
 
+def test_nc18_same70_dcache_stale_rx():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-18] ATSAME70: Verifying D-Cache Stale RX Buffer Read Latching...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.8)
+        # Send 'n' (GMAC Ethernet & D-Cache Coherency test)
+        p.stdin.write("n\n")
+        p.stdin.flush()
+        time.sleep(1.2)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    assert "NC-18 D-Cache Stale RX: Stale Cached Buffer Trapped; Invalidation Restored Fresh DMA Data [PASS]" in stdout, \
+        "[NC-18 FAILED] ATSAME70 failed to trap stale RX cache read or verify invalidation!"
+
+    print("✅ [NC-18 PASS] ATSAME70 cleanly trapped un-invalidated stale RX read and verified invalidation.")
+    return True
+
+def test_nc19_same70_dcache_dirty_tx():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-19] ATSAME70: Verifying D-Cache Dirty TX Memory Flush Barrier...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.8)
+        p.stdin.write("n\n")
+        p.stdin.flush()
+        time.sleep(1.2)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    assert "NC-19 D-Cache Dirty TX: Uncleaned SRAM Stale Read Trapped; Clean Barrier Flushed Valid Payload [PASS]" in stdout, \
+        "[NC-19 FAILED] ATSAME70 failed to trap uncleaned TX buffer read or verify clean flush!"
+
+    print("✅ [NC-19 PASS] ATSAME70 cleanly trapped DMA read of dirty uncleaned buffer and verified flush.")
+    return True
+
+def test_nc20_same70_gmac_ring_wrap():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-20] ATSAME70: Verifying GMAC Ring Wrap & UBR Backpressure...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.8)
+        p.stdin.write("n\n")
+        p.stdin.flush()
+        time.sleep(1.2)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    assert "NC-20 GMAC Ring Wrap:   2 Full Laps Completed; UBR Backpressure Latched Without Overrun [PASS]" in stdout, \
+        "[NC-20 FAILED] ATSAME70 GMAC failed to handle ring wrap or latch UBR backpressure!"
+
+    print("✅ [NC-20 PASS] ATSAME70 GMAC cleanly completed 2 ring laps and trapped UBR backpressure.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -479,6 +567,9 @@ def main():
         ("NC-15 (NXP K64F EWM Out-of-Window Refresh Trap)", test_nc15_k64f_ewm_early_refresh_trap),
         ("NC-16 (Renesas RX66N POE3 Autonomous PWM Cutoff)", test_nc16_rx66n_poe3_autonomous_trip),
         ("NC-17 (Renesas RX66N POE3 Premature Recovery Lock)", test_nc17_rx66n_poe3_premature_recovery_lock),
+        ("NC-18 (ATSAME70 D-Cache Stale RX Invalidation)", test_nc18_same70_dcache_stale_rx),
+        ("NC-19 (ATSAME70 D-Cache Dirty TX Flush Barrier)", test_nc19_same70_dcache_dirty_tx),
+        ("NC-20 (ATSAME70 GMAC Ring Wrap & Backpressure)", test_nc20_same70_gmac_ring_wrap),
     ]
 
     results = {}

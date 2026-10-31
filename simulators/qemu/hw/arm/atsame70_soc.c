@@ -145,6 +145,7 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "trng", &s->trng, TYPE_SAM_TRNG);
     object_initialize_child(obj, "aes", &s->aes, TYPE_SAM_AES);
     object_initialize_child(obj, "icm", &s->icm, TYPE_SAM_ICM);
+    object_initialize_child(obj, "cache", &s->cache, TYPE_SAM_CACHE);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -310,6 +311,14 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->eefc_iomem, OBJECT(dev), &sam_eefc_ops, s,
                           "atsame70.eefc", 0x200);
     memory_region_add_subregion(system_memory, ATSAME70_EEFC_BASE, &s->eefc_iomem);
+
+    /* 21. Cache & DMA Visibility Controller (0x40074000) & Coherent SRAM (0x20038000) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->cache), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->cache), 0, ATSAME70_CACHE_BASE);
+    memory_region_add_subregion_overlap(system_memory, ATSAME70_COHERENT_SRAM_BASE,
+                                        sysbus_mmio_get_region(SYS_BUS_DEVICE(&s->cache), 1), 1);
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
