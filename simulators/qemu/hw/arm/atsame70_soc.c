@@ -238,13 +238,13 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->afec0), 0,
                        qdev_get_gpio_in(armv7m, 29));
 
-    /* 13. XDMAC Peripheral (0x40078000) -> IRQ 34 */
+    /* 13. XDMAC Peripheral (0x40078000) -> IRQ 58 (Silicon Official ID_XDMAC) */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->xdmac), errp)) {
         return;
     }
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->xdmac), 0, ATSAME70_XDMAC_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->xdmac), 0,
-                       qdev_get_gpio_in(armv7m, 34));
+                       qdev_get_gpio_in(armv7m, 58));
 
     /* Connect AFEC0 DMA Request (line 0) to XDMAC Peripheral Request line 35 */
     qdev_connect_gpio_out_named(DEVICE(&s->afec0), "dma-req", 0,

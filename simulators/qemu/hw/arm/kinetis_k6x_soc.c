@@ -68,6 +68,8 @@ static void kinetis_sim_write(void *opaque, hwaddr offset, uint64_t value, unsig
         break;
     case SIM_SCGC6_OFF:
         s->sim_scgc6 = val32;
+        /* Bit 9: RNGA Clock Gate (1 = Clock enabled, 0 = Clock disabled/gated) */
+        s->rnga.clock_gated = !(val32 & (1U << 9));
         break;
     case SIM_CLKDIV1_OFF:
         s->sim_clkdiv1 = val32;
