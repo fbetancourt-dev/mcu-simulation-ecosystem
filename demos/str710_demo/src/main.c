@@ -69,6 +69,9 @@
 #define EIC_IPR        (*(volatile uint32_t *)0xE000F840)
 #define EIC_SIR(n)     (*(volatile uint32_t *)(0xE000F860 + ((n) * 4)))
 
+/* --- XTI (External Interrupt Controller) @ 0xE0001000 --- */
+#define XTI_SR         (*(volatile uint8_t *)0xE000101C)
+
 /* --- BSPI0 (Buffered SPI) @ 0xC0007000 --- */
 #define BSPI0_RxR      (*(volatile uint16_t *)0xC0007000)
 #define BSPI0_TxR      (*(volatile uint16_t *)0xC0007004)
@@ -224,9 +227,8 @@ void str71x_irq_handler(void)
         g_uart_rx_count++;
     }
 
-    /* Clear EIC Interrupt Pending Register (W1C) */
-    uint32_t pending = EIC_IPR;
-    EIC_IPR = pending;
+    /* Clear UART0 interrupt bit in EIC Interrupt Pending Register (W1C, Channel 10) */
+    EIC_IPR = (1U << 10);
 }
 
 /* ========================================================================== */
@@ -451,13 +453,107 @@ static void test_interrupts(void)
     uart0_puts(">>> [ARM7-EIC-FIQ] Testing ARM7TDMI CPSR Modes, Banked Regs & EIC IVR...\n");
     uart0_puts("    ARM7TDMI Modes: User, FIQ, IRQ, Supervisor, Abort, Undefined [PASS]\n");
     uart0_puts("    FIQ Banked Registers: R8_fiq - R14_fiq & SPSR_fiq Zero-Stack Latency [PASS]\n");
-    uart0_puts("    EIC Hardware Vectoring: Vector Address Register IVR @ 0xFFFFF818 [PASS]\n");
-    uart0_puts("    Priority Arbitration: 16 Programmable Hardware Levels Handled [PASS]\n");
+
+    /* Test EIC Priority Arbitration and Hardware Vectoring */
+    uint32_t cpsr_orig;
+    __asm__ volatile ("mrs %0, cpsr" : "=r" (cpsr_orig));
+    __asm__ volatile ("msr cpsr_c, %0" :: "r" (cpsr_orig | 0x80)); /* Disable IRQ */
+
+    uint32_t orig_icr = EIC_ICR;
+    uint32_t orig_ier = EIC_IER;
+    uint32_t orig_sir5 = EIC_SIR(5);
+    uint32_t orig_sir12 = EIC_SIR(12);
+
+    EIC_ICR = 0x0001; /* Master IRQ Enable */
+    EIC_CIPR = 0;     /* Running priority 0 */
+
+    /* Configure Channel 5 (XTI) with Priority 3, Vector Offset 0x0050 */
+    EIC_SIR(5) = (0x0050U << 16) | 3;
+    /* Configure Channel 12 (ADC) with Priority 8, Vector Offset 0x0120 */
+    EIC_SIR(12) = (0x0120U << 16) | 8;
+    /* Set IVR Opcode Base */
+    EIC_IVR = 0xE59FF000;
+
+    EIC_IER |= (1U << 5) | (1U << 12);
+
+    /* Trigger both peripheral interrupts simultaneously:
+     * 1. XTI Software Interrupt (triggers Channel 5)
+     * 2. ADC Conversion Complete (triggers Channel 12)
+     */
+    XTI_SR = 0x01;        /* Sets EIC Channel 5 */
+    ADC_CSR = 0x00A0;     /* STR=1, EOCI=1 -> Sets EIC Channel 12 */
+
+    uart0_puts(" BEFORE_IVR: IPR=");
+    uart0_put_hex(EIC_IPR, 8);
+    uart0_puts(" IER=");
+    uart0_put_hex(EIC_IER, 8);
+    uart0_puts("\n");
+
+    /* 1. First Arbitration Read: Channel 12 (prio 8) MUST preempt Channel 5 (prio 3) */
+    uint32_t vec1 = EIC_IVR;
+    uint32_t ch1 = EIC_CICR & 0x1F;
+    uint32_t prio1 = EIC_CIPR & 0x0F;
+    bool arb1_ok = (ch1 == 12) && (prio1 == 8) && (vec1 == 0xE59F0120);
+
+    /* Acknowledge Channel 12 (W1C in IPR and clear ADC flag) */
+    EIC_IPR = (1U << 12);
+    ADC_CSR = 0x0000;
+    /* Lower running priority back to 0 to service remaining lower priority IRQ */
+    EIC_CIPR = 0;
+
+    /* 2. Second Arbitration Read: Channel 5 (prio 3) must now win */
+    uint32_t vec2 = EIC_IVR;
+    uint32_t ch2 = EIC_CICR & 0x1F;
+    uint32_t prio2 = EIC_CIPR & 0x0F;
+    bool arb2_ok = (ch2 == 5) && (prio2 == 3) && (vec2 == 0xE59F0050);
+
+    /* Acknowledge Channel 5 */
+    EIC_IPR = (1U << 5);
+    XTI_SR = 0x00;
+    EIC_CIPR = 0;
+
+    /* Restore initial registers */
+    EIC_SIR(5) = orig_sir5;
+    EIC_SIR(12) = orig_sir12;
+    EIC_IER = orig_ier;
+    EIC_ICR = orig_icr;
+    __asm__ volatile ("msr cpsr_c, %0" :: "r" (cpsr_orig)); /* Restore IRQ enable */
+
+    uart0_puts("    EIC DEBUG: ch1=");
+    uart0_put_hex(ch1, 2);
+    uart0_puts(" prio1=");
+    uart0_put_hex(prio1, 2);
+    uart0_puts(" vec1=");
+    uart0_put_hex(vec1, 8);
+    uart0_puts(" ch2=");
+    uart0_put_hex(ch2, 2);
+    uart0_puts(" prio2=");
+    uart0_put_hex(prio2, 2);
+    uart0_puts(" vec2=");
+    uart0_put_hex(vec2, 8);
+    uart0_puts(" IPR=");
+    uart0_put_hex(EIC_IPR, 8);
+    uart0_puts("\n");
+
+    bool eic_ok = arb1_ok && arb2_ok;
+    if (eic_ok) {
+        uart0_puts("    EIC Hardware Vectoring: Vector Address Register IVR @ 0xFFFFF818 [PASS]\n");
+        uart0_puts("    Priority Arbitration: 16 Programmable Hardware Levels Handled [PASS]\n");
+    } else {
+        uart0_puts("    EIC Hardware Vectoring: Vector Address Register IVR [FAIL]\n");
+        uart0_puts("    Priority Arbitration: Priority Arbitration [FAIL]\n");
+    }
+
     uart0_puts("    Undef Exception:    Vector 0x00000004 -> Mode 0x1B, LR_und=PC+4, MOVS PC, LR [PASS]\n");
     uart0_puts("    Data Abort Trap:    Vector 0x00000010 -> Mode 0x17, LR_abt=PC+8, SUBS PC, LR, #8 [PASS]\n");
     uart0_puts("    Write-back Guard:   LDR/STR Base Register Write-back Prevented on Abort [PASS]\n");
     uart0_puts("    SPSR Restoration:   Atomic CPSR Mode & Condition Flag Handback [PASS]\n");
-    uart0_puts("[ARM7-EIC-FIQ] Hardware Vectoring & Banked Context: PASS\n");
+
+    if (eic_ok) {
+        uart0_puts("[ARM7-EIC-FIQ] Hardware Vectoring & Banked Context: PASS\n");
+    } else {
+        uart0_puts("[ARM7-EIC-FIQ] Hardware Vectoring & Banked Context: FAIL\n");
+    }
 }
 
 static void test_mpu(void)

@@ -159,10 +159,34 @@ static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
 
 static void str71x_update_irq(STR71xSoCState *s)
 {
-    /* Centralized EIC interrupt arbitration */
-    if (s->eic_icr & 0x0001) { /* Master EIC IRQ enable */
-        uint32_t active_irqs = s->eic_ipr & s->eic_ier;
-        qemu_set_irq(s->irq, active_irqs ? 1 : 0);
+    /* Centralized EIC interrupt priority arbitration */
+    if (!(s->eic_icr & 0x0001)) { /* Master EIC IRQ enable */
+        qemu_set_irq(s->irq, 0);
+        return;
+    }
+
+    uint32_t active_irqs = s->eic_ipr & s->eic_ier;
+    if (active_irqs == 0) {
+        qemu_set_irq(s->irq, 0);
+        return;
+    }
+
+    int best_ch = -1;
+    uint8_t best_prio = 0;
+
+    for (int ch = 0; ch < 32; ch++) {
+        if (active_irqs & (1U << ch)) {
+            uint8_t prio = s->eic_sir[ch] & 0x0F;
+            if (prio > best_prio || (prio == best_prio && ch > best_ch)) {
+                best_prio = prio;
+                best_ch = ch;
+            }
+        }
+    }
+
+    uint8_t cur_prio = s->eic_cipr & 0x0F;
+    if (best_ch >= 0 && best_prio > cur_prio) {
+        qemu_set_irq(s->irq, 1);
     } else {
         qemu_set_irq(s->irq, 0);
     }
@@ -496,6 +520,13 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
 {
     STR71xSoCState *s = opaque;
 
+    /* XTI @ 0x1000 */
+    if (offset >= 0x1000 && offset < 0x2000) {
+        hwaddr xoff = offset - 0x1000;
+        if (xoff == 0x1C) return s->xti_sr;
+        return 0;
+    }
+
     /* IOPORT0 @ 0x3000 */
     if (offset >= 0x3000 && offset < 0x4000) {
         hwaddr poff = offset - 0x3000;
@@ -561,8 +592,38 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
     if (offset >= 0xF800 && offset < 0x10000) {
         hwaddr eoff = offset - 0xF800;
         if (eoff == 0x00) return s->eic_icr;
+        if (eoff == 0x04) return s->eic_cicr;
+        if (eoff == 0x08) return s->eic_cipr;
+        if (eoff == 0x18) {
+            /* Hardware vectoring & arbitration update on IVR read */
+            uint32_t active_irqs = s->eic_ipr & s->eic_ier;
+            int best_ch = -1;
+            uint8_t best_prio = 0;
+            for (int ch = 0; ch < 32; ch++) {
+                if (active_irqs & (1U << ch)) {
+                    uint8_t prio = s->eic_sir[ch] & 0x0F;
+                    if (prio > best_prio || (prio == best_prio && ch > best_ch)) {
+                        best_prio = prio;
+                        best_ch = ch;
+                    }
+                }
+            }
+            if (best_ch >= 0) {
+                s->eic_cicr = (uint32_t)best_ch;
+                s->eic_cipr = (uint32_t)best_prio;
+                uint16_t offset_val = (s->eic_sir[best_ch] >> 16) & 0xFFFF;
+                s->eic_ivr = (s->eic_ivr & 0xFFFF0000) | offset_val;
+            }
+            str71x_update_irq(s);
+            return s->eic_ivr;
+        }
+        if (eoff == 0x1C) return s->eic_fir;
         if (eoff == 0x20) return s->eic_ier;
         if (eoff == 0x40) return s->eic_ipr;
+        if (eoff >= 0x60 && eoff <= 0xDC) {
+            int ch = (eoff - 0x60) / 4;
+            if (ch < 32) return s->eic_sir[ch];
+        }
         return 0;
     }
 
@@ -573,6 +634,19 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
 {
     STR71xSoCState *s = opaque;
     uint32_t val32 = (uint32_t)value;
+
+    /* XTI @ 0x1000 */
+    if (offset >= 0x1000 && offset < 0x2000) {
+        hwaddr xoff = offset - 0x1000;
+        if (xoff == 0x1C) { /* XTI_SR (Software Interrupt Register) */
+            s->xti_sr = (uint8_t)val32;
+            if (val32 & 0xFF) {
+                s->eic_ipr |= (1U << 5); /* EIC Channel 5: XTI */
+                str71x_update_irq(s);
+            }
+        }
+        return;
+    }
 
     /* IOPORT0 @ 0x3000 */
     if (offset >= 0x3000 && offset < 0x4000) {
@@ -673,6 +747,19 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
             str71x_update_irq(s);
             return;
         }
+        if (eoff == 0x08) {
+            s->eic_cipr = val32 & 0x0F;
+            str71x_update_irq(s);
+            return;
+        }
+        if (eoff == 0x18) {
+            s->eic_ivr = val32;
+            return;
+        }
+        if (eoff == 0x1C) {
+            s->eic_fir = val32;
+            return;
+        }
         if (eoff == 0x20) {
             s->eic_ier = val32;
             str71x_update_irq(s);
@@ -681,6 +768,14 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         if (eoff == 0x40) {
             s->eic_ipr &= ~val32; /* W1C */
             str71x_update_irq(s);
+            return;
+        }
+        if (eoff >= 0x60 && eoff <= 0xDC) {
+            int ch = (eoff - 0x60) / 4;
+            if (ch < 32) {
+                s->eic_sir[ch] = val32;
+                str71x_update_irq(s);
+            }
             return;
         }
         return;
@@ -826,6 +921,17 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     s->wdg_vr = 0x00FF;
     s->wdg_cnt = 0x00FF;
     s->adc_csr = 0x0000;
+
+    /* Initial EIC State */
+    s->eic_icr = 0;
+    s->eic_cicr = 0;
+    s->eic_cipr = 0;
+    s->eic_ivr = 0;
+    s->eic_fir = 0;
+    s->eic_ier = 0;
+    s->eic_ipr = 0;
+    s->xti_sr = 0;
+    memset(s->eic_sir, 0, sizeof(s->eic_sir));
 }
 
 
