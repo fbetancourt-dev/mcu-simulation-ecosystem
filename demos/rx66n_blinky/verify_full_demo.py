@@ -29,9 +29,17 @@ def test_qemu():
 
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
-    time.sleep(1.5)
+    start_wait = time.time()
+    stdout = ""
+    # Wait dynamically for test completion or up to 4.0s
+    while time.time() - start_wait < 4.0:
+        if p.poll() is not None:
+            break
+        time.sleep(0.1)
+
     p.kill()
-    stdout, stderr = p.communicate()
+    stdout_extra, _ = p.communicate()
+    stdout += stdout_extra
 
     assert "Renesas Target Board RX66N Simulation Showcase" in stdout, "Missing banner in RX66N output"
     assert ">>> [ICU-FAST-IRQ] Hardware Register Banking: PASS" in stdout, "Fast IRQ banking test failed"

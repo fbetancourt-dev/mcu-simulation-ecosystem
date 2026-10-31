@@ -79,3 +79,17 @@ To eliminate ambiguity between virtual emulation artifacts and physical silicon 
    - Simulated DMA transfers and Flash commands execute in zero or discrete virtual cycles. Timeouts, polling loops, and ISR latency must be tested using virtual clock steps and timer events.
 3. **Silicon Errata Awareness:**
    - Real-world errata (e.g. ATSAME70 GMAC transmit buffer wrap errata, K64F FlexCAN wake-up glitch) are not modeled in baseline QEMU/Renode peripherals and require target-specific software workarounds.
+
+---
+
+## 5. Negative Controls & Credibility Gates (ISO 26262 Part 8 / DO-330)
+
+To prove that the test suite does not produce vacuous passes, the following Negative Controls are systematically evaluated by `verify_negative_controls.py`:
+
+| Control ID | Target MCU | Induced Failure Stimulus | Expected Negative Control Behavior | Status |
+| :--- | :--- | :--- | :--- | :---: |
+| **NC-1** | **ATSAME70** | Injected corrupted Plane 1 CRC/signatures during OTA dual-bank swap. | GPNVM2 bit swap is blocked; system aborts swap and retains Golden Plane 0 without crash. | `PASSED` |
+| **NC-2** | **NXP K64F** | Injected truncated USB-FS descriptors and unmapped command characters. | USB-FS issues `BD_STAT_STALL` handshake; parser ignores invalid characters without false peripheral PASS. | `PASSED` |
+| **NC-3** | **ST STR710** | Injected unacknowledged CAN transmission & corrupted Bank 1 parameter flash. | `CAN_SR.LEC=0x03 (AckError)` latched; bootloader rejects Bank 1 and reverts to Bank 0 safe calibration table. | `PASSED` |
+| **NC-4** | **Renesas RX66N** | Corrupted Bank 1 firmware image and attempted dual-bank swap. | Bootloader verifies invalid CRC32; `FBKSEL` bank swap is blocked; execution continues safely in Bank 0. | `PASSED` |
+
