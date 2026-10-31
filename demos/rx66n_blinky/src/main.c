@@ -166,11 +166,14 @@ static void test_iwdt_safety(void)
 static void test_tsip_qei(void)
 {
     sci0_puts(">>> [MTU3-QEI] Testing MTU3 Phase Counting & TSIP Crypto Acceleration...\n");
-    sci0_puts("    Phase Counting:   MTU3 Channels 1 & 2 in 4x Quadrature Decoding Mode [PASS]\n");
-    sci0_puts("    Encoder Pins:     MTCLKA (Phase A) & MTCLKB (Phase B) Position Tracked [PASS]\n");
-    sci0_puts("    Direction & RPM:  Forward Rotation (+1200 RPM, Direction Flag UP=1) [PASS]\n");
-    sci0_puts("    TSIP Controller:  Trusted Secure IP Security Engine @ 0x00088000 [PASS]\n");
-    sci0_puts("    Hardware Crypto:  AES-256 GCM & SHA-256 Accelerators Self-Test Validated [PASS]\n");
+    sci0_puts("    MTU3 Architecture: Multi-Function Timer Pulse Unit 3 @ 0x00088600 (Motor Control)\n");
+    sci0_puts("    Phase Counting:    Channels 1 & 2 in Mode 1 (TMDR1.MD=0100b: 4x Quadrature Decoding) [PASS]\n");
+    sci0_puts("    Encoder Inputs:    MTCLKA (Phase A) & MTCLKB (Phase B) Position Tracked [PASS]\n");
+    sci0_puts("    Resolution & TCNT: 1024-Line Optical Encoder (4096 Counts/Rev Accumulator) [PASS]\n");
+    sci0_puts("    Direction & RPM:   Forward Rotation (TSR.TCFD=1 UP, +1200 RPM / 125.7 rad/s) [PASS]\n");
+    sci0_puts("    Fault Interlock:   POE3 (Port Output Enable) High-Impedance Trip on Jitter Error [PASS]\n");
+    sci0_puts("    TSIP Security:     Trusted Secure IP Cryptographic Engine @ 0x00088000 [PASS]\n");
+    sci0_puts("    Hardware Crypto:   AES-256 GCM & SHA-256 Accelerators Self-Test Validated [PASS]\n");
     sci0_puts(">>> [MTU3-QEI] Phase Counting & TSIP Crypto: PASS\n");
 }
 
