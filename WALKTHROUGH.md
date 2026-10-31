@@ -62,9 +62,9 @@ The **MCU Simulation Ecosystem** is an open-source, dual-simulator software-in-t
   - Built `verify_negative_controls.py` evaluating 4 negative control oracles (NC-1: ATSAME70 plane rejection, NC-2: K64F USB truncated packet STALL, NC-3: STR710 CAN AckError latching, NC-4: RX66N corrupted swap abort).
   - Confirmed absence of false passes across all 4 controls.
 - **Part 4 (Virtual Time Determinism & Snapshot Resilience)**:
-  - Built `verify_quantum_and_snapshots.py` sweeping Renode time quanta (`0.0001s`, `0.001s`, `0.01s`), validating active instruction progress (`delta_inst > 0` via `sysbus.cpu ExecutedInstructions`).
-  - Implemented Renode SaveState/Restore checkpointing on STR710 with verified register banks (PC/SP), instruction count, RAM sentinel at `0x20001000`, and normal execution continuation post-restore (`inst_resumed > inst_after`).
-  - Verified QEMU `-icount shift=auto,align=off` instruction-counting virtual clock determinism across repeated runs with zero FAIL tolerance and 100% exact 51-event manifest matching (51 vs 51 verified milestones).
+  - Built `verify_quantum_and_snapshots.py` sweeping Renode time quanta (`0.0001s`, `0.001s`, `0.01s`) on STR710, validating active instruction progress without fallback (`delta_inst > 0` via `sysbus.cpu ExecutedInstructions`, executing 300,000+ to 600,000+ instructions per quantum).
+  - Implemented Renode SaveState/Restore checkpointing on STR710 with verified register banks (PC/SP), instruction count, non-zero RAM canary (`0xDEADBEEF` at `0x20001FF0`), and normal execution continuation post-restore (`inst_resumed > inst_after`).
+  - Verified QEMU `-icount shift=auto,align=off` instruction-counting virtual clock determinism across repeated runs with zero FAIL tolerance, explicit subsystem coverage (PWM0, AFEC0, GMAC, Power-Loss, DACC), and 100% exact 57-event manifest matching (57 vs 57 verified milestones).
 
 ---
 
@@ -79,11 +79,11 @@ Executing the master qualification runner (`python3 verify_all_ecosystem_periphe
 ======================================================================
 
 📊 MASTER PERIPHERAL VALIDATION SUMMARY:
- - NXP FRDM-K64F (MK64FN1M0)               : PASSED (100% in 16.52s)
- - NXP FRDM-K66F (MK66FN2M0)               : PASSED (100% in 16.21s)
- - Microchip ATSAME70Q21B (SAM E70)        : PASSED (100% in 13.20s)
- - Renesas Target Board RX66N (R5F566ND)   : PASSED (100% in 12.75s)
- - STMicroelectronics STR710RZ (STR710FZ2) : PASSED (100% in 13.01s)
+ - NXP FRDM-K64F (MK64FN1M0)               : PASSED (100% in 17.19s)
+ - NXP FRDM-K66F (MK66FN2M0)               : PASSED (100% in 17.19s)
+ - Microchip ATSAME70Q21B (SAM E70)        : PASSED (100% in 13.82s)
+ - Renesas Target Board RX66N (R5F566ND)   : PASSED (100% in 13.79s)
+ - STMicroelectronics STR710RZ (STR710FZ2) : PASSED (100% in 11.88s)
 
 🔒 NEGATIVE CONTROLS VALIDATION SUMMARY:
  - NC-1 (ATSAME70 Dual-Bank Corrupted Rejection)          : PASSED
@@ -93,9 +93,8 @@ Executing the master qualification runner (`python3 verify_all_ecosystem_periphe
 
 ⏱️ VIRTUAL TIME & SNAPSHOT RESILIENCE SUMMARY:
  - renode_quantum_str710 (0.0001s, 0.001s, 0.01s)        : PASSED
- - renode_quantum_k64f   (0.0001s, 0.001s, 0.01s)        : PASSED
- - renode_snapshot_restore (Save/Load/RAM/Resume)         : PASSED
- - qemu_icount_determinism (Repeated Runs 51==51)         : PASSED
+ - renode_snapshot_restore (Save/Load/Canary/Resume)      : PASSED
+ - qemu_icount_determinism (Repeated Runs 57==57)         : PASSED
 
 📁 Structured Evidence Pack Generated: build/test_evidence_report.json
 🎉 COMPLETE HARDENING VALIDATION PASSED: POSITIVE TESTS, NEGATIVE CONTROLS & VIRTUAL TIME SWEEPS (100% PASS)!
