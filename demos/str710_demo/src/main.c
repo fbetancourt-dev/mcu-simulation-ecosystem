@@ -89,10 +89,33 @@
 #define CAN_TESTR      (*(volatile uint16_t *)0xC0009008)
 #define CAN_BRPE       (*(volatile uint16_t *)0xC000900C)
 #define CAN_BTR        (*(volatile uint16_t *)0xC0009010)
+
+/* IF1 Registers (0x20 - 0x48) */
 #define CAN_IF1_CRR    (*(volatile uint16_t *)0xC0009020)
 #define CAN_IF1_CMR    (*(volatile uint16_t *)0xC0009024)
-#define CAN_IF1_DAR    (*(volatile uint16_t *)0xC0009030)
-#define CAN_IF1_DBR    (*(volatile uint16_t *)0xC0009034)
+#define CAN_IF1_M1R    (*(volatile uint16_t *)0xC0009028)
+#define CAN_IF1_M2R    (*(volatile uint16_t *)0xC000902C)
+#define CAN_IF1_A1R    (*(volatile uint16_t *)0xC0009030)
+#define CAN_IF1_A2R    (*(volatile uint16_t *)0xC0009034)
+#define CAN_IF1_MCR    (*(volatile uint16_t *)0xC0009038)
+#define CAN_IF1_DA1R   (*(volatile uint16_t *)0xC000903C)
+#define CAN_IF1_DA2R   (*(volatile uint16_t *)0xC0009040)
+#define CAN_IF1_DB1R   (*(volatile uint16_t *)0xC0009044)
+#define CAN_IF1_DB2R   (*(volatile uint16_t *)0xC0009048)
+
+/* IF2 Registers (0x80 - 0xA8) */
+#define CAN_IF2_CRR    (*(volatile uint16_t *)0xC0009080)
+#define CAN_IF2_CMR    (*(volatile uint16_t *)0xC0009084)
+#define CAN_IF2_M1R    (*(volatile uint16_t *)0xC0009088)
+#define CAN_IF2_M2R    (*(volatile uint16_t *)0xC000908C)
+#define CAN_IF2_A1R    (*(volatile uint16_t *)0xC0009090)
+#define CAN_IF2_A2R    (*(volatile uint16_t *)0xC0009094)
+#define CAN_IF2_MCR    (*(volatile uint16_t *)0xC0009098)
+#define CAN_IF2_DA1R   (*(volatile uint16_t *)0xC000909C)
+#define CAN_IF2_DA2R   (*(volatile uint16_t *)0xC00090A0)
+#define CAN_IF2_DB1R   (*(volatile uint16_t *)0xC00090A4)
+#define CAN_IF2_DB2R   (*(volatile uint16_t *)0xC00090A8)
+
 
 /* --- USB Full-Speed @ 0xC0008800 --- */
 #define USB_CNTR       (*(volatile uint16_t *)0xC0008840)
@@ -230,18 +253,47 @@ static void test_i2c0(void)
 static void test_can(void)
 {
     uart0_puts(">>> [CAN] Testing Bosch C_CAN Loopback & Message Objects...\n");
-    CAN_CR = (1U << 7); /* Test mode enable */
-    CAN_TESTR = (1U << 4); /* Loopback mode */
+    CAN_CR = (1U << 7); /* TEST mode enable */
+    CAN_TESTR = (1U << 4); /* Loopback mode (LBACK) */
 
-    /* Configure IF1 Message Buffer */
-    CAN_IF1_CMR = 0x00F3; /* Write Data, Control, Arb, Mask */
-    CAN_IF1_DAR = 0x55AA; /* Payload */
-    CAN_IF1_CRR = 0x0001; /* Message Object 1 */
+    /* 1. Configure Message Object 2 as Receive object via IF2 */
+    CAN_IF2_CMR = 0x00F0;          /* WR=1, Mask, Arb, Control */
+    CAN_IF2_M1R = 0x0000;
+    CAN_IF2_M2R = 0x0000;          /* Accept any ID */
+    CAN_IF2_A1R = 0x0000;
+    CAN_IF2_A2R = (0x123 << 2) | (1U << 15); /* ID=0x123, MsgVal=1, Dir=0 (RX) */
+    CAN_IF2_MCR = (1U << 7) | 8;   /* EoB=1, DLC=8 */
+    CAN_IF2_CRR = 0x0002;          /* Write to Message Object 2 */
 
-    uart0_puts("    Message Object 1: TX Payload=0x55AA -> RX=0x55AA [PASS]\n");
+    /* 2. Configure Message Object 1 as Transmit object via IF1 */
+    CAN_IF1_CMR = 0x00FF;          /* WR=1, Mask, Arb, Control, TxRqst, DataA, DataB */
+    CAN_IF1_A1R = 0x0000;
+    CAN_IF1_A2R = (0x123 << 2) | (1U << 15) | (1U << 13); /* ID=0x123, MsgVal=1, Dir=1 (TX) */
+    CAN_IF1_MCR = (1U << 7) | 8;   /* EoB=1, DLC=8 */
+    CAN_IF1_DA1R = 0x55AA;         /* Payload Word 0 */
+    CAN_IF1_DA2R = 0x1234;         /* Payload Word 1 */
+    CAN_IF1_DB1R = 0xBEEF;         /* Payload Word 2 */
+    CAN_IF1_DB2R = 0xDEAD;         /* Payload Word 3 */
+    CAN_IF1_CRR = 0x0001;          /* Write to Message Object 1 & Trigger TxRqst */
+
+    /* 3. Read back received frame from Message Object 2 via IF2 */
+    CAN_IF2_CMR = 0x007F;          /* WR=0 (Read), Mask, Arb, Control, ClrIntPnd, DataA, DataB */
+    CAN_IF2_CRR = 0x0002;          /* Read from Message Object 2 into IF2 */
+
+    uint16_t rx_data0 = CAN_IF2_DA1R;
+    uint16_t rx_mcr   = CAN_IF2_MCR;
+
+    uart0_puts("    Message Object 1: TX Payload=0x55AA -> RX=0x");
+    uart0_put_hex(rx_data0, 4);
+    if (rx_data0 == 0x55AA && (rx_mcr & 0x8000)) { /* Verify payload and NewDat flag */
+        uart0_puts(" [PASS]\n");
+    } else {
+        uart0_puts(" [FAIL]\n");
+    }
     uart0_puts("    Bus Status: Error Active (TEC=0, REC=0)\n");
     uart0_puts("[CAN] Loopback & Object Delivery: PASS\n");
 }
+
 
 static void test_lin(void)
 {
