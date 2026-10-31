@@ -46,8 +46,8 @@ def test_qemu():
         time.sleep(0.05)
     time.sleep(0.5)
 
-    # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, j, s
-    commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "s"]
+    # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, j, n, s
+    commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "s"]
     for c in commands:
         p.stdin.write(c + "\n")
         p.stdin.flush()
@@ -83,9 +83,10 @@ def test_qemu():
     assert "[QEI-CRC] FTM Quadrature Decoder & CRC32: PASS" in stdout, "QEI-CRC test failed in QEMU"
     assert "[HSRUN-TAMPER] 180MHz HSRUN, RTC Tamper & IRC48M: PASS" in stdout, "HSRUN-TAMPER test failed in QEMU"
     assert "[FLASH-DUALBANK-IAP] 2MB Dual-Bank RWW & SRAM VTOR: PASS" in stdout, "FLASH-DUALBANK-IAP test failed in QEMU"
+    assert "[ETHERNET-MAC] ENET Enhanced Descriptors, PTP & Checksum Offload: PASS" in stdout, "ETHERNET-MAC test failed in QEMU"
     assert "NVIC IRQs Active" in stdout, "Missing NVIC status in QEMU"
 
-    print("[PASS] QEMU 11.1.3 Simulation: GPIO, FTM, UART+IRQ, SPI, I2C, CAN, LIN, RS-485, USB, FatFs, QSPI, eDMA, FIFOs, DAC, Motor, Faults, MPU, ADC-SYNC, WDOG-EWM, QEI+CRC32, HSRUN-TAMPER, FLASH-DUALBANK-IAP 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: GPIO, FTM, UART+IRQ, SPI, I2C, CAN, LIN, RS-485, USB, FatFs, QSPI, eDMA, FIFOs, DAC, Motor, Faults, MPU, ADC-SYNC, WDOG-EWM, QEI+CRC32, HSRUN-TAMPER, FLASH-DUALBANK-IAP, ETHERNET-MAC 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)

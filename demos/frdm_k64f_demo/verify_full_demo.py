@@ -46,14 +46,14 @@ def test_qemu():
         time.sleep(0.05)
     time.sleep(0.4)
 
-    # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, j, s
-    commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "s"]
+    # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, j, n, s
+    commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "s"]
     for c in commands:
         p.stdin.write(c + "\n")
         p.stdin.flush()
         time.sleep(0.15)
 
-    time.sleep(1.2)
+    time.sleep(1.5)
     p.kill()
     p.wait()
     stdout = "".join(stdout_buf)
@@ -83,9 +83,10 @@ def test_qemu():
     assert "[CRC32-RNGB] Hardware Acceleration & Entropy: PASS" in stdout, "CRC32-RNGB test failed in QEMU"
     assert "[RTC-LOWPOWER] Calendar, Alarm & SMC Transitions: PASS" in stdout, "RTC-LOWPOWER test failed in QEMU"
     assert "[FLASH-EEPROM-VTOR] FTFE, FlexNVM & Vector Relocation: PASS" in stdout, "FLASH-EEPROM-VTOR test failed in QEMU"
+    assert "[ETHERNET-MAC] ENET MAC, Buffer Descriptors & Frame Filtering: PASS" in stdout, "ETHERNET-MAC test failed in QEMU"
     assert "NVIC IRQs Active" in stdout, "Missing NVIC status in QEMU"
 
-    print("[PASS] QEMU 11.1.3 Simulation: GPIO, FTM, UART+IRQ, SPI, I2C, CAN, LIN, RS-485, USB, FatFs, QSPI, eDMA, FIFOs, DAC, Motor, Faults, MPU, ADC0+PDB, WDOG, CRC32+RNGB, RTC-LOWPOWER, FLASH-EEPROM-VTOR 100% PASS!\n")
+    print("[PASS] QEMU 11.1.3 Simulation: GPIO, FTM, UART+IRQ, SPI, I2C, CAN, LIN, RS-485, USB, FatFs, QSPI, eDMA, FIFOs, DAC, Motor, Faults, MPU, ADC0+PDB, WDOG, CRC32+RNGB, RTC-LOWPOWER, FLASH-EEPROM-VTOR, ETHERNET-MAC 100% PASS!\n")
 
 def test_renode():
     print("=" * 65)
