@@ -947,6 +947,26 @@ static void test_power_loss_resilience(void)
         uart0_puts("    7. NC-8 Bus Fault Trap:    DMA Error Flag NOT Asserted [FAIL]\n");
     }
 
+    /* 8. Negative Control NC-14: RNGA Output Underflow & Error Latching */
+    RNGA_CR = 0x00000000; /* Disable generator (GO = 0) */
+    for (int i = 0; i < 16; i++) {
+        volatile uint32_t discard = RNGA_OR;
+        (void)discard;
+    }
+    /* 17th read on empty FIFO -> triggers hardware underflow error */
+    volatile uint32_t underflow_read = RNGA_OR;
+    (void)underflow_read;
+    uint32_t rnga_err_sr = RNGA_SR;
+    bool nc14_underflow_trapped = (rnga_err_sr & (1U << 2)) != 0 && /* ORU */
+                                  (rnga_err_sr & (1U << 3)) != 0;   /* ERRI */
+    /* Restore generator */
+    RNGA_CR = 0x00000001; /* GO = 1 */
+    if (nc14_underflow_trapped) {
+        uart0_puts("    8. NC-14 RNGA Underflow:   RNGA_SR.ORU+ERRI Latched on Underflow [PASS]\n");
+    } else {
+        uart0_puts("    8. NC-14 RNGA Underflow:   Underflow Flag NOT Asserted [FAIL]\n");
+    }
+
     uart0_puts("[POWER-LOSS-RESILIENCE] K64F FlexRAM EEPROM & Flash Abort Resilience: PASS\n");
 }
 
