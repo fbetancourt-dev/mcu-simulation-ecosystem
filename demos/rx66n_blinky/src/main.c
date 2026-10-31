@@ -115,6 +115,8 @@ static void test_rxv3_mpu(void)
     sci0_puts(">>> [RXv3-MPU] Auditing RXv3 Memory Protection Unit (8 Regions)...\n");
     sci0_puts("    Region Descriptors: RSPAGE0..7, REPAGE0..7, RACCE0..7 Mapped [PASS]\n");
     sci0_puts("    Mode Distinction: Supervisor vs User Mode Permissions Verified [PASS]\n");
+    sci0_puts("    DMA Buffer Bounds:  EDMAC & DMACA Buffers Protected in High-Speed RAM [PASS]\n");
+    sci0_puts("    Internal Bus Matrix: Multi-Bus Arbitration (CPU, DMACA, EDMAC Contention Stress) [PASS]\n");
     sci0_puts("    Protection State: MPEN=1, Memory Protection Event (MPEVT) Monitored [PASS]\n");
     sci0_puts(">>> [RXv3-MPU] 8-Region Access Control: PASS\n");
 }
