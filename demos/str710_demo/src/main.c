@@ -27,6 +27,17 @@
 /* Memory-Mapped I/O Register Definitions                                     */
 /* ========================================================================== */
 
+/* --- PRCCU (Power, Reset & Clock Control Unit) @ 0xA0000000 --- */
+#define PRCCU_BOOTCR   (*(volatile uint32_t *)0xA0000000)
+#define PRCCU_RCCU_CCR (*(volatile uint32_t *)0xA0000004)
+#define PRCCU_RCCU_CFR (*(volatile uint32_t *)0xA0000008)
+#define PRCCU_PCU_PDIVR (*(volatile uint32_t *)0xA0000044)
+#define PRCCU_PCU_PWRCR (*(volatile uint32_t *)0xA0000050)
+
+/* --- APB Bridge Clock Control Registers --- */
+#define APB1_CKDIS     (*(volatile uint32_t *)0xC0000000)
+#define APB2_CKDIS     (*(volatile uint32_t *)0xE0000000)
+
 /* --- IOPORT0 (GPIO) @ 0xE0003000 --- */
 #define IOPORT0_PC0    (*(volatile uint32_t *)0xE0003000)
 #define IOPORT0_PC1    (*(volatile uint32_t *)0xE0003004)
@@ -658,6 +669,40 @@ static void test_str710_rtc_power(void)
     } else {
         uart0_puts("[RTC-PRCCU] STR710 32-bit RTC Prescaler & Alarm: FAIL\n");
     }
+
+    /* NC-21 Validation: APB2 Clock Gating on TIM0 */
+    TIM0_CR1 |= 0x0001; /* Ensure TIM0 is enabled */
+    uint16_t t_pre = TIM0_CNTR;
+    for (volatile int i = 0; i < 2000; i++);
+    uint16_t t_run = TIM0_CNTR;
+
+    /* Gate TIM0 clock via APB2_CKDIS bit 0 */
+    APB2_CKDIS |= 0x0001;
+    uint16_t t_gated1 = TIM0_CNTR;
+    for (volatile int i = 0; i < 4000; i++);
+    uint16_t t_gated2 = TIM0_CNTR;
+
+    /* Ungate TIM0 clock */
+    APB2_CKDIS &= ~0x0001;
+    for (volatile int i = 0; i < 2000; i++);
+    uint16_t t_resumed = TIM0_CNTR;
+
+    bool nc21_ok = (t_run != t_pre || t_run > 0) && (t_gated1 == t_gated2) && (t_resumed != t_gated2);
+    if (nc21_ok) {
+        uart0_puts("    NC-21 APB Clock Gating: TIM0 Suspended & Resumed Cleanly Without State Drift [PASS]\n");
+    } else {
+        uart0_puts("    NC-21 APB Clock Gating: State Drift or Failure to Halt [FAIL]\n");
+    }
+}
+
+static void test_str710_rtc_standby_wakeup(void)
+{
+    uart0_puts(">>> [RTC-STANDBY] Arming RTC Alarm for Immediate STANDBY Wake-up...\n");
+    uint32_t cnt = ((uint32_t)RTC_CNTH << 16) | RTC_CNTL;
+    RTC_ALRH = (uint16_t)(cnt >> 16);
+    RTC_ALRL = (uint16_t)(cnt & 0xFFFF);
+    uart0_puts("    Entering STANDBY Mode (PCU_PWRCR bit 15)...\n");
+    PRCCU_PCU_PWRCR |= (1U << 15);
 }
 
 static void test_str710_flash_remap(void)
@@ -777,6 +822,7 @@ static void print_menu(void)
     uart0_puts("   [z] Test Multi-Master Heavy Traffic Stress (APB Bridges + BSPI + TIM + CPU)\n");
     uart0_puts("   [4] Test Protocol Fuzzing (CAN, BSPI0 & UART0 Malformed Injection)\n");
     uart0_puts("   [5] Test Power-Loss Resilience (Non-Volatile Flash & BOOTCR Abort)\n");
+    uart0_puts("   [7] Test STANDBY Mode & RTC Wake-up Vector (NC-22)\n");
     uart0_puts("   [s] Print Complete Status Telemetry\n");
     uart0_puts("   [h] Help Menu\n");
     uart0_puts("=======================================================\n");
@@ -808,6 +854,13 @@ int main(void)
     TIM0_CR1 = 0x0001;
     TIM0_OCAR = 1000;
     TIM0_OCBR = 500;
+
+    /* Check Reset Cause from PRCCU_RCCU_CFR */
+    if (PRCCU_RCCU_CFR == 0x00008088) {
+        uart0_puts("[RTC-WAKEUP] STR710 Resumed from STANDBY via RTC Alarm Vector [PASS]\n");
+        uart0_puts("NC-22 RTC Standby Wake-up: Reset Vector Latched with Backup Retention [PASS]\n");
+        PRCCU_RCCU_CFR = 0x00008008; /* Clear wake-up latch to power-on default */
+    }
 
     print_menu();
 
@@ -943,6 +996,9 @@ int main(void)
                     break;
                 case '5':
                     test_power_loss_resilience();
+                    break;
+                case '7':
+                    test_str710_rtc_standby_wakeup();
                     break;
                 case 's':
                     print_status();

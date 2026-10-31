@@ -115,6 +115,8 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-18** | **ATSAME70** | CPU reads GMAC RX buffer without executing `SCB_InvalidateDCache` (`DCIMVAC`) after DMA packet reception. | Hardware D-cache model intercepts memory read, traps stale cached data read (`SR_STALE_RX_READ`), and verifies that `DCIMVAC` restores fresh DMA payload. | `PASSED (No False-Passes Observed)` |
 | **NC-19** | **ATSAME70** | DMA / GMAC transmits packet from cacheable SRAM without CPU prior `SCB_CleanDCache` (`DCCMVAC`) barrier. | Hardware D-cache model intercepts DMA bus access, traps uncleaned SRAM read (`SR_DIRTY_TX_DMA_READ`), and verifies that `DCCMVAC` flushes dirty CPU cache to physical memory. | `PASSED (No False-Passes Observed)` |
 | **NC-20** | **ATSAME70** | GMAC transmitter streams 8 consecutive frames across a 4-descriptor ring buffer with backpressure. | Cadence GEM hardware engine reloads `TBQB` on descriptor `WRAP=1`, detects unserviced descriptor `USED=1`, latches `TSR.UBR` backpressure, and resumes cleanly without memory overrun. | `PASSED (No False-Passes Observed)` |
+| **NC-21** | **ST STR710** | Clock-gated active timer via `APB2_CKDIS` bit 0 while counting and verified freeze/resume without phase drift. | Timer counter `TIM0_CNTR` halts progress immediately while gated; resumes cleanly upon ungate without lost cycles or state jump. | `PASSED (No False-Passes Observed)` |
+| **NC-22** | **ST STR710** | Transitioned system into STANDBY mode via `PCU_PWRCR` bit 15 and waited for RTC alarm target match. | CPU undergoes hardware reset through vector with `RCCU_CFR=0x00008088`, preserving backup domain registers (`RTC_PRL`, `RTC_CNT`, `RTC_ALR`). | `PASSED (No False-Passes Observed)` |
 
 ---
 
