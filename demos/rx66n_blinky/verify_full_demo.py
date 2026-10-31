@@ -17,7 +17,9 @@ def test_qemu():
     print(">>> 1. TESTING RENESAS TARGET BOARD RX66N ON QEMU 11.1.3")
     print("=" * 65)
 
-    qemu_bin = "qemu-system-rx"
+    qemu_bin = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/simulators/qemu/build/qemu-system-rx"
+    if not os.path.exists(qemu_bin):
+        qemu_bin = "qemu-system-rx"
     kernel_bin = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.bin"
 
     cmd = [
@@ -58,6 +60,8 @@ def test_qemu():
     assert ">>> [MULTI-MASTER-STRESS] RX66N Multi-Master DMA + ETHERC + USBa + CPU: PASS" in stdout, "Multi-Master stress test failed in RX66N"
     assert ">>> [PACKET-FUZZING] RX66N Malformed Packet Injection (CAN + EDMAC + USBa + SCI): PASS" in stdout, "Packet fuzzing test failed in RX66N"
     assert ">>> [POWER-LOSS-RESILIENCE] RX66N Dual-Bank BKSWAP & Data Flash Abort Resilience: PASS" in stdout, "Power-loss resilience test failed in RX66N"
+    assert "NC-27 USB-FS Control Pipe: Malformed SETUP Rejection & STALL Recovery [PASS]" in stdout, "NC-27 failed in RX66N"
+    assert "NC-28 USB-FS Auxiliary Pipes: Boundary Isolation & Capacity Enforcement [PASS]" in stdout, "NC-28 failed in RX66N"
     assert "[RX66N GPIO]" in stdout, "Missing GPIO telemetry in QEMU RX"
     assert "LED0 (P32)" in stdout, "Missing LED0 telemetry in QEMU RX"
     assert "LED1 (P33)" in stdout, "Missing LED1 telemetry in QEMU RX"

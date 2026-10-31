@@ -53,7 +53,7 @@ To eliminate ambiguity between virtual emulation artifacts, software driver logi
 | **6. CAN Bus (FlexCAN/M_CAN/C_CAN)**| `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` |
 | **7. LIN Bus Framing** | `FIRMWARE_ONLY` | `FIRMWARE_ONLY` | `FIRMWARE_ONLY` | `FIRMWARE_ONLY` | `FIRMWARE_ONLY` |
 | **8. RS-485 Half-Duplex Handshake** | `FIRMWARE_ONLY` | `FIRMWARE_ONLY` | `FIRMWARE_ONLY` | `FIRMWARE_ONLY` | `FIRMWARE_ONLY` |
-| **9. USB Controller (FS/HS OTG)** | `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)|
+| **9. USB Controller (FS/HS OTG)** | `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)| `FIRMWARE_ONLY` (Stack/Stub)| `VERIFIED_HW_EMULATED` (USB0 / USBb)| `FIRMWARE_ONLY` (Stack/Stub)|
 | **10. FatFs Storage Stack** | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) | `FIRMWARE_ONLY` (RAM Disk) |
 | **11. QSPI Flash Interface** | `NOT_IN_SILICON` | `NOT_IN_SILICON` | `VERIFIED_HW_EMULATED` | `VERIFIED_HW_EMULATED` | `NOT_IN_SILICON` |
 | **12. DMA Autonomous Transfer** | `VERIFIED_HW_EMULATED` (eDMA) | `VERIFIED_HW_EMULATED` (eDMA) | `VERIFIED_HW_EMULATED` (XDMAC)| `VERIFIED_HW_EMULATED` (DMACA + DTC) | `NOT_IN_SILICON` |
@@ -121,6 +121,8 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-24** | **NXP K64F/K66F** | Overran unserviced FULL mailbox and injected concurrent frame during CPU `MB1_CS` read lock. | Mailbox code transitions to `OVERRUN (0x06)`; CPU read lock prevents payload corruption until unlocked via `CAN_TIMER`. | `PASSED (No False-Passes Observed)` |
 | **NC-25** | **NXP K64F/K66F** | Evaluated IEEE 1588 PTP timer rate scaling via `ENET_ATINC` and clock isolation under virtual time. | Hardware timer isolates virtual time deterministically from host jitter, scales rate proportionately with `ATINC`, and stops cleanly on `ATCR.OFF=0`. | `PASSED (No False-Passes Observed)` |
 | **NC-26** | **NXP K64F/K66F** | Transmitted frames with and without enhanced buffer descriptor timestamping (`TSE`), and evaluated `ATPER` rollover. | Hardware captures nanosecond timestamps in 32-byte BD word 4 (`timestamp`) and `ATSTMP` only when `TSE=1`; non-TSE frames leave timestamps untouched; `ATPER` rollover asserts `EIR.TS_TIMER` deterministically. | `PASSED (No False-Passes Observed)` |
+| **NC-27** | **Renesas RX66N** | Injected malformed/unsupported SETUP request token (`bRequest=0xFF`) to Control Pipe (EP0) and evaluated recovery. | Firmware state machine traps unsupported request, asserts STALL (`DCPCTR.PID=0x02`), preserves canary buffers without memory corruption, clears STALL on subsequent valid SETUP (`GET_DESCRIPTOR`), and resumes normal control transactions. | `PASSED (No False-Passes Observed)` |
+| **NC-28** | **Renesas RX66N** | Attempted invalid transfer type assignment (Isochronous on Pipe 6) and buffer over-allocation (DBLB=1, MXPS=256 on Pipe 8). | Hardware model enforces immutable silicon capabilities table: rejects invalid pipe type assignments (`PIPECFG.TYP` masked), clamps over-capacity MXPS to hardware maximum (64B), and isolates CFIFO buffer windows preventing cross-pipe memory contamination. | `PASSED (No False-Passes Observed)` |
 
 ---
 

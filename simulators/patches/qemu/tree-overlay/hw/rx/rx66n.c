@@ -37,6 +37,7 @@
 #define RX66N_S12AD_BASE 0x00089000
 #define RX66N_ELC_BASE   0x0008b100
 #define RX66N_DTC_BASE   0x00082400
+#define RX66N_USB0_BASE  0x000a0000
 
 #define RX66N_TMR_IRQ   174
 #define RX66N_CMT_IRQ   28
@@ -45,6 +46,7 @@
 #define RX66N_EDMAC_IRQ 122
 #define RX66N_S12AD_IRQ 102
 #define RX66N_POE3_IRQ  162
+#define RX66N_USB0_IRQ  185
 
 #define RX66N_XTAL_MIN_HZ  (8 * 1000 * 1000)
 #define RX66N_XTAL_MAX_HZ (24 * 1000 * 1000)
@@ -63,6 +65,7 @@ static const uint8_t ipr_table[NR_IRQS] = {
     [122] = 0x48,
     [162] = 0x40,
     [174 ... 181] = 0x60,
+    [185] = 0x58,
     [198 ... 205] = 0x50,
     [214 ... 221] = 0x70,
 };
@@ -236,6 +239,18 @@ static void register_dtc(RX66NState *s)
     sysbus_mmio_map(dtc, 0, RX66N_DTC_BASE);
 }
 
+static void register_usbf(RX66NState *s)
+{
+    SysBusDevice *usbf;
+
+    object_initialize_child(OBJECT(s), "usbf", &s->usbf, TYPE_RX_USBF);
+    usbf = SYS_BUS_DEVICE(&s->usbf);
+    sysbus_realize(usbf, &error_abort);
+    sysbus_connect_irq(usbf, 0,
+                       qdev_get_gpio_in(DEVICE(&s->icu), RX66N_USB0_IRQ));
+    sysbus_mmio_map(usbf, 0, RX66N_USB0_BASE);
+}
+
 static void rx66n_realize(DeviceState *dev, Error **errp)
 {
     RX66NState *s = RX66N_MCU(dev);
@@ -272,6 +287,7 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     register_s12ad(s);
     register_elc(s);
     register_dtc(s);
+    register_usbf(s);
     s->icu.dtc = &s->dtc;
     s->poe3.mtu3 = &s->mtu3;
     s->mtu3.poe3 = &s->poe3;
