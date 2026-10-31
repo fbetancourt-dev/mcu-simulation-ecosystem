@@ -404,6 +404,37 @@ def test_nc13_same70_icm_tamper_detection():
     print("✅ [NC-13 PASS] ATSAME70 ICM cleanly detected memory tampering and latched RDM0 mismatch.")
     return True
 
+def test_nc15_k64f_ewm_early_refresh_trap():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-15] NXP K64F: Verifying EWM Out-of-Window Early Refresh Trap...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.5)
+        # Send '5' (Power-Loss / Negative Controls test)
+        p.stdin.write("5\n")
+        p.stdin.flush()
+        time.sleep(1.0)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    # Verify that EWM early refresh (0xB4 -> 0x2C when counter < CMPL) trapped immediately
+    assert "NC-15 EWM Early Trap:   Out-of-Window Refresh Triggered Fault Trap [PASS]" in stdout, \
+        "[NC-15 FAILED] K64F EWM failed to trap out-of-window early service!"
+
+    print("✅ [NC-15 PASS] K64F EWM cleanly trapped early refresh violation prior to timeout.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -425,6 +456,7 @@ def main():
         ("NC-12 (Renesas RX66N ELC Global Disable Isolation)", test_nc12_rx66n_elc_isolation),
         ("NC-13 (ATSAME70 ICM Tamper Latching)", test_nc13_same70_icm_tamper_detection),
         ("NC-14 (NXP K64F RNGA Output Underflow)", test_nc14_k64f_rnga_underflow_latching),
+        ("NC-15 (NXP K64F EWM Out-of-Window Refresh Trap)", test_nc15_k64f_ewm_early_refresh_trap),
     ]
 
     results = {}

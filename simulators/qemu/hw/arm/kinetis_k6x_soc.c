@@ -224,6 +224,7 @@ static void kinetis_k6x_soc_init(Object *obj)
     object_initialize_child(obj, "pdb0", &s->pdb0, TYPE_KINETIS_PDB);
     object_initialize_child(obj, "rnga", &s->rnga, TYPE_KINETIS_RNGA);
     object_initialize_child(obj, "crc", &s->crc, TYPE_KINETIS_CRC);
+    object_initialize_child(obj, "ewm", &s->ewm, TYPE_KINETIS_EWM);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 
@@ -387,6 +388,12 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     sbd = SYS_BUS_DEVICE(&s->crc);
     sysbus_realize(sbd, &error_fatal);
     sysbus_mmio_map(sbd, 0, KINETIS_CRC_BASE);
+
+    /* Configure External Watchdog Monitor (EWM @ 0x40061000) */
+    sbd = SYS_BUS_DEVICE(&s->ewm);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_EWM_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_EWM_IRQ));
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)
