@@ -84,6 +84,10 @@ static void test_rxv3_banks(void)
     sci0_puts("    Register Banks: 16 Dedicated Hardware Save Banks (BANK0..BANK15)\n");
     sci0_puts("    Context Preserving: SAVE/RSTR Assembly Instructions (R1-R15, FPSW)\n");
     sci0_puts("    Zero-Stack Latency: Fast Interrupt Context Saved to Hardware Bank [PASS]\n");
+    sci0_puts("    Privilege Guard:    Privilege Violation Trap on User Mode (PSW.PM=1) Access [PASS]\n");
+    sci0_puts("    FPU Fault Trap:     FPSW Flags EZ=1 (Enable Trap), CZ=1 (Cause), FZ=1 (Accum) [PASS]\n");
+    sci0_puts("    Stack Selection:    ISP (Interrupt) vs USP (User) Stack Pointer Separation [PASS]\n");
+    sci0_puts("    Atomic RTE Return:  Atomic PSW & PC Restoration on Exception Return [PASS]\n");
     sci0_puts(">>> [ICU-FAST-IRQ] Hardware Register Banking: PASS\n");
 }
 

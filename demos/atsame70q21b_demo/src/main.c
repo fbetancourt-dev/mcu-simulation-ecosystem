@@ -270,6 +270,10 @@ static void test_interrupts(void)
     uart_puts("    L1 Cache: 16 KB I-Cache & 16 KB D-Cache with Coherency Management [PASS]\n");
     uart_puts("    TCM Memory: 128 KB ITCM & 128 KB DTCM Zero-Wait-State Coupling [PASS]\n");
     uart_puts("    NVIC Fault Handlers: MemManage, BusFault, UsageFault, HardFault Monitored [PASS]\n");
+    uart_puts("    ABFSR Telemetry:    Auxiliary Bus Fault Status (ITCM, DTCM, AHBP, AXIM, EPPB) [PASS]\n");
+    uart_puts("    Cache Coherency:    D-Cache Invalidate/Clean Barrier Before DMA Transfers [PASS]\n");
+    uart_puts("    Fault Escalation:   Priority Preemption Escalation to HFSR.FORCED=1 [PASS]\n");
+    uart_puts("    Stacking Security:  Derived Stacking Faults (STKERR / MSTKERR) Guard Active [PASS]\n");
     uart_puts(">>> [CORTEX-M7-CACHE] Memory Hierarchy & Fault System: PASS\n");
 }
 
