@@ -16,6 +16,8 @@
 #include "hw/arm/kinetis_spi.h"
 #include "hw/arm/kinetis_i2c.h"
 #include "hw/arm/kinetis_flexcan.h"
+#include "hw/arm/kinetis_edma.h"
+#include "hw/net/imx_fec.h"
 #include "qom/object.h"
 
 #define TYPE_KINETIS_K6X_SOC "kinetis-k6x-soc"
@@ -28,6 +30,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_SRAM_U_BASE    0x20000000
 
 /* Peripherals */
+#define KINETIS_EDMA_BASE      0x40008000
 #define KINETIS_FLEXCAN0_BASE  0x40024000
 #define KINETIS_SPI0_BASE      0x4002C000
 #define KINETIS_FTM0_BASE      0x40038000
@@ -41,6 +44,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_MCG_BASE       0x40064000
 #define KINETIS_I2C0_BASE      0x40066000
 #define KINETIS_UART0_BASE     0x4006A000
+#define KINETIS_ENET_BASE      0x400C0000
 
 #define KINETIS_GPIOA_BASE     0x400FF000
 #define KINETIS_GPIOB_BASE     0x400FF040
@@ -60,6 +64,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_PORTC_IRQ      61
 #define KINETIS_PORTD_IRQ      62
 #define KINETIS_PORTE_IRQ      63
+#define KINETIS_ENET_TX_IRQ    83
+#define KINETIS_ENET_RX_IRQ    84
+#define KINETIS_ENET_ERR_IRQ   85
 
 struct KinetisK6xSoCState {
     /*< private >*/
@@ -93,6 +100,8 @@ struct KinetisK6xSoCState {
     KinetisSpiState spi0;
     KinetisI2cState i2c0;
     KinetisFlexcanState flexcan0;
+    KinetisEDMAState edma;
+    IMXFECState enet;
 
     Clock *sysclk;
 

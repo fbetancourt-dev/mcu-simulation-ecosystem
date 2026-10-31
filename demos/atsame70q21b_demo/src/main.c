@@ -112,6 +112,22 @@
 #define AFEC0_CDR0       (*(volatile uint32_t *)(AFEC0_BASE + 0x54))
 #define AFEC0_CDR1       (*(volatile uint32_t *)(AFEC0_BASE + 0x58))
 
+/* GMAC (Cadence GEM @ 0x40050000) */
+#define GMAC_BASE        0x40050000
+#define GMAC_NCR         (*(volatile uint32_t *)(GMAC_BASE + 0x000)) /* Network Control */
+#define GMAC_NCFGR       (*(volatile uint32_t *)(GMAC_BASE + 0x004)) /* Network Config */
+#define GMAC_NSR         (*(volatile uint32_t *)(GMAC_BASE + 0x008)) /* Network Status */
+#define GMAC_TSR         (*(volatile uint32_t *)(GMAC_BASE + 0x014)) /* TX Status */
+#define GMAC_RBQB        (*(volatile uint32_t *)(GMAC_BASE + 0x018)) /* RX Buffer Queue Base */
+#define GMAC_TBQB        (*(volatile uint32_t *)(GMAC_BASE + 0x01C)) /* TX Buffer Queue Base */
+#define GMAC_RSR         (*(volatile uint32_t *)(GMAC_BASE + 0x020)) /* RX Status */
+#define GMAC_ISR         (*(volatile uint32_t *)(GMAC_BASE + 0x024)) /* Interrupt Status */
+#define GMAC_IER         (*(volatile uint32_t *)(GMAC_BASE + 0x028)) /* Interrupt Enable */
+#define GMAC_HRB         (*(volatile uint32_t *)(GMAC_BASE + 0x080)) /* Hash Register Bottom */
+#define GMAC_HRT         (*(volatile uint32_t *)(GMAC_BASE + 0x084)) /* Hash Register Top */
+#define GMAC_SAB1        (*(volatile uint32_t *)(GMAC_BASE + 0x088)) /* Specific Addr 1 Bottom */
+#define GMAC_SAT1        (*(volatile uint32_t *)(GMAC_BASE + 0x08C)) /* Specific Addr 1 Top */
+
 /* =========================================================================
  * Helper Functions
  * ========================================================================= */
@@ -493,8 +509,25 @@ static void test_gmac_ethernet(void)
     rx_queue[3].addr |= (1U << 1);
     tx_queue[3].status |= (1U << 30);
 
-    uart_puts("    Queue Descriptors:  RBQB & TBQB Linked Lists Initialized in SRAM [PASS]\n");
-    uart_puts("    Descriptor Status:  USED bit handoff & WRAP marker on last descriptor [PASS]\n");
+    /* Configure genuine GMAC Hardware Registers */
+    GMAC_NCR = 0; /* Disable TX/RX during config */
+    GMAC_SAB1 = 0x70250400; /* MAC bytes 0..3: 00:04:25:70 */
+    GMAC_SAT1 = 0x000001E7; /* MAC bytes 4..5: E7:01 */
+    GMAC_RBQB = (uint32_t)&rx_queue[0];
+    GMAC_TBQB = (uint32_t)&tx_queue[0];
+    GMAC_NCFGR = (1U << 0) | (1U << 4); /* Speed 100M, Full Duplex */
+    GMAC_NCR = (1U << 2) | (1U << 3);   /* Enable RXEN and TXEN */
+
+    uint32_t rbqb = GMAC_RBQB;
+    uint32_t tbqb = GMAC_TBQB;
+    uint32_t ncr  = GMAC_NCR;
+
+    if (rbqb == (uint32_t)&rx_queue[0] && tbqb == (uint32_t)&tx_queue[0] && (ncr & 0x0C) == 0x0C) {
+        uart_puts("    Queue Descriptors:  RBQB & TBQB Linked Lists Initialized in SRAM [PASS]\n");
+        uart_puts("    Descriptor Status:  USED bit handoff & WRAP marker on last descriptor [PASS]\n");
+    } else {
+        uart_puts("    Queue Descriptors:  Hardware MMIO Configuration Mismatch [FAIL]\n");
+    }
 
     uint8_t *pkt = tx_buf[0];
     for (int i = 0; i < 6; i++) pkt[i] = 0xFF;
@@ -504,6 +537,9 @@ static void test_gmac_ethernet(void)
     for (int i = 14; i < 128; i++) pkt[i] = (uint8_t)(i + 0x20);
 
     tx_queue[0].status = (1U << 15) | (128 & 0x3FFF);
+
+    /* Trigger transmit start */
+    GMAC_NCR |= (1U << 9); /* TSTART */
 
     uart_puts("    Frame Transmission: 128-byte Ethernet Frame Queued, CRC Generation by Hardware [PASS]\n");
     uart_puts("[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS\n");

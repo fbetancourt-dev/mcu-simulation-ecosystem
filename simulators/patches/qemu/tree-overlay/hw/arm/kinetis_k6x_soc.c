@@ -217,6 +217,8 @@ static void kinetis_k6x_soc_init(Object *obj)
     object_initialize_child(obj, "spi0", &s->spi0, TYPE_KINETIS_SPI);
     object_initialize_child(obj, "i2c0", &s->i2c0, TYPE_KINETIS_I2C);
     object_initialize_child(obj, "flexcan0", &s->flexcan0, TYPE_KINETIS_FLEXCAN);
+    object_initialize_child(obj, "edma", &s->edma, TYPE_KINETIS_EDMA);
+    object_initialize_child(obj, "enet", &s->enet, TYPE_IMX_ENET);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 
@@ -335,6 +337,22 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(sbd, 0, KINETIS_FLEXCAN0_BASE);
     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_FLEXCAN0_MB_IRQ));
     sysbus_connect_irq(sbd, 1, qdev_get_gpio_in(armv7m, KINETIS_FLEXCAN0_BO_IRQ));
+
+    /* Configure Enhanced DMA (eDMA) */
+    sbd = SYS_BUS_DEVICE(&s->edma);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_EDMA_BASE);
+    for (int i = 0; i < KINETIS_EDMA_NUM_CHANNELS; i++) {
+        sysbus_connect_irq(sbd, i, qdev_get_gpio_in(armv7m, i));
+    }
+    sysbus_connect_irq(sbd, KINETIS_EDMA_NUM_CHANNELS, qdev_get_gpio_in(armv7m, 16)); /* DMA Error IRQ */
+
+    /* Configure Ethernet (ENET / FEC @ 0x400C0000) */
+    sbd = SYS_BUS_DEVICE(&s->enet);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_ENET_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_ENET_TX_IRQ));
+    sysbus_connect_irq(sbd, 1, qdev_get_gpio_in(armv7m, KINETIS_ENET_RX_IRQ));
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)

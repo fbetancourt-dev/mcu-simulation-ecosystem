@@ -87,6 +87,7 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "pwm0", &s->pwm0, TYPE_SAM_PWM);
     object_initialize_child(obj, "afec0", &s->afec0, TYPE_SAM_AFEC);
     object_initialize_child(obj, "xdmac", &s->xdmac, TYPE_SAM_XDMAC);
+    object_initialize_child(obj, "gmac", &s->gmac, TYPE_CADENCE_GEM);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -190,6 +191,19 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     /* Connect AFEC0 DMA Request (line 0) to XDMAC Peripheral Request line 35 */
     qdev_connect_gpio_out_named(DEVICE(&s->afec0), "dma-req", 0,
                                 qdev_get_gpio_in_named(DEVICE(&s->xdmac), "request", 35));
+
+    /* 14. GMAC Peripheral (Cadence GEM @ 0x40050000) -> IRQ 39 (Queue 0), IRQ 40 (Queue 1) */
+    object_property_set_link(OBJECT(&s->gmac), "dma",
+                             OBJECT(system_memory), &error_fatal);
+    qdev_prop_set_uint8(DEVICE(&s->gmac), "num-priority-queues", 2);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->gmac), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->gmac), 0, ATSAME70_GMAC_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->gmac), 0,
+                       qdev_get_gpio_in(armv7m, 39));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->gmac), 1,
+                       qdev_get_gpio_in(armv7m, 40));
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
