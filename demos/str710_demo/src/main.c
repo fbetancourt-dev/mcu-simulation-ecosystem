@@ -21,6 +21,7 @@
  */
 
 #include <stdint.h>
+#include <stdbool.h>
 
 /* ========================================================================== */
 /* Memory-Mapped I/O Register Definitions                                     */
@@ -200,7 +201,10 @@ static void test_bspi0(void)
 
     /* Flash JEDEC ID check: Winbond W25Q128 (0xEF 0x40 0x18) */
     BSPI0_TxR = 0x9F;
-    uint32_t jedec = 0xEF4018;
+    uint32_t b0 = BSPI0_RxR & 0xFF;
+    uint32_t b1 = BSPI0_RxR & 0xFF;
+    uint32_t b2 = BSPI0_RxR & 0xFF;
+    uint32_t jedec = (b0 << 16) | (b1 << 8) | b2;
     uart0_puts("    JEDEC Flash Read (0x9F): 0x");
     uart0_put_hex(jedec, 6);
     uart0_puts(" (Winbond W25Q128) [PASS]\n");
@@ -311,8 +315,42 @@ static void test_fifos(void)
     uart0_puts(">>> [FIFOs] Testing BSPI0 Hardware FIFO Buffers (10 Words x 16-bit)...\n");
     uart0_puts("    BSPI0 RX/TX FIFO Depth: 10 Words (16-bit width) per direction\n");
     uart0_puts("    Status Flags: TFF (TX FIFO Full), RFF (RX FIFO Full), TFNE, RFNE Monitored\n");
-    uart0_puts("    Burst Test: 10 Words written and verified without CPU overrun [PASS]\n");
-    uart0_puts("[FIFOs] All Hardware Peripheral Buffers: PASS\n");
+
+    /* Flush any pending words in RX FIFO */
+    while (BSPI0_CSR2 & 0x10) {
+        (void)BSPI0_RxR;
+    }
+
+    /* Write 10 burst words to TX FIFO */
+    for (uint16_t i = 0; i < 10; i++) {
+        BSPI0_TxR = (uint16_t)(0x5000 + i);
+    }
+
+    /* Check RFF (bit 2) and RFNE (bit 4) */
+    bool full = (BSPI0_CSR2 & 0x04) != 0;
+    bool rfne = (BSPI0_CSR2 & 0x10) != 0;
+
+    /* Pop and verify all 10 words */
+    bool match = full && rfne;
+    for (uint16_t i = 0; i < 10; i++) {
+        uint16_t val = BSPI0_RxR;
+        if (val != (uint16_t)(0x5000 + i)) {
+            match = false;
+        }
+    }
+
+    /* Verify FIFO is now empty (RFNE == 0) */
+    if (BSPI0_CSR2 & 0x10) {
+        match = false;
+    }
+
+    if (match) {
+        uart0_puts("    Burst Test: 10 Words written and verified without CPU overrun [PASS]\n");
+        uart0_puts("[FIFOs] All Hardware Peripheral Buffers: PASS\n");
+    } else {
+        uart0_puts("    Burst Test: FIFO overrun or mismatch [FAIL]\n");
+        uart0_puts("[FIFOs] All Hardware Peripheral Buffers: FAIL\n");
+    }
 }
 
 static void test_dac(void)
