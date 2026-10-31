@@ -34,6 +34,7 @@ QEMU_RX  = "qemu-system-rx"
 def test_nc1_same70_checksum_rejection():
     print("----------------------------------------------------------------------")
     print(">>> [NC-1] ATSAME70: Verifying Corrupted Flash Plane Swap Rejection...")
+    print("    (Note: GPNVM2 dual-bank selection is a software bootloader convention)")
     print("----------------------------------------------------------------------")
 
     cmd = [

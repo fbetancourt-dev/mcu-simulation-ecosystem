@@ -45,9 +45,9 @@ The **MCU Simulation Ecosystem** is an open-source, dual-simulator software-in-t
 ### Phase III: Robustness, Faults, Stress & Recovery (Blocks 1 to 5)
 - **Block 1 (Fault Diagnostics & Exceptions)**: Handled BusFault, UsageFault, and HardFault traps, dumping stacked CPU register frames (R0-R3, R12, LR, PC, xPSR) to UART.
 - **Block 2 (Memory Protection Unit - MPU)**: Configured background and privileged regions to isolate privileged kernel space from unprivileged user tasks.
-- **Block 3 (Concurrent Multi-Master Stress)**: Executed stress loops combining concurrent CPU computation, DMA transfers, and communication traffic.
-- **Block 4 (Protocol Malformed Fuzzing)**: Injected boundary-violating packets (truncated CAN frames, oversized Ethernet payloads, malformed USB descriptors) to verify parser containment.
-- **Block 5 (Power-Loss Recovery & Dual-Bank Journaling)**: Tested dual-bank flash failover policies and power-cut journal recovery routines.
+- **Block 3 (Concurrent Multi-Master Stress - DEMO_ONLY)**: Simulated software benchmark loops executing concurrent CPU math, DMA buffer descriptors, and serial communication (demonstrates driver task cooperation under software scheduling without full physical crossbar arbitration modeling).
+- **Block 4 (Protocol Malformed Fuzzing - FIRMWARE_ONLY)**: Injected boundary-violating software packets (truncated CAN frames, oversized Ethernet payloads, malformed USB descriptors) to verify firmware parser containment.
+- **Block 5 (Power-Loss Recovery - FIRMWARE_ONLY)**: Tested software journaling, dual-bank boot swap flags, and power-cut journal recovery routines under simulated reset conditions.
 
 ### Phase IV: Silicon Truth, Declarative Matrix, Negative Controls & Timing
 - **Part 1 (Silicon Truth & Errata Alignment)**:

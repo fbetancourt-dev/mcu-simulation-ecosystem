@@ -80,22 +80,21 @@ def test_renode_quantum_sweep(target_name, resc_relpath, port=12395):
             send_renode_cmd(s, "start", 0.4)
             time.sleep(0.4)
             send_renode_cmd(s, "pause", 0.2)
-            pc_start_out = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
-            
-            send_renode_cmd(s, "start", 0.5)
-            time.sleep(0.5)
-            send_renode_cmd(s, "pause", 0.2)
-            pc_end_out = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
-
+            pc_sample1_out = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
             import re
-            m_start = re.search(r'0x[0-9a-fA-F]+', pc_start_out)
-            m_end = re.search(r'0x[0-9a-fA-F]+', pc_end_out)
-            pc_start = m_start.group(0) if m_start else "NONE"
-            pc_end = m_end.group(0) if m_end else "NONE"
+            m_s1 = re.search(r'0x[0-9a-fA-F]+', pc_sample1_out)
+            pc_s1 = m_s1.group(0) if m_s1 else "NONE"
+            
+            # Step the CPU to verify active instruction progression
+            send_renode_cmd(s, "sysbus.cpu Step", 0.2)
+            pc_stepped_out = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
+            m_step = re.search(r'0x[0-9a-fA-F]+', pc_stepped_out)
+            pc_step = m_step.group(0) if m_step else "NONE"
 
-            pc_val = (pc_end != "NONE" and pc_start != "NONE")
-            print(f"   Quantum {q}s: Start PC={pc_start} -> End PC={pc_end} [OK]")
-            results[f"quantum_{q}"] = "PASSED" if pc_val else "FAILED"
+            # Strict Oracle: CPU must not be deadlocked or frozen (PC must step forward)
+            is_active = (pc_s1 != "NONE" and pc_step != "NONE" and pc_s1 != pc_step)
+            print(f"   Quantum {q}s: PC={pc_s1} -> Step PC={pc_step} [{'OK' if is_active else 'FAIL'}]")
+            results[f"quantum_{q}"] = "PASSED" if is_active else "FAILED"
         finally:
             proc.kill()
             time.sleep(0.3)
@@ -159,8 +158,16 @@ def test_renode_snapshot_restore(resc_relpath, port=12396):
         out_pc_resumed = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
         m_pc_resumed = re.search(r'0x[0-9a-fA-F]+', out_pc_resumed)
         pc_resumed = m_pc_resumed.group(0) if m_pc_resumed else "UNKNOWN"
-        print(f"   Post-Restore Execution Resumed: PC={pc_resumed}")
-        assert pc_resumed != "UNKNOWN", "Failed to resume CPU execution post-restore!"
+
+        # Verify active execution via single instruction step
+        send_renode_cmd(s, "sysbus.cpu Step", 0.2)
+        out_pc_step = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
+        m_step = re.search(r'0x[0-9a-fA-F]+', out_pc_step)
+        pc_step = m_step.group(0) if m_step else "UNKNOWN"
+
+        print(f"   Post-Restore Execution Resumed: PC={pc_resumed} -> Stepped: {pc_step}")
+        assert pc_resumed != "UNKNOWN" and pc_step != "UNKNOWN", "Failed reading PC post-restore!"
+        assert pc_resumed != pc_step, f"CPU remained stationary post-restore! Resumed={pc_resumed}, Stepped={pc_step}"
 
         print("   Snapshot Serialization, Memory Continuity & Execution Resume: [PASSED]")
         return True
@@ -197,13 +204,28 @@ def test_qemu_icount_determinism():
     out1 = _run_qemu_icount_instance()
     out2 = _run_qemu_icount_instance()
 
-    assert "[GMAC-ETHERNET]" in out1 and "[POWER-LOSS-RESILIENCE]" in out1, "Run 1 missing expected diagnostic output"
-    assert "[GMAC-ETHERNET]" in out2 and "[POWER-LOSS-RESILIENCE]" in out2, "Run 2 missing expected diagnostic output"
+    # 1. Enforce strict absence of any FAIL outputs in both runs
+    assert "FAIL" not in out1, f"Run 1 contained unexpected failure: {[l for l in out1.splitlines() if 'FAIL' in l]}"
+    assert "FAIL" not in out2, f"Run 2 contained unexpected failure: {[l for l in out2.splitlines() if 'FAIL' in l]}"
 
-    pass_count1 = out1.count("[PASS]")
-    pass_count2 = out2.count("[PASS]")
-    assert pass_count1 > 0 and pass_count1 == pass_count2, f"Non-deterministic pass count between runs: {pass_count1} vs {pass_count2}"
-    print(f"   Run 1 PASS count: {pass_count1} | Run 2 PASS count: {pass_count2} (100% Deterministic Match)")
+    # 2. Enforce explicit expected test identities and milestones
+    required_milestones = [
+        "[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS",
+        "[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS",
+        "[PWM0-MOTOR] 3-Phase Inverter & Emergency Shutdown: PASS",
+        "[DACC] Dual 12-bit High-Speed Conversion: PASS"
+    ]
+    for m in required_milestones:
+        assert m in out1, f"Run 1 missing required verified milestone: {m}"
+        assert m in out2, f"Run 2 missing required verified milestone: {m}"
+
+    # 3. Extract and compare the exact ordered sequence of diagnostic PASS events
+    diag1 = [l.strip() for l in out1.splitlines() if "[PASS]" in l or ": PASS" in l]
+    diag2 = [l.strip() for l in out2.splitlines() if "[PASS]" in l or ": PASS" in l]
+    assert len(diag1) >= 10, f"Insufficient diagnostic passes captured ({len(diag1)})"
+    assert diag1 == diag2, f"Non-deterministic execution sequence between runs!\nDiff: {set(diag1) ^ set(diag2)}"
+
+    print(f"   Run 1 Verified Milestones: {len(diag1)} | Run 2 Verified Milestones: {len(diag2)} (100% Sequence & Content Match)")
     print("   QEMU -icount Deterministic Clock Progression & Output Repeatability: [PASSED]")
     return True
 
@@ -263,7 +285,7 @@ def main():
 
     print("=" * 70)
     if all_passed:
-        print("🎉 ALL QUANTUM SWEEPS & SNAPSHOT RESILIENCE TESTS PASSED (ISO 26262 PART 8 TCL CERTIFIED)!")
+        print("🎉 ALL QUANTUM SWEEPS & SNAPSHOT RESILIENCE TESTS PASSED (TOOL QUALIFICATION BASELINE VERIFIED)!")
         sys.exit(0)
     else:
         print("⚠️ VIRTUAL TIME OR SNAPSHOT VERIFICATION FAILED.")
