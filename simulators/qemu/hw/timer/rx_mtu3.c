@@ -46,6 +46,12 @@ static uint64_t rx_mtu3_read(void *opaque, hwaddr offset, unsigned size)
     if (offset == 0x00A) { /* TOERA */
         return s->toera;
     }
+    if (offset == 0x00B) { /* TOERA_EFF: Effective physical pin output enable */
+        if (s->poe3 && s->poe3->hiz_active) {
+            return 0x00;
+        }
+        return s->toera;
+    }
     if (offset == 0x070) { /* TMDR2A */
         return s->tmdr2a;
     }
@@ -115,6 +121,11 @@ static void rx_mtu3_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
 
     if (offset == 0x00A) { /* TOERA */
         s->toera = (uint8_t)val;
+        if (s->poe3 && s->poe3->hiz_active) {
+            s->toera_eff = 0x00;
+        } else {
+            s->toera_eff = s->toera;
+        }
         return;
     }
     if (offset == 0x070) { /* TMDR2A */
@@ -258,6 +269,49 @@ static const TypeInfo rx_mtu3_info = {
 /* POE3 (Port Output Enable 3) Device Model                                   */
 /* ========================================================================== */
 
+static void rx_poe3_update_state(RxPOE3State *s)
+{
+    bool fault_active = false;
+
+    /* 1. Software emergency shutoff request via SPOER */
+    if (s->spoer & 0x01) { /* MTUCH34HIZ */
+        fault_active = true;
+    }
+
+    /* 2. Hardware POE0# pin assertion:
+     * When external pin is held low (!s->fault_in), POE0F flag (bit 12) is latched.
+     */
+    if (!s->fault_in) {
+        s->icsr1 |= (1U << 12); /* POE0F = 1 */
+    }
+
+    /* POE0F = 1 forces high-impedance shutoff in silicon, independent of interrupt enables */
+    if (s->icsr1 & (1U << 12)) {
+        fault_active = true;
+    }
+
+    /* 3. Output Short active level detection via OCSR1 (OSF1 & OCE1) */
+    if ((s->ocsr1 & (1U << 9)) && (s->ocsr1 & (1U << 8))) {
+        fault_active = true;
+    }
+
+    s->hiz_active = fault_active;
+
+    /* Autonomous physical override of MTU3 complementary PWM outputs */
+    if (s->mtu3) {
+        if (s->hiz_active) {
+            s->mtu3->toera_eff = 0x00; /* Cut off all 6 complementary PWM pins to Hi-Z */
+        } else {
+            s->mtu3->toera_eff = s->mtu3->toera;
+        }
+    }
+
+    /* Interrupt output: PIE1 (bit 8) enables ICU interrupt on POE0F (bit 12) */
+    bool irq_level = ((s->icsr1 & (1U << 12)) && (s->icsr1 & (1U << 8))) ||
+                     ((s->ocsr1 & (1U << 9)) && (s->ocsr1 & (1U << 0)));
+    qemu_set_irq(s->irq, irq_level ? 1 : 0);
+}
+
 static uint64_t rx_poe3_read(void *opaque, hwaddr offset, unsigned size)
 {
     RxPOE3State *s = opaque;
@@ -269,6 +323,8 @@ static uint64_t rx_poe3_read(void *opaque, hwaddr offset, unsigned size)
     if (offset == 0x0A) return s->spoer;
     if (offset == 0x0B) return s->poecr1;
     if (offset == 0x0C) return s->poecr2;
+    if (offset == 0x18) return s->hiz_active ? 0x0001 : 0x0000; /* Port status: 1 = Hi-Z active */
+    if (offset == 0x30) return s->fault_in ? 0x00 : 0x01;        /* Fault injection status */
     return 0;
 }
 
@@ -277,18 +333,57 @@ static void rx_poe3_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
     RxPOE3State *s = opaque;
     uint32_t val = (uint32_t)val64;
 
-    if (offset == 0x00) { s->icsr1 = (uint16_t)val; return; }
-    if (offset == 0x02) { s->ocsr1 = (uint16_t)val; return; }
+    if (offset == 0x00) {
+        /* ICSR1 write: bit 12 (POE0F) is W0C (Write-0-to-Clear).
+         * Writing 1 preserves previous state (cannot manufacture a fault).
+         * Writing 0 clears POE0F ONLY IF external pin is released (!fault_in is false).
+         */
+        uint16_t w_val = (uint16_t)val;
+        bool cur_poe0f = (s->icsr1 & (1U << 12)) != 0;
+        bool next_poe0f = cur_poe0f;
+        if (!(w_val & (1U << 12))) {
+            if (!s->fault_in) {
+                next_poe0f = true; /* Blocked: physical fault condition persists */
+            } else {
+                next_poe0f = false; /* Cleared */
+            }
+        }
+        s->icsr1 = (w_val & ~(1U << 12)) | (next_poe0f ? (1U << 12) : 0);
+        rx_poe3_update_state(s);
+        return;
+    }
+    if (offset == 0x02) {
+        /* OCSR1 write: bit 9 (OSF1) is W0C */
+        uint16_t w_val = (uint16_t)val;
+        bool cur_osf1 = (s->ocsr1 & (1U << 9)) != 0;
+        bool next_osf1 = cur_osf1;
+        if (!(w_val & (1U << 9))) {
+            next_osf1 = false;
+        }
+        s->ocsr1 = (w_val & ~(1U << 9)) | (next_osf1 ? (1U << 9) : 0);
+        rx_poe3_update_state(s);
+        return;
+    }
     if (offset == 0x04) { s->icsr2 = (uint16_t)val; return; }
     if (offset == 0x06) { s->ocsr2 = (uint16_t)val; return; }
     if (offset == 0x08) { s->icsr3 = (uint16_t)val; return; }
     if (offset == 0x0A) {
         /* SPOER: Software Port Output Enable (Emergency Shutoff) */
         s->spoer = (uint8_t)val;
+        rx_poe3_update_state(s);
         return;
     }
     if (offset == 0x0B) { s->poecr1 = (uint8_t)val; return; }
     if (offset == 0x0C) { s->poecr2 = (uint16_t)val; return; }
+    if (offset == 0x30) {
+        /* POE3_FAULT_INJ: External POE0# pin stimulus injection:
+         * Writing 1: pulls POE0# low (active fault condition)
+         * Writing 0: releases POE0# high (fault cleared)
+         */
+        s->fault_in = (val == 0);
+        rx_poe3_update_state(s);
+        return;
+    }
 }
 
 static const MemoryRegionOps rx_poe3_ops = {
@@ -313,6 +408,10 @@ static void rx_poe3_reset(DeviceState *dev)
     s->spoer = 0;
     s->poecr1 = 0;
     s->poecr2 = 0;
+    s->fault_in = true; /* Inactive / normal (high) */
+    s->hiz_active = false;
+    s->fault_inj = 0;
+    qemu_set_irq(s->irq, 0);
 }
 
 static void rx_poe3_init(Object *obj)
