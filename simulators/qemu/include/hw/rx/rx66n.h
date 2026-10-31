@@ -22,6 +22,7 @@
 #include "hw/timer/rx_mtu3.h"
 #include "hw/rx/rx_edmac.h"
 #include "hw/rx/rx_analog.h"
+#include "hw/rx/rx_elc.h"
 #include "qom/object.h"
 
 #define TYPE_RX66N_MCU "rx66n-mcu"
@@ -48,6 +49,7 @@ struct RX66NState {
     RxEDMACState edmac;
     RxDACState dac;
     RxS12ADState s12ad;
+    RxELCState elc;
 
     MemoryRegion *sysmem;
     MemoryRegion iram;
