@@ -268,6 +268,7 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     register_s12ad(s);
     register_elc(s);
     register_dtc(s);
+    s->icu.dtc = &s->dtc;
 }
 
 static void rx66n_init(Object *obj)

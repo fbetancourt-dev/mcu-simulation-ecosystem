@@ -30,6 +30,7 @@
 #include "hw/core/registerfields.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/intc/rx_icu.h"
+#include "hw/rx/rx_dtc.h"
 #include "migration/vmstate.h"
 
 REG8(IR, 0)
@@ -133,6 +134,13 @@ static void rxicu_set_irq(void *opaque, int n_IRQ, int level)
     }
     if (issue) {
         icu->ir[n_IRQ] = 1;
+        /* Hardware Activation: Check if DTC trigger is enabled for this IRQ source */
+        if (icu->dtc && (icu->dtcer[n_IRQ] & R_DTCER_DTCE_MASK)) {
+            rx_dtc_trigger_vector(RX_DTC(icu->dtc), (uint8_t)n_IRQ);
+            /* In hardware, successful DTC transfer automatically clears IR request flag */
+            icu->ir[n_IRQ] = 0;
+            return;
+        }
         rxicu_request(icu, n_IRQ);
     }
 }
@@ -185,22 +193,22 @@ static uint64_t icu_read(void *opaque, hwaddr addr, unsigned size)
     case A_IR ... A_IR + 0xff:
         return icu->ir[reg] & R_IR_IR_MASK;
     case A_DTCER ... A_DTCER + 0xff:
-        return icu->dtcer[reg] & R_DTCER_DTCE_MASK;
+        return icu->dtcer[addr - A_DTCER] & R_DTCER_DTCE_MASK;
     case A_IER ... A_IER + 0x1f:
-        return icu->ier[reg];
+        return icu->ier[addr - A_IER];
     case A_SWINTR:
         return 0;
     case A_FIR:
         return icu->fir & (R_FIR_FIEN_MASK | R_FIR_FVCT_MASK);
     case A_IPR ... A_IPR + 0x8f:
-        return icu->ipr[reg] & R_IPR_IPR_MASK;
+        return icu->ipr[addr - A_IPR] & R_IPR_IPR_MASK;
     case A_DMRSR:
     case A_DMRSR + 4:
     case A_DMRSR + 8:
     case A_DMRSR + 12:
-        return icu->dmasr[reg >> 2];
+        return icu->dmasr[(addr - A_DMRSR) >> 2];
     case A_IRQCR ... A_IRQCR + 0x1f:
-        return icu->src[64 + reg].sense << R_IRQCR_IRQMD_SHIFT;
+        return icu->src[64 + (addr - A_IRQCR)].sense << R_IRQCR_IRQMD_SHIFT;
     case A_NMISR:
     case A_NMICLR:
         return 0;
@@ -236,14 +244,15 @@ static void icu_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
         }
         break;
     case A_DTCER ... A_DTCER + 0xff:
-        icu->dtcer[reg] = val & R_DTCER_DTCE_MASK;
-        qemu_log_mask(LOG_UNIMP, "rx_icu: DTC not implemented\n");
+        icu->dtcer[addr - A_DTCER] = val & R_DTCER_DTCE_MASK;
         break;
     case A_IER ... A_IER + 0x1f:
-        icu->ier[reg] = val;
+        icu->ier[addr - A_IER] = val;
         break;
     case A_SWINTR:
         if (val & R_SWINTR_SWINT_MASK) {
+            rxicu_set_irq(icu, SWI, 1);
+            rxicu_set_irq(icu, SWI, 0);
             qemu_irq_pulse(icu->_swi);
         }
         break;
@@ -251,17 +260,17 @@ static void icu_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
         icu->fir = val & (R_FIR_FIEN_MASK | R_FIR_FVCT_MASK);
         break;
     case A_IPR ... A_IPR + 0x8f:
-        icu->ipr[reg] = val & R_IPR_IPR_MASK;
+        icu->ipr[addr - A_IPR] = val & R_IPR_IPR_MASK;
         break;
     case A_DMRSR:
     case A_DMRSR + 4:
     case A_DMRSR + 8:
     case A_DMRSR + 12:
-        icu->dmasr[reg >> 2] = val;
+        icu->dmasr[(addr - A_DMRSR) >> 2] = val;
         qemu_log_mask(LOG_UNIMP, "rx_icu: DMAC not implemented\n");
         break;
     case A_IRQCR ... A_IRQCR + 0x1f:
-        icu->src[64 + reg].sense = val >> R_IRQCR_IRQMD_SHIFT;
+        icu->src[64 + (addr - A_IRQCR)].sense = val >> R_IRQCR_IRQMD_SHIFT;
         break;
     case A_NMICLR:
         break;

@@ -103,6 +103,9 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-6** | **NXP K64F** | Aborted eDMA transfer mid-flight via DMA_CR.HALT and cleared ERQ channel request. | DMA transfer immediately halted; guard memory intact; zero byte overrun or pointer desync. | `PASSED (No False-Passes Observed)` |
 | **NC-7** | **ATSAME70** | Injected DMA buffer read without prior cache invalidation barrier under Cortex-M7 D-Cache. | Verified oracle requires explicit cache line invalidation barrier (`SCB_InvalidateDCache`) before reading DMA receive buffers. | `PASSED (No False-Passes Observed)` |
 | **NC-8** | **NXP K64F** | Injected unmapped illegal source address (0x60000000) into eDMA transfer descriptor. | Trapped cleanly by DMA_ES (VLD=1, SBE=1, ERRCHN=0) & DMA_ERR without host VM crash or runaway. | `PASSED (No False-Passes Observed)` |
+| **NC-9** | **Renesas RX66N** | Unarmed DTC transfer attempt with `ICU_DTCER(27)=0` while pulsing `ICU_SWINTR=1`. | Transfer gated; memory destination untouched; CPU IR flag requested instead of triggering DTC engine. | `PASSED (No False-Passes Observed)` |
+| **NC-10** | **Renesas RX66N** | Injected NULL (0x00000000) descriptor pointer into DTC vector table entry. | DTC engine aborts transfer cleanly on invalid info pointer without bus lockup or memory corruption. | `PASSED (No False-Passes Observed)` |
+| **NC-11** | **Renesas RX66N** | Asserted ICU-DTC completed autonomous hardware transfer pipeline. | Hardware automatically clears `ICU_IR` request flag upon DTC completion, suppressing spurious CPU interrupts. | `PASSED (No False-Passes Observed)` |
 
 ---
 
