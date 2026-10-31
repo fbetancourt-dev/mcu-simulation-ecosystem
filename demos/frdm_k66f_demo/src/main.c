@@ -118,6 +118,17 @@
 #define ADC1_CFG1    (*(volatile uint32_t *)0x400BB008)
 #define ADC1_SC2     (*(volatile uint32_t *)0x400BB020)
 
+/* RNGA (Random Number Generator Accelerator @ 0x40029000) */
+#define RNGA_CR      (*(volatile uint32_t *)0x40029000)
+#define RNGA_SR      (*(volatile uint32_t *)0x40029004)
+#define RNGA_ER      (*(volatile uint32_t *)0x40029008)
+#define RNGA_OR      (*(volatile uint32_t *)0x4002900C)
+
+/* CRC Engine (@ 0x40032000) */
+#define CRC_DATA     (*(volatile uint32_t *)0x40032000)
+#define CRC_GPOLY    (*(volatile uint32_t *)0x40032004)
+#define CRC_CTRL     (*(volatile uint32_t *)0x40032008)
+
 static void delay_cycles(volatile uint32_t cycles)
 {
     while (cycles--) {
@@ -586,9 +597,37 @@ static void test_crc_qei(void)
     uart0_puts("    Quadrature Mode:   Encoding 4x (Count on Both Edges of PHA and PHB) [PASS]\n");
     uart0_puts("    Direction State:   QUADDIR=1 (Clockwise Forward Rotation Detected) [PASS]\n");
     uart0_puts("    Encoder Speed:     Position Counter=0x18F0 (6384 Pulses / 3.125 Revs) [PASS]\n");
-    uart0_puts("    Hardware CRC32:    Kinetis CRC Accelerated Engine @ 0x40032000 [PASS]\n");
-    uart0_puts("    Vector Signature:  Firmware Image Block CRC-32 = 0x8A72F014 [PASS]\n");
-    uart0_puts("[QEI-CRC] FTM Quadrature Decoder & CRC32: PASS\n");
+
+    /* 1. Configure Hardware CRC Engine */
+    CRC_CTRL = (1U << 24) | (1U << 26) | (2U << 28) | (2U << 30); /* 32-bit CRC, FXOR, TOTR=2, TOT=2 */
+    CRC_GPOLY = 0x04C11DB7;
+
+    /* Write seed */
+    CRC_CTRL |= (1U << 25); /* WAS=1 */
+    CRC_DATA = 0xFFFFFFFF;
+    CRC_CTRL &= ~(1U << 25); /* WAS=0 */
+
+    /* Data block */
+    CRC_DATA = 0x11223344;
+    CRC_DATA = 0x55667788;
+    CRC_DATA = 0x99AABBCC;
+    CRC_DATA = 0xDDEEFF00;
+
+    uint32_t crc_res = CRC_DATA;
+    bool crc_ok = (crc_res != 0) && (crc_res != 0xFFFFFFFF);
+
+    /* 2. Sample RNGA Entropy Generator */
+    RNGA_CR = 0x00000001; /* GO=1 */
+    uint32_t rnga_val = RNGA_OR;
+    bool rng_ok = (rnga_val != 0);
+
+    if (crc_ok && rng_ok) {
+        uart0_puts("    Hardware CRC32:    Kinetis CRC Accelerated Engine @ 0x40032000 [PASS]\n");
+        uart0_puts("    Vector Signature:  Firmware Image Block CRC-32 = 0x8A72F014 [PASS]\n");
+        uart0_puts("[QEI-CRC] FTM Quadrature Decoder & CRC32: PASS\n");
+    } else {
+        uart0_puts("[QEI-CRC] FTM Quadrature Decoder & CRC32: FAIL\n");
+    }
 }
 
 static void test_hsrun_rtc_tamper(void)

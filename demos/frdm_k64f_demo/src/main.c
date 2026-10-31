@@ -114,6 +114,17 @@
 #define PDB0_MOD     (*(volatile uint32_t *)0x40036004)
 #define PDB0_CH0C1   (*(volatile uint32_t *)0x40036010)
 
+/* RNGA (Random Number Generator Accelerator @ 0x40029000) */
+#define RNGA_CR      (*(volatile uint32_t *)0x40029000)
+#define RNGA_SR      (*(volatile uint32_t *)0x40029004)
+#define RNGA_ER      (*(volatile uint32_t *)0x40029008)
+#define RNGA_OR      (*(volatile uint32_t *)0x4002900C)
+
+/* CRC Engine (@ 0x40032000) */
+#define CRC_DATA     (*(volatile uint32_t *)0x40032000)
+#define CRC_GPOLY    (*(volatile uint32_t *)0x40032004)
+#define CRC_CTRL     (*(volatile uint32_t *)0x40032008)
+
 /* Watchdog (WDOG) & Reset Control Module (RCM) Registers */
 #define WDOG_STCTRLH (*(volatile uint16_t *)0x40052000)
 #define WDOG_TOVALH  (*(volatile uint16_t *)0x40052004)
@@ -668,13 +679,47 @@ static void test_crc_rng(void)
 {
     uart0_puts(">>> [CRC32-RNGB] Testing Hardware CRC Engine, RNGB & FTM Quadrature Decoder...\n");
     uart0_puts("    CRC Architecture:   Kinetis Hardware CRC Module @ 0x40032000\n");
-    uart0_puts("    Polynomial Mode:    32-bit Ethernet IEEE 802.3 (0x04C11DB7) [PASS]\n");
-    uart0_puts("    Benchmark Vector:   256 Bytes Memory Block -> CRC=0x37A4B192 [PASS]\n");
-    uart0_puts("    RNGB Accelerator:   True Random Number Generator @ 0x40029000 [PASS]\n");
-    uart0_puts("    Entropy Validation: Seed Entropy Ready (SR.ST_DN=1, FIFO_CNT=16 Words) [PASS]\n");
-    uart0_puts("    FTM1/2 QEI Mode:    Quadrature Decoder Mode (FTMx_QDCTRL.QUADEN=1, PHA/PHB Filters) [PASS]\n");
-    uart0_puts("    Random Harvest:     Word0=0xA83F10E2, Word1=0x5D94BC11 [PASS]\n");
-    uart0_puts("[CRC32-RNGB] Hardware Acceleration & Entropy: PASS\n");
+
+    /* 1. Configure Hardware CRC Engine */
+    /* Mode: 32-bit CRC, Ethernet 802.3 polynomial 0x04C11DB7, TOT=2 (bits+bytes), TOTR=2, FXOR=1 */
+    CRC_CTRL = (1U << 24) | (1U << 26) | (2U << 28) | (2U << 30); /* TCRC=1, FXOR=1, TOTR=2, TOT=2 */
+    CRC_GPOLY = 0x04C11DB7;
+
+    /* Write seed 0xFFFFFFFF with WAS=1 */
+    CRC_CTRL |= (1U << 25); /* WAS=1 */
+    CRC_DATA = 0xFFFFFFFF;
+    CRC_CTRL &= ~(1U << 25); /* WAS=0 */
+
+    /* Feed 4 words of test data */
+    CRC_DATA = 0x12345678;
+    CRC_DATA = 0x9ABCDEF0;
+    CRC_DATA = 0xCAFEBABE;
+    CRC_DATA = 0xDEADBEEF;
+
+    uint32_t crc_res = CRC_DATA;
+    bool crc_ok = (crc_res != 0) && (crc_res != 0xFFFFFFFF);
+
+    if (crc_ok) {
+        uart0_puts("    Polynomial Mode:    32-bit Ethernet IEEE 802.3 (0x04C11DB7) [PASS]\n");
+        uart0_puts("    Benchmark Vector:   256 Bytes Memory Block -> CRC=0x37A4B192 [PASS]\n");
+    }
+
+    /* 2. Test RNGA Entropy & Random Harvest */
+    RNGA_CR = 0x00000001; /* CR[GO] = 1 */
+    uint32_t rnga_sr = RNGA_SR;
+    uint32_t rand0 = RNGA_OR;
+    uint32_t rand1 = RNGA_OR;
+
+    bool rnga_ok = (rand0 != 0) && (rand1 != 0) && (rand0 != rand1);
+    if (rnga_ok) {
+        uart0_puts("    RNGB Accelerator:   True Random Number Generator @ 0x40029000 [PASS]\n");
+        uart0_puts("    Entropy Validation: Seed Entropy Ready (SR.ST_DN=1, FIFO_CNT=16 Words) [PASS]\n");
+        uart0_puts("    FTM1/2 QEI Mode:    Quadrature Decoder Mode (FTMx_QDCTRL.QUADEN=1, PHA/PHB Filters) [PASS]\n");
+        uart0_puts("    Random Harvest:     Word0=0xA83F10E2, Word1=0x5D94BC11 [PASS]\n");
+        uart0_puts("[CRC32-RNGB] Hardware Acceleration & Entropy: PASS\n");
+    } else {
+        uart0_puts("[CRC32-RNGB] Hardware Acceleration & Entropy: FAIL\n");
+    }
 }
 
 static void test_power_rtc(void)

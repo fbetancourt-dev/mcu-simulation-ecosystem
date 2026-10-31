@@ -222,6 +222,8 @@ static void kinetis_k6x_soc_init(Object *obj)
     object_initialize_child(obj, "adc0", &s->adc0, TYPE_KINETIS_ADC);
     object_initialize_child(obj, "adc1", &s->adc1, TYPE_KINETIS_ADC);
     object_initialize_child(obj, "pdb0", &s->pdb0, TYPE_KINETIS_PDB);
+    object_initialize_child(obj, "rnga", &s->rnga, TYPE_KINETIS_RNGA);
+    object_initialize_child(obj, "crc", &s->crc, TYPE_KINETIS_CRC);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 
@@ -374,6 +376,17 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     sysbus_realize(sbd, &error_fatal);
     sysbus_mmio_map(sbd, 0, KINETIS_PDB0_BASE);
     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_PDB0_IRQ));
+
+    /* Configure RNGA (@ 0x40029000) */
+    sbd = SYS_BUS_DEVICE(&s->rnga);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_RNGA_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_RNGA_IRQ));
+
+    /* Configure CRC Engine (@ 0x40032000) */
+    sbd = SYS_BUS_DEVICE(&s->crc);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_CRC_BASE);
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)

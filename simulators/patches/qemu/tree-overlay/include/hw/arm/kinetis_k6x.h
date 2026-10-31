@@ -18,6 +18,7 @@
 #include "hw/arm/kinetis_flexcan.h"
 #include "hw/arm/kinetis_edma.h"
 #include "hw/arm/kinetis_adc.h"
+#include "hw/arm/kinetis_crypto.h"
 #include "hw/net/imx_fec.h"
 #include "qom/object.h"
 
@@ -33,7 +34,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 /* Peripherals */
 #define KINETIS_EDMA_BASE      0x40008000
 #define KINETIS_FLEXCAN0_BASE  0x40024000
+#define KINETIS_RNGA_BASE      0x40029000
 #define KINETIS_SPI0_BASE      0x4002C000
+#define KINETIS_CRC_BASE       0x40032000
 #define KINETIS_FTM0_BASE      0x40038000
 #define KINETIS_PDB0_BASE      0x40036000
 #define KINETIS_ADC0_BASE      0x4003B000
@@ -57,6 +60,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_GPIOE_BASE     0x400FF100
 
 /* IRQ Numbers */
+#define KINETIS_RNGA_IRQ       23
 #define KINETIS_I2C0_IRQ       24
 #define KINETIS_SPI0_IRQ       26
 #define KINETIS_FLEXCAN0_MB_IRQ 29
@@ -112,6 +116,8 @@ struct KinetisK6xSoCState {
     KinetisAdcState adc0;
     KinetisAdcState adc1;
     KinetisPdbState pdb0;
+    KinetisRngaState rnga;
+    KinetisCrcState crc;
 
     Clock *sysclk;
 
