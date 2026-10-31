@@ -309,10 +309,10 @@ static void test_xdmac(void)
     if (match) {
         uart_puts("    Channel 0 Config: Single-Block Word Transfer, UBLEN=32, Block Size=8 Words [PASS]\n");
         uart_puts("    Interrupt: XDMAC_CIS0.BIS (Block Interrupt Status) Latched & Cleared [PASS]\n");
-        uart_puts(">>> [XDMAC] 24-Channel Linked-List DMA Transfer: PASS\n");
+        uart_puts(">>> [XDMAC] Single-Block Autonomous Word Transfer: PASS\n");
     } else {
         uart_puts("    Transfer Integrity FAILED [FAIL]\n");
-        uart_puts(">>> [XDMAC] 24-Channel Linked-List DMA Transfer: FAIL\n");
+        uart_puts(">>> [XDMAC] Single-Block Autonomous Word Transfer: FAIL\n");
     }
 }
 
@@ -402,17 +402,16 @@ static void test_afec(void)
     bool drdy_cleared = !(AFEC0_ISR & (1U << 24));
     bool sample_match = (ch0_sample == 0x07F8) && (ch1_sample == 0x0BF0);
 
-    uart_puts("    Gain Calibration:  PGA Gain Trimming (CGR=0x0, CDOR=0x200) Programmed [PASS]\n");
-    uart_puts("    Trigger Source:    CR.START Software Conversion Initiated [PASS]\n");
-    uart_puts("    DRDY Hardware IRQ: Converted Data Ready Latched in ISR [PASS]\n");
-    uart_puts("    Side-Effect Clear: DRDY Hardware Interlock Cleared on LCDR Read [PASS]\n");
-
     if (drdy && drdy_cleared && sample_match) {
+        uart_puts("    Gain Trimming:     Programmed in CGR/CDOR registers [PASS]\n");
+        uart_puts("    CR.START Trigger:  Software Conversion Initiated [PASS]\n");
+        uart_puts("    DRDY Hardware IRQ: Converted Data Ready Latched in ISR [PASS]\n");
+        uart_puts("    Side-Effect Clear: DRDY Hardware Interlock Cleared on LCDR Read [PASS]\n");
         uart_puts("    Converted Samples: CH0=0x07F8 (1.64V) | CH1=0x0BF0 (2.46V) [PASS]\n");
-        uart_puts("[AFEC0] PGA Gain Calibration & XDMAC: PASS\n");
+        uart_puts("[AFEC0] PGA Gain Trimming & DRDY Hardware Interlock: PASS\n");
     } else {
-        uart_puts("    Converted Samples: Verification Failed [FAIL]\n");
-        uart_puts("[AFEC0] PGA Gain Calibration & XDMAC: FAIL\n");
+        uart_puts("    Conversion or DRDY Interlock Verification FAILED [FAIL]\n");
+        uart_puts("[AFEC0] PGA Gain Trimming & DRDY Hardware Interlock: FAIL\n");
     }
 }
 
