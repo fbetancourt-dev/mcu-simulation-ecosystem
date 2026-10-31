@@ -30,6 +30,8 @@
 #define RX66N_CMT_BASE  0x00088000
 #define RX66N_SCI_BASE  0x00088240
 #define RX66N_DMACA_BASE 0x00082000
+#define RX66N_MTU3_BASE  0x00088600
+#define RX66N_POE3_BASE  0x0008c4c0
 
 #define RX66N_TMR_IRQ   174
 #define RX66N_CMT_IRQ   28
@@ -147,6 +149,26 @@ static void register_dmaca(RX66NState *s)
     sysbus_mmio_map(dmaca, 0, RX66N_DMACA_BASE);
 }
 
+static void register_mtu3(RX66NState *s)
+{
+    SysBusDevice *mtu3;
+
+    object_initialize_child(OBJECT(s), "mtu3", &s->mtu3, TYPE_RX_MTU3);
+    mtu3 = SYS_BUS_DEVICE(&s->mtu3);
+    sysbus_realize(mtu3, &error_abort);
+    sysbus_mmio_map(mtu3, 0, RX66N_MTU3_BASE);
+}
+
+static void register_poe3(RX66NState *s)
+{
+    SysBusDevice *poe3;
+
+    object_initialize_child(OBJECT(s), "poe3", &s->poe3, TYPE_RX_POE3);
+    poe3 = SYS_BUS_DEVICE(&s->poe3);
+    sysbus_realize(poe3, &error_abort);
+    sysbus_mmio_map(poe3, 0, RX66N_POE3_BASE);
+}
+
 static void rx66n_realize(DeviceState *dev, Error **errp)
 {
     RX66NState *s = RX66N_MCU(dev);
@@ -176,6 +198,8 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     register_cmt(s, 0);
     register_sci(s, 0);
     register_dmaca(s);
+    register_mtu3(s);
+    register_poe3(s);
 }
 
 static void rx66n_init(Object *obj)

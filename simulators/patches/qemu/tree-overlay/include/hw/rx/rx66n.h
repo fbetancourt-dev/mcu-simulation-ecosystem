@@ -19,6 +19,7 @@
 #include "hw/char/renesas_sci.h"
 #include "hw/rx/rx_port.h"
 #include "hw/rx/rx_dmaca.h"
+#include "hw/timer/rx_mtu3.h"
 #include "qom/object.h"
 
 #define TYPE_RX66N_MCU "rx66n-mcu"
@@ -40,6 +41,8 @@ struct RX66NState {
     RSCIState sci[RX66N_NR_SCI];
     RXPortState port;
     RxDMACAState dmaca;
+    RxMTU3State mtu3;
+    RxPOE3State poe3;
 
     MemoryRegion *sysmem;
     MemoryRegion iram;
