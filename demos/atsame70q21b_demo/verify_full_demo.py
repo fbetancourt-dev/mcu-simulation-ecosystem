@@ -62,7 +62,7 @@ def test_qemu():
     assert "[CRYPTO-QDEC] AES/ICM Pipeline & TC QDEC: PASS" in stdout, "CRYPTO-QDEC test failed in QEMU"
     assert "[RTC-CALENDAR] BCD Calendar, RTT & SUPC Backup: PASS" in stdout, "RTC-CALENDAR test failed in QEMU"
     assert "[EEFC-GPNVM] Dual-Bank Flash, GPNVM Bank Swap & IAP: PASS" in stdout, "EEFC-GPNVM test failed in QEMU"
-    assert "[GMAC-ETHERNET] GMAC 10/100/1000, Ring Queue & Filter: PASS" in stdout, "GMAC test failed in QEMU"
+    assert "[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS" in stdout, "GMAC test failed in QEMU"
     assert "[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: PASS" in stdout, "Multi-Master stress test failed in QEMU"
     assert "[PACKET-FUZZING] SAME70 Malformed Packet Injection (MCAN0 + GMAC + USBHS + USART): PASS" in stdout, "Packet fuzzing test failed in QEMU"
     assert "[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS" in stdout, "Power-loss resilience test failed in QEMU"

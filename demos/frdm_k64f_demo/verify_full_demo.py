@@ -88,11 +88,11 @@ def test_qemu():
     assert "[WDOG] Timeout & Reset Cause Telemetry: PASS" in stdout, "WDOG test failed in QEMU"
     assert "[CRC32-RNGB] Hardware Acceleration & Entropy: PASS" in stdout, "CRC32-RNGB test failed in QEMU"
     assert "[RTC-LOWPOWER] Calendar, Alarm & SMC Transitions: PASS" in stdout, "RTC-LOWPOWER test failed in QEMU"
-    assert "[FLASH-EEPROM-VTOR] FTFE, FlexNVM & Vector Relocation: PASS" in stdout, "FLASH-EEPROM-VTOR test failed in QEMU"
+    assert "[FLASH-EEPROM-VTOR] FTFE, FlexRAM & Vector Relocation: PASS" in stdout, "FLASH-EEPROM-VTOR test failed in QEMU"
     assert "[ETHERNET-MAC] ENET MAC, Buffer Descriptors & Frame Filtering: PASS" in stdout, "ETHERNET-MAC test failed in QEMU"
     assert "[MULTI-MASTER-STRESS] Heavy Traffic DMA + ENET + USB + CPU: PASS" in stdout, "Multi-Master stress test failed in QEMU"
     assert "[PACKET-FUZZING] K64F Malformed Packet Injection (FlexCAN + ENET + USB-FS + UART): PASS" in stdout, "Packet fuzzing test failed in QEMU"
-    assert "[POWER-LOSS-RESILIENCE] K64F FlexNVM EEPROM & Flash Abort Resilience: PASS" in stdout, "Power-loss resilience test failed in QEMU"
+    assert "[POWER-LOSS-RESILIENCE] K64F FlexRAM EEPROM & Flash Abort Resilience: PASS" in stdout, "Power-loss resilience test failed in QEMU"
     assert "NVIC IRQs Active" in stdout, "Missing NVIC status in QEMU"
 
     print("[PASS] QEMU 11.1.3 Simulation: GPIO, FTM, UART+IRQ, SPI, I2C, CAN, LIN, RS-485, USB, FatFs, QSPI, eDMA, FIFOs, DAC, Motor, Faults, MPU, ADC0+PDB, WDOG, CRC32+RNGB, RTC-LOWPOWER, FLASH-EEPROM-VTOR, ETHERNET-MAC, MULTI-MASTER-STRESS, PACKET-FUZZING, POWER-LOSS-RESILIENCE 100% PASS!\n")
