@@ -184,9 +184,12 @@ def test_renode_snapshot_restore(resc_relpath, port=12396):
 
         # Clear emulation and verify machine destruction before reloading
         clear_out = send_renode_cmd(s, "Clear", 0.5)
+        # Verify machine inventory is completely empty in Renode
+        mach_cleared = send_renode_cmd(s, "mach", 0.2)
+        assert "No machine selected" in mach_cleared, f"Machines still active after Clear! Output: {mach_cleared}"
         check_cleared = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
-        assert "No such command or device" in check_cleared or "error" in check_cleared.lower(), \
-            f"Machine was not destroyed after Clear! Response: {check_cleared}"
+        assert "No such command or device" in check_cleared, \
+            f"Machine peripherals still accessible after Clear! Response: {check_cleared}"
 
         load_out = send_renode_cmd(s, f"Load @{snapshot_file}", 1.5)
         assert "error" not in load_out.lower(), f"Failed loading snapshot file: {load_out}"
@@ -223,7 +226,8 @@ def test_renode_snapshot_restore(resc_relpath, port=12396):
         send_renode_cmd(s, "pause", 0.2)
         out_inst_resumed = send_renode_cmd(s, "sysbus.cpu ExecutedInstructions", 0.2)
         m_inst_r = re.findall(r'0x[0-9a-fA-F]+', out_inst_resumed)
-        inst_resumed = int(m_inst_r[-1], 16) if m_inst_r else 0
+        assert len(m_inst_r) > 0, f"Failed parsing resumed ExecutedInstructions counter from Renode: {out_inst_resumed}"
+        inst_resumed = int(m_inst_r[-1], 16)
 
         print(f"   Post-Restore Execution Resumed: Executed {inst_resumed - inst_after} new instructions")
         assert inst_resumed > inst_after, f"CPU made zero instruction progress during normal execution post-restore! Before={inst_after}, Resumed={inst_resumed}"
