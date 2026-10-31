@@ -101,10 +101,16 @@ struct STR71xSoCState {
     int64_t  tim0_epoch_ns;
     uint16_t tim0_epoch_val;
 
-    /* EIC */
+    /* EIC & XTI */
     uint32_t eic_icr;
+    uint32_t eic_cicr;
+    uint32_t eic_cipr;
+    uint32_t eic_ivr;
+    uint32_t eic_fir;
     uint32_t eic_ier;
     uint32_t eic_ipr;
+    uint32_t eic_sir[32];
+    uint8_t  xti_sr;
     qemu_irq irq;
 
     /* BSPI0 (10-word TX/RX FIFOs) */
