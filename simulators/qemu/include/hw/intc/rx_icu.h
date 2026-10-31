@@ -68,6 +68,8 @@ struct RXICUState {
     qemu_irq _irq;
     qemu_irq _fir;
     qemu_irq _swi;
+
+    void *dtc; /* Link to RxDTCState */
 };
 
 #define TYPE_RX_ICU "rx-icu"

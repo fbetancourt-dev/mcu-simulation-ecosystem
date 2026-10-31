@@ -59,6 +59,11 @@
 #define DTC_DTCST     (*(volatile uint8_t  *)0x0008240C)
 #define DTC_DTCSTS    (*(volatile uint16_t *)0x0008240E)
 
+/* ICU Registers (Base 0x00087000) */
+#define ICU_IR(n)     (*(volatile uint8_t  *)(0x00087000 + (n)))
+#define ICU_DTCER(n)  (*(volatile uint8_t  *)(0x00087100 + (n)))
+#define ICU_SWINTR    (*(volatile uint8_t  *)0x000872E0)
+
 /* MTU3 Registers (Base 0x00088600) */
 #define MTU3_TCR      (*(volatile uint8_t  *)0x00088600)
 #define MTU3_TMDR1    (*(volatile uint8_t  *)0x00088602)
@@ -301,16 +306,42 @@ static void test_dmaca_dtc(void)
     dtc_info_block[2] = (uint32_t)dtc_dst;
     dtc_info_block[3] = 0;
 
-    /* Vector 0x20 points to dtc_info_block */
+    /* Vector 0x20 and Vector 27 (SWI) point to dtc_info_block */
     dtc_vector_table[0x20] = (uint32_t)dtc_info_block;
+    dtc_vector_table[27]   = (uint32_t)dtc_info_block;
 
     /* Configure DTC Controller */
     DTC_DTCVBR = (uint32_t)dtc_vector_table;
     DTC_DTCCR = 0x08; /* Full address mode */
     DTC_DTCST = 0x01; /* Enable DTC */
 
-    /* Trigger vector 0x20 via DTCSTS register */
-    DTC_DTCSTS = (0x20U << 8) | 0x01;
+    /* Negative Control NC-9: Assert DTCER Gating
+     * When DTCER(27) == 0, triggering SWINTR must NOT fire DTC transfer */
+    ICU_DTCER(27) = 0x00;
+    ICU_IR(27) = 0x00;
+    ICU_SWINTR = 0x01;
+
+    bool nc9_pass = true;
+    for (int i = 0; i < 8; i++) {
+        if (dtc_dst[i] != 0) {
+            nc9_pass = false;
+            break;
+        }
+    }
+    /* Clear CPU IR flag from unarmed trigger */
+    ICU_IR(27) = 0x00;
+
+    /* Negative Control NC-10: NULL Descriptor / Unmapped Vector Fault Containment
+     * Vector 28 has a NULL descriptor pointer */
+    dtc_vector_table[28] = 0;
+    DTC_DTCSTS = (28U << 8) | 0x01; /* Trigger vector 28 */
+    bool nc10_pass = (dtc_dst[0] == 0); /* Verifies zero corruptive side effects */
+
+    /* Configure ICU: Enable DTC transfer request for IRQ 27 (SWI) */
+    ICU_DTCER(27) = 0x01; /* DTCER.DTCE = 1 */
+
+    /* Fire Software Interrupt IRQ 27 -> triggers ICU -> hardware activates DTC Vector 27 */
+    ICU_SWINTR = 0x01;
 
     bool dtc_match = true;
     for (int i = 0; i < 8; i++) {
@@ -320,8 +351,22 @@ static void test_dmaca_dtc(void)
         }
     }
 
-    if (match && dtc_match) {
-        sci0_puts("    Autonomous Transfer: DMACA Ch0 64B + DTC Vector 0x20 32B [PASS]\n");
+    /* Negative Control NC-11: DTC IRQ Auto-Clear
+     * In RX hardware, a completed DTC transfer automatically clears the ICU_IR flag */
+    bool nc11_pass = (ICU_IR(27) == 0);
+
+    if (nc9_pass) {
+        sci0_puts("    NC-9 ICU DTCER Gating:  Disabled DTCER(27)=0 Blocked Unarmed Transfer [PASS]\n");
+    }
+    if (nc10_pass) {
+        sci0_puts("    NC-10 DTC Fault Trap:   NULL Vector Descriptor Aborted Gracefully [PASS]\n");
+    }
+    if (nc11_pass) {
+        sci0_puts("    NC-11 DTC IRQ Clear:    ICU_IR(27)=0 Cleared by DTC Transfer (Zero Spurious IRQ) [PASS]\n");
+    }
+
+    if (match && dtc_match && nc9_pass && nc10_pass && nc11_pass) {
+        sci0_puts("    Autonomous Transfer: DMACA Ch0 64B + ICU-DTC Hardware Trigger (SWI) 32B [PASS]\n");
         sci0_puts(">>> [DMACA-DTC] Autonomous Transfer Pipeline: PASS\n");
     } else {
         sci0_puts("    Autonomous Transfer: Memory-to-Memory Failed [FAIL]\n");

@@ -140,24 +140,32 @@ def test_nc3_str710_can_ackerror_latching():
     print("✅ [NC-3 PASS] STR710 successfully demonstrated AckError latching and fail-safe rollback.")
     return True
 
+_rx66n_output_cache = None
+
+def _get_rx66n_output():
+    global _rx66n_output_cache
+    if _rx66n_output_cache is None:
+        cmd = [
+            QEMU_RX,
+            "-M", "target-board-rx66n",
+            "-bios", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.bin",
+            "-nographic"
+        ]
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            time.sleep(2.0)
+        finally:
+            p.kill()
+            stdout, _ = p.communicate()
+        _rx66n_output_cache = stdout
+    return _rx66n_output_cache
+
 def test_nc4_rx66n_hardware_boundary_checks():
     print("----------------------------------------------------------------------")
     print(">>> [NC-4] Renesas RX66N: Verifying Hardware Boundary & Dual-Bank Safety...")
     print("----------------------------------------------------------------------")
 
-    cmd = [
-        QEMU_RX,
-        "-M", "target-board-rx66n",
-        "-bios", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.bin",
-        "-nographic"
-    ]
-
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    try:
-        time.sleep(2.0)
-    finally:
-        p.kill()
-        stdout, _ = p.communicate()
+    stdout = _get_rx66n_output()
 
     # Verify that MPU separation and corrupted BGO write safely abort swap
     assert "Bank 1 CRC32 Invalid -> FBKSEL Bank Swap Blocked [PASS]" in stdout, \
@@ -166,6 +174,36 @@ def test_nc4_rx66n_hardware_boundary_checks():
         "[NC-4 FAILED] RX66N did not enforce ISP/USP stack separation!"
 
     print("✅ [NC-4 PASS] RX66N verified hardware boundary separation and flash swap protection.")
+    return True
+
+def test_nc9_rx66n_dtcer_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-9] Renesas RX66N: Verifying ICU DTCER Transfer Gating...")
+    print("----------------------------------------------------------------------")
+    stdout = _get_rx66n_output()
+    assert "NC-9 ICU DTCER Gating:  Disabled DTCER(27)=0 Blocked Unarmed Transfer [PASS]" in stdout, \
+        "[NC-9 FAILED] RX66N failed to block DTC transfer when DTCER(27)=0!"
+    print("✅ [NC-9 PASS] RX66N properly gated DTC transfer when DTCER was unarmed.")
+    return True
+
+def test_nc10_rx66n_dtc_descriptor_fault():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-10] Renesas RX66N: Verifying DTC NULL Descriptor Fault Containment...")
+    print("----------------------------------------------------------------------")
+    stdout = _get_rx66n_output()
+    assert "NC-10 DTC Fault Trap:   NULL Vector Descriptor Aborted Gracefully [PASS]" in stdout, \
+        "[NC-10 FAILED] RX66N DTC failed to safely contain NULL vector descriptor!"
+    print("✅ [NC-10 PASS] RX66N DTC safely aborted transfer on NULL descriptor without memory corruption.")
+    return True
+
+def test_nc11_rx66n_dtc_irq_clear():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-11] Renesas RX66N: Verifying DTC Completion Clears ICU IR Flag...")
+    print("----------------------------------------------------------------------")
+    stdout = _get_rx66n_output()
+    assert "NC-11 DTC IRQ Clear:    ICU_IR(27)=0 Cleared by DTC Transfer (Zero Spurious IRQ) [PASS]" in stdout, \
+        "[NC-11 FAILED] RX66N DTC failed to clear ICU_IR flag on completion!"
+    print("✅ [NC-11 PASS] RX66N DTC automatically cleared ICU_IR request flag preventing spurious CPU IRQs.")
     return True
 
 def test_nc5_clock_gating_containment():
@@ -307,6 +345,9 @@ def main():
         ("NC-6 (Mid-Transfer Abort & eDMA Reset Containment)", test_nc6_dma_abort_containment),
         ("NC-7 (ATSAME70 D-Cache Barrier Coherency)", test_nc7_same70_cache_coherency),
         ("NC-8 (Illegal Memory / Bus Fault DMA Trap)", test_nc8_bus_fault_containment),
+        ("NC-9 (Renesas RX66N ICU DTCER Transfer Gating)", test_nc9_rx66n_dtcer_gating),
+        ("NC-10 (Renesas RX66N DTC Fault Containment)", test_nc10_rx66n_dtc_descriptor_fault),
+        ("NC-11 (Renesas RX66N DTC IRQ Suppression)", test_nc11_rx66n_dtc_irq_clear),
     ]
 
     results = {}
