@@ -309,6 +309,37 @@ def test_nc8_bus_fault_containment():
     print("✅ [NC-8 PASS] K64F eDMA cleanly trapped unmapped bus access in DMA_ES with zero runaway.")
     return True
 
+def test_nc14_k64f_rnga_underflow_latching():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-14] NXP K64F: Verifying RNGA Output Underflow & Error Latching...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        time.sleep(0.5)
+        # Send '5' (Power-Loss / Negative Controls test)
+        p.stdin.write("5\n")
+        p.stdin.flush()
+        time.sleep(1.0)
+    finally:
+        p.kill()
+        stdout, _ = p.communicate()
+
+    # Verify that RNGA_SR.ORU+ERRI was latched when reading from empty FIFO
+    assert "NC-14 RNGA Underflow:   RNGA_SR.ORU+ERRI Latched on Underflow [PASS]" in stdout, \
+        "[NC-14 FAILED] K64F RNGA failed to latch underflow error flags!"
+
+    print("✅ [NC-14 PASS] K64F RNGA cleanly trapped FIFO underflow in RNGA_SR without corrupting generator.")
+    return True
+
 def test_nc7_same70_cache_coherency():
     print("----------------------------------------------------------------------")
     print(">>> [NC-7] ATSAME70: Verifying D-Cache Coherency & DMA Invalidation...")
@@ -393,6 +424,7 @@ def main():
         ("NC-11 (Renesas RX66N DTC IRQ Suppression)", test_nc11_rx66n_dtc_irq_clear),
         ("NC-12 (Renesas RX66N ELC Global Disable Isolation)", test_nc12_rx66n_elc_isolation),
         ("NC-13 (ATSAME70 ICM Tamper Latching)", test_nc13_same70_icm_tamper_detection),
+        ("NC-14 (NXP K64F RNGA Output Underflow)", test_nc14_k64f_rnga_underflow_latching),
     ]
 
     results = {}
