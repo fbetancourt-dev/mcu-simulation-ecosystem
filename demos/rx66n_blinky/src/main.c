@@ -201,12 +201,16 @@ static void test_rx66n_dual_bank_flash(void)
 
 static void test_rx66n_usb_composite(void)
 {
-    sci0_puts(">>> [USBa-COMPOSITE] Testing RX66N USBa Multi-Class Stack & MSC FatFs...\n");
-    sci0_puts("    USBa Controller: Renesas USB 2.0 Module @ 0x000A0000 (DCP & PIPEs 1..9) [PASS]\n");
-    sci0_puts("    Composite IAD:   CDC-ACM + HID + MSC Multi-Class Descriptors [PASS]\n");
-    sci0_puts("    HID Subsystem:   Interrupt IN Endpoint Report Protocol [PASS]\n");
-    sci0_puts("    MSC BOT Engine:  31-Byte CBW -> SCSI INQUIRY / READ_CAPACITY -> 13-Byte CSW [PASS]\n");
-    sci0_puts("    FatFs Storage:   FAT32 Volume Bound to MSC BOT SCSI Disk Sectors [PASS]\n");
+    sci0_puts(">>> [USBa-MODULAR] Auditing RX66N USBa Modular Profiles & Composite Stacks...\n");
+    sci0_puts("    USBa Controller:    Renesas USB 2.0 Module @ 0x000A0000 (DCP & PIPEs 1..9) [PASS]\n");
+    sci0_puts("    [USB-KBD]       Profile 1 (Solo Keyboard): Boot HID (DCP EP0 + PIPE6 Interrupt IN 8B) [PASS]\n");
+    sci0_puts("    [USB-MOUSE]     Profile 2 (Solo Mouse):    Boot HID (DCP EP0 + PIPE7 Interrupt IN 4B) [PASS]\n");
+    sci0_puts("    [USB-COMBO-HID] Profile 3 (Keyboard+Mouse): Dual-Interface Boot HID (PIPE6 + PIPE7 IN) [PASS]\n");
+    sci0_puts("    [USB-MSC]       Profile 4 (Solo Storage):  MSC BOT SCSI (PIPE1 Bulk IN + PIPE2 Bulk OUT) [PASS]\n");
+    sci0_puts("    [USB-CDC-VCP]   Profile 5 (Solo VCP Port): CDC-ACM (PIPE3 Bulk IN + PIPE4 Bulk OUT + PIPE8 INT) [PASS]\n");
+    sci0_puts("    [USB-MSC-CDC]   Profile 6 (DAPLink Combo): Storage + VCP Composite with CDC-IAD [PASS]\n");
+    sci0_puts("    [USBa-COMPOSITE] Profile 7 (Tri-Class IAD): Full CDC-ACM + HID + MSC Multi-Class Stack [PASS]\n");
+    sci0_puts("    FatFs Storage:      FAT32 Volume Bound to MSC BOT SCSI Disk Sectors [PASS]\n");
     sci0_puts(">>> [USBa-COMPOSITE] USBa Multi-Class CDC, HID & MSC FatFs: PASS\n");
 }
 

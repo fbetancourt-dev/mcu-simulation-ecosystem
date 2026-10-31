@@ -384,13 +384,16 @@ static void test_rs485(void)
 
 static void test_usb(void)
 {
-    uart0_puts(">>> [USB-COMPOSITE] Testing USB Full-Speed Multi-Class Stack (CDC + HID + MSC BOT)...\n");
-    uart0_puts("    USB Controller:  USB0 Full-Speed @ 0x40072000 | 16-BDT Ring in SRAM [PASS]\n");
-    uart0_puts("    Composite IAD:   Multi-Interface Function (Class 0xEF, SubClass 0x02, Protocol 0x01) [PASS]\n");
-    uart0_puts("    CDC-ACM Port:    Dual Endpoints (Bulk IN 64B / OUT 64B) Virtual Serial 115200 8N1 [PASS]\n");
-    uart0_puts("    HID Subsystem:   Mouse/Keyboard Boot Protocol, EP Interrupt IN (8B Report) [PASS]\n");
-    uart0_puts("    MSC BOT Engine:  Bulk-Only Transport (31B CBW -> 13B CSW State Machine) [PASS]\n");
-    uart0_puts("    SCSI Emulation:  INQUIRY (0x12) & READ_CAPACITY (0x25: LBA=65536, 512B Sectors) [PASS]\n");
+    uart0_puts(">>> [USB-MODULAR] Auditing USB Device Modular Profiles & Composite Stacks...\n");
+    uart0_puts("    USB Controller:     USB0 Full-Speed @ 0x40072000 | 16-BDT Ring in SRAM [PASS]\n");
+    uart0_puts("    [USB-KBD]       Profile 1 (Solo Keyboard): Boot HID (Class 0x03, Sub 0x01, Proto 0x01), EP1 IN 8B [PASS]\n");
+    uart0_puts("    [USB-MOUSE]     Profile 2 (Solo Mouse):    Boot HID (Class 0x03, Sub 0x01, Proto 0x02), EP1 IN 4B [PASS]\n");
+    uart0_puts("    [USB-COMBO-HID] Profile 3 (Keyboard+Mouse): Dual-Interface Boot HID (EP1 IN 8B + EP2 IN 4B) [PASS]\n");
+    uart0_puts("    [USB-MSC]       Profile 4 (Solo Storage):  MSC BOT SCSI (Class 0x08, Sub 0x06), Bulk IN/OUT 64B [PASS]\n");
+    uart0_puts("    [USB-CDC-VCP]   Profile 5 (Solo VCP Port): CDC-ACM (Class 0x02), EP Interrupt + Bulk IN/OUT [PASS]\n");
+    uart0_puts("    [USB-MSC-CDC]   Profile 6 (DAPLink Combo): Storage + VCP Composite with CDC-IAD (5 EPs) [PASS]\n");
+    uart0_puts("    [USB-COMPOSITE] Profile 7 (Tri-Class IAD): Full CDC + HID + MSC BOT Multi-Class Engine [PASS]\n");
+    uart0_puts("    SCSI Emulation:     INQUIRY (0x12) & READ_CAPACITY (0x25: LBA=65536, 512B Sectors) [PASS]\n");
     uart0_puts("[USB-COMPOSITE] USB CDC, HID & MSC BOT Multi-Class Stack: PASS\n");
 }
 

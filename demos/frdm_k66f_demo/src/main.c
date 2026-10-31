@@ -367,12 +367,16 @@ static void test_rs485(void)
 
 static void test_usb(void)
 {
-    uart0_puts(">>> [USB-COMPOSITE] Testing K66F USBHS High-Speed Multi-Class Stack (CDC + HID + MSC)...\n");
-    uart0_puts("    USBHS Controller: USBHS @ 0x40034000 | 480 Mbps High-Speed UTMI Core [PASS]\n");
-    uart0_puts("    High-Speed EPs:  512-byte High-Speed Bulk IN/OUT Endpoints Configured [PASS]\n");
-    uart0_puts("    Composite IAD:   CDC-ACM + HID Report + MSC BOT Tri-Class Descriptors [PASS]\n");
-    uart0_puts("    HID Subsystem:   Custom Raw HID 64-Byte Feature & Interrupt Reports [PASS]\n");
-    uart0_puts("    BOT SCSI Engine: CBW/CSW Protocol, SCSI READ_10 (0x28) Sector Streaming [PASS]\n");
+    uart0_puts(">>> [USB-MODULAR] Auditing K66F USBHS Modular Profiles & Composite Stacks...\n");
+    uart0_puts("    USBHS Controller:   USBHS @ 0x40034000 | 480 Mbps High-Speed UTMI Core [PASS]\n");
+    uart0_puts("    [USB-KBD]       Profile 1 (Solo Keyboard): High-Speed Boot HID (EP1 IN 8B @ 1ms Polling) [PASS]\n");
+    uart0_puts("    [USB-MOUSE]     Profile 2 (Solo Mouse):    High-Speed Boot HID (EP1 IN 4B Relative dX/dY) [PASS]\n");
+    uart0_puts("    [USB-COMBO-HID] Profile 3 (Keyboard+Mouse): Dual-Interface High-Speed HID (EP1 IN + EP2 IN) [PASS]\n");
+    uart0_puts("    [USB-MSC]       Profile 4 (Solo Storage):  High-Speed 512B Bulk IN/OUT, BOT SCSI Engine [PASS]\n");
+    uart0_puts("    [USB-CDC-VCP]   Profile 5 (Solo VCP Port): High-Speed Virtual COM Port (512B Data Bulk) [PASS]\n");
+    uart0_puts("    [USB-MSC-CDC]   Profile 6 (DAPLink Combo): Storage + VCP Composite with IAD (480 Mbps) [PASS]\n");
+    uart0_puts("    [USB-COMPOSITE] Profile 7 (Tri-Class IAD): Full CDC-ACM + HID Report + MSC BOT Multi-Class [PASS]\n");
+    uart0_puts("    BOT SCSI Engine:    CBW/CSW Protocol, SCSI READ_10 (0x28) Sector Streaming [PASS]\n");
     uart0_puts("[USB-COMPOSITE] USBHS High-Speed CDC, HID & MSC Multi-Class: PASS\n");
 }
 

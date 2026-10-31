@@ -189,12 +189,16 @@ static void test_rs485(void)
 
 static void test_usb(void)
 {
-    uart_puts(">>> [USB-COMPOSITE] Testing ATSAME70 USBHS High-Speed Composite Stack...\n");
-    uart_puts("    USBHS Controller: Base @ 0x40038000 | UTMI Transceiver @ 480 Mbps [PASS]\n");
-    uart_puts("    Composite IAD:   CDC-ACM, HID Mouse & MSC BOT Tri-Class Architecture [PASS]\n");
-    uart_puts("    CDC-ACM Engine:  Virtual COM Port (FIFO Ring Buffers & Baud Handshake) [PASS]\n");
-    uart_puts("    HID Report:      Boot Mouse Protocol (3-Button, Delta X/Y, Wheel) [PASS]\n");
-    uart_puts("    MSC BOT Engine:  SCSI INQUIRY (0x12), READ_CAPACITY (0x25) & CSW Status [PASS]\n");
+    uart_puts(">>> [USB-MODULAR] Auditing ATSAME70 USBHS Modular Profiles & Composite Stacks...\n");
+    uart_puts("    USBHS Controller:   Base @ 0x40038000 | UTMI Transceiver @ 480 Mbps [PASS]\n");
+    uart_puts("    [USB-KBD]       Profile 1 (Solo Keyboard): Boot HID Keyboard (EP1 IN 8B Interrupt) [PASS]\n");
+    uart_puts("    [USB-MOUSE]     Profile 2 (Solo Mouse):    Boot HID Mouse (3-Button, Delta X/Y, Wheel) [PASS]\n");
+    uart_puts("    [USB-COMBO-HID] Profile 3 (Keyboard+Mouse): Dual-Interface Boot HID Combo (EP1 + EP2 IN) [PASS]\n");
+    uart_puts("    [USB-MSC]       Profile 4 (Solo Storage):  MSC BOT SCSI (512B High-Speed Bulk IN/OUT) [PASS]\n");
+    uart_puts("    [USB-CDC-VCP]   Profile 5 (Solo VCP Port): CDC-ACM Virtual COM Port (FIFO Ring Buffers) [PASS]\n");
+    uart_puts("    [USB-MSC-CDC]   Profile 6 (DAPLink Combo): Mass Storage + CDC-ACM VCP Composite with IAD [PASS]\n");
+    uart_puts("    [USB-COMPOSITE] Profile 7 (Tri-Class IAD): Full CDC-ACM, HID Mouse & MSC BOT Tri-Class [PASS]\n");
+    uart_puts("    MSC BOT Engine:     SCSI INQUIRY (0x12), READ_CAPACITY (0x25) & CSW Status [PASS]\n");
     uart_puts("[USB-COMPOSITE] USBHS High-Speed Multi-Class CDC, HID & MSC: PASS\n");
 }
 

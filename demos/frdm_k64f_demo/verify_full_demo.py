@@ -40,11 +40,11 @@ def test_qemu():
 
     # Wait until banner and prompt are ready
     start_t = time.time()
-    while time.time() - start_t < 5.0:
-        if any("FRDM>" in l for l in stdout_buf):
+    while time.time() - start_t < 6.0:
+        if any("Help Menu" in l for l in stdout_buf):
             break
         time.sleep(0.05)
-    time.sleep(0.4)
+    time.sleep(0.6)
 
     # Send commands: 1, 2, 3, p, b, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, j, n, s
     commands = ["1", "2", "3", "p", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "s"]
