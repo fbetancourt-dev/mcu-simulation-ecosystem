@@ -74,3 +74,9 @@ sysbus:
         Tag <0x41004000 0x14> "NVMCTRL_CTRL"
         Tag <0x41004014 0x04> "NVMCTRL_INTFLAG_READY" 0x00000001
         Tag <0x41004018 0x04> "NVMCTRL_STATUS_READY" 0x00000001
+
+        // EVSYS v1 (Event System: Base 0x42000400, 8 Channels)
+        Tag <0x42000400 0x80> "EVSYS_REGISTERS"
+
+        // ADC v1 (Analog-to-Digital Converter: Base 0x42004000)
+        Tag <0x42004000 0x80> "ADC_REGISTERS"

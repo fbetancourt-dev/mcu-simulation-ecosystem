@@ -800,11 +800,19 @@ config SAMD_SERCOM
 config SAMD51_DMAC
     bool
 
+config SAMD_EVSYS
+    bool
+
+config SAMD_ADC
+    bool
+
 config ATSAMD20_SOC
     bool
     select ARM_V7M
     select SAMD20_UART
     select SAMD_SERCOM
+    select SAMD_EVSYS
+    select SAMD_ADC
     select SAMD20_GCLK
     select SAMD20_TC
 
@@ -814,6 +822,8 @@ config ATSAMD51_SOC
     select SAMD5_UART
     select SAMD_SERCOM
     select SAMD51_DMAC
+    select SAMD_EVSYS
+    select SAMD_ADC
     select SAMD51_GCLK
     select SAMD51_TC
 
