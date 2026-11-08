@@ -781,15 +781,31 @@ config SAMD20_UART
 config SAMD5_UART
     bool
 
+config SAMD20_GCLK
+    bool
+
+config SAMD51_GCLK
+    bool
+
+config SAMD20_TC
+    bool
+
+config SAMD51_TC
+    bool
+
 config ATSAMD20_SOC
     bool
     select ARM_V7M
     select SAMD20_UART
+    select SAMD20_GCLK
+    select SAMD20_TC
 
 config ATSAMD51_SOC
     bool
     select ARM_V7M
     select SAMD5_UART
+    select SAMD51_GCLK
+    select SAMD51_TC
 
 config SAMD_MACHINES
     bool

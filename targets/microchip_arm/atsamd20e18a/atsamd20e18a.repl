@@ -38,7 +38,11 @@ rtc: Timers.SAMD21_RTC @ sysbus 0x40001400
 // Port A GPIO
 gpio_a: GPIOPort.SAMD21_GPIO @ sysbus 0x41004400
 
-// Timers TC4 and TC6
+// Timers TC0, TC4 and TC6
+tc0: Timers.SAMD21_Timer @ sysbus 0x42002000
+    baseFrequency: 48000000
+    IRQ -> nvic@15
+
 tc4: Timers.SAMD21_Timer @ sysbus 0x42003000
     baseFrequency: 48000000
     IRQ -> nvic@19
@@ -58,8 +62,12 @@ sysbus:
         Tag <0x40000810 0x70> "SYSCTRL_OSC_CONFIG"
         // Power Manager
         Tag <0x40000400 0x80> "Power_Manager"
-        // Generic Clock Controller
-        Tag <0x40000C00 0x20> "Generic_Clock_Controller"
+        // Generic Clock Controller (GCLK v1)
+        Tag <0x40000C00 0x01> "GCLK_CTRL"
+        Tag <0x40000C01 0x01> "GCLK_STATUS" 0x00
+        Tag <0x40000C02 0x02> "GCLK_CLKCTRL" 0x0000
+        Tag <0x40000C04 0x04> "GCLK_GENCTRL" 0x00000000
+        Tag <0x40000C08 0x04> "GCLK_GENDIV" 0x00000000
         // Watchdog Timer
         Tag <0x40001000 0x20> "Watchdog_Timer"
         // Non-Volatile Memory Controller (READY flags in INTFLAG and STATUS)

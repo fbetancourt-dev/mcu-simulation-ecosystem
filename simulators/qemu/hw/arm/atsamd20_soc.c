@@ -177,6 +177,8 @@ static void atsamd20_soc_init(Object *obj)
 
     object_initialize_child(obj, "sercom0", &s->sercom0, TYPE_SAMD20_UART);
     object_initialize_child(obj, "sercom1", &s->sercom1, TYPE_SAMD20_UART);
+    object_initialize_child(obj, "gclk", &s->gclk, TYPE_SAMD20_GCLK);
+    object_initialize_child(obj, "tc0", &s->tc0, TYPE_SAMD20_TC);
 }
 
 static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
@@ -220,9 +222,13 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
                           s, "atsamd20.pm", 0x80);
     memory_region_add_subregion(system_memory, ATSAMD20_PM_BASE, &s->pm_iomem);
 
-    memory_region_init_io(&s->gclk_iomem, OBJECT(dev), &atsamd20_stub_ops,
-                          s, "atsamd20.gclk", 0x80);
-    memory_region_add_subregion(system_memory, ATSAMD20_GCLK_BASE, &s->gclk_iomem);
+    /* Real GCLK v1 Model */
+    qdev_connect_clock_in(DEVICE(&s->gclk), "pclk", s->sysclk);
+    qdev_connect_clock_in(DEVICE(&s->gclk), "gen_in", s->sysclk);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->gclk), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->gclk), 0, ATSAMD20_GCLK_BASE);
 
     memory_region_init_io(&s->nvmctrl_iomem, OBJECT(dev), &atsamd20_nvmctrl_ops,
                           s, "atsamd20.nvmctrl", 0x80);
@@ -231,6 +237,17 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->port_iomem, OBJECT(dev), &atsamd20_port_ops,
                           s, "atsamd20.port", 0x200);
     memory_region_add_subregion(system_memory, ATSAMD20_PORT_BASE, &s->port_iomem);
+
+    /* Real TC0 Model */
+    qdev_connect_clock_in(DEVICE(&s->tc0), "pclk", s->sysclk);
+    qdev_connect_clock_in(DEVICE(&s->tc0), "gclk",
+                          qdev_get_clock_out(DEVICE(&s->gclk), "channel_out[20]"));
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->tc0), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->tc0), 0, ATSAMD20_TC0_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->tc0), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD20_TC0_IRQ));
 
     /* 5. SERCOM0 -> IRQ 9 */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->sercom0), errp)) {

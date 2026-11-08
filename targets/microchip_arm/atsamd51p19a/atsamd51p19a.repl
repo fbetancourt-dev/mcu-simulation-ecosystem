@@ -16,6 +16,10 @@ nvic: IRQControllers.NVIC @ sysbus 0xE000E000
 sercom3: UART.SAMD5_UART @ sysbus 0x41014000
     -> nvic@58
 
+tc0: Timers.SAMD21_Timer @ sysbus 0x40003800
+    baseFrequency: 120000000
+    IRQ -> nvic@107
+
 sram0: Memory.MappedMemory @ sysbus 0x20000000
     size: 0x30000
 
@@ -43,9 +47,11 @@ sysbus:
         Tag <0x40001400 0x08> "OSC32KCTRL_BASE"
         Tag <0x40001408 0x04> "OSC32KCTRL_STATUS" 0xFFFFFFFF
         
-        // GCLK (Generic Clock Controller)
-        Tag <0x40001C00 0x20> "GCLK_BASE"
+        // GCLK v2 (Generic Clock Controller)
+        Tag <0x40001C00 0x04> "GCLK_CTRLA" 0x00000000
         Tag <0x40001C04 0x04> "GCLK_SYNCBUSY" 0x00000000
+        Tag <0x40001C20 0x30> "GCLK_GENCTRL" 0x00000100
+        Tag <0x40001C80 0xC0> "GCLK_PCHCTRL" 0x00000040
         
         // Non-Volatile Memory Controller (NVMCTRL)
         Tag <0x41004000 0x14> "NVMCTRL_CTRL"

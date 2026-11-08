@@ -1,0 +1,30 @@
+# Microchip ATSAMD51 Silicon Register Ledger (from official ATSAMD51P19A SVD)
+target: ATSAMD51P19A
+gclk:
+  version: 2
+  base: 0x40001C00
+  size: 0x400
+  addressing: flat_arrays
+  registers:
+    CTRLA:     { offset: 0x00, width: 8, reset: 0x00, swrst_bit: 0 }
+    SYNCBUSY:  { offset: 0x04, width: 32, reset: 0x00000000, swrst_bit: 0, genctrl_bits: "2..13" }
+    GENCTRL:   { offset: 0x20, stride: 4, count: 12, width: 32, reset: 0x00000100, src_bits: "0..3", genen_bit: 8, div_bits: "16..31" }
+    PCHCTRL:   { offset: 0x80, stride: 4, count: 48, width: 32, reset: 0x00000000, gen_bits: "0..3", chen_bit: 6, wrtlock_bit: 7 }
+tc:
+  instances:
+    TC0: { base: 0x40003800, irq: 107 }
+    TC1: { base: 0x40003C00, irq: 108 }
+    TC2: { base: 0x4101A000, irq: 109 }
+    TC3: { base: 0x4101C000, irq: 110 }
+  registers_count16:
+    CTRLA:    { offset: 0x00, width: 32, reset: 0x00000000, swrst_bit: 0, enable_bit: 1, mode_bits: "3..2", prescaler_bits: "10..8" }
+    CTRLBCLR: { offset: 0x04, width: 8, reset: 0x00 }
+    CTRLBSET: { offset: 0x05, width: 8, reset: 0x00, dir_bit: 0, oneshot_bit: 2, cmd_bits: "6..5" }
+    INTENCLR: { offset: 0x08, width: 8, reset: 0x00 }
+    INTENSET: { offset: 0x09, width: 8, reset: 0x00, ovf_bit: 0, err_bit: 1, mc0_bit: 4, mc1_bit: 5 }
+    INTFLAG:  { offset: 0x0A, width: 8, reset: 0x00, w1c: true, ovf_bit: 0, err_bit: 1, mc0_bit: 4, mc1_bit: 5 }
+    STATUS:   { offset: 0x0B, width: 8, reset: 0x01, stop_bit: 0, slave_bit: 1 }
+    SYNCBUSY: { offset: 0x10, width: 32, reset: 0x00000000, swrst_bit: 0, enable_bit: 1, count_bit: 5, cc0_bit: 6, cc1_bit: 7 }
+    COUNT:    { offset: 0x14, width: 16, reset: 0x0000 }
+    CC0:      { offset: 0x1C, width: 16, reset: 0x0000 }
+    CC1:      { offset: 0x1E, width: 16, reset: 0x0000 }
