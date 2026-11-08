@@ -1,0 +1,14 @@
+# Renode script for Microchip ATSAMD51P19A
+using sysbus
+
+mach create "atsamd51p19a"
+machine LoadPlatformDescription @targets/microchip_arm/atsamd51p19a/atsamd51p19a.repl
+
+showAnalyzer sysbus.sercom3
+
+macro reset
+"""
+    sysbus LoadELF $bin
+"""
+
+runMacro reset

@@ -775,6 +775,29 @@ config SAM_E70_XPLAINED
     depends on TCG && ARM
     select ATSAME70_SOC
 
+config SAMD20_UART
+    bool
+
+config SAMD5_UART
+    bool
+
+config ATSAMD20_SOC
+    bool
+    select ARM_V7M
+    select SAMD20_UART
+
+config ATSAMD51_SOC
+    bool
+    select ARM_V7M
+    select SAMD5_UART
+
+config SAMD_MACHINES
+    bool
+    default y
+    depends on TCG && ARM
+    select ATSAMD20_SOC
+    select ATSAMD51_SOC
+
 config KINETIS_PORT
     bool
 

@@ -1,0 +1,70 @@
+/*
+ * Microchip ATSAMD51 SoC Model for QEMU
+ *
+ * Production-hardened with DSU (DID), MCLK, NVMCTRL, 4-Port GPIO, and 4-line SERCOM vectoring.
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#ifndef HW_ARM_ATSAMD51_SOC_H
+#define HW_ARM_ATSAMD51_SOC_H
+
+#include "hw/arm/armv7m.h"
+#include "hw/arm/samd5_uart.h"
+#include "qom/object.h"
+
+#define TYPE_ATSAMD51_SOC "atsamd51-soc"
+OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
+
+#define ATSAMD51_FLASH_BASE   0x00000000ULL
+#define ATSAMD51_FLASH_SIZE   (512 * 1024)   /* 512 KB Flash for P19A */
+#define ATSAMD51_SRAM_BASE    0x20000000ULL
+#define ATSAMD51_SRAM_SIZE    (192 * 1024)   /* 192 KB SRAM for P19A */
+
+#define ATSAMD51_PAC_BASE     0x40000000ULL
+#define ATSAMD51_MCLK_BASE    0x40000800ULL
+#define ATSAMD51_OSCCTRL_BASE 0x40001000ULL
+#define ATSAMD51_GCLK_BASE    0x40001C00ULL
+#define ATSAMD51_DSU_BASE     0x41002000ULL
+#define ATSAMD51_NVMCTRL_BASE 0x41004000ULL
+#define ATSAMD51_PORT_BASE    0x41008000ULL
+#define ATSAMD51_SERCOM3_BASE 0x41014000ULL
+
+/* ATSAMD51P19A Silicon Device Identification */
+#define ATSAMD51P19A_DSU_DID  0x60060005U
+
+struct ATSAMD51SoCState {
+    /*< private >*/
+    SysBusDevice parent_obj;
+
+    /*< public >*/
+    ARMv7MState armv7m;
+    Clock *sysclk;
+
+    MemoryRegion sram;
+    MemoryRegion flash;
+
+    MemoryRegion pac_iomem;
+    MemoryRegion mclk_iomem;
+    MemoryRegion oscctrl_iomem;
+    MemoryRegion gclk_iomem;
+    MemoryRegion dsu_iomem;
+    MemoryRegion nvmctrl_iomem;
+    MemoryRegion port_iomem;
+
+    /* MCLK Mask registers */
+    uint32_t mclk_cpudiv;
+    uint32_t mclk_ahbmask;
+    uint32_t mclk_apbamask;
+    uint32_t mclk_apbbmask;
+    uint32_t mclk_apbcmask;
+    uint32_t mclk_apbdmask;
+
+    /* PORT Registers for Ports A, B, C, D (P19A 120/128-pin package) */
+    uint32_t port_dir[4];
+    uint32_t port_out[4];
+
+    SAMD5UARTState sercom3;
+};
+
+#endif /* HW_ARM_ATSAMD51_SOC_H */

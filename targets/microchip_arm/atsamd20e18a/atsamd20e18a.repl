@@ -1,0 +1,68 @@
+//
+// Microchip ATSAMD20E18A Platform Description for Renode
+// Core: ARM Cortex-M0+ @ 48 MHz | Flash: 256KB | RAM: 32KB | 32-pin QFN
+// Silicon Truth: NO USB, NO DMAC, Single-IRQ SERCOM.
+//
+// Copyright (c) 2026 Francisco Betancourt
+//
+
+flash0: Memory.MappedMemory @ sysbus 0x00000000
+    size: 0x40000
+
+sram0: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x8000
+
+dwt: Miscellaneous.DWT @ sysbus 0xE0001000
+    frequency: 48000000
+
+nvic: IRQControllers.NVIC @ {
+    sysbus new Bus.BusPointRegistration { address: 0xE000E000; cpu: cpu0 }
+}
+    -> cpu0@0
+    systickFrequency: 48000000
+
+cpu0: CPU.CortexM @ sysbus
+    cpuType: "cortex-m0+"
+    nvic: nvic
+    init:
+        PerformanceInMips 48
+
+// SERCOM0 in UART mode with dedicated SAMD20 register contract
+usart0: UART.SAMD20_UART @ sysbus 0x42000800
+    -> nvic@9
+
+// Real-Time Counter
+rtc: Timers.SAMD21_RTC @ sysbus 0x40001400
+    IRQ -> nvic@3
+
+// Port A GPIO
+gpio_a: GPIOPort.SAMD21_GPIO @ sysbus 0x41004400
+
+// Timers TC4 and TC6
+tc4: Timers.SAMD21_Timer @ sysbus 0x42003000
+    baseFrequency: 48000000
+    IRQ -> nvic@19
+
+tc6: Timers.SAMD21_Timer @ sysbus 0x42003800
+    baseFrequency: 48000000
+    IRQ -> nvic@21
+
+sysbus:
+    init:
+        // Device Service Unit (DSU) DID: ATSAMD20E18A (0x10001400)
+        Tag <0x41002018 0x4> "DSU_DID_ATSAMD20E18A" 0x10001400
+        Tag <0x41002000 0x18> "DSU_CTRL_STATUSA"
+        // SYSCTRL & Power/Clock Status: all oscillators and PLLs locked
+        Tag <0x40000800 0x0C> "SYSCTRL_BASE"
+        Tag <0x4000080C 0x04> "SYSCTRL_PCLKSR_READY" 0x0000FFFF
+        Tag <0x40000810 0x70> "SYSCTRL_OSC_CONFIG"
+        // Power Manager
+        Tag <0x40000400 0x80> "Power_Manager"
+        // Generic Clock Controller
+        Tag <0x40000C00 0x20> "Generic_Clock_Controller"
+        // Watchdog Timer
+        Tag <0x40001000 0x20> "Watchdog_Timer"
+        // Non-Volatile Memory Controller (READY flags in INTFLAG and STATUS)
+        Tag <0x41004000 0x14> "NVMCTRL_CTRL"
+        Tag <0x41004014 0x04> "NVMCTRL_INTFLAG_READY" 0x00000001
+        Tag <0x41004018 0x04> "NVMCTRL_STATUS_READY" 0x00000001
