@@ -221,6 +221,8 @@ static void atsamd51_soc_init(Object *obj)
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 
     object_initialize_child(obj, "armv7m", &s->armv7m, TYPE_ARMV7M);
+    object_initialize_child(obj, "dmac", &s->dmac, TYPE_SAMD51_DMAC);
+    object_initialize_child(obj, "sercom0", &s->sercom0, TYPE_SAMD_SERCOM);
     object_initialize_child(obj, "sercom3", &s->sercom3, TYPE_SAMD5_UART);
     object_initialize_child(obj, "gclk", &s->gclk, TYPE_SAMD51_GCLK);
     object_initialize_child(obj, "tc0", &s->tc0, TYPE_SAMD51_TC);
@@ -287,6 +289,17 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
                           s, "atsamd51.port", 0x800);
     memory_region_add_subregion(system_memory, ATSAMD51_PORT_BASE, &s->port_iomem);
 
+    /* Real DMAC (Direct Memory Access Controller) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->dmac), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->dmac), 0, ATSAMD51_DMAC_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dmac), 0, qdev_get_gpio_in(armv7m, 31)); /* DMAC_0 */
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dmac), 1, qdev_get_gpio_in(armv7m, 32)); /* DMAC_1 */
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dmac), 2, qdev_get_gpio_in(armv7m, 33)); /* DMAC_2 */
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dmac), 3, qdev_get_gpio_in(armv7m, 34)); /* DMAC_3 */
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dmac), 4, qdev_get_gpio_in(armv7m, 35)); /* DMAC_OTHER */
+
     /* Real TC0 Model */
     qdev_connect_clock_in(DEVICE(&s->tc0), "pclk", s->sysclk);
     qdev_connect_clock_in(DEVICE(&s->tc0), "gclk",
@@ -297,6 +310,18 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->tc0), 0, ATSAMD51_TC0_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->tc0), 0,
                        qdev_get_gpio_in(armv7m, ATSAMD51_TC0_IRQ));
+
+    /* SERCOM0 Unified (SPI Master/Slave, I2C, USART) */
+    qdev_prop_set_bit(DEVICE(&s->sercom0), "is-samd51", true);
+    qdev_prop_set_bit(DEVICE(&s->sercom0), "spi-loopback", true);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->sercom0), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->sercom0), 0, ATSAMD51_SERCOM0_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->sercom0), 0, qdev_get_gpio_in(armv7m, 46)); /* 0 */
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->sercom0), 1, qdev_get_gpio_in(armv7m, 47)); /* 1 */
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->sercom0), 2, qdev_get_gpio_in(armv7m, 48)); /* 2 */
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->sercom0), 3, qdev_get_gpio_in(armv7m, 49)); /* 3 */
 
     /* 5. SERCOM3 -> Connect 4 discrete IRQs to NVIC 58, 59, 60, 61 */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->sercom3), errp)) {

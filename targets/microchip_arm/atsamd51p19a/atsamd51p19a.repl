@@ -61,3 +61,9 @@ sysbus:
         // PORT C (Group 2, 128-pin P-package exclusive)
         Tag <0x41008100 0x20> "PORTC_DIR_OUT"
         Tag <0x41008120 0x04> "PORTC_IN" 0x00040000
+
+        // DMAC (Direct Memory Access Controller: Base 0x4100A000, 32 Channels)
+        Tag <0x4100A000 0x240> "DMAC_REGISTERS"
+
+        // SERCOM0 (Base 0x40003000, Multi-mode SPI/I2C/USART)
+        Tag <0x40003000 0x400> "SERCOM0_REGISTERS"
