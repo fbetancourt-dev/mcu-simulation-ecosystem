@@ -1,0 +1,68 @@
+# Silicon Ledger: Microchip SAMD SERCOM (Serial Communication Interface)
+# Chips: ATSAMD20 (Cortex-M0+, SERCOM0..5, 0x40 byte stride)
+#        ATSAMD51 (Cortex-M4F, SERCOM0..7, 0x80 byte stride)
+
+modes:
+  0x0: "USART_EXT_CLK"
+  0x1: "USART_INT_CLK"
+  0x2: "SPI_SLAVE"
+  0x3: "SPI_MASTER"
+  0x4: "I2C_SLAVE"
+  0x5: "I2C_MASTER"
+
+common_registers:
+  CTRLA:
+    offset: "0x00"
+    size: 32
+    fields:
+      SWRST: { bit: 0, width: 1, desc: "Software reset. SYNCBUSY.SWRST indicates busy." }
+      ENABLE: { bit: 1, width: 1, desc: "Enable peripheral. SYNCBUSY.ENABLE indicates busy." }
+      MODE: { bit: 2, width: 3, desc: "Operating mode (0..5). Can ONLY be written when ENABLE=0." }
+      RUNSTDBY: { bit: 7, width: 1 }
+      PINOUT: { bit: 16, width: 1 } # In SPI: DOPO/DIPO, in USART: TXPO/RXPO
+
+  CTRLB:
+    offset: "0x04"
+    size: 32
+    # Mode-dependent bitfields (e.g. SPI: RXEN, CHSIZE, PLOADEN; I2C: SMEN, QCEN, CMD, ACKACT)
+
+  BAUD:
+    offset: "0x0A" # In SAMD20: 0x0A (16b). In SAMD51: 0x0C (32b) or 0x08 depending on mode.
+    desc: "Baud rate register for USART/SPI or I2C clock timing."
+
+  INTENCLR:
+    offset: "0x14" # 8-bit or 32-bit (SAMD20: 0x14, 8b. SAMD51: 0x14, 8b)
+    size: 8
+  INTENSET:
+    offset: "0x16" # SAMD20: 0x16, 8b
+    size: 8
+  INTFLAG:
+    offset: "0x18" # SAMD20: 0x18, 8b
+    size: 8
+    # In SPI Master: bit 0 DRE (Data Register Empty), bit 1 TXC (Transmit Complete), bit 2 RXC (Receive Complete), bit 3 SSL, bit 7 ERROR
+    # In I2C Master: bit 0 MB (Master on Bus), bit 1 SB (Slave on Bus), bit 7 ERROR
+
+  STATUS:
+    offset: "0x1A"
+    size: 16
+    # In SPI: bit 1 BUFOVF
+    # In I2C Master: bits 1:0 BUSSTATE (00=UNKNOWN, 01=IDLE, 10=OWNER, 11=BUSY), bit 2 RXNACK, bit 4 CLKHOLD, bit 10 LENERR
+
+  SYNCBUSY:
+    offset: "0x1C"
+    size: 32
+    fields:
+      SWRST: { bit: 0, width: 1 }
+      ENABLE: { bit: 1, width: 1 }
+      CTRLB: { bit: 2, width: 1 }
+
+  DATA:
+    offset: "0x28" # In SAMD20: 0x28 (32-bit or 16-bit access). In SAMD51: 0x28.
+    size: 32
+    desc: "Transmit and Receive data register."
+
+silicon_rules:
+  - "Writing CTRLA.MODE while CTRLA.ENABLE == 1 is ignored by physical silicon."
+  - "Writing CTRLA.ENABLE sets SYNCBUSY.ENABLE until synchronization completes."
+  - "In SPI Master mode, writing DATA starts transfer immediately; sets INTFLAG.DRE when buffer accepts new data, and INTFLAG.RXC when receive complete."
+  - "In I2C Master mode, software must force bus state to IDLE (STATUS.BUSSTATE = 1) before sending START condition if no bus activity exists."

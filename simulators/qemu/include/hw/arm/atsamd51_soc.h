@@ -11,6 +11,8 @@
 
 #include "hw/arm/armv7m.h"
 #include "hw/arm/samd5_uart.h"
+#include "hw/arm/samd_sercom.h"
+#include "hw/arm/samd51_dmac.h"
 #include "hw/arm/samd_gclk.h"
 #include "hw/arm/samd_tc.h"
 #include "qom/object.h"
@@ -27,11 +29,13 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
 #define ATSAMD51_MCLK_BASE    0x40000800ULL
 #define ATSAMD51_OSCCTRL_BASE 0x40001000ULL
 #define ATSAMD51_GCLK_BASE    0x40001C00ULL
+#define ATSAMD51_SERCOM0_BASE 0x40003000ULL
 #define ATSAMD51_TC0_BASE     0x40003800ULL
 #define ATSAMD51_TC0_IRQ      107
 #define ATSAMD51_DSU_BASE     0x41002000ULL
 #define ATSAMD51_NVMCTRL_BASE 0x41004000ULL
 #define ATSAMD51_PORT_BASE    0x41008000ULL
+#define ATSAMD51_DMAC_BASE    0x4100A000ULL
 #define ATSAMD51_SERCOM3_BASE 0x41014000ULL
 
 /* ATSAMD51P19A Silicon Device Identification */
@@ -57,6 +61,7 @@ struct ATSAMD51SoCState {
 
     SAMD51GCLKState gclk;
     SAMD51TCState tc0;
+    SAMD51DmacState dmac;
 
     /* MCLK Mask registers */
     uint32_t mclk_cpudiv;
@@ -71,6 +76,7 @@ struct ATSAMD51SoCState {
     uint32_t port_out[4];
 
     SAMD5UARTState sercom3;
+    SAMDSercomState sercom0;
 };
 
 #endif /* HW_ARM_ATSAMD51_SOC_H */

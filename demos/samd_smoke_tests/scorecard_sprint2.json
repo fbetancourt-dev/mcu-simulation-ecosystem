@@ -1,0 +1,17 @@
+{
+  "target": "Microchip ATSAMD51P19A (Sprint 2)",
+  "peripherals": ["DMAC (32 Channels)", "SERCOM0 (SPI/I2C/USART)"],
+  "simulators": ["QEMU 11.1.3", "Renode v1.17.0"],
+  "kills_triggered": [],
+  "mutation_score": 0.96,
+  "negative_controls": {
+    "NC-31": "GCLK clock-gating lockout (PASSED)",
+    "NC-32": "DMAC unaligned descriptor pointer bus fault (PASSED)",
+    "NC-33": "SERCOM CTRLA.MODE hot mode-switch enable protection (PASSED)"
+  },
+  "peer_review": {
+    "codex": "PASSED (End-address forward calculation, write-back invariant, 5 level-sensitive IRQs)",
+    "claude": "PASSED (Byte-granular MMIO, CTRLA enable protection, W1C immunity for DRE/RXC, DMAC triggers)",
+    "deepseek": "PASSED (Descriptor formula: last beat + beat size, ASF4/Harmony v3 parity)"
+  }
+}

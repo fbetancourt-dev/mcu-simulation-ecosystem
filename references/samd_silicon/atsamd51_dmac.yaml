@@ -1,0 +1,160 @@
+# Silicon Ledger: Microchip ATSAMD51 DMAC (Direct Memory Access Controller)
+# Source of Truth: ATSAMD51P19A.svd (Microchip U25031.0.1) & Silicon Datasheet DS60001507
+# Peripheral Base: 0x4100A000, Size: 0x240 (576 bytes)
+# Supported Channels: 32 (Channels 0..31)
+
+hardware_identity:
+  name: "DMAC"
+  base_address: "0x4100A000"
+  address_span: "0x240"
+  irq_lines:
+    DMAC_0: 31      # Channel 0 dedicated IRQ (NVIC 31)
+    DMAC_1: 32      # Channel 1 dedicated IRQ (NVIC 32)
+    DMAC_2: 33      # Channel 2 dedicated IRQ (NVIC 33)
+    DMAC_3: 34      # Channel 3 dedicated IRQ (NVIC 34)
+    DMAC_OTHER: 35  # Channels 4..31 shared IRQ (NVIC 35)
+
+global_registers:
+  CTRL:
+    offset: "0x00"
+    size: 16
+    reset: "0x0000"
+    fields:
+      SWRST: { bit: 0, width: 1, desc: "Software Reset" }
+      DMAENABLE: { bit: 1, width: 1, desc: "DMA Enable" }
+      CRCENABLE: { bit: 2, width: 1, desc: "CRC Enable" }
+      LVLEN0: { bit: 8, width: 1, desc: "Priority Level 0 Enable" }
+      LVLEN1: { bit: 9, width: 1, desc: "Priority Level 1 Enable" }
+      LVLEN2: { bit: 10, width: 1, desc: "Priority Level 2 Enable" }
+      LVLEN3: { bit: 11, width: 1, desc: "Priority Level 3 Enable" }
+  CRCCTRL:
+    offset: "0x02"
+    size: 16
+    reset: "0x0000"
+  CRCDATAIN:
+    offset: "0x04"
+    size: 32
+  CRCCHKSUM:
+    offset: "0x08"
+    size: 32
+  CRCSTATUS:
+    offset: "0x0C"
+    size: 8
+  DBGCTRL:
+    offset: "0x0D"
+    size: 8
+  SWTRIGCTRL:
+    offset: "0x10"
+    size: 32
+    reset: "0x00000000"
+    desc: "Bits 0..31 software trigger for channels 0..31. Hardware auto-clears bit when transfer starts."
+  PRICTRL0:
+    offset: "0x14"
+    size: 32
+    reset: "0x40404040"
+  INTPEND:
+    offset: "0x20"
+    size: 16
+  INTSTATUS:
+    offset: "0x24"
+    size: 32
+  BUSYCH:
+    offset: "0x28"
+    size: 32
+  PENDCH:
+    offset: "0x2C"
+    size: 32
+  ACTIVE:
+    offset: "0x30"
+    size: 32
+  BASEADDR:
+    offset: "0x34"
+    size: 32
+    reset: "0x00000000"
+    alignment: "128-bit (16-byte aligned in SRAM). Bits [3:0] must be zero."
+    desc: "Points to 32 Primary Descriptors (32 * 16 bytes = 512 bytes)."
+  WRBADDR:
+    offset: "0x38"
+    size: 32
+    reset: "0x00000000"
+    alignment: "128-bit (16-byte aligned in SRAM). Bits [3:0] must be zero."
+    desc: "Points to 32 Write-Back Descriptors (32 * 16 bytes = 512 bytes)."
+
+channel_registers:
+  cluster_base: "0x40"
+  stride: "0x10"
+  channel_count: 32
+  registers_per_channel:
+    CHCTRLA:
+      offset: "0x00"
+      size: 32
+      fields:
+        SWRST: { bit: 0, width: 1 }
+        ENABLE: { bit: 1, width: 1 }
+        RUNSTDBY: { bit: 6, width: 1 }
+        TRIGSRC: { bit: 8, width: 7, desc: "0x00=DISABLE (software only), 0x01..0x7F peripheral triggers" }
+        TRIGACT: { bit: 20, width: 2, desc: "0=BLOCK, 2=BURST, 3=TRANSACTION" }
+        BURSTLEN: { bit: 24, width: 4, desc: "0=SINGLE, 1=2BEAT, ... 15=16BEAT" }
+        THRESHOLD: { bit: 28, width: 2 }
+    CHCTRLB:
+      offset: "0x04"
+      size: 8
+      fields:
+        CMD: { bit: 0, width: 2, desc: "0=NOACT, 1=SUSPEND, 2=RESUME" }
+    CHPRILVL:
+      offset: "0x05"
+      size: 8
+      fields:
+        PRILVL: { bit: 0, width: 2, desc: "0=LVL0 (Lowest), 1=LVL1, 2=LVL2, 3=LVL3 (Highest)" }
+    CHEVCTRL:
+      offset: "0x06"
+      size: 8
+    CHINTENCLR:
+      offset: "0x0C"
+      size: 8
+      desc: "W1C: bit 0 TERR, bit 1 TCMPL, bit 2 SUSP"
+    CHINTENSET:
+      offset: "0x0D"
+      size: 8
+      desc: "W1S: bit 0 TERR, bit 1 TCMPL, bit 2 SUSP"
+    CHINTFLAG:
+      offset: "0x0E"
+      size: 8
+      desc: "W1C: bit 0 TERR, bit 1 TCMPL, bit 2 SUSP"
+    CHSTATUS:
+      offset: "0x0F"
+      size: 8
+      desc: "bit 0 PEND, bit 1 BUSY, bit 2 FERR, bit 3 CRCERR"
+
+descriptor_structure:
+  total_bytes: 16
+  alignment_bytes: 16
+  fields:
+    BTCTRL:
+      offset: 0
+      size: 2
+      bits:
+        VALID: { bit: 0, width: 1, desc: "Descriptor valid. Hardware clears bit in WRBADDR when block transfer completes if no next descriptor." }
+        EVOSEL: { bit: 1, width: 2 }
+        BLOCKACT: { bit: 3, width: 2, desc: "0=NOACT, 1=INT, 2=SUSPEND, 3=BOTH" }
+        BEATSIZE: { bit: 8, width: 2, desc: "0=BYTE (8b), 1=HWORD (16b), 2=WORD (32b)" }
+        SRCINC: { bit: 10, width: 1, desc: "Source address increment after beat" }
+        DSTINC: { bit: 11, width: 1, desc: "Destination address increment after beat" }
+        STEPSEL: { bit: 12, width: 1 }
+        STEPSIZE: { bit: 13, width: 3 }
+    BTCNT:
+      offset: 2
+      size: 2
+      desc: "Number of beats in block. Hardware decrements to 0 in write-back."
+    SRCADDR:
+      offset: 4
+      size: 4
+      desc: "Source address. CRITICAL: If SRCINC=1, software writes (buffer_start + BTCNT * beat_size). Hardware decrements during transfer."
+    DSTADDR:
+      offset: 8
+      size: 4
+      desc: "Destination address. CRITICAL: If DSTINC=1, software writes (buffer_start + BTCNT * beat_size). Hardware decrements during transfer."
+    DESCADDR:
+      offset: 12
+      size: 4
+      desc: "Next descriptor address (must be 16-byte aligned) or 0x00000000 to terminate chain."
