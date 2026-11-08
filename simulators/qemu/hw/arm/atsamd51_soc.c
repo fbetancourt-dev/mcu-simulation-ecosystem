@@ -226,6 +226,9 @@ static void atsamd51_soc_init(Object *obj)
     object_initialize_child(obj, "sercom3", &s->sercom3, TYPE_SAMD5_UART);
     object_initialize_child(obj, "gclk", &s->gclk, TYPE_SAMD51_GCLK);
     object_initialize_child(obj, "tc0", &s->tc0, TYPE_SAMD51_TC);
+    object_initialize_child(obj, "evsys", &s->evsys, TYPE_SAMD_EVSYS);
+    object_initialize_child(obj, "adc0", &s->adc0, TYPE_SAMD_ADC);
+    object_initialize_child(obj, "adc1", &s->adc1, TYPE_SAMD_ADC);
 }
 
 static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
@@ -248,7 +251,7 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
     armv7m = DEVICE(&s->armv7m);
     qdev_prop_set_uint32(armv7m, "num-irq", 137);
     qdev_prop_set_string(armv7m, "cpu-type", ARM_CPU_TYPE_NAME("cortex-m4"));
-    qdev_prop_set_bit(armv7m, "enable-bitband", true);
+    qdev_prop_set_bit(armv7m, "enable-bitband", false);
     qdev_connect_clock_in(armv7m, "cpuclk", s->sysclk);
     object_property_set_link(OBJECT(&s->armv7m), "memory",
                              OBJECT(system_memory), &error_abort);
@@ -332,6 +335,47 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->sercom3), 1, qdev_get_gpio_in(armv7m, 59)); /* TXC */
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->sercom3), 2, qdev_get_gpio_in(armv7m, 60)); /* RXC */
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->sercom3), 3, qdev_get_gpio_in(armv7m, 61)); /* ERR */
+
+    /* 6. EVSYS v2 Controller (0x4100E000, IRQs 36..40) */
+    qdev_prop_set_bit(DEVICE(&s->evsys), "is-v2", true);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->evsys), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->evsys), 0, ATSAMD51_EVSYS_BASE);
+    for (int i = 0; i < 5; i++) {
+        sysbus_connect_irq(SYS_BUS_DEVICE(&s->evsys), i,
+                           qdev_get_gpio_in(armv7m, ATSAMD51_EVSYS_IRQ0 + i));
+    }
+
+    /* 7. ADC0 (0x43001C00, IRQs 118, 119) */
+    qdev_prop_set_bit(DEVICE(&s->adc0), "is-v2", true);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->adc0), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->adc0), 0, ATSAMD51_ADC0_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->adc0), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_ADC0_IRQ0));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->adc0), 1,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_ADC0_IRQ1));
+
+    /* 8. ADC1 (0x43002000, IRQs 120, 121) */
+    qdev_prop_set_bit(DEVICE(&s->adc1), "is-v2", true);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->adc1), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->adc1), 0, ATSAMD51_ADC1_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->adc1), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_ADC1_IRQ0));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->adc1), 1,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_ADC1_IRQ1));
+
+    /* Connect EVSYS User 44 (ADC0 START) to ADC0 event-in */
+    qdev_connect_gpio_out_named(DEVICE(&s->evsys), "user-out", 44,
+                                qdev_get_gpio_in(DEVICE(&s->adc0), 0));
+
+    /* Connect EVSYS User 46 (ADC1 START) to ADC1 event-in */
+    qdev_connect_gpio_out_named(DEVICE(&s->evsys), "user-out", 46,
+                                qdev_get_gpio_in(DEVICE(&s->adc1), 0));
 }
 
 static void atsamd51_soc_reset(DeviceState *dev)

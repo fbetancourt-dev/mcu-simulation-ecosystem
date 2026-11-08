@@ -179,6 +179,8 @@ static void atsamd20_soc_init(Object *obj)
     object_initialize_child(obj, "sercom1", &s->sercom1, TYPE_SAMD20_UART);
     object_initialize_child(obj, "gclk", &s->gclk, TYPE_SAMD20_GCLK);
     object_initialize_child(obj, "tc0", &s->tc0, TYPE_SAMD20_TC);
+    object_initialize_child(obj, "evsys", &s->evsys, TYPE_SAMD_EVSYS);
+    object_initialize_child(obj, "adc", &s->adc, TYPE_SAMD_ADC);
 }
 
 static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
@@ -264,6 +266,28 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->sercom1), 0, ATSAMD20_SERCOM1_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->sercom1), 0,
                        qdev_get_gpio_in(armv7m, 10));
+
+    /* 7. EVSYS v1 (0x42000400, IRQ 8) */
+    qdev_prop_set_bit(DEVICE(&s->evsys), "is-v2", false);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->evsys), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->evsys), 0, ATSAMD20_EVSYS_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->evsys), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD20_EVSYS_IRQ));
+
+    /* 8. ADC v1 (0x42004000, IRQ 23) */
+    qdev_prop_set_bit(DEVICE(&s->adc), "is-v2", false);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->adc), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->adc), 0, ATSAMD20_ADC_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->adc), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD20_ADC_IRQ));
+
+    /* Connect EVSYS User 10 (ADC Start Conversion) to ADC event-in */
+    qdev_connect_gpio_out_named(DEVICE(&s->evsys), "user-out", 10,
+                                qdev_get_gpio_in(DEVICE(&s->adc), 0));
 }
 
 static void atsamd20_soc_reset(DeviceState *dev)

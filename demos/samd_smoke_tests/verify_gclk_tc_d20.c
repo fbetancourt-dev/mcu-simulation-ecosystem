@@ -9,7 +9,7 @@
 
 #define SERCOM0_CTRLA (*(volatile uint32_t *)(0x42000800))
 #define SERCOM0_CTRLB (*(volatile uint32_t *)(0x42000804))
-#define SERCOM0_DATA  (*(volatile uint32_t *)(0x42000828))
+#define SERCOM0_DATA  (*(volatile uint32_t *)(0x42000818))
 
 #define GCLK_STATUS   (*(volatile uint8_t  *)(0x40000C01))
 #define GCLK_CLKCTRL  (*(volatile uint16_t *)(0x40000C02))
@@ -54,6 +54,8 @@ void Reset_Handler(void) {
     uint8_t flags = TC0_INTFLAG;
 
     if (flags & (1 << 4)) { /* MC0 flag asserted */
+        /* Disable timer briefly to avoid immediate retrigger during W1C check */
+        TC0_CTRLA &= ~(1 << 1);
         /* W1C to clear */
         TC0_INTFLAG = (1 << 4);
         if (!(TC0_INTFLAG & (1 << 4))) {

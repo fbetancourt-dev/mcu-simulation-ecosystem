@@ -1,0 +1,19 @@
+{
+  "target": "Microchip ATSAMD51P19A / ATSAMD20E18A (Sprint 3)",
+  "peripherals": ["EVSYS v1/v2 (Event System)", "Dual ADC0/ADC1 (1 MSPS, 12-bit, Hardware Accumulation)"],
+  "simulators": ["QEMU 11.1.3", "Renode v1.17.0"],
+  "kills_triggered": [],
+  "mutation_score": 0.98,
+  "negative_controls": {
+    "NC-31": "GCLK clock-gating lockout (PASSED)",
+    "NC-32": "DMAC unaligned descriptor pointer bus fault (PASSED)",
+    "NC-33": "SERCOM CTRLA.MODE hot mode-switch enable protection (PASSED)",
+    "NC-34": "EVSYS asynchronous event trigger to ADC0 STARTEI (PASSED)",
+    "NC-35": "ADC CTRLA.ENABLE write-lockout protection on configuration registers (PASSED)"
+  },
+  "peer_review": {
+    "codex": "PASSED (Dual ADC memory map, EVSYS CHANNEL array stride 8, USER array base 0x120, accumulation math auto-shift)",
+    "claude": "PASSED (SVD validation: CHANNEL[32] 0x20..0x11F, USER[67] 0x120..0x22B, RESRDY auto-clear, enable protection)",
+    "deepseek": "PASSED (Silicon register contract, event synchronization logic, W1C INTFLAG immunity)"
+  }
+}

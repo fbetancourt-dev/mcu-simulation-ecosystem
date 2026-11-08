@@ -15,6 +15,8 @@
 #include "hw/arm/samd51_dmac.h"
 #include "hw/arm/samd_gclk.h"
 #include "hw/arm/samd_tc.h"
+#include "hw/arm/samd_evsys.h"
+#include "hw/arm/samd_adc.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD51_SOC "atsamd51-soc"
@@ -36,7 +38,17 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
 #define ATSAMD51_NVMCTRL_BASE 0x41004000ULL
 #define ATSAMD51_PORT_BASE    0x41008000ULL
 #define ATSAMD51_DMAC_BASE    0x4100A000ULL
+#define ATSAMD51_EVSYS_BASE   0x4100E000ULL
+#define ATSAMD51_EVSYS_IRQ0   36
 #define ATSAMD51_SERCOM3_BASE 0x41014000ULL
+
+#define ATSAMD51_ADC0_BASE    0x43001C00ULL
+#define ATSAMD51_ADC0_IRQ0    118
+#define ATSAMD51_ADC0_IRQ1    119
+
+#define ATSAMD51_ADC1_BASE    0x43002000ULL
+#define ATSAMD51_ADC1_IRQ0    120
+#define ATSAMD51_ADC1_IRQ1    121
 
 /* ATSAMD51P19A Silicon Device Identification */
 #define ATSAMD51P19A_DSU_DID  0x60060005U
@@ -62,6 +74,9 @@ struct ATSAMD51SoCState {
     SAMD51GCLKState gclk;
     SAMD51TCState tc0;
     SAMD51DmacState dmac;
+    SAMDEvsysState evsys;
+    SAMDAdcState adc0;
+    SAMDAdcState adc1;
 
     /* MCLK Mask registers */
     uint32_t mclk_cpudiv;

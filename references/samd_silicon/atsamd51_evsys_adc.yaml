@@ -1,0 +1,68 @@
+# Silicon Ledger: Microchip ATSAMD51 EVSYS v2 & Dual ADC0/ADC1
+# Source: ATSAMD51P19A.svd & Silicon Datasheet DS60001507
+
+evsys_v2:
+  base_address: "0x4100E000"
+  address_span: "0x22C"
+  channels: 32
+  irq_lines:
+    EVSYS_0: 36
+    EVSYS_1: 37
+    EVSYS_2: 38
+    EVSYS_3: 39
+    EVSYS_OTHER: 40
+  registers:
+    CTRLA: { offset: "0x00", size: 8, desc: "bit 0 SWRST" }
+    SWEVT: { offset: "0x04", size: 32, desc: "Bits 0..31 software event strobe for channels 0..31" }
+    PRICTRL: { offset: "0x08", size: 8 }
+    INTPEND: { offset: "0x10", size: 16 }
+    INTSTATUS: { offset: "0x14", size: 32 }
+    BUSYCH: { offset: "0x18", size: 32 }
+    READYUSR: { offset: "0x1C", size: 32 }
+    CHANNEL_ARRAY:
+      base_offset: "0x20"
+      count: 32
+      stride: 4
+      desc: "CHANNEL[0..31]. Bits 7:0 EVGEN, bits 9:8 PATH, bits 11:10 EDGSEL, bit 14 ONDEMAND, bit 15 RUNSTDBY"
+    USER_ARRAY:
+      base_offset: "0x80"
+      count: 67
+      stride: 4
+      desc: "USER[0..66]. Bits 4:0 CHANNEL (0=disable, 1..32 = channel + 1)"
+
+adc_v2:
+  instances:
+    ADC0: { base_address: "0x43001C00", irq_other: 118, irq_resrdy: 119 }
+    ADC1: { base_address: "0x43002000", irq_other: 120, irq_resrdy: 121 }
+  address_span: "0x4A"
+  resolution: "12-bit (up to 16-bit oversampled)"
+  registers:
+    CTRLA:
+      offset: "0x00"
+      size: 16
+      fields:
+        SWRST: { bit: 0, width: 1 }
+        ENABLE: { bit: 1, width: 1 }
+        DUALSEL: { bit: 3, width: 2, desc: "0=BOTH, 1=INTERLEAVE, 2=SLAVE" }
+        SLAVEEN: { bit: 5, width: 1 }
+        RUNSTDBY: { bit: 6, width: 1 }
+        ONDEMAND: { bit: 7, width: 1 }
+        PRESCALER: { bit: 8, width: 3 }
+        R2R: { bit: 15, width: 1 }
+    EVCTRL: { offset: "0x02", size: 8, desc: "bit 0 FLUSHEI, bit 1 STARTEI, bit 8 RESRDYEO, bit 9 WINMONEO" }
+    DBGCTRL: { offset: "0x03", size: 8 }
+    INPUTCTRL: { offset: "0x04", size: 16, desc: "bits 4:0 MUXPOS, bits 12:8 MUXNEG" }
+    CTRLB: { offset: "0x06", size: 16, desc: "bit 0 DIFFMODE, bit 1 LEFTADJ, bit 2 FREERUN, bit 3 CORREN, bits 5:4 RESSEL" }
+    REFCTRL: { offset: "0x08", size: 8, desc: "bits 3:0 REFSEL (INTREF=0, INTVCC1=2, VREFA=4, VDDANA=5)" }
+    AVGCTRL: { offset: "0x0A", size: 8, desc: "bits 3:0 SAMPLENUM (1..1024), bits 6:4 ADJRES" }
+    SAMPCTRL: { offset: "0x0B", size: 8 }
+    WINMODE: { offset: "0x0C", size: 8 }
+    WINLT: { offset: "0x12", size: 16 }
+    WINUT: { offset: "0x16", size: 16 }
+    INTENCLR: { offset: "0x2C", size: 8 }
+    INTENSET: { offset: "0x2D", size: 8 }
+    INTFLAG: { offset: "0x2E", size: 8, desc: "bit 0 RESRDY, bit 1 OVERRUN, bit 2 WINMON" }
+    STATUS: { offset: "0x2F", size: 8, desc: "bit 0 ADCBUSY, bit 1 WCC" }
+    SYNCBUSY: { offset: "0x30", size: 32, desc: "bit 0 SWRST, bit 1 ENABLE, bit 2 INPUTCTRL, bit 3 CTRLB, bit 4 REFCTRL, bit 5 AVGCTRL" }
+    RESULT: { offset: "0x40", size: 16, desc: "Conversion result. Reading RESULT clears INTFLAG.RESRDY" }
+    CALIB: { offset: "0x48", size: 16, desc: "bits 2:0 BIASCOMP, bits 10:8 BIASR2R, bits 13:11 BIASREFBUF" }

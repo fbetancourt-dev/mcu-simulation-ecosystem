@@ -1,0 +1,60 @@
+# Silicon Ledger: Microchip ATSAMD20 EVSYS v1 & ADC v1
+# Source: ATSAMD21E18A.svd & ATSAMD20 Silicon Datasheet
+
+evsys_v1:
+  base_address: "0x42000400"
+  address_span: "0x100"
+  channels: 8
+  irq_line: 8 # NVIC 8
+  registers:
+    CTRL: { offset: "0x00", size: 8, reset: "0x00", desc: "bit 0 SWRST, bit 4 GCLKREQ" }
+    CHANNEL: { offset: "0x04", size: 32, reset: "0x00000000", desc: "bits 3:0 CHANNEL ID, bits 15:8 EVGEN, bits 17:16 PATH, bits 19:18 EDGSEL" }
+    USER: { offset: "0x08", size: 16, reset: "0x0000", desc: "bits 4:0 USER ID, bits 11:8 CHANNEL (channel selected + 1)" }
+    CHSTATUS: { offset: "0x0C", size: 32, reset: "0x00000000", desc: "Channel busy and pending flags" }
+    INTENCLR: { offset: "0x10", size: 16 }
+    INTENSET: { offset: "0x12", size: 16 }
+    INTFLAG: { offset: "0x14", size: 16 }
+
+adc_v1:
+  base_address: "0x42004000"
+  address_span: "0x20"
+  resolution: "12-bit (0..4095)"
+  channels: 10
+  irq_line: 23 # NVIC 23
+  registers:
+    CTRLA:
+      offset: "0x00"
+      size: 8
+      fields:
+        SWRST: { bit: 0, width: 1 }
+        ENABLE: { bit: 1, width: 1 }
+    REFCTRL:
+      offset: "0x01"
+      size: 8
+      desc: "Reference selection: 0=1.0V, 1=1/1.48 VDDANA, 2=1/2 VDDANA, 3=VDDANA"
+    AVGCTRL:
+      offset: "0x02"
+      size: 8
+      fields:
+        SAMPLENUM: { bit: 0, width: 4, desc: "0=1, 1=2, 2=4, 3=8, 4=16, 5=32... samples" }
+        ADJRES: { bit: 4, width: 3, desc: "Result shift / division factor" }
+    SAMPCTRL:
+      offset: "0x03"
+      size: 8
+    CTRLB:
+      offset: "0x04"
+      size: 16
+      fields:
+        DIFFMODE: { bit: 0, width: 1 }
+        LEFTADJ: { bit: 1, width: 1 }
+        RESSEL: { bit: 2, width: 2, desc: "0=12-bit, 1=16-bit averaging, 2=10-bit, 3=8-bit" }
+        PRESCALER: { bit: 8, width: 3 }
+    WINCTRL: { offset: "0x08", size: 8 }
+    SWTRIG: { offset: "0x0C", size: 8, desc: "bit 0 FLUSH, bit 1 START" }
+    INPUTCTRL: { offset: "0x10", size: 32, desc: "bits 4:0 MUXPOS, bits 12:8 MUXNEG" }
+    EVCTRL: { offset: "0x14", size: 8, desc: "bit 0 STARTEI (Event trigger), bit 1 SYNCEI, bit 4 RESRDYEO" }
+    INTENCLR: { offset: "0x16", size: 8 }
+    INTENSET: { offset: "0x17", size: 8 }
+    INTFLAG: { offset: "0x18", size: 8, desc: "bit 0 RESRDY, bit 1 OVERRUN, bit 2 WINMON" }
+    STATUS: { offset: "0x19", size: 8, desc: "bit 7 SYNCBUSY" }
+    RESULT: { offset: "0x1A", size: 16, desc: "16-bit conversion result. Reading RESULT clears INTFLAG.RESRDY" }

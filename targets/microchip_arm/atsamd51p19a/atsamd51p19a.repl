@@ -67,3 +67,12 @@ sysbus:
 
         // SERCOM0 (Base 0x40003000, Multi-mode SPI/I2C/USART)
         Tag <0x40003000 0x400> "SERCOM0_REGISTERS"
+
+        // EVSYS v2 (Event System: Base 0x4100E000, 32 Channels)
+        Tag <0x4100E000 0x240> "EVSYS_REGISTERS"
+
+        // ADC0 (Analog-to-Digital Converter 0: Base 0x43001C00)
+        Tag <0x43001C00 0x80> "ADC0_REGISTERS"
+
+        // ADC1 (Analog-to-Digital Converter 1: Base 0x43002000)
+        Tag <0x43002000 0x80> "ADC1_REGISTERS"
