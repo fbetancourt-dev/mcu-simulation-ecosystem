@@ -11,6 +11,8 @@
 
 #include "hw/arm/armv7m.h"
 #include "hw/arm/samd5_uart.h"
+#include "hw/arm/samd_gclk.h"
+#include "hw/arm/samd_tc.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD51_SOC "atsamd51-soc"
@@ -25,6 +27,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
 #define ATSAMD51_MCLK_BASE    0x40000800ULL
 #define ATSAMD51_OSCCTRL_BASE 0x40001000ULL
 #define ATSAMD51_GCLK_BASE    0x40001C00ULL
+#define ATSAMD51_TC0_BASE     0x40003800ULL
+#define ATSAMD51_TC0_IRQ      107
 #define ATSAMD51_DSU_BASE     0x41002000ULL
 #define ATSAMD51_NVMCTRL_BASE 0x41004000ULL
 #define ATSAMD51_PORT_BASE    0x41008000ULL
@@ -47,10 +51,12 @@ struct ATSAMD51SoCState {
     MemoryRegion pac_iomem;
     MemoryRegion mclk_iomem;
     MemoryRegion oscctrl_iomem;
-    MemoryRegion gclk_iomem;
     MemoryRegion dsu_iomem;
     MemoryRegion nvmctrl_iomem;
     MemoryRegion port_iomem;
+
+    SAMD51GCLKState gclk;
+    SAMD51TCState tc0;
 
     /* MCLK Mask registers */
     uint32_t mclk_cpudiv;

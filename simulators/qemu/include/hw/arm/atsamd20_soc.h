@@ -11,6 +11,8 @@
 
 #include "hw/arm/armv7m.h"
 #include "hw/arm/samd20_uart.h"
+#include "hw/arm/samd_gclk.h"
+#include "hw/arm/samd_tc.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD20_SOC "atsamd20-soc"
@@ -29,6 +31,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD20SoCState, ATSAMD20_SOC)
 #define ATSAMD20_PORT_BASE    0x41004400ULL
 #define ATSAMD20_SERCOM0_BASE 0x42000800ULL
 #define ATSAMD20_SERCOM1_BASE 0x42000C00ULL
+#define ATSAMD20_TC0_BASE     0x42002000ULL
+#define ATSAMD20_TC0_IRQ      15
 
 /* ATSAMD20E18A Silicon Device Identification */
 #define ATSAMD20E18A_DSU_DID  0x10001400U
@@ -47,7 +51,6 @@ struct ATSAMD20SoCState {
     MemoryRegion dsu_iomem;
     MemoryRegion sysctrl_iomem;
     MemoryRegion pm_iomem;
-    MemoryRegion gclk_iomem;
     MemoryRegion nvmctrl_iomem;
     MemoryRegion port_iomem;
 
@@ -55,6 +58,8 @@ struct ATSAMD20SoCState {
     uint32_t port_dir[2];
     uint32_t port_out[2];
 
+    SAMD20GCLKState gclk;
+    SAMD20TCState tc0;
     SAMD20UARTState sercom0;
     SAMD20UARTState sercom1;
 };

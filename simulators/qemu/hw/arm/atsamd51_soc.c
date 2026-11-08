@@ -222,6 +222,8 @@ static void atsamd51_soc_init(Object *obj)
 
     object_initialize_child(obj, "armv7m", &s->armv7m, TYPE_ARMV7M);
     object_initialize_child(obj, "sercom3", &s->sercom3, TYPE_SAMD5_UART);
+    object_initialize_child(obj, "gclk", &s->gclk, TYPE_SAMD51_GCLK);
+    object_initialize_child(obj, "tc0", &s->tc0, TYPE_SAMD51_TC);
 }
 
 static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
@@ -265,9 +267,13 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
                           s, "atsamd51.oscctrl", 0x400);
     memory_region_add_subregion(system_memory, ATSAMD51_OSCCTRL_BASE, &s->oscctrl_iomem);
 
-    memory_region_init_io(&s->gclk_iomem, OBJECT(dev), &atsamd51_stub_ops,
-                          s, "atsamd51.gclk", 0x400);
-    memory_region_add_subregion(system_memory, ATSAMD51_GCLK_BASE, &s->gclk_iomem);
+    /* Real GCLK v2 Model */
+    qdev_connect_clock_in(DEVICE(&s->gclk), "pclk", s->sysclk);
+    qdev_connect_clock_in(DEVICE(&s->gclk), "gen_in", s->sysclk);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->gclk), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->gclk), 0, ATSAMD51_GCLK_BASE);
 
     memory_region_init_io(&s->dsu_iomem, OBJECT(dev), &atsamd51_dsu_ops,
                           s, "atsamd51.dsu", 0x100);
@@ -280,6 +286,17 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->port_iomem, OBJECT(dev), &atsamd51_port_ops,
                           s, "atsamd51.port", 0x800);
     memory_region_add_subregion(system_memory, ATSAMD51_PORT_BASE, &s->port_iomem);
+
+    /* Real TC0 Model */
+    qdev_connect_clock_in(DEVICE(&s->tc0), "pclk", s->sysclk);
+    qdev_connect_clock_in(DEVICE(&s->tc0), "gclk",
+                          qdev_get_clock_out(DEVICE(&s->gclk), "channel_out[9]")); /* Channel 9 is TC0/TC1 in SAMD51 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->tc0), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->tc0), 0, ATSAMD51_TC0_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->tc0), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_TC0_IRQ));
 
     /* 5. SERCOM3 -> Connect 4 discrete IRQs to NVIC 58, 59, 60, 61 */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->sercom3), errp)) {
