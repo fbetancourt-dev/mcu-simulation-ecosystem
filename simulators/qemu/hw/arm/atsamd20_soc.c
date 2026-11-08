@@ -1,0 +1,281 @@
+/*
+ * Microchip ATSAMD20 SoC Model for QEMU
+ *
+ * Production-hardened with DSU (DID), NVMCTRL (INTFLAG/STATUS), and PORT GPIO.
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "system/address-spaces.h"
+#include "system/system.h"
+#include "hw/arm/atsamd20_soc.h"
+#include "hw/core/qdev-clock.h"
+#include "hw/misc/unimp.h"
+#include "qemu/log.h"
+#include "qemu/module.h"
+
+/* DSU (Device Service Unit) */
+#define DSU_CTRL 0x00
+#define DSU_STATUSA 0x01
+#define DSU_STATUSB 0x02
+#define DSU_DID  0x18
+
+static uint64_t atsamd20_dsu_read(void *opaque, hwaddr offset, unsigned size)
+{
+    if (offset == DSU_DID) {
+        return ATSAMD20E18A_DSU_DID;
+    }
+    return 0;
+}
+
+static void atsamd20_dsu_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+}
+
+static const MemoryRegionOps atsamd20_dsu_ops = {
+    .read = atsamd20_dsu_read,
+    .write = atsamd20_dsu_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+/* SYSCTRL Register Offsets */
+#define SYSCTRL_PCLKSR 0x0C
+
+static uint64_t atsamd20_sysctrl_read(void *opaque, hwaddr offset, unsigned size)
+{
+    if (offset == SYSCTRL_PCLKSR) {
+        /* All oscillators ready and locked (OSC8M, DFLL48M, etc.) */
+        return 0x0000FFFF;
+    }
+    return 0;
+}
+
+static void atsamd20_sysctrl_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+}
+
+static const MemoryRegionOps atsamd20_sysctrl_ops = {
+    .read = atsamd20_sysctrl_read,
+    .write = atsamd20_sysctrl_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+/* NVMCTRL Register Offsets */
+#define NVMCTRL_INTFLAG 0x14
+#define NVMCTRL_STATUS  0x18
+
+static uint64_t atsamd20_nvmctrl_read(void *opaque, hwaddr offset, unsigned size)
+{
+    if (offset == NVMCTRL_INTFLAG || offset == NVMCTRL_STATUS) {
+        /* Bit 0 = READY (Flash ready to read / execute / accept commands) */
+        return 0x0001;
+    }
+    return 0;
+}
+
+static void atsamd20_nvmctrl_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+}
+
+static const MemoryRegionOps atsamd20_nvmctrl_ops = {
+    .read = atsamd20_nvmctrl_read,
+    .write = atsamd20_nvmctrl_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+/* PORT (GPIO Controller) with atomic SET/CLR/TGL */
+static uint64_t atsamd20_port_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAMD20SoCState *s = opaque;
+    int group = (offset >= 0x80) ? 1 : 0;
+    hwaddr reg_off = offset & 0x7F;
+
+    switch (reg_off) {
+    case 0x00: /* DIR */
+        return s->port_dir[group];
+    case 0x10: /* OUT */
+        return s->port_out[group];
+    case 0x20: /* IN */
+        return s->port_out[group]; /* Reflect output state */
+    default:
+        return 0;
+    }
+}
+
+static void atsamd20_port_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAMD20SoCState *s = opaque;
+    int group = (offset >= 0x80) ? 1 : 0;
+    hwaddr reg_off = offset & 0x7F;
+    uint32_t val32 = (uint32_t)value;
+
+    switch (reg_off) {
+    case 0x00: /* DIR */
+        s->port_dir[group] = val32;
+        break;
+    case 0x04: /* DIRCLR */
+        s->port_dir[group] &= ~val32;
+        break;
+    case 0x08: /* DIRSET */
+        s->port_dir[group] |= val32;
+        break;
+    case 0x0C: /* DIRTGL */
+        s->port_dir[group] ^= val32;
+        break;
+    case 0x10: /* OUT */
+        s->port_out[group] = val32;
+        break;
+    case 0x14: /* OUTCLR */
+        s->port_out[group] &= ~val32;
+        break;
+    case 0x18: /* OUTSET */
+        s->port_out[group] |= val32;
+        break;
+    case 0x1C: /* OUTTGL */
+        s->port_out[group] ^= val32;
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps atsamd20_port_ops = {
+    .read = atsamd20_port_read,
+    .write = atsamd20_port_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+static uint64_t atsamd20_stub_read(void *opaque, hwaddr offset, unsigned size)
+{
+    return 0;
+}
+
+static void atsamd20_stub_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+}
+
+static const MemoryRegionOps atsamd20_stub_ops = {
+    .read = atsamd20_stub_read,
+    .write = atsamd20_stub_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+static void atsamd20_soc_init(Object *obj)
+{
+    ATSAMD20SoCState *s = ATSAMD20_SOC(obj);
+
+    s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
+
+    object_initialize_child(obj, "armv7m", &s->armv7m, TYPE_ARMV7M);
+
+    object_initialize_child(obj, "sercom0", &s->sercom0, TYPE_SAMD20_UART);
+    object_initialize_child(obj, "sercom1", &s->sercom1, TYPE_SAMD20_UART);
+}
+
+static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
+{
+    ATSAMD20SoCState *s = ATSAMD20_SOC(dev);
+    MemoryRegion *system_memory = get_system_memory();
+    DeviceState *armv7m;
+
+    /* 1. Flash memory (256 KB) */
+    memory_region_init_rom(&s->flash, OBJECT(dev), "atsamd20.flash",
+                           ATSAMD20_FLASH_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, ATSAMD20_FLASH_BASE, &s->flash);
+
+    /* 2. SRAM memory (32 KB) */
+    memory_region_init_ram(&s->sram, OBJECT(dev), "atsamd20.sram",
+                           ATSAMD20_SRAM_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, ATSAMD20_SRAM_BASE, &s->sram);
+
+    /* 3. Core: ARM Cortex-M0+ */
+    armv7m = DEVICE(&s->armv7m);
+    qdev_prop_set_uint32(armv7m, "num-irq", 32);
+    qdev_prop_set_string(armv7m, "cpu-type", ARM_CPU_TYPE_NAME("cortex-m0"));
+    qdev_prop_set_bit(armv7m, "enable-bitband", false);
+    qdev_connect_clock_in(armv7m, "cpuclk", s->sysclk);
+    object_property_set_link(OBJECT(&s->armv7m), "memory",
+                             OBJECT(system_memory), &error_abort);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->armv7m), errp)) {
+        return;
+    }
+
+    /* 4. Peripheral Stubs & Hardware Controllers */
+    memory_region_init_io(&s->dsu_iomem, OBJECT(dev), &atsamd20_dsu_ops,
+                          s, "atsamd20.dsu", 0x100);
+    memory_region_add_subregion(system_memory, ATSAMD20_DSU_BASE, &s->dsu_iomem);
+
+    memory_region_init_io(&s->sysctrl_iomem, OBJECT(dev), &atsamd20_sysctrl_ops,
+                          s, "atsamd20.sysctrl", 0x80);
+    memory_region_add_subregion(system_memory, ATSAMD20_SYSCTRL_BASE, &s->sysctrl_iomem);
+
+    memory_region_init_io(&s->pm_iomem, OBJECT(dev), &atsamd20_stub_ops,
+                          s, "atsamd20.pm", 0x80);
+    memory_region_add_subregion(system_memory, ATSAMD20_PM_BASE, &s->pm_iomem);
+
+    memory_region_init_io(&s->gclk_iomem, OBJECT(dev), &atsamd20_stub_ops,
+                          s, "atsamd20.gclk", 0x80);
+    memory_region_add_subregion(system_memory, ATSAMD20_GCLK_BASE, &s->gclk_iomem);
+
+    memory_region_init_io(&s->nvmctrl_iomem, OBJECT(dev), &atsamd20_nvmctrl_ops,
+                          s, "atsamd20.nvmctrl", 0x80);
+    memory_region_add_subregion(system_memory, ATSAMD20_NVMCTRL_BASE, &s->nvmctrl_iomem);
+
+    memory_region_init_io(&s->port_iomem, OBJECT(dev), &atsamd20_port_ops,
+                          s, "atsamd20.port", 0x200);
+    memory_region_add_subregion(system_memory, ATSAMD20_PORT_BASE, &s->port_iomem);
+
+    /* 5. SERCOM0 -> IRQ 9 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->sercom0), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->sercom0), 0, ATSAMD20_SERCOM0_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->sercom0), 0,
+                       qdev_get_gpio_in(armv7m, 9));
+
+    /* 6. SERCOM1 -> IRQ 10 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->sercom1), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->sercom1), 0, ATSAMD20_SERCOM1_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->sercom1), 0,
+                       qdev_get_gpio_in(armv7m, 10));
+}
+
+static void atsamd20_soc_reset(DeviceState *dev)
+{
+    ATSAMD20SoCState *s = ATSAMD20_SOC(dev);
+    s->port_dir[0] = 0;
+    s->port_dir[1] = 0;
+    s->port_out[0] = 0;
+    s->port_out[1] = 0;
+}
+
+static void atsamd20_soc_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+    dc->realize = atsamd20_soc_realize;
+    device_class_set_legacy_reset(dc, atsamd20_soc_reset);
+}
+
+static const TypeInfo atsamd20_soc_info = {
+    .name          = TYPE_ATSAMD20_SOC,
+    .parent        = TYPE_SYS_BUS_DEVICE,
+    .instance_size = sizeof(ATSAMD20SoCState),
+    .instance_init = atsamd20_soc_init,
+    .class_init    = atsamd20_soc_class_init,
+};
+
+static void atsamd20_soc_register_types(void)
+{
+    type_register_static(&atsamd20_soc_info);
+}
+
+type_init(atsamd20_soc_register_types)
