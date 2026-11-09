@@ -15,6 +15,7 @@
 #include "hw/arm/samd51_dmac.h"
 #include "hw/arm/samd_gclk.h"
 #include "hw/arm/samd_tc.h"
+#include "hw/arm/samd_tcc.h"
 #include "hw/arm/samd_evsys.h"
 #include "hw/arm/samd_adc.h"
 #include "hw/arm/samd_usb.h"
@@ -51,6 +52,19 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
 #define ATSAMD51_EVSYS_IRQ0   36
 #define ATSAMD51_SERCOM3_BASE 0x41014000ULL
 
+/* TCC Instances on ATSAMD51 */
+#define ATSAMD51_TCC0_BASE    0x41016000ULL
+#define ATSAMD51_TCC0_IRQ_OVF 85
+#define ATSAMD51_TCC0_IRQ_MC0 88
+#define ATSAMD51_TCC0_IRQ_MC1 89
+#define ATSAMD51_TCC0_IRQ_MC2 90
+#define ATSAMD51_TCC0_IRQ_MC3 91
+
+#define ATSAMD51_TCC1_BASE    0x41018000ULL
+#define ATSAMD51_TCC1_IRQ_OVF 92
+#define ATSAMD51_TCC1_IRQ_MC0 95
+#define ATSAMD51_TCC1_IRQ_MC1 96
+
 #define ATSAMD51_ADC0_BASE    0x43001C00ULL
 #define ATSAMD51_ADC0_IRQ0    118
 #define ATSAMD51_ADC0_IRQ1    119
@@ -81,6 +95,8 @@ struct ATSAMD51SoCState {
 
     SAMD51GCLKState gclk;
     SAMD51TCState tc0;
+    SAMDTCCState tcc0;
+    SAMDTCCState tcc1;
     SAMD51DmacState dmac;
     SAMDEvsysState evsys;
     SAMDAdcState adc0;

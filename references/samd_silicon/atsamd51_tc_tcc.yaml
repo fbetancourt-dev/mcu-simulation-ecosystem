@@ -1,0 +1,173 @@
+# Silicon Ledger: Microchip ATSAMD51 TC (v2) & TCC (Timer/Counter for Control)
+target: ATSAMD51P19A
+peripheral: TC_TCC
+version: v2
+
+tc_instances:
+  TC0: { base_address: 0x40003800, irq: 107, gclk_id: 9 }
+  TC1: { base_address: 0x40003C00, irq: 108, gclk_id: 9 }
+  TC2: { base_address: 0x4101A000, irq: 109, gclk_id: 26 }
+  TC3: { base_address: 0x4101C000, irq: 110, gclk_id: 26 }
+  TC4: { base_address: 0x42001400, irq: 111, gclk_id: 30 }
+  TC5: { base_address: 0x42001800, irq: 112, gclk_id: 30 }
+  TC6: { base_address: 0x43001400, irq: 113, gclk_id: 39 }
+  TC7: { base_address: 0x43001800, irq: 114, gclk_id: 39 }
+
+tcc_instances:
+  TCC0: { base_address: 0x41016000, irq: [85, 86, 87, 88, 89, 90, 91], channels: 6, gclk_id: 25 }
+  TCC1: { base_address: 0x41018000, irq: [92, 93, 94, 95, 96], channels: 4, gclk_id: 25 }
+  TCC2: { base_address: 0x42000C00, irq: [97, 98, 99], channels: 3, gclk_id: 29 }
+  TCC3: { base_address: 0x42001000, irq: [100, 101], channels: 2, gclk_id: 29 }
+  TCC4: { base_address: 0x43001000, irq: [102, 103], channels: 2, gclk_id: 38 }
+
+tc_v2_registers:
+  CTRLA:
+    offset: 0x00
+    size_bytes: 4
+    reset: 0x00000000
+    fields:
+      SWRST: [0, 0]
+      ENABLE: [1, 1]
+      MODE: [3, 2]       # 0=COUNT16, 1=COUNT8, 2=COUNT32
+      PRESCALER: [10, 8] # Prescaler selection
+      RUNSTDBY: [11, 11]
+      PRESCSYNC: [13, 12]
+      ALOCK: [14, 14]
+      CAPTEN0: [16, 16]
+      CAPTEN1: [17, 17]
+      COPEN0: [20, 20]
+      COPEN1: [21, 21]
+
+  CTRLBCLR:
+    offset: 0x04
+    size_bytes: 1
+    reset: 0x00
+  CTRLBSET:
+    offset: 0x05
+    size_bytes: 1
+    reset: 0x00
+  EVCTRL:
+    offset: 0x06
+    size_bytes: 2
+    reset: 0x0000
+  INTENCLR:
+    offset: 0x08
+    size_bytes: 1
+    reset: 0x00
+  INTENSET:
+    offset: 0x09
+    size_bytes: 1
+    reset: 0x00
+  INTFLAG:
+    offset: 0x0A
+    size_bytes: 1
+    reset: 0x00
+    fields:
+      OVF: [0, 0]
+      ERR: [1, 1]
+      MC0: [4, 4]
+      MC1: [5, 5]
+  STATUS:
+    offset: 0x0B
+    size_bytes: 1
+    reset: 0x01          # STOP is bit 0 on SAMD51 TC v2!
+  WAVE:
+    offset: 0x0C
+    size_bytes: 1
+    reset: 0x00
+    fields:
+      WAVEGEN: [2, 0]    # 0=NFRQ, 1=MFRQ, 2=NPWM, 3=MPWM
+  DRVCTRL:
+    offset: 0x0D
+    size_bytes: 1
+    reset: 0x00
+  DBGCTRL:
+    offset: 0x0F
+    size_bytes: 1
+    reset: 0x00
+  SYNCBUSY:
+    offset: 0x10
+    size_bytes: 4
+    reset: 0x00000000
+    fields:
+      SWRST: [0, 0]
+      ENABLE: [1, 1]
+      CTRLB: [2, 2]
+      STATUS: [3, 3]
+      COUNT: [4, 4]
+      PER: [5, 5]
+      CC0: [6, 6]
+      CC1: [7, 7]
+  COUNT:
+    offset: 0x14
+    size_bytes: 4
+    reset: 0x00000000
+  PER:
+    offset: 0x1B         # in COUNT8 mode
+    size_bytes: 1
+    reset: 0xFF
+  CC0:
+    offset: 0x1C
+    size_bytes: 4
+    reset: 0x00000000
+  CC1:
+    offset: 0x20
+    size_bytes: 4
+    reset: 0x00000000
+  PERBUF:
+    offset: 0x2F
+    size_bytes: 1
+    reset: 0xFF
+  CCBUF0:
+    offset: 0x30
+    size_bytes: 4
+    reset: 0x00000000
+  CCBUF1:
+    offset: 0x34
+    size_bytes: 4
+    reset: 0x00000000
+
+tcc_registers:
+  CTRLA:
+    offset: 0x00
+    size_bytes: 4
+    reset: 0x00000000
+    fields:
+      SWRST: [0, 0]
+      ENABLE: [1, 1]
+      RESOLUTION: [6, 5] # Dithering resolution
+      PRESCALER: [10, 8] # 0=DIV1 .. 7=DIV1024
+      RUNSTDBY: [11, 11]
+      PRESCSYNC: [13, 12]
+      ALOCK: [14, 14]
+      MSYNC: [15, 15]
+      DMAOS: [23, 23]
+  CTRLBCLR: { offset: 0x04, size_bytes: 1, reset: 0x00 }
+  CTRLBSET: { offset: 0x05, size_bytes: 1, reset: 0x00 }
+  SYNCBUSY: { offset: 0x08, size_bytes: 4, reset: 0x00000000 }
+  FCTRLA:   { offset: 0x0C, size_bytes: 4, reset: 0x00000000 }
+  FCTRLB:   { offset: 0x10, size_bytes: 4, reset: 0x00000000 }
+  WEXCTRL:  { offset: 0x14, size_bytes: 4, reset: 0x00000000 } # Dead-time & Output Matrix
+  DRVCTRL:  { offset: 0x18, size_bytes: 4, reset: 0x00000000 }
+  DBGCTRL:  { offset: 0x1E, size_bytes: 1, reset: 0x00 }
+  EVCTRL:   { offset: 0x20, size_bytes: 4, reset: 0x00000000 }
+  INTENCLR: { offset: 0x24, size_bytes: 4, reset: 0x00000000 }
+  INTENSET: { offset: 0x28, size_bytes: 4, reset: 0x00000000 }
+  INTFLAG:  { offset: 0x2C, size_bytes: 4, reset: 0x00000000 }
+  STATUS:   { offset: 0x30, size_bytes: 4, reset: 0x00000001 } # STOP is bit 0
+  COUNT:    { offset: 0x34, size_bytes: 4, reset: 0x00000000 }
+  PATT:     { offset: 0x38, size_bytes: 2, reset: 0x0000 }
+  WAVE:     { offset: 0x3C, size_bytes: 4, reset: 0x00000000 } # Waveform Generation
+  PER:      { offset: 0x40, size_bytes: 4, reset: 0xFFFFFFFF }
+  CC0:      { offset: 0x44, size_bytes: 4, reset: 0x00000000 }
+  CC1:      { offset: 0x48, size_bytes: 4, reset: 0x00000000 }
+  CC2:      { offset: 0x4C, size_bytes: 4, reset: 0x00000000 }
+  CC3:      { offset: 0x50, size_bytes: 4, reset: 0x00000000 }
+  CC4:      { offset: 0x54, size_bytes: 4, reset: 0x00000000 }
+  CC5:      { offset: 0x58, size_bytes: 4, reset: 0x00000000 }
+  PATTBUF:  { offset: 0x64, size_bytes: 2, reset: 0x0000 }
+  PERBUF:   { offset: 0x6C, size_bytes: 4, reset: 0xFFFFFFFF }
+  CCBUF0:   { offset: 0x70, size_bytes: 4, reset: 0x00000000 }
+  CCBUF1:   { offset: 0x74, size_bytes: 4, reset: 0x00000000 }
+  CCBUF2:   { offset: 0x78, size_bytes: 4, reset: 0x00000000 }
+  CCBUF3:   { offset: 0x7C, size_bytes: 4, reset: 0x00000000 }

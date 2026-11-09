@@ -793,6 +793,9 @@ config SAMD20_TC
 config SAMD51_TC
     bool
 
+config SAMD_TCC
+    bool
+
 config SAMD_SERCOM
     bool
     select SSI
@@ -835,6 +838,7 @@ config ATSAMD51_SOC
     select SAMD_NVMCTRL
     select SAMD51_GCLK
     select SAMD51_TC
+    select SAMD_TCC
 
 config SAMD_MACHINES
     bool

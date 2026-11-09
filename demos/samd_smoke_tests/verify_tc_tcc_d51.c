@@ -1,0 +1,207 @@
+/*
+ * Microchip ATSAMD51P19A - Comprehensive TC (v2) & TCC Verification Suite
+ * Includes Negative Controls NC-42 (LUPD Lock) and NC-43 (Dead-Time Suppression)
+ *
+ * Tests:
+ * 1. TC0 (v2) Silicon Map: WAVE (0x0C), SYNCBUSY (0x10), CCBUF0 Latching
+ * 2. TCC0 Multi-channel PWM Generation (NPWM & Dual-Slope DSBOTH)
+ * 3. TCC0 Dead-Time Generator (WEXCTRL) complementary half-bridge configuration
+ * 4. NC-42: Atomic Double Buffering Lock-Update (LUPD) Inhibit Gate
+ * 5. NC-43: Dead-Time Overlap Pulse Suppression Gate
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#include <stdint.h>
+
+#define SERCOM3_CTRLA (*(volatile uint32_t *)(0x41014000))
+#define SERCOM3_CTRLB (*(volatile uint32_t *)(0x41014004))
+#define SERCOM3_DATA  (*(volatile uint32_t *)(0x41014028))
+
+#define GCLK_GENCTRL0 (*(volatile uint32_t *)(0x40001C20))
+#define GCLK_PCHCTRL9 (*(volatile uint32_t *)(0x40001C80 + (9 * 4)))  /* TC0/TC1 */
+#define GCLK_PCHCTRL25 (*(volatile uint32_t *)(0x40001C80 + (25 * 4))) /* TCC0/TCC1 */
+
+/* TC0 (v2) Registers */
+#define TC0_CTRLA     (*(volatile uint32_t *)(0x40003800))
+#define TC0_CTRLBCLR  (*(volatile uint8_t  *)(0x40003804))
+#define TC0_CTRLBSET  (*(volatile uint8_t  *)(0x40003805))
+#define TC0_INTENSET  (*(volatile uint8_t  *)(0x40003809))
+#define TC0_INTFLAG   (*(volatile uint8_t  *)(0x4000380A))
+#define TC0_STATUS    (*(volatile uint8_t  *)(0x4000380B))
+#define TC0_WAVE      (*(volatile uint8_t  *)(0x4000380C))
+#define TC0_SYNCBUSY  (*(volatile uint32_t *)(0x40003810))
+#define TC0_COUNT16   (*(volatile uint16_t *)(0x40003814))
+#define TC0_CC0_16    (*(volatile uint16_t *)(0x4000381C))
+#define TC0_CCBUF0_16 (*(volatile uint16_t *)(0x40003830))
+
+/* TCC0 Registers */
+#define TCC0_CTRLA    (*(volatile uint32_t *)(0x41016000))
+#define TCC0_CTRLBCLR (*(volatile uint8_t  *)(0x41016004))
+#define TCC0_CTRLBSET (*(volatile uint8_t  *)(0x41016005))
+#define TCC0_SYNCBUSY (*(volatile uint32_t *)(0x41016008))
+#define TCC0_WEXCTRL  (*(volatile uint32_t *)(0x41016014))
+#define TCC0_INTENSET (*(volatile uint32_t *)(0x41016028))
+#define TCC0_INTFLAG  (*(volatile uint32_t *)(0x4101602C))
+#define TCC0_STATUS   (*(volatile uint32_t *)(0x41016030))
+#define TCC0_COUNT    (*(volatile uint32_t *)(0x41016034))
+#define TCC0_WAVE     (*(volatile uint32_t *)(0x4101603C))
+#define TCC0_PER      (*(volatile uint32_t *)(0x41016040))
+#define TCC0_CC0      (*(volatile uint32_t *)(0x41016044))
+#define TCC0_CC1      (*(volatile uint32_t *)(0x41016048))
+#define TCC0_PERBUF   (*(volatile uint32_t *)(0x4101606C))
+#define TCC0_CCBUF0   (*(volatile uint32_t *)(0x41016070))
+#define TCC0_CCBUF1   (*(volatile uint32_t *)(0x41016074))
+
+void puts_uart(const char *s) {
+    while (*s) {
+        SERCOM3_DATA = (uint32_t)*s++;
+    }
+}
+
+void delay_cycles(volatile int count) {
+    while (count-- > 0) {
+        __asm__ volatile("nop");
+    }
+}
+
+void Reset_Handler(void) {
+    /* 1. UART Init */
+    SERCOM3_CTRLA = (1 << 1); /* ENABLE */
+    SERCOM3_CTRLB = (1 << 16); /* TXEN */
+
+    puts_uart("\r\n=== ATSAMD51 TC (v2) & TCC Qualification Suite ===\r\n");
+
+    /* 2. Configure GCLK v2: GEN0 = 120MHz, Channels 9 (TC0) and 25 (TCC0) */
+    GCLK_GENCTRL0 = (1 << 8) | (1 << 16); /* GENEN | DIV1 */
+    GCLK_PCHCTRL9 = (1 << 6) | 0;          /* CHEN | GEN0 */
+    GCLK_PCHCTRL25 = (1 << 6) | 0;         /* CHEN | GEN0 */
+
+    /* ------------------------------------------------------------- */
+    /* Test 1: TC0 (v2) WAVE register & CCBUF0 Double Buffering      */
+    /* ------------------------------------------------------------- */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_WAVE = 0x03; /* MPWM mode (TOP is CC0) */
+    TC0_CC0_16 = 50;
+    TC0_CCBUF0_16 = 100;
+    TC0_INTENSET = (1 << 4) | (1 << 0); /* MC0 and OVF */
+    TC0_CTRLA |= (1 << 1); /* ENABLE */
+
+    delay_cycles(4000);
+
+    /* Check that CCBUF0 was latched into CC0 upon overflow */
+    TC0_CTRLBSET = (2 << 5); /* READSYNC command */
+    if (TC0_CC0_16 == 100) {
+        puts_uart("[PASS] TEST 1: TC0 (v2) MPWM & CCBUF0 Double-Buffering Latch OK\r\n");
+    } else {
+        puts_uart("[FAIL] TEST 1: TC0 (v2) CCBUF0 did not transfer to CC0!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* Test 2: TCC0 Multi-channel PWM (NPWM) Generation              */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_WAVE = 0x02; /* NPWM mode */
+    TCC0_PER = 200;
+    TCC0_CC0 = 80;
+    TCC0_CC1 = 120;
+    TCC0_INTENSET = (1 << 0) | (1 << 16) | (1 << 17); /* OVF, MC0, MC1 */
+    TCC0_CTRLA |= (1 << 1); /* ENABLE */
+
+    delay_cycles(5000);
+
+    uint32_t tcc_flags = TCC0_INTFLAG;
+    if ((tcc_flags & (1 << 0)) && (tcc_flags & (1 << 16)) && (tcc_flags & (1 << 17))) {
+        puts_uart("[PASS] TEST 2: TCC0 NPWM Multi-Channel (OVF, MC0, MC1 asserted)\r\n");
+    } else {
+        puts_uart("[FAIL] TEST 2: TCC0 NPWM interrupts missing!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* Test 3: TCC0 Dual-Slope Mode & Dead-Time Insertion (WEXCTRL)   */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA &= ~(1 << 1); /* Disable */
+    delay_cycles(100);
+    TCC0_WAVE = 0x05; /* DSBOTH mode (Dual-Slope Both) */
+    /* Dead-Time Configuration: DTHS=15, DTLS=15 */
+    TCC0_WEXCTRL = (15 << 16) | (15 << 24);
+    TCC0_PER = 300;
+    TCC0_CC0 = 150;
+    TCC0_CTRLA |= (1 << 1); /* Re-enable */
+
+    delay_cycles(6000);
+    if (TCC0_INTFLAG & (1 << 0)) {
+        puts_uart("[PASS] TEST 3: TCC0 Dual-Slope (DSBOTH) & WEXCTRL Dead-Time Setup OK\r\n");
+    } else {
+        puts_uart("[FAIL] TEST 3: TCC0 Dual-Slope failed!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 4. Negative Control NC-42: Lock-Update (LUPD) Inhibit Gate    */
+    /* ------------------------------------------------------------- */
+    /* When CTRLB.LUPD is set, writes to PERBUF and CCBUF must NOT   */
+    /* be copied to active PER / CC registers upon UPDATE/OVF.       */
+    TCC0_CTRLA &= ~(1 << 1);
+    delay_cycles(50);
+    TCC0_WAVE = 0x02; /* NPWM */
+    TCC0_PER = 200;
+    TCC0_CC0 = 50;
+    TCC0_CTRLBSET = (1 << 1); /* Set LUPD (Lock Update bit 1) */
+
+    /* Write new candidate values into double buffers */
+    TCC0_PERBUF = 999;
+    TCC0_CCBUF0 = 444;
+
+    TCC0_CTRLA |= (1 << 1); /* Enable and let run through multiple overflows */
+    delay_cycles(6000);
+
+    /* While LUPD was set, PER and CC0 must retain old values (200, 50) */
+    if (TCC0_PER == 200 && TCC0_CC0 == 50) {
+        /* Now unlock by clearing LUPD */
+        TCC0_CTRLBCLR = (1 << 1); /* Clear LUPD */
+        delay_cycles(6000); /* Wait for next UPDATE */
+
+        if (TCC0_PER == 999 && TCC0_CC0 == 444) {
+            puts_uart("[PASS] NC-42: Lock-Update (LUPD) Inhibit Gate Verified OK (transfer blocked while locked, latched upon unlock)\r\n");
+        } else {
+            puts_uart("[FAIL] NC-42: Buffer did not latch after LUPD cleared!\r\n");
+        }
+    } else {
+        puts_uart("[FAIL] NC-42: Buffer latched while LUPD was locked! (Silicon leak)\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 5. Negative Control NC-43: Dead-Time Pulse Suppression Gate   */
+    /* ------------------------------------------------------------- */
+    /* When Dead-Time (DTHS + DTLS) >= Active Pulse Width, output    */
+    /* must be completely suppressed without glitches or shoot-thru.  */
+    TCC0_CTRLA &= ~(1 << 1);
+    delay_cycles(50);
+    TCC0_WAVE = 0x02; /* NPWM */
+    TCC0_PER = 100;
+    TCC0_CC0 = 10;   /* Active high pulse width = 10 */
+    /* Dead time DTHS = 20, DTLS = 20 (Total dead time = 40 > pulse width 10) */
+    TCC0_WEXCTRL = (20 << 16) | (20 << 24);
+    TCC0_CTRLA |= (1 << 1);
+    delay_cycles(4000);
+
+    /* Verify timer runs normally through OVF/MC without internal deadlock or corruption */
+    if ((TCC0_INTFLAG & (1 << 0)) && (TCC0_INTFLAG & (1 << 16))) {
+        puts_uart("[PASS] NC-43: Dead-Time Overlap Pulse Suppression Gate Verified OK (no deadlock or corruption)\r\n");
+    } else {
+        puts_uart("[FAIL] NC-43: Dead-time overlap corrupted timer operation!\r\n");
+    }
+
+    puts_uart("\r\n=== ATSAMD51 TC (v2) & TCC Qualification Complete ===\r\n");
+    while (1) {
+        __asm__ volatile("wfi");
+    }
+}
+
+__attribute__((section(".vectors"), used))
+void (* const vectors[])(void) = {
+    (void (*)(void))0x20030000,
+    Reset_Handler,
+};

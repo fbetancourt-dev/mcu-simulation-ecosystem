@@ -218,6 +218,8 @@ static void atsamd51_soc_init(Object *obj)
     object_initialize_child(obj, "sercom3", &s->sercom3, TYPE_SAMD5_UART);
     object_initialize_child(obj, "gclk", &s->gclk, TYPE_SAMD51_GCLK);
     object_initialize_child(obj, "tc0", &s->tc0, TYPE_SAMD51_TC);
+    object_initialize_child(obj, "tcc0", &s->tcc0, TYPE_SAMD_TCC);
+    object_initialize_child(obj, "tcc1", &s->tcc1, TYPE_SAMD_TCC);
     object_initialize_child(obj, "evsys", &s->evsys, TYPE_SAMD_EVSYS);
     object_initialize_child(obj, "adc0", &s->adc0, TYPE_SAMD_ADC);
     object_initialize_child(obj, "adc1", &s->adc1, TYPE_SAMD_ADC);
@@ -317,6 +319,34 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->tc0), 0, ATSAMD51_TC0_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->tc0), 0,
                        qdev_get_gpio_in(armv7m, ATSAMD51_TC0_IRQ));
+
+    /* TCC0 (6 Compare/Capture Channels, GCLK Channel 25) */
+    qdev_prop_set_uint32(DEVICE(&s->tcc0), "num-channels", 6);
+    qdev_connect_clock_in(DEVICE(&s->tcc0), "pclk", s->sysclk);
+    qdev_connect_clock_in(DEVICE(&s->tcc0), "gclk",
+                          qdev_get_clock_out(DEVICE(&s->gclk), "channel_out[25]"));
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->tcc0), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->tcc0), 0, ATSAMD51_TCC0_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->tcc0), 0, qdev_get_gpio_in(armv7m, ATSAMD51_TCC0_IRQ_OVF));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->tcc0), 1, qdev_get_gpio_in(armv7m, ATSAMD51_TCC0_IRQ_MC0));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->tcc0), 2, qdev_get_gpio_in(armv7m, ATSAMD51_TCC0_IRQ_MC1));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->tcc0), 3, qdev_get_gpio_in(armv7m, ATSAMD51_TCC0_IRQ_MC2));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->tcc0), 4, qdev_get_gpio_in(armv7m, ATSAMD51_TCC0_IRQ_MC3));
+
+    /* TCC1 (4 Compare/Capture Channels, GCLK Channel 25) */
+    qdev_prop_set_uint32(DEVICE(&s->tcc1), "num-channels", 4);
+    qdev_connect_clock_in(DEVICE(&s->tcc1), "pclk", s->sysclk);
+    qdev_connect_clock_in(DEVICE(&s->tcc1), "gclk",
+                          qdev_get_clock_out(DEVICE(&s->gclk), "channel_out[25]"));
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->tcc1), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->tcc1), 0, ATSAMD51_TCC1_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->tcc1), 0, qdev_get_gpio_in(armv7m, ATSAMD51_TCC1_IRQ_OVF));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->tcc1), 1, qdev_get_gpio_in(armv7m, ATSAMD51_TCC1_IRQ_MC0));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->tcc1), 2, qdev_get_gpio_in(armv7m, ATSAMD51_TCC1_IRQ_MC1));
 
     /* SERCOM0 Unified (SPI Master/Slave, I2C, USART) */
     qdev_prop_set_bit(DEVICE(&s->sercom0), "is-samd51", true);

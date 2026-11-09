@@ -1,0 +1,158 @@
+# Silicon Ledger: Microchip ATSAMD20 TC (Timer/Counter v1)
+target: ATSAMD20E18A
+peripheral: TC
+version: v1
+instances:
+  TC0: { base_address: 0x42002000, irq: 13, gclk_channel: 20 }
+  TC1: { base_address: 0x42002400, irq: 14, gclk_channel: 20 }
+  TC2: { base_address: 0x42002800, irq: 15, gclk_channel: 21 }
+  TC3: { base_address: 0x42002C00, irq: 16, gclk_channel: 21 }
+  TC4: { base_address: 0x42003000, irq: 17, gclk_channel: 22 }
+  TC5: { base_address: 0x42003400, irq: 18, gclk_channel: 22 }
+
+modes:
+  - COUNT16 (Default, 16-bit timer/counter)
+  - COUNT8  (8-bit timer/counter with PER register)
+  - COUNT32 (32-bit paired counter: TC0+TC1, TC2+TC3, TC4+TC5)
+
+prescalers:
+  0x0: DIV1
+  0x1: DIV2
+  0x2: DIV4
+  0x3: DIV8
+  0x4: DIV16
+  0x5: DIV64
+  0x6: DIV256
+  0x7: DIV1024
+
+registers:
+  CTRLA:
+    offset: 0x00
+    size_bytes: 2
+    reset: 0x0000
+    fields:
+      SWRST: [0, 0]      # Software Reset
+      ENABLE: [1, 1]     # Module Enable
+      MODE: [3, 2]       # 0=COUNT16, 1=COUNT8, 2=COUNT32
+      WAVEGEN: [6, 5]    # 0=NFRQ, 1=MFRQ, 2=NPWM, 3=MPWM
+      PRESCALER: [10, 8] # Prescaler selection
+      RUNSTDBY: [11, 11] # Run in Standby
+      PRESCSYNC: [13, 12] # Prescaler and counter synchronization
+
+  READREQ:
+    offset: 0x02
+    size_bytes: 2
+    reset: 0x0000
+    fields:
+      ADDR: [4, 0]       # Register address offset to synchronize
+      RCONT: [14, 14]    # Read Continuous
+      RREQ: [15, 15]     # Read Request trigger
+
+  CTRLBCLR:
+    offset: 0x04
+    size_bytes: 1
+    reset: 0x00
+    fields:
+      DIR: [0, 0]        # Direction: 0=Up, 1=Down
+      ONESHOT: [2, 2]    # One-shot mode
+      CMD: [7, 6]        # 0=None, 1=Retrigger, 2=Stop
+
+  CTRLBSET:
+    offset: 0x05
+    size_bytes: 1
+    reset: 0x00
+    fields:
+      DIR: [0, 0]
+      ONESHOT: [2, 2]
+      CMD: [7, 6]
+
+  CTRLC:
+    offset: 0x06
+    size_bytes: 1
+    reset: 0x00
+    fields:
+      INVEN0: [0, 0]     # Invert Output Waveform 0
+      INVEN1: [1, 1]     # Invert Output Waveform 1
+      CPTEN0: [4, 4]     # Capture Channel 0 Enable
+      CPTEN1: [5, 5]     # Capture Channel 1 Enable
+
+  DBGCTRL:
+    offset: 0x08
+    size_bytes: 1
+    reset: 0x00
+    fields:
+      DBGRUN: [0, 0]     # Debug Run
+
+  EVCTRL:
+    offset: 0x0A
+    size_bytes: 2
+    reset: 0x0000
+    fields:
+      EVACT: [2, 0]      # Event Action: 0=OFF, 1=RETRIGGER, 2=COUNT, 3=START, 4=PPW, 5=PWP
+      TCINV: [4, 4]      # TC Event Inverted
+      TCEI: [5, 5]       # TC Event Input Enable
+      OVFEO: [8, 8]      # Overflow/Underflow Event Output Enable
+      MCEO0: [12, 12]    # Match/Capture 0 Event Output Enable
+      MCEO1: [13, 13]    # Match/Capture 1 Event Output Enable
+
+  INTENCLR:
+    offset: 0x0C
+    size_bytes: 1
+    reset: 0x00
+    fields:
+      OVF: [0, 0]        # Overflow Interrupt Enable Clear
+      ERR: [1, 1]        # Error Interrupt Enable Clear
+      SYNCRDY: [3, 3]    # Synchronization Ready Interrupt Enable Clear
+      MC0: [4, 4]        # Match/Capture 0 Interrupt Enable Clear
+      MC1: [5, 5]        # Match/Capture 1 Interrupt Enable Clear
+
+  INTENSET:
+    offset: 0x0D
+    size_bytes: 1
+    reset: 0x00
+    fields:
+      OVF: [0, 0]
+      ERR: [1, 1]
+      SYNCRDY: [3, 3]
+      MC0: [4, 4]
+      MC1: [5, 5]
+
+  INTFLAG:
+    offset: 0x0E
+    size_bytes: 1
+    reset: 0x00
+    fields:
+      OVF: [0, 0]        # W1C
+      ERR: [1, 1]        # W1C
+      SYNCRDY: [3, 3]    # W1C
+      MC0: [4, 4]        # W1C
+      MC1: [5, 5]        # W1C
+
+  STATUS:
+    offset: 0x0F
+    size_bytes: 1
+    reset: 0x08          # STOP bit is 1 at reset
+    fields:
+      STOP: [3, 3]       # Stop Status
+      SLAVE: [4, 4]      # Slave Mode Status (in 32-bit mode)
+      SYNCBUSY: [7, 7]   # Synchronization Busy
+
+  COUNT:
+    offset: 0x10
+    size_bytes: 2        # 1 in COUNT8, 2 in COUNT16, 4 in COUNT32
+    reset: 0x0000
+
+  PER:
+    offset: 0x14         # Only in COUNT8 mode
+    size_bytes: 1
+    reset: 0xFF
+
+  CC0:
+    offset: 0x18
+    size_bytes: 2        # 1 in COUNT8, 2 in COUNT16, 4 in COUNT32
+    reset: 0x0000
+
+  CC1:
+    offset: 0x1A         # 0x19 in COUNT8, 0x1C in COUNT32
+    size_bytes: 2
+    reset: 0x0000
