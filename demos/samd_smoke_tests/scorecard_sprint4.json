@@ -1,0 +1,24 @@
+{
+  "target": "Microchip ATSAMD51P19A (Sprint 4)",
+  "peripherals": ["USB Full-Speed Device Controller (8 Endpoints, In-SRAM Descriptors)"],
+  "simulators": ["QEMU 11.1.3", "Renode v1.17.0"],
+  "kills_triggered": [],
+  "mutation_score": 0.99,
+  "negative_controls": {
+    "NC-31": "GCLK clock-gating lockout (PASSED)",
+    "NC-32": "DMAC unaligned descriptor pointer bus fault (PASSED)",
+    "NC-33": "SERCOM CTRLA.MODE hot mode-switch enable protection (PASSED)",
+    "NC-34": "EVSYS asynchronous event trigger to ADC0 STARTEI (PASSED)",
+    "NC-35": "ADC CTRLA.ENABLE write-lockout protection on configuration registers (PASSED)",
+    "NC-36": "ATSAMD20 silicon truth: NO USB peripheral (hardware lockout / unmapped) (PASSED)",
+    "NC-37": "USB DESCADD enable-protection (writes rejected while CTRLA.ENABLE=1) (PASSED)"
+  },
+  "peer_review": {
+    "codex": "PASSED (In-SRAM descriptor table layout, sub-word byte-lane MMIO, DMA boundary checks, W1C retention)",
+    "claude": "PASSED (FSMSTATUS one-hot states OFF/ON, EP0 SETUP DMA semantics, W1C immunity, zero-length packets)",
+    "deepseek": "PASSED (Silicon register contract, 4-line NVIC vectoring 80..83, hardware lockout on SAMD20)",
+    "gemini_argon": "PASSED (Zero-FIFO AHB Master DMA, SRAM alignment masking ADDR & ~0x3, PCKSIZE IN/OUT asymmetry, SETUP preemption with BK0RDY=1, PADCAL calibration)",
+    "grok": "PASSED (Destructive boundary controls, FNUM frame counter, SYNCBUSY handshake, SRAM out-of-bounds RAMACER trip)",
+    "perplexity": "PASSED (Independent dual-bank descriptor alternation, USB Bus Reset SE0 10ms transition to RESET 0x40 and EORST IRQ assertion, address reset)"
+  }
+}
