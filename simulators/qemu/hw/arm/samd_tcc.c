@@ -312,6 +312,7 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd_tcc_rearm(s);
         } else {
+            s->count = samd_tcc_get_count(s); /* Freeze current in-flight count per DS60001507 */
             s->status |= (1 << 0); /* STOP */
             timer_del(s->timing.event_timer);
         }
@@ -325,11 +326,14 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         s->ctrlb |= (val & 0x1F); /* Control bits: DIR, LUPD, ONESHOT */
         uint8_t cmd = (val >> 5) & 0x07;
         if (cmd == 1) { /* CMD = Retrigger */
-            s->count = 0;
+            if (!(s->status & (1 << 0))) { /* If running, restart from 0 */
+                s->count = 0;
+            }
             s->status &= ~(1 << 0); /* Clear STOP */
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd_tcc_rearm(s);
         } else if (cmd == 2) { /* CMD = Stop */
+            s->count = samd_tcc_get_count(s); /* Freeze current in-flight count per DS60001507 */
             s->status |= (1 << 0);
             timer_del(s->timing.event_timer);
         } else if (cmd == 3) { /* CMD = Update (Software UPDATE acts unconditionally, bypassing LUPD) */
@@ -472,7 +476,10 @@ static void samd_tcc_event_in(void *opaque, int n, int level)
     uint8_t evact = s->evctrl & 0x07;
     switch (evact) {
     case 1: /* RETRIGGER */
-        s->count = 0;
+        if (!(s->status & (1 << 0))) {
+            s->count = 0;
+        }
+        s->status &= ~(1 << 0); /* Clear STOP */
         s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         samd_tcc_rearm(s);
         break;

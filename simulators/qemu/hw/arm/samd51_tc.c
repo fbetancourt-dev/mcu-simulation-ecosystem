@@ -194,9 +194,14 @@ static uint64_t samd51_tc_read(void *opaque, hwaddr offset, unsigned size)
     case 0x0A: /* INTFLAG */
         val = s->intflag;
         break;
-    case 0x0B: /* STATUS */
+    case 0x0B: /* STATUS */ {
+        uint8_t mode = (s->ctrla >> 2) & 0x03;
         val = s->status;
+        if (mode == 2) { /* 32-bit mode masks CCBUFV0/1 per DS60001507 */
+            val &= ~((1 << 4) | (1 << 5));
+        }
         break;
+    }
     case 0x0C: /* WAVE */
         val = s->wave;
         break;
@@ -297,6 +302,8 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd51_tc_rearm(s);
         } else {
+            uint8_t dir = (s->ctrlb >> 0) & 0x01;
+            s->count = dir ? samd51_tc_get_top(s) : 0; /* Reload start value per DS60001507 */
             s->status |= (1 << 0); /* STOP */
             timer_del(s->timing.event_timer);
         }
@@ -310,11 +317,12 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
         s->ctrlb |= (val & 0x1F); /* Control bits: DIR, LUPD, ONESHOT */
         uint8_t cmd = (val >> 5) & 0x07;
         if (cmd == 1) { /* CMD = Retrigger */
-            s->count = 0;
             s->status &= ~(1 << 0); /* Clear STOP */
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd51_tc_rearm(s);
         } else if (cmd == 2) { /* CMD = Stop */
+            uint8_t dir = (s->ctrlb >> 0) & 0x01;
+            s->count = dir ? samd51_tc_get_top(s) : 0; /* Reload start value per DS60001507 */
             s->status |= (1 << 0);
             timer_del(s->timing.event_timer);
         } else if (cmd == 3) { /* CMD = Update (Software UPDATE acts unconditionally, bypassing LUPD) */
@@ -467,7 +475,7 @@ static void samd51_tc_event_in(void *opaque, int n, int level)
     uint8_t evact = s->evctrl & 0x07;
     switch (evact) {
     case 1: /* RETRIGGER */
-        s->count = 0;
+        s->status &= ~(1 << 0); /* Clear STOP */
         s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         samd51_tc_rearm(s);
         break;

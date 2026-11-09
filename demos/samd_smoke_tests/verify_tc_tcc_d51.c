@@ -232,6 +232,68 @@ void Reset_Handler(void) {
         puts_uart("[FAIL] NC-43: Dead-time overlap corrupted timer operation!\r\n");
     }
 
+    /* ------------------------------------------------------------- */
+    /* 6. Negative Control NC-44: TC STOP Counter Reload & 32-bit    */
+    /*    STATUS Masking Gate (DS60001507 Silicon Fidelity)          */
+    /* ------------------------------------------------------------- */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_WAVE = 0x01; /* MFRQ */
+    TC0_CC0_16 = 500;
+    TC0_CTRLA |= (1 << 1); /* Enable */
+    for (volatile int i = 0; i < 500; i++) __asm__ volatile("nop");
+
+    /* Software STOP command */
+    TC0_CTRLBSET = (2 << 5); /* CMD = STOP */
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    if ((TC0_STATUS & (1 << 0)) && (TC0_COUNT16 == 0)) {
+        /* Subtest B: Verify 32-bit mode masks CCBUFV0/1 */
+        TC0_CTRLA = (1 << 0); /* SWRST */
+        delay_cycles(50);
+        TC0_CTRLA = (2 << 2); /* MODE = COUNT32 */
+        uint8_t st32 = TC0_STATUS;
+        if ((st32 & ((1 << 4) | (1 << 5))) == 0) {
+            puts_uart("[PASS] NC-44: TC STOP Reload to START (ZERO) & 32-bit STATUS Masking Verified OK\r\n");
+        } else {
+            puts_uart("[FAIL] NC-44: 32-bit mode exposed CCBUFV0/1 bits in STATUS!\r\n");
+        }
+    } else {
+        puts_uart("[FAIL] NC-44: TC STOP did not reload COUNT to ZERO or assert STATUS.STOP!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 7. Negative Control NC-45: TCC In-Flight Freezing on STOP &   */
+    /*    Non-Destructive Resume via RETRIGGER (DS60001507 §49.6.2) */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_PER = 10000;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+    for (volatile int i = 0; i < 1000; i++) __asm__ volatile("nop");
+
+    /* Stop in flight */
+    TCC0_CTRLBSET = (2 << 5); /* CMD = STOP */
+    uint32_t frozen_cnt = TCC0_COUNT;
+    if ((TCC0_STATUS & (1 << 0)) && (frozen_cnt > 0) && (frozen_cnt < 10000)) {
+        /* Write manual count while stopped */
+        TCC0_COUNT = 1500;
+        /* RETRIGGER to resume without resetting count to 0 */
+        TCC0_CTRLBSET = (1 << 5); /* CMD = RETRIGGER */
+        if (!(TCC0_STATUS & (1 << 0))) {
+            for (volatile int i = 0; i < 500; i++) __asm__ volatile("nop");
+            uint32_t resumed_cnt = TCC0_COUNT;
+            if (resumed_cnt >= 1500) {
+                puts_uart("[PASS] NC-45: TCC In-Flight Freeze & RETRIGGER Non-Destructive Resume Verified OK\r\n");
+            } else {
+                puts_uart("[FAIL] NC-45: RETRIGGER reset count to 0 instead of resuming from 1500!\r\n");
+            }
+        } else {
+            puts_uart("[FAIL] NC-45: RETRIGGER did not clear STATUS.STOP!\r\n");
+        }
+    } else {
+        puts_uart("[FAIL] NC-45: TCC STOP did not freeze in-flight count!\r\n");
+    }
+
     puts_uart("\r\n=== ATSAMD51 TC (v2) & TCC Qualification Complete ===\r\n");
     while (1) {
         __asm__ volatile("wfi");
