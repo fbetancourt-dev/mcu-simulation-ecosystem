@@ -145,6 +145,10 @@ static void samd51_tc_timer_cb(void *opaque)
         samd51_tc_rearm(s);
     }
 
+    if (s->evctrl & (1 << 0)) { /* OVFEO */
+        qemu_irq_pulse(s->event_out);
+    }
+
     samd51_tc_update_irq(s);
 }
 
@@ -410,6 +414,34 @@ static void samd51_tc_clock_update(void *opaque, ClockEvent event)
     samd51_tc_rearm(s);
 }
 
+static void samd51_tc_event_in(void *opaque, int n, int level)
+{
+    SAMD51TCState *s = opaque;
+    if (!level || !(s->evctrl & (1 << 4))) { /* TCEI bit 4 */
+        return;
+    }
+
+    uint8_t evact = s->evctrl & 0x07;
+    switch (evact) {
+    case 1: /* RETRIGGER */
+        s->count = 0;
+        s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        samd51_tc_rearm(s);
+        break;
+    case 2: /* COUNT */
+        s->count++;
+        break;
+    case 3: /* START */
+        s->ctrla |= (1 << 1);
+        s->status &= ~(1 << 0); /* Clear STOP */
+        s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        samd51_tc_rearm(s);
+        break;
+    default:
+        break;
+    }
+}
+
 static void samd51_tc_init(Object *obj)
 {
     SAMD51TCState *s = SAMD51_TC(obj);
@@ -418,6 +450,9 @@ static void samd51_tc_init(Object *obj)
     memory_region_init_io(&s->iomem, obj, &samd51_tc_ops, s, "samd51-tc", 0x400);
     sysbus_init_mmio(sbd, &s->iomem);
     sysbus_init_irq(sbd, &s->irq);
+    sysbus_init_irq(sbd, &s->event_out);
+
+    qdev_init_gpio_in_named(DEVICE(obj), samd51_tc_event_in, "event_in", 1);
 
     s->timing.gclk = qdev_init_clock_in(DEVICE(obj), "gclk", samd51_tc_clock_update, s, ClockUpdate);
     s->pclk = qdev_init_clock_in(DEVICE(obj), "pclk", NULL, s, 0);

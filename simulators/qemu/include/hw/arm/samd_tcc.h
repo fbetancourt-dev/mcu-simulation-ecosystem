@@ -40,11 +40,13 @@ struct SAMDTCCState {
     MemoryRegion iomem;
     qemu_irq irq_ovf;
     qemu_irq irq_mc[SAMD_TCC_MAX_CHANNELS];
+    qemu_irq event_out;
 
     Clock *pclk;
     SAMDTCCTiming timing;
 
     uint32_t num_channels;
+    bool fault_active;
 
     /* MMIO Registers */
     uint32_t ctrla;

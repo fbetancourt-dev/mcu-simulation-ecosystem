@@ -170,6 +170,10 @@ static void samd_tcc_timer_cb(void *opaque)
         samd_tcc_rearm(s);
     }
 
+    if (s->evctrl & (1 << 0)) { /* OVFEO */
+        qemu_irq_pulse(s->event_out);
+    }
+
     samd_tcc_update_irqs(s);
 }
 
@@ -315,6 +319,14 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         }
         break;
 
+    case 0x0C: /* FCTRLA */
+        s->fctrla = val;
+        break;
+
+    case 0x10: /* FCTRLB */
+        s->fctrlb = val;
+        break;
+
     case 0x14: /* WEXCTRL (Dead-time & OTMX) */
         s->wexctrl = val;
         break;
@@ -412,6 +424,52 @@ static void samd_tcc_clock_update(void *opaque, ClockEvent event)
     samd_tcc_rearm(s);
 }
 
+static void samd_tcc_event_in(void *opaque, int n, int level)
+{
+    SAMDTCCState *s = opaque;
+    if (!level || !(s->evctrl & (1 << 4))) { /* TCEI0 bit 4 */
+        return;
+    }
+
+    uint8_t evact = s->evctrl & 0x07;
+    switch (evact) {
+    case 1: /* RETRIGGER */
+        s->count = 0;
+        s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        samd_tcc_rearm(s);
+        break;
+    case 2: /* COUNT */
+        s->count++;
+        break;
+    case 3: /* START */
+        s->ctrla |= (1 << 1);
+        s->status &= ~(1 << 0); /* Clear STOP */
+        s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        samd_tcc_rearm(s);
+        break;
+    default:
+        break;
+    }
+}
+
+static void samd_tcc_fault_in(void *opaque, int n, int level)
+{
+    SAMDTCCState *s = opaque;
+    if (level) {
+        s->fault_active = true;
+        s->status |= (1 << (8 + n)); /* FAULT0 / FAULT1 */
+        s->intflag |= (1 << (2 + n)); /* FAULT interrupt */
+        /* Emergency shutoff: suppress PWM pulses to prevent shoot-through */
+        for (uint32_t i = 0; i < s->num_channels && i < SAMD_TCC_MAX_CHANNELS; i++) {
+            s->cc[i] = 0;
+        }
+    } else {
+        s->fault_active = false;
+        s->status &= ~(1 << (8 + n));
+    }
+    samd_tcc_update_irqs(s);
+}
+
 static void samd_tcc_init(Object *obj)
 {
     SAMDTCCState *s = SAMD_TCC(obj);
@@ -424,6 +482,10 @@ static void samd_tcc_init(Object *obj)
     for (int i = 0; i < SAMD_TCC_MAX_CHANNELS; i++) {
         sysbus_init_irq(sbd, &s->irq_mc[i]);
     }
+    sysbus_init_irq(sbd, &s->event_out);
+
+    qdev_init_gpio_in_named(DEVICE(obj), samd_tcc_event_in, "event_in", 1);
+    qdev_init_gpio_in_named(DEVICE(obj), samd_tcc_fault_in, "fault_in", 2);
 
     s->timing.gclk = qdev_init_clock_in(DEVICE(obj), "gclk", samd_tcc_clock_update, s, ClockUpdate);
     s->pclk = qdev_init_clock_in(DEVICE(obj), "pclk", NULL, s, 0);
@@ -432,6 +494,7 @@ static void samd_tcc_init(Object *obj)
     s->status = (1 << 0); /* STOP = 1 */
     s->per = 0xFFFFFFFF;
     s->perbuf = 0xFFFFFFFF;
+    s->fault_active = false;
 }
 
 static void samd_tcc_realize(DeviceState *dev, Error **errp)
