@@ -591,15 +591,18 @@ void Reset_Handler(void) {
     }
     TCC0_INTFLAG = 0xFFFFFFFF;
 
-    /* Halt timer during down-ramp (wait until count noticeably descends below TOP) */
+    /* Halt timer during down-ramp (wait until count noticeably descends below TOP using READSYNC) */
     for (volatile int i = 0; i < 500000; i++) {
+        TCC0_CTRLBSET = (4 << 5); /* CMD = READSYNC per DS60001507 §49.6.2.4 */
         if (TCC0_COUNT < 900) break;
         __asm__ volatile("nop");
     }
     TCC0_CTRLBSET = (2 << 5); /* CMD = STOP */
 
-    if ((TCC0_STATUS & (1 << 0)) && (TCC0_CTRLBSET & (1 << 0)) && (TCC0_COUNT < 1000)) {
-        puts_uart("[PASS] NC-51: Dual-Slope STOP Direction Gate OK (DIR=1 latched on descending halt with COUNT < TOP)\r\n");
+    TCC0_CTRLBSET = (4 << 5); /* CMD = READSYNC */
+    uint32_t halt_count = TCC0_COUNT;
+    if ((TCC0_STATUS & (1 << 0)) && (TCC0_CTRLBSET & (1 << 0)) && (halt_count < 1000)) {
+        puts_uart("[PASS] NC-51: Dual-Slope STOP Direction Gate OK (DIR=1 latched on descending halt with READSYNC COUNT < TOP)\r\n");
     } else {
         puts_uart("[FAIL] NC-51: Dual-Slope STOP failed to latch descending direction!\r\n");
     }
@@ -642,38 +645,36 @@ void Reset_Handler(void) {
     }
 
     /* ------------------------------------------------------------- */
-    /* 16. Negative Control NC-53: Down-Counting Single OVF Gate     */
-    /*     (Verification of Single OVF in DIR=1 Down-Ramps)          */
+    /* 16. Negative Control NC-53: Down-Counting Modular Remainder   */
+    /*     Preservation Gate (Discriminating B2 wrap & TOP+1 period) */
     /* ------------------------------------------------------------- */
     TCC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
     TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
     TCC0_WAVE = 0x02; /* NPWM */
-    TCC0_PER = 2000;
+    TCC0_PER = 1000;
     TCC0_CTRLBSET = (1 << 0); /* DIR = 1 */
+    TCC0_COUNT = 5; /* Start very close to 0 to trigger wrap into new period */
     TCC0_INTFLAG = 0xFFFFFFFF;
     TCC0_CTRLA |= (1 << 1); /* Enable */
 
-    int double_ovf_down = 0;
+    /* Wait for OVF (underflow wrap through 0 -> TOP) */
     for (volatile int i = 0; i < 500000; i++) {
-        if (TCC0_INTFLAG & (1 << 0)) {
-            TCC0_INTFLAG = (1 << 0); /* Clear OVF */
-            for (volatile int j = 0; j < 500; j++) {
-                if (TCC0_INTFLAG & (1 << 0)) {
-                    double_ovf_down = 1;
-                    break;
-                }
-                __asm__ volatile("nop");
-            }
-            break;
-        }
+        if (TCC0_INTFLAG & (1 << 0)) break;
         __asm__ volatile("nop");
     }
 
-    if (!double_ovf_down) {
-        puts_uart("[PASS] NC-53: Down-Counting Single OVF Gate OK (No spurious OVF on wrap)\r\n");
+    /* Stop immediately to inspect whether remainder was preserved */
+    TCC0_CTRLBSET = (2 << 5); /* CMD = STOP */
+    TCC0_CTRLBSET = (4 << 5); /* CMD = READSYNC */
+    uint32_t post_wrap_count = TCC0_COUNT;
+
+    /* Under buggy B2: post_wrap_count was unconditionally clamped to TOP (1000)
+     * Under corrected B2: post_wrap_count seamlessly preserves elapsed remainder < TOP (e.g. 990..999) */
+    if ((TCC0_INTFLAG & (1 << 0)) && (post_wrap_count < 1000)) {
+        puts_uart("[PASS] NC-53: Down-Counting Modular Remainder Gate OK (Remainder preserved below TOP on underflow wrap)\r\n");
     } else {
-        puts_uart("[FAIL] NC-53: Spurious OVF detected in down-counting mode!\r\n");
+        puts_uart("[FAIL] NC-53: Down-counting underflow clamped count to TOP without preserving modular remainder!\r\n");
     }
 
     /* ------------------------------------------------------------- */
