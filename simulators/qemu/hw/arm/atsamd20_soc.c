@@ -68,22 +68,14 @@ static const MemoryRegionOps atsamd20_sysctrl_ops = {
 #define NVMCTRL_INTFLAG 0x14
 #define NVMCTRL_STATUS  0x18
 
-static uint64_t atsamd20_nvmctrl_read(void *opaque, hwaddr offset, unsigned size)
+static void atsamd20_flash_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 {
-    if (offset == NVMCTRL_INTFLAG || offset == NVMCTRL_STATUS) {
-        /* Bit 0 = READY (Flash ready to read / execute / accept commands) */
-        return 0x0001;
-    }
-    return 0;
+    ATSAMD20SoCState *s = opaque;
+    samd_nvmctrl_flash_write(&s->nvmctrl, offset, value, size);
 }
 
-static void atsamd20_nvmctrl_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-{
-}
-
-static const MemoryRegionOps atsamd20_nvmctrl_ops = {
-    .read = atsamd20_nvmctrl_read,
-    .write = atsamd20_nvmctrl_write,
+static const MemoryRegionOps atsamd20_flash_ops = {
+    .write = atsamd20_flash_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = { .min_access_size = 1, .max_access_size = 4 },
 };
@@ -181,6 +173,7 @@ static void atsamd20_soc_init(Object *obj)
     object_initialize_child(obj, "tc0", &s->tc0, TYPE_SAMD20_TC);
     object_initialize_child(obj, "evsys", &s->evsys, TYPE_SAMD_EVSYS);
     object_initialize_child(obj, "adc", &s->adc, TYPE_SAMD_ADC);
+    object_initialize_child(obj, "nvmctrl", &s->nvmctrl, TYPE_SAMD_NVMCTRL);
 }
 
 static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
@@ -189,9 +182,9 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
     MemoryRegion *system_memory = get_system_memory();
     DeviceState *armv7m;
 
-    /* 1. Flash memory (256 KB) */
-    memory_region_init_rom(&s->flash, OBJECT(dev), "atsamd20.flash",
-                           ATSAMD20_FLASH_SIZE, &error_fatal);
+    /* 1. Flash memory (256 KB) with write interception for page buffer */
+    memory_region_init_rom_device(&s->flash, OBJECT(dev), &atsamd20_flash_ops, s,
+                                  "atsamd20.flash", ATSAMD20_FLASH_SIZE, &error_fatal);
     memory_region_add_subregion(system_memory, ATSAMD20_FLASH_BASE, &s->flash);
 
     /* 2. SRAM memory (32 KB) */
@@ -232,9 +225,17 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
     }
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->gclk), 0, ATSAMD20_GCLK_BASE);
 
-    memory_region_init_io(&s->nvmctrl_iomem, OBJECT(dev), &atsamd20_nvmctrl_ops,
-                          s, "atsamd20.nvmctrl", 0x80);
-    memory_region_add_subregion(system_memory, ATSAMD20_NVMCTRL_BASE, &s->nvmctrl_iomem);
+    /* Real NVMCTRL v1 Model */
+    qdev_prop_set_uint8(DEVICE(&s->nvmctrl), "version", SAMD_NVMCTRL_VERSION_V1);
+    qdev_prop_set_uint32(DEVICE(&s->nvmctrl), "flash-size", ATSAMD20_FLASH_SIZE);
+    s->nvmctrl.flash_data = memory_region_get_ram_ptr(&s->flash);
+    s->nvmctrl.flash_mr = &s->flash;
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->nvmctrl), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->nvmctrl), 0, ATSAMD20_NVMCTRL_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->nvmctrl), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD20_NVMCTRL_IRQ));
 
     memory_region_init_io(&s->port_iomem, OBJECT(dev), &atsamd20_port_ops,
                           s, "atsamd20.port", 0x200);
