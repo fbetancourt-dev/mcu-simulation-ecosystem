@@ -521,17 +521,17 @@ void Reset_Handler(void) {
     /*     (DSTOP fires at TOP, DSBOTTOM fires at ZERO/2*TOP)        */
     /*     Measured deterministically via TC0 reference timer        */
     /* ------------------------------------------------------------- */
-    /* Configure TC0 as 16-bit reference timer with DIV64 */
+    /* Configure TC0 as 16-bit reference timer with DIV1024 */
     TC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
-    TC0_CTRLA = (5 << 8) | (1 << 1); /* PRESCALER = DIV64, ENABLE */
+    TC0_CTRLA = (7 << 8) | (1 << 1); /* PRESCALER = DIV1024, ENABLE */
     delay_cycles(50);
 
-    /* Phase 1: Measure DSTOP latency (fires at TOP = 1000 ticks) */
+    /* Phase 1: Measure DSTOP latency and COUNT position (event at TOP = 1000) */
     TCC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
-    TCC0_CTRLA = (5 << 8); /* PRESCALER = DIV64 */
-    TCC0_WAVE = 0x07; /* DSTOP: event at TOP (lat = TOP) */
+    TCC0_CTRLA = (7 << 8); /* PRESCALER = DIV1024 */
+    TCC0_WAVE = 0x07; /* DSTOP: event at TOP */
     TCC0_PER = 1000;
     TCC0_INTFLAG = 0xFFFFFFFF;
     TC0_CTRLBSET = (4 << 5); /* READSYNC */
@@ -541,15 +541,17 @@ void Reset_Handler(void) {
         if (TCC0_INTFLAG & (1 << 0)) break;
         __asm__ volatile("nop");
     }
-    int dstop_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
-    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    int dstop_flag_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
+    TCC0_CTRLBSET = (4 << 5); /* READSYNC TCC0 COUNT */
+    uint32_t tcc_count_dstop = TCC0_COUNT;
+    TC0_CTRLBSET = (4 << 5); /* READSYNC TC0 */
     uint16_t tc0_lat_dstop = (uint16_t)(TC0_COUNT16 - tc0_start_dstop);
 
-    /* Phase 2: Measure DSBOTTOM latency (fires at ZERO = 2*TOP = 2000 ticks) */
+    /* Phase 2: Measure DSBOTTOM latency and COUNT position (event at ZERO = BOTTOM) */
     TCC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
-    TCC0_CTRLA = (5 << 8); /* PRESCALER = DIV64 */
-    TCC0_WAVE = 0x05; /* DSBOTTOM: event at ZERO (lat = 2*TOP) */
+    TCC0_CTRLA = (7 << 8); /* PRESCALER = DIV1024 */
+    TCC0_WAVE = 0x05; /* DSBOTTOM: event at ZERO */
     TCC0_PER = 1000;
     TCC0_INTFLAG = 0xFFFFFFFF;
     TC0_CTRLBSET = (4 << 5); /* READSYNC */
@@ -559,27 +561,38 @@ void Reset_Handler(void) {
         if (TCC0_INTFLAG & (1 << 0)) break;
         __asm__ volatile("nop");
     }
-    int dsbottom_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
-    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    int dsbottom_flag_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
+    TCC0_CTRLBSET = (4 << 5); /* READSYNC TCC0 COUNT */
+    uint32_t tcc_count_dsbottom = TCC0_COUNT;
+    TC0_CTRLBSET = (4 << 5); /* READSYNC TC0 */
     uint16_t tc0_lat_dsbottom = (uint16_t)(TC0_COUNT16 - tc0_start_dsbottom);
 
     /* Stop TC0 reference timer */
     TC0_CTRLA &= ~(1 << 1);
 
-    puts_uart("  [INFO] TEST 5 Measured DSTOP Latency: ");
+    puts_uart("  [INFO] TEST 5 DSTOP: COUNT=");
+    print_dec(tcc_count_dstop);
+    puts_uart(" (TOP=1000), Latency=");
     print_dec(tc0_lat_dstop);
-    puts_uart(" ticks (Nominal: 1000 + base offset)\r\n");
-    puts_uart("  [INFO] TEST 5 Measured DSBOTTOM Latency: ");
+    puts_uart(" ticks\r\n");
+
+    puts_uart("  [INFO] TEST 5 DSBOTTOM: COUNT=");
+    print_dec(tcc_count_dsbottom);
+    puts_uart(" (BOTTOM=0), Latency=");
     print_dec(tc0_lat_dsbottom);
-    puts_uart(" ticks (Nominal: 2000 + base offset)\r\n");
+    puts_uart(" ticks\r\n");
 
     int order_ok = (tc0_lat_dstop < tc0_lat_dsbottom);
     uint32_t delta = tc0_lat_dsbottom - tc0_lat_dstop;
     puts_uart("  [INFO] TEST 5 Measured Delta (DSBOTTOM - DSTOP): ");
     print_dec(delta);
-    puts_uart(" ticks\r\n");
+    puts_uart(" ticks (Nominal: 1000)\r\n");
 
-    if (dstop_ok && dsbottom_ok && order_ok) {
+    /* Triple assertion: OVF flags asserted, hardware COUNT position at event, and strict relative latency */
+    int dstop_pos_ok = (tcc_count_dstop >= 800) && (tcc_count_dstop <= 1000);
+    int dsbottom_pos_ok = (tcc_count_dsbottom <= 200);
+
+    if (dstop_flag_ok && dsbottom_flag_ok && dstop_pos_ok && dsbottom_pos_ok && order_ok) {
         puts_uart("[PASS] TEST 5: TCC Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Latency Verified OK\r\n");
     } else {
         puts_uart("[FAIL] TEST 5: Dual-slope DSBOTTOM or DSTOP latency/event mismatch!\r\n");

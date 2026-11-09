@@ -13,9 +13,9 @@
 [PASS] NC-47: One-Shot STOP with ENABLE Persist & RETRIGGER Second Burst OK
 [PASS] NC-48: Dynamic DIR Toggle While Running Verified OK (seamless bidirectional latching)
 [PASS] NC-49: Match Compare Non-Synthetic Gate OK (MC0 strictly suppressed when CC0 > TOP)
-  [INFO] TEST 5 Measured DSTOP Latency: 2222 ticks (Nominal: 1000 + base offset)
-  [INFO] TEST 5 Measured DSBOTTOM Latency: 2410 ticks (Nominal: 2000 + base offset)
-  [INFO] TEST 5 Measured Delta (DSBOTTOM - DSTOP): 188 ticks
+  [INFO] TEST 5 DSTOP: COUNT=856 (TOP=1000), Latency=1174 ticks
+  [INFO] TEST 5 DSBOTTOM: COUNT=117 (BOTTOM=0), Latency=1957 ticks
+  [INFO] TEST 5 Measured Delta (DSBOTTOM - DSTOP): 783 ticks (Nominal: 1000)
 [PASS] TEST 5: TCC Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Latency Verified OK
 [PASS] TEST 6: TCC0 Full Waveform Modes (NFRQ 0x0, MFRQ 0x1, DSCRITICAL 0x4) OK
 [PASS] NC-50: Mid-Ramp Match Compare Precision Gate OK (MC0 asserted prior to OVF & W1C verified)
