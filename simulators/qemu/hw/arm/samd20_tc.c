@@ -272,12 +272,12 @@ static void samd20_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
             if ((s->ctrla & (1 << 1)) && !(s->status & (1 << 3))) { /* Running */
                 s->count = samd20_tc_get_count(s);
                 s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-                s->ctrlb &= ~val;
+                s->ctrlb &= ~(val & 0x05);
                 samd20_tc_rearm(s);
                 break;
             }
         }
-        s->ctrlb &= ~val;
+        s->ctrlb &= ~(val & 0x05);
         break;
 
     case 0x05: { /* CTRLBSET */
@@ -285,13 +285,13 @@ static void samd20_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
             if ((s->ctrla & (1 << 1)) && !(s->status & (1 << 3))) { /* Running */
                 s->count = samd20_tc_get_count(s);
                 s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-                s->ctrlb |= val;
+                s->ctrlb |= (val & 0x05);
                 samd20_tc_rearm(s);
             } else {
-                s->ctrlb |= val;
+                s->ctrlb |= (val & 0x05);
             }
         } else {
-            s->ctrlb |= val;
+            s->ctrlb |= (val & 0x05);
         }
         uint8_t cmd = (val >> 6) & 0x03;
         if (cmd == 1) { /* CMD = Retrigger per DS60001504 */
