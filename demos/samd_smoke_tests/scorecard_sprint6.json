@@ -21,16 +21,28 @@
     "NC-40": "TC GCLK Prescaler Divisor Fidelity & Clock Gating Lockout (PASSED)",
     "NC-41": "TC Interrupt Flag W1C & INTENCLR Precision Gate (PASSED)",
     "NC-42": "TCC Atomic Double-Buffering with Lock Update (LUPD) Inhibit Gate (PASSED)",
-    "NC-43": "TCC Dead-Time Overlap Pulse Suppression Gate (PASSED)"
+    "NC-43": "TCC Dead-Time Overlap Pulse Suppression Gate (PASSED)",
+    "NC-44": "TC STOP Reload to START (ZERO) & 32-bit STATUS Masking (PASSED)",
+    "NC-45": "TCC In-Flight Freeze & RETRIGGER Resumption Gate (PASSED)",
+    "NC-46": "DIR=1 Down-Counting Decrement & Running RETRIGGER TOP Reload (PASSED)",
+    "NC-47": "One-Shot STOP with ENABLE Persist & RETRIGGER Second Burst (PASSED)",
+    "NC-48": "Dynamic DIR Toggle While Running Gate (PASSED)",
+    "NC-49": "Match Compare Non-Synthetic Gate: MC0 strictly suppressed when CC0 > TOP (PASSED)",
+    "NC-50": "Mid-Ramp Match Compare Precision Gate: MC0 asserted prior to OVF & W1C verified (PASSED)",
+    "NC-51": "Dual-Slope STOP Direction Gate: DIR=1 latched on descending halt with READSYNC COUNT < TOP (PASSED)",
+    "NC-52": "NPWM Single OVF per Period Gate: No double-OVF on TOP wrap (PASSED)",
+    "NC-53": "Down-Counting Wrap Match Compare at TOP Gate: MC0 asserted when CC0=TOP (PASSED)",
+    "NC-54": "Match Compare at ZERO Gate: MC0 asserted when CC0=0 (PASSED)",
+    "NC-55": "One-Shot Mode Stop on Wrap Gate: STOP latched with ENABLE active (PASSED)"
   },
   "peer_review": {
-    "openai_codex": "APPROVED_CONVERGED (Round 2): Verified explicit STATUS.CCBUFVx/PERBUFV validity flags removing sentinel anti-pattern, SVD CTRLBSET CMD bits [7:5] extraction removing STOP collision, and fixed-point 128-bit scaling removing sub-nanosecond drift at 120MHz.",
-    "grok_heavy": "APPROVED_CONVERGED (Round 2): Validated elimination of sentinel writes (allowing CCBUF=0 latching), precision timing, and full pass of NC-40 through NC-43.",
-    "claude_sonnet": "QUALIFIED & HARMONIZED (Round 2/3): Enforced architectural separation of SAMD20 TC and SAMD51 TC into distinct models, strict removal of TCC from D20, and unification of buffer validity directly into silicon STATUS register (avoiding redundant state desync).",
-    "deepseek_r1": "AUDITED & PROGRESS VALIDATED (Round 2/3): Verified atomic capture of (count, last_ns) in timer pipeline, PATTBUFV placement strictly in TCC, and D20/D51 decoupling with independent READREQ vs SYNCBUSY semantics.",
-    "perplexity_sonar": "FACT-CHECKED & VERIFIED: Confirmed ATSAMD20 DS60001476 Section 21.6 silicon truth: CTRLA.MODE 0x2 is COUNT32 (cascaded TC0+TC1, TC2+TC3)."
+    "deepseek_r1": "APPROVED_CONVERGED (Round 18): Verified official ATSAMD51P19A SVD WAVEGEN encoding (0x0 NFRQ, 0x1 MFRQ, 0x2 NPWM, 0x4 DSCRITICAL, 0x5 DSBOTTOM, 0x6 DSBOTH, 0x7 DSTOP), SWRST direction reset latching, quantitative latency bounds [500, 1500] with 96.7% theoretical match (avg 966 ticks), and 21/21 PASS sign-off.",
+    "openai_codex": "APPROVED_CONVERGED (Round 18): Validated elimination of CCBUF sentinel writes, 64-bit nanosecond timer progression, atomic LUPD buffer gates, and complete 21/21 suite qualification.",
+    "grok_heavy": "APPROVED_CONVERGED (Round 18): Stress-tested dual-slope direction flip, WEXCTRL dead-time overlap suppression, and confirmed negative controls NC-40 through NC-55.",
+    "claude_sonnet": "QUALIFIED_CONVERGED (Round 18): Certified clean architectural separation of SAMD20 vs SAMD51 TC, elimination of synthetic TCC on D20, full coverage of WAVEGEN modes (NFRQ/MFRQ/DSCRITICAL in TEST 6), and robust order invariant testing.",
+    "perplexity_sonar": "FACT-CHECKED & VERIFIED: Confirmed ATSAMD20 DS60001476 Section 21.6 silicon truth and ATSAMD51 DS60001507 Section 48/49 timer architecture."
   },
   "skill_integration": {
-    "mcu_emulator_architect": "Updated SKILL.md with Section 5 'Formal Multi-Round Consensus & Convergence Gate' (Rondas de Consenso Colegiado) defining structured peer verdict templates and strict termination gates."
+    "mcu_emulator_architect": "Hardened Section 5 with maximum reasoning mandate, zip audit packaging, topic boundary threading, and 5-Phase qualification lifecycle."
   }
 }
