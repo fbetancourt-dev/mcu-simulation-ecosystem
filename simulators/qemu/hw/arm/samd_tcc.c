@@ -106,13 +106,18 @@ static uint32_t samd_tcc_get_count(SAMDTCCState *s)
             return (uint32_t)((cur >= rem) ? (cur - rem) : (cur + cycle - rem));
         }
     } else {
-        /* Dual slope */
+        /* Dual slope: triangular wave with cycle period = 2 * top */
         uint64_t cycle_ticks = top * 2;
         if (cycle_ticks == 0) cycle_ticks = 2;
-        uint64_t pos = (s->count + elapsed_ticks) % cycle_ticks;
+        uint64_t start_phase = s->count_direction_down ? (cycle_ticks - (s->count % cycle_ticks)) : s->count;
+        uint64_t pos = (start_phase + elapsed_ticks) % cycle_ticks;
         if (pos <= top) {
+            s->count_direction_down = false;
+            s->ctrlb &= ~(1 << 0); /* DIR = 0 (up) */
             return (uint32_t)pos;
         } else {
+            s->count_direction_down = true;
+            s->ctrlb |= (1 << 0);  /* DIR = 1 (down) */
             return (uint32_t)(cycle_ticks - pos);
         }
     }
@@ -164,8 +169,25 @@ static void samd_tcc_rearm(SAMDTCCState *s)
     } else if (!is_dual_slope) {
         remaining_ticks = (count < top) ? (top - count) : 1;
     } else {
+        /* Dual-slope phase calculation */
         uint64_t cycle_ticks = top * 2;
-        remaining_ticks = (cycle_ticks > count) ? (cycle_ticks - count) : 1;
+        if (cycle_ticks == 0) cycle_ticks = 2;
+        uint64_t phase = s->count_direction_down ? (cycle_ticks - (count % cycle_ticks)) : count;
+        if (wavegen == 6) { /* DSBOTH: events at TOP and BOTTOM */
+            if (phase < top) {
+                remaining_ticks = (top > phase) ? (top - phase) : 1;
+            } else {
+                remaining_ticks = (cycle_ticks > phase) ? (cycle_ticks - phase) : 1;
+            }
+        } else if (wavegen == 5) { /* DSTOP: event at TOP */
+            if (phase < top) {
+                remaining_ticks = top - phase;
+            } else {
+                remaining_ticks = cycle_ticks + top - phase;
+            }
+        } else { /* DSBOTTOM: event at BOTTOM (full cycle) */
+            remaining_ticks = (cycle_ticks > phase) ? (cycle_ticks - phase) : 1;
+        }
     }
     uint64_t delay_ns = samd_tcc_ticks_to_ns(s, remaining_ticks);
     if (!delay_ns) {
@@ -190,8 +212,31 @@ static void samd_tcc_timer_cb(void *opaque)
     if (!is_dual_slope) {
         uint8_t dir = (s->ctrlb >> 0) & 0x01;
         s->count = dir ? samd_tcc_get_top(s) : 0;
+        s->count_direction_down = false;
     } else {
-        s->count = 0;
+        uint64_t top = samd_tcc_get_top(s);
+        uint64_t cycle_ticks = top * 2;
+        if (cycle_ticks == 0) cycle_ticks = 2;
+        uint64_t phase = s->count_direction_down ? (cycle_ticks - (s->count % cycle_ticks)) : s->count;
+        if (wavegen == 6) { /* DSBOTH */
+            if (phase < top) {
+                s->count = top;
+                s->count_direction_down = true;
+                s->ctrlb |= (1 << 0);
+            } else {
+                s->count = 0;
+                s->count_direction_down = false;
+                s->ctrlb &= ~(1 << 0);
+            }
+        } else if (wavegen == 5) { /* DSTOP */
+            s->count = top;
+            s->count_direction_down = true;
+            s->ctrlb |= (1 << 0);
+        } else { /* DSBOTTOM */
+            s->count = 0;
+            s->count_direction_down = false;
+            s->ctrlb &= ~(1 << 0);
+        }
     }
     s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->intflag |= (1 << 0); /* OVF */
@@ -229,6 +274,9 @@ static uint64_t samd_tcc_read(void *opaque, hwaddr offset, unsigned size)
         break;
     case 0x04: /* CTRLBCLR */
     case 0x05: /* CTRLBSET */
+        if ((s->wave & 0x07) >= 4) { /* Dual-slope: refresh DIR dynamically */
+            samd_tcc_get_count(s);
+        }
         val = s->ctrlb;
         break;
     case 0x08: /* SYNCBUSY */
@@ -344,26 +392,31 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
 
     case 0x04: /* CTRLBCLR */
-        if ((val & (1 << 0)) && (s->ctrlb & (1 << 0))) { /* Clearing DIR while DIR=1 */
+        if (val & (1 << 0)) { /* Clearing DIR -> DIR = 0 */
             if ((s->ctrla & (1 << 1)) && !(s->status & (1 << 0))) { /* Running */
                 s->count = samd_tcc_get_count(s);
                 s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                s->count_direction_down = false;
                 s->ctrlb &= ~val;
                 samd_tcc_rearm(s);
                 break;
+            } else {
+                s->count_direction_down = false;
             }
         }
         s->ctrlb &= ~val;
         break;
 
     case 0x05: { /* CTRLBSET */
-        if ((val & (1 << 0)) && !(s->ctrlb & (1 << 0))) { /* Setting DIR while DIR=0 */
+        if (val & (1 << 0)) { /* Setting DIR -> DIR = 1 */
             if ((s->ctrla & (1 << 1)) && !(s->status & (1 << 0))) { /* Running */
                 s->count = samd_tcc_get_count(s);
                 s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                s->count_direction_down = true;
                 s->ctrlb |= (val & 0x1F);
                 samd_tcc_rearm(s);
             } else {
+                s->count_direction_down = true;
                 s->ctrlb |= (val & 0x1F);
             }
         } else {
@@ -374,6 +427,7 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
             if (!(s->status & (1 << 0))) { /* If running, reload start value per DIR */
                 uint8_t dir = (s->ctrlb >> 0) & 0x01;
                 s->count = dir ? samd_tcc_get_top(s) : 0;
+                s->count_direction_down = (dir != 0);
             }
             s->status &= ~(1 << 0); /* Clear STOP */
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -445,6 +499,7 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
 
     case 0x34: /* COUNT */
         s->count = val;
+        s->count_direction_down = (s->ctrlb >> 0) & 0x01;
         s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         samd_tcc_rearm(s);
         break;

@@ -226,12 +226,15 @@ void Reset_Handler(void) {
         /* Send RETRIGGER to restart another one-shot cycle */
         TC0_CTRLBSET = (1 << 6); /* CMD = RETRIGGER */
         if (!(TC0_STATUS & (1 << 3))) {
-            /* Verify count advances and second one-shot completes to OVF and halts at STOP */
+            /* Verify count advances actively away from start */
+            delay_cycles(200);
+            TC0_READREQ = (1 << 15) | 0x10;
+            uint16_t c_adv = TC0_COUNT16;
             for (volatile int i = 0; i < 60000; i++) {
                 if (TC0_STATUS & (1 << 3)) break;
                 __asm__ volatile("nop");
             }
-            if ((TC0_STATUS & (1 << 3)) && (TC0_INTFLAG & (1 << 0))) {
+            if ((TC0_STATUS & (1 << 3)) && (TC0_INTFLAG & (1 << 0)) && c_adv > 0) {
                 puts_uart("[PASS] NC-47: One-Shot STOP with ENABLE Persist & RETRIGGER Second Burst OK\r\n");
             } else {
                 puts_uart("[FAIL] NC-47: Second one-shot burst failed to complete or halt!\r\n");
@@ -241,6 +244,42 @@ void Reset_Handler(void) {
         }
     } else {
         puts_uart("[FAIL] NC-47: One-shot did not assert STOP or erroneously cleared ENABLE!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 8. Negative Control NC-48: Dynamic DIR Toggle While Running   */
+    /*    (Continuous Seamless In-Flight Latching Gate - D20)        */
+    /* ------------------------------------------------------------- */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_CTRLA = (1 << 5) | (6 << 8); /* MFRQ mode | PRESCALER = DIV256 */
+    TC0_CC0_16 = 50000;
+    TC0_COUNT16 = 25000; /* Start in midpoint of range */
+    TC0_CTRLA |= (1 << 1); /* Enable (starts counting UP with DIR=0) */
+    delay_cycles(2000);
+
+    TC0_READREQ = (1 << 15) | 0x10;
+    uint16_t c_up1 = TC0_COUNT16;
+    /* Toggle DIR dynamically while running: UP -> DOWN */
+    TC0_CTRLBSET = (1 << 0); /* Set DIR=1 */
+    TC0_READREQ = (1 << 15) | 0x10;
+    uint16_t c_switch = TC0_COUNT16;
+
+    delay_cycles(2000);
+    TC0_READREQ = (1 << 15) | 0x10;
+    uint16_t c_down = TC0_COUNT16;
+
+    /* Toggle DIR dynamically while running: DOWN -> UP */
+    TC0_CTRLBCLR = (1 << 0); /* Clear DIR=0 */
+    delay_cycles(2000);
+    TC0_READREQ = (1 << 15) | 0x10;
+    uint16_t c_up2 = TC0_COUNT16;
+
+    int diff = (int)c_switch - (int)c_up1;
+    if (diff >= -100 && diff <= 100 && c_down < c_switch && c_up2 > c_down) {
+        puts_uart("[PASS] NC-48: Dynamic DIR Toggle While Running Verified OK (seamless bidirectional latching)\r\n");
+    } else {
+        puts_uart("[FAIL] NC-48: Dynamic DIR toggle corrupted in-flight count or trajectory!\r\n");
     }
 
     puts_uart("\r\n=== ATSAMD20 TC Qualification Complete ===\r\n");

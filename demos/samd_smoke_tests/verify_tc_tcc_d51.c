@@ -168,6 +168,51 @@ void Reset_Handler(void) {
     }
 
     /* ------------------------------------------------------------- */
+    /* 3b. Test 4: TCC0 Dual-Slope Dynamic DIR Tracking & Phase Gate  */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TCC0_WAVE = 0x06; /* DSBOTH mode */
+    TCC0_PER = 20000;
+    TCC0_COUNT = 5000; /* Start in rising ramp */
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+    delay_cycles(1000);
+
+    /* Read during rising ramp */
+    uint32_t cnt_rise = TCC0_COUNT;
+    uint8_t dir_rise = TCC0_CTRLBSET & (1 << 0);
+
+    /* Invert DIR dynamically while in rising ramp to falling ramp */
+    TCC0_CTRLBSET = (1 << 0); /* Force DIR=1 */
+    uint32_t cnt_sw = TCC0_COUNT;
+    delay_cycles(1000);
+    uint32_t cnt_fall = TCC0_COUNT;
+
+    if (dir_rise == 0 && cnt_rise >= 5000 && cnt_sw >= cnt_rise && cnt_fall < cnt_sw) {
+        puts_uart("[PASS] TEST 4: TCC0 Dual-Slope Dynamic DIR Tracking & Phase Reflection OK\r\n");
+    } else {
+        puts_uart("[FAIL] TEST 4: TCC0 Dual-Slope DIR tracking or phase reflection failed! (dir_rise=");
+        puts_uart(dir_rise ? "1" : "0");
+        puts_uart(", rise=");
+        char b[10];
+        uint32_t cv = cnt_rise;
+        for (int i = 7; i >= 0; i--) { uint8_t n = (cv >> (i * 4)) & 0xF; b[7-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
+        b[8] = 0; puts_uart(b); puts_uart(", sw=");
+        cv = cnt_sw;
+        for (int i = 7; i >= 0; i--) { uint8_t n = (cv >> (i * 4)) & 0xF; b[7-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
+        b[8] = 0; puts_uart(b); puts_uart(", fall=");
+        cv = cnt_fall;
+        for (int i = 7; i >= 0; i--) { uint8_t n = (cv >> (i * 4)) & 0xF; b[7-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
+        b[8] = 0; puts_uart(b); puts_uart(")\r\n");
+    }
+
+    /* Restore TCC0 to single slope NPWM for subsequent tests */
+    TCC0_CTRLA &= ~(1 << 1);
+    delay_cycles(100);
+    TCC0_WAVE = 0x02; /* NPWM */
+
+    /* ------------------------------------------------------------- */
     /* 4. Negative Control NC-42: Lock-Update (LUPD) Inhibit Gate    */
     /* ------------------------------------------------------------- */
     /* When CTRLB.LUPD is set, writes to PERBUF and CCBUF must NOT   */
@@ -358,7 +403,7 @@ void Reset_Handler(void) {
         /* Send RETRIGGER to restart another one-shot cycle */
         TC0_CTRLBSET = (1 << 5); /* CMD = RETRIGGER */
         if (!(TC0_STATUS & (1 << 0))) {
-            /* Verify count advances and second one-shot completes to OVF and halts at STOP */
+            /* Wait for second one-shot burst to finish and halt at OVF */
             for (volatile int i = 0; i < 60000; i++) {
                 if (TC0_STATUS & (1 << 0)) break;
                 __asm__ volatile("nop");
@@ -373,6 +418,56 @@ void Reset_Handler(void) {
         }
     } else {
         puts_uart("[FAIL] NC-47: One-shot did not assert STOP or erroneously cleared ENABLE!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 10. Negative Control NC-48: Dynamic DIR Toggle While Running  */
+    /*     (Continuous Seamless In-Flight Latching Gate)             */
+    /* ------------------------------------------------------------- */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TC0_WAVE = 0x01; /* MFRQ */
+    TC0_CC0_16 = 50000;
+    TC0_COUNT16 = 25000; /* Start in midpoint of range to avoid ZERO/TOP wraps */
+    TC0_CTRLA |= (1 << 1); /* Enable (starts counting UP with DIR=0) */
+    delay_cycles(2000);
+
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t c_up1 = TC0_COUNT16;
+    /* Toggle DIR dynamically while running: UP -> DOWN */
+    TC0_CTRLBSET = (1 << 0); /* Set DIR=1 */
+    TC0_CTRLBSET = (4 << 5); /* READSYNC immediately */
+    uint16_t c_switch = TC0_COUNT16;
+
+    delay_cycles(2000);
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t c_down = TC0_COUNT16;
+
+    /* Toggle DIR dynamically while running: DOWN -> UP */
+    TC0_CTRLBCLR = (1 << 0); /* Clear DIR=0 */
+    delay_cycles(2000);
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t c_up2 = TC0_COUNT16;
+
+    int diff = (int)c_switch - (int)c_up1;
+    if (diff >= -100 && diff <= 100 && c_down < c_switch && c_up2 > c_down) {
+        puts_uart("[PASS] NC-48: Dynamic DIR Toggle While Running Verified OK (seamless bidirectional latching)\r\n");
+    } else {
+        puts_uart("[FAIL] NC-48: Dynamic DIR toggle corrupted in-flight count or trajectory! (c_up1=");
+        char buf[6];
+        uint16_t v = c_up1;
+        for (int i = 3; i >= 0; i--) { uint8_t n = (v >> (i * 4)) & 0xF; buf[3-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
+        buf[4] = 0; puts_uart(buf); puts_uart(", sw=");
+        v = c_switch;
+        for (int i = 3; i >= 0; i--) { uint8_t n = (v >> (i * 4)) & 0xF; buf[3-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
+        buf[4] = 0; puts_uart(buf); puts_uart(", down=");
+        v = c_down;
+        for (int i = 3; i >= 0; i--) { uint8_t n = (v >> (i * 4)) & 0xF; buf[3-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
+        buf[4] = 0; puts_uart(buf); puts_uart(", up2=");
+        v = c_up2;
+        for (int i = 3; i >= 0; i--) { uint8_t n = (v >> (i * 4)) & 0xF; buf[3-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
+        buf[4] = 0; puts_uart(buf); puts_uart(")\r\n");
     }
 
     puts_uart("\r\n=== ATSAMD51 TC (v2) & TCC Qualification Complete ===\r\n");
