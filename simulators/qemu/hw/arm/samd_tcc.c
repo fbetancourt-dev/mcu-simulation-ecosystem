@@ -592,6 +592,7 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
             s->intflag = 0;
             s->status = (1 << 0); /* STOP=1 */
             s->count = 0;
+            s->count_direction_down = false;
             s->patt = 0;
             s->pattbuf = 0;
             s->wave = 0;

@@ -71,6 +71,26 @@ void print_hex(uint32_t val) {
     puts_uart(buf);
 }
 
+void print_dec(uint32_t val) {
+    if (val == 0) {
+        puts_uart("0");
+        return;
+    }
+    char buf[12];
+    int idx = 0;
+    while (val > 0) {
+        buf[idx++] = '0' + (val % 10);
+        val /= 10;
+    }
+    for (int i = 0; i < idx / 2; i++) {
+        char tmp = buf[i];
+        buf[i] = buf[idx - 1 - i];
+        buf[idx - 1 - i] = tmp;
+    }
+    buf[idx] = '\0';
+    puts_uart(buf);
+}
+
 void delay_cycles(volatile int count) {
     while (count-- > 0) {
         __asm__ volatile("nop");
@@ -501,18 +521,18 @@ void Reset_Handler(void) {
     /*     (DSTOP fires at TOP, DSBOTTOM fires at ZERO/2*TOP)        */
     /*     Measured deterministically via TC0 reference timer        */
     /* ------------------------------------------------------------- */
-    /* Configure TC0 as 16-bit reference timer with DIV256 */
+    /* Configure TC0 as 16-bit reference timer with DIV64 */
     TC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
-    TC0_CTRLA = (6 << 8) | (1 << 1); /* PRESCALER = DIV256, ENABLE */
+    TC0_CTRLA = (5 << 8) | (1 << 1); /* PRESCALER = DIV64, ENABLE */
     delay_cycles(50);
 
-    /* Phase 1: Measure DSTOP latency (fires at TOP = 200 ticks) */
+    /* Phase 1: Measure DSTOP latency (fires at TOP = 1000 ticks) */
     TCC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
-    TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TCC0_CTRLA = (5 << 8); /* PRESCALER = DIV64 */
     TCC0_WAVE = 0x07; /* DSTOP: event at TOP (lat = TOP) */
-    TCC0_PER = 200;
+    TCC0_PER = 1000;
     TCC0_INTFLAG = 0xFFFFFFFF;
     TC0_CTRLBSET = (4 << 5); /* READSYNC */
     uint16_t tc0_start_dstop = TC0_COUNT16;
@@ -525,12 +545,12 @@ void Reset_Handler(void) {
     TC0_CTRLBSET = (4 << 5); /* READSYNC */
     uint16_t tc0_lat_dstop = (uint16_t)(TC0_COUNT16 - tc0_start_dstop);
 
-    /* Phase 2: Measure DSBOTTOM latency (fires at ZERO = 2*TOP = 400 ticks) */
+    /* Phase 2: Measure DSBOTTOM latency (fires at ZERO = 2*TOP = 2000 ticks) */
     TCC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
-    TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TCC0_CTRLA = (5 << 8); /* PRESCALER = DIV64 */
     TCC0_WAVE = 0x05; /* DSBOTTOM: event at ZERO (lat = 2*TOP) */
-    TCC0_PER = 200;
+    TCC0_PER = 1000;
     TCC0_INTFLAG = 0xFFFFFFFF;
     TC0_CTRLBSET = (4 << 5); /* READSYNC */
     uint16_t tc0_start_dsbottom = TC0_COUNT16;
@@ -546,10 +566,73 @@ void Reset_Handler(void) {
     /* Stop TC0 reference timer */
     TC0_CTRLA &= ~(1 << 1);
 
-    if (dstop_ok && dsbottom_ok && (tc0_lat_dstop < tc0_lat_dsbottom)) {
+    puts_uart("  [INFO] TEST 5 Measured DSTOP Latency: ");
+    print_dec(tc0_lat_dstop);
+    puts_uart(" ticks (Nominal: 1000 + base offset)\r\n");
+    puts_uart("  [INFO] TEST 5 Measured DSBOTTOM Latency: ");
+    print_dec(tc0_lat_dsbottom);
+    puts_uart(" ticks (Nominal: 2000 + base offset)\r\n");
+
+    int order_ok = (tc0_lat_dstop < tc0_lat_dsbottom);
+    uint32_t delta = tc0_lat_dsbottom - tc0_lat_dstop;
+    puts_uart("  [INFO] TEST 5 Measured Delta (DSBOTTOM - DSTOP): ");
+    print_dec(delta);
+    puts_uart(" ticks\r\n");
+
+    if (dstop_ok && dsbottom_ok && order_ok) {
         puts_uart("[PASS] TEST 5: TCC Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Latency Verified OK\r\n");
     } else {
         puts_uart("[FAIL] TEST 5: Dual-slope DSBOTTOM or DSTOP latency/event mismatch!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 12b. TEST 6: TCC0 NFRQ (0x0), MFRQ (0x1) & DSCRITICAL (0x4)    */
+    /*      Waveform Modes Full Enumeration Coverage                 */
+    /* ------------------------------------------------------------- */
+    /* 1) NFRQ: Normal Frequency Mode (TOP is PER) */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_WAVE = 0x00; /* NFRQ */
+    TCC0_PER = 100;
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+    for (volatile int i = 0; i < 50000; i++) {
+        if (TCC0_INTFLAG & (1 << 0)) break;
+        __asm__ volatile("nop");
+    }
+    int nfrq_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
+
+    /* 2) MFRQ: Match Frequency Mode (TOP is CC0) */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_WAVE = 0x01; /* MFRQ */
+    TCC0_PER = 2000;  /* PER ignored as TOP in MFRQ */
+    TCC0_CC0 = 50;    /* TOP is CC0 */
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+    for (volatile int i = 0; i < 50000; i++) {
+        if (TCC0_INTFLAG & (1 << 0)) break;
+        __asm__ volatile("nop");
+    }
+    int mfrq_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
+
+    /* 3) DSCRITICAL: Dual-Slope Critical (0x4 per SVD: event at ZERO) */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_WAVE = 0x04; /* DSCRITICAL */
+    TCC0_PER = 100;
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+    for (volatile int i = 0; i < 50000; i++) {
+        if (TCC0_INTFLAG & (1 << 0)) break;
+        __asm__ volatile("nop");
+    }
+    int dscritical_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
+
+    if (nfrq_ok && mfrq_ok && dscritical_ok) {
+        puts_uart("[PASS] TEST 6: TCC0 Full Waveform Modes (NFRQ 0x0, MFRQ 0x1, DSCRITICAL 0x4) OK\r\n");
+    } else {
+        puts_uart("[FAIL] TEST 6: TCC0 NFRQ, MFRQ or DSCRITICAL mode failure!\r\n");
     }
 
     /* ------------------------------------------------------------- */
