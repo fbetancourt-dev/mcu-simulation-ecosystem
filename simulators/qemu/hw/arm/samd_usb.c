@@ -139,17 +139,24 @@ bool samd_usb_inject_setup(SAMDUsbState *s, const uint8_t *packet, size_t len)
 
 void samd_usb_bus_reset(SAMDUsbState *s)
 {
-    /* Clear device address back to 0 */
+    /* Clear device address back to 0 (Default USB Address) */
     s->dadd = 0;
+    s->fnum = 0;
+    s->ctrlb &= ~(1U << 1); /* Clear UPRSM on bus reset */
 
     /* Line state returns to FS-J, Speed FS, FSM ON */
     s->status = (s->status & ~(3U << 6)) | (1U << 6); /* LINESTATE = 1 (FS-J) */
     s->fsmstatus = 0x02; /* ON */
 
-    /* Clear per-endpoint runtime state */
-    for (int i = 0; i < SAMD_USB_MAX_ENDPOINTS; i++) {
+    /* Clear per-endpoint runtime state; exempt EP0 EPCFG per silicon specification */
+    s->ep[0].epstatus = 0;
+    s->ep[0].epintflag = 0;
+
+    for (int i = 1; i < SAMD_USB_MAX_ENDPOINTS; i++) {
+        s->ep[i].epcfg = 0; /* Disable non-zero endpoints */
         s->ep[i].epstatus = 0;
         s->ep[i].epintflag = 0;
+        s->ep[i].epinten = 0;
     }
 
     /* Raise EORST (End of Reset) flag and notify NVIC 80 */
