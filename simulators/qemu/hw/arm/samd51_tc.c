@@ -316,7 +316,11 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
     case 0x05: { /* CTRLBSET */
         s->ctrlb |= (val & 0x1F); /* Control bits: DIR, LUPD, ONESHOT */
         uint8_t cmd = (val >> 5) & 0x07;
-        if (cmd == 1) { /* CMD = Retrigger */
+        if (cmd == 1) { /* CMD = Retrigger per DS60001507 §48.6.2.5.2 */
+            if (!(s->status & (1 << 0))) { /* If running, reload start value per DIR */
+                uint8_t dir = (s->ctrlb >> 0) & 0x01;
+                s->count = dir ? samd51_tc_get_top(s) : 0;
+            }
             s->status &= ~(1 << 0); /* Clear STOP */
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd51_tc_rearm(s);
@@ -474,7 +478,11 @@ static void samd51_tc_event_in(void *opaque, int n, int level)
 
     uint8_t evact = s->evctrl & 0x07;
     switch (evact) {
-    case 1: /* RETRIGGER */
+    case 1: /* RETRIGGER per DS60001507 §48.6.2.5.2 */
+        if (!(s->status & (1 << 0))) { /* If running, reload start value per DIR */
+            uint8_t dir = (s->ctrlb >> 0) & 0x01;
+            s->count = dir ? samd51_tc_get_top(s) : 0;
+        }
         s->status &= ~(1 << 0); /* Clear STOP */
         s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         samd51_tc_rearm(s);
