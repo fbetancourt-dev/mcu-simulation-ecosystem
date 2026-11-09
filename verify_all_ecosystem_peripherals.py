@@ -58,6 +58,7 @@ def main():
         ("Microchip ATSAME70Q21B (SAM E70)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/verify_full_demo.py"),
         ("Renesas Target Board RX66N (R5F566ND)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/verify_full_demo.py"),
         ("STMicroelectronics STR710RZ (STR710FZ2)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/verify_full_demo.py"),
+        ("Microchip ATSAMD20 & ATSAMD51 (SAM D20/D51)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_full_demo.py"),
     ]
 
     results = {}

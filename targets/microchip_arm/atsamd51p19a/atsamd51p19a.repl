@@ -79,3 +79,9 @@ sysbus:
 
         // USB (Universal Serial Bus: Base 0x41000000)
         Tag <0x41000000 0x200> "USB_REGISTERS"
+
+        // TCC0 (Timer Counter for Control 0: Base 0x41016000)
+        Tag <0x41016000 0x400> "TCC0_REGISTERS" 0x00000001
+
+        // TCC1 (Timer Counter for Control 1: Base 0x41018000)
+        Tag <0x41018000 0x400> "TCC1_REGISTERS" 0x00000001

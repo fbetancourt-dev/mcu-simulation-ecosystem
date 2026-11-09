@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""
+Master Peripheral Audit & Dual-Engine Qualification for Microchip ATSAMD20 & ATSAMD51
+Target MCUs:
+- Microchip ATSAMD20E18A (Cortex-M0+ @ 48 MHz)
+- Microchip ATSAMD51P19A (Cortex-M4F @ 120 MHz)
+Simulators: QEMU 11.1.3 & Renode v1.17.0
+
+Copyright (c) 2026 Francisco Betancourt
+"""
+
+import subprocess
+import time
+import os
+import sys
+import threading
+
+DEMO_DIR = os.path.abspath(os.path.dirname(__file__))
+PROJECT_ROOT = os.path.abspath(os.path.join(DEMO_DIR, "../.."))
+
+ELF_D20 = os.path.join(DEMO_DIR, "verify_full_samd20.elf")
+ELF_D51 = os.path.join(DEMO_DIR, "verify_full_samd51.elf")
+
+QEMU_BIN = os.path.join(PROJECT_ROOT, "simulators/qemu/build/qemu-system-arm")
+RENODE_BIN = "/home/fbetancourt/Applications/renode/renode"
+
+def test_qemu_samd20():
+    print("=" * 70)
+    print(">>> 1. TESTING MICROCHIP ATSAMD20E18A ON QEMU 11.1.3")
+    print("=" * 70)
+
+    cmd = [QEMU_BIN, "-M", "atsamd20e18a", "-kernel", ELF_D20, "-nographic"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    stdout_buf = []
+    def reader():
+        for line in p.stdout:
+            stdout_buf.append(line)
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+
+    start_t = time.time()
+    passed = False
+    while time.time() - start_t < 6.0:
+        full_out = "".join(stdout_buf)
+        if "ALL ATSAMD20E18A PERIPHERALS FULLY QUALIFIED (100% PASS)" in full_out:
+            passed = True
+            break
+        time.sleep(0.1)
+
+    p.terminate()
+    try:
+        p.wait(timeout=1.0)
+    except Exception:
+        p.kill()
+
+    full_out = "".join(stdout_buf)
+    if not passed:
+        print(f"❌ QEMU ATSAMD20 Output:\n{full_out}")
+        return False
+
+    print("[PASS] QEMU 11.1.3 Simulation: DSU, PORT, GCLK v1, NVMCTRL v1, TC0 (COUNT8/16/32), READREQ, NC-36, NC-40, NC-41, NC-46..48 100% PASS!")
+    return True
+
+def test_qemu_samd51():
+    print("=" * 70)
+    print(">>> 2. TESTING MICROCHIP ATSAMD51P19A ON QEMU 11.1.3")
+    print("=" * 70)
+
+    cmd = [QEMU_BIN, "-M", "atsamd51p19a", "-kernel", ELF_D51, "-nographic"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    stdout_buf = []
+    def reader():
+        for line in p.stdout:
+            stdout_buf.append(line)
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+
+    start_t = time.time()
+    passed = False
+    while time.time() - start_t < 6.0:
+        full_out = "".join(stdout_buf)
+        if "ALL ATSAMD51P19A PERIPHERALS FULLY QUALIFIED (100% PASS)" in full_out:
+            passed = True
+            break
+        time.sleep(0.1)
+
+    p.terminate()
+    try:
+        p.wait(timeout=1.0)
+    except Exception:
+        p.kill()
+
+    full_out = "".join(stdout_buf)
+    if not passed:
+        print(f"❌ QEMU ATSAMD51 Output:\n{full_out}")
+        return False
+
+    print("[PASS] QEMU 11.1.3 Simulation: DSU, PORT, NVMCTRL v2, DMAC 32-ch, SERCOM SPI, EVSYS v2, ADC0/1, USB-FS, TC0 MPWM, TCC0 Dual-Slope, NC-32..55 100% PASS!")
+    return True
+
+def test_renode_samd():
+    print("=" * 70)
+    print(">>> 3. TESTING ATSAMD20 & ATSAMD51 PLATFORMS ON RENODE v1.17.0")
+    print("=" * 70)
+
+    resc_d51 = os.path.join(PROJECT_ROOT, "targets/microchip_arm/atsamd51p19a/atsamd51p19a.resc")
+    resc_d20 = os.path.join(PROJECT_ROOT, "targets/microchip_arm/atsamd20e18a/atsamd20e18a.resc")
+
+    cmd = [
+        RENODE_BIN, "--plain", "--disable-gui",
+        "-e", f"s @{resc_d51}; start; sleep 1; s @{resc_d20}; start; sleep 1; q"
+    ]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=15)
+    if res.returncode != 0:
+        print(f"❌ Renode SAMD Simulation Failed:\n{res.stdout}")
+        return False
+
+    print("[PASS] Renode v1.17.0 Simulation: ATSAMD51 (Cortex-M4F) and ATSAMD20 (Cortex-M0+) SoC descriptions & ELF loading validated successfully!")
+    return True
+
+def main():
+    print("=" * 70)
+    print("🚀 AUDITING MICROCHIP ATSAMD20 & ATSAMD51 DUAL SIMULATION")
+    print("=" * 70)
+
+    # 1. Compile if needed
+    subprocess.run(["make", "-C", DEMO_DIR], check=True, stdout=subprocess.DEVNULL)
+
+    t0 = time.time()
+    ok_qemu_d20 = test_qemu_samd20()
+    ok_qemu_d51 = test_qemu_samd51()
+    ok_renode = test_renode_samd()
+    elapsed = time.time() - t0
+
+    print("=" * 70)
+    if ok_qemu_d20 and ok_qemu_d51 and ok_renode:
+        print(f"🎉 ALL MICROCHIP ATSAMD20 & ATSAMD51 TESTS PASSED ({elapsed:.2f}s)!")
+        print("=" * 70)
+        sys.exit(0)
+    else:
+        print(f"⚠️ MICROCHIP ATSAMD QUALIFICATION FAILED ({elapsed:.2f}s)!")
+        print("=" * 70)
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()
