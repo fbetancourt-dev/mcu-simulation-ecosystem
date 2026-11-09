@@ -19,6 +19,7 @@
     "deepseek": "PASSED (Silicon register contract, 4-line NVIC vectoring 80..83, hardware lockout on SAMD20)",
     "gemini_argon": "PASSED (Zero-FIFO AHB Master DMA, SRAM alignment masking ADDR & ~0x3, PCKSIZE IN/OUT asymmetry, SETUP preemption with BK0RDY=1, PADCAL calibration)",
     "grok": "PASSED (Destructive boundary controls, FNUM frame counter, SYNCBUSY handshake, SRAM out-of-bounds RAMACER trip)",
-    "perplexity": "PASSED (Independent dual-bank descriptor alternation, USB Bus Reset SE0 10ms transition to RESET 0x40 and EORST IRQ assertion, address reset)"
+    "perplexity": "PASSED (Independent dual-bank descriptor alternation, USB Bus Reset SE0 10ms transition to RESET 0x40 and EORST IRQ assertion, address reset)",
+    "chatgpt_astra": "PASSED (Bus Reset EP0 EPCFG preservation rule, UPRSM clearing, discrete 4-vector NVIC routing, EPSTATUSCLR/SET W1C/W1S mechanics)"
   }
 }
