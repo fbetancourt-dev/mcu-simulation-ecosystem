@@ -821,6 +821,9 @@ config SAMD_EIC
 config SAMD_WDT
     bool
 
+config SAMD_RTC
+    bool
+
 config ATSAMD20_SOC
     bool
     select ARM_V7M
@@ -828,6 +831,7 @@ config ATSAMD20_SOC
     select SAMD_SERCOM
     select SAMD_EIC
     select SAMD_WDT
+    select SAMD_RTC
     select SAMD_EVSYS
     select SAMD_ADC
     select SAMD_NVMCTRL
