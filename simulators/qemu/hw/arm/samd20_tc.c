@@ -230,6 +230,8 @@ static void samd20_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd20_tc_rearm(s);
         } else {
+            uint8_t dir = (s->ctrlb >> 0) & 0x01;
+            s->count = dir ? samd20_tc_get_top(s) : 0; /* Reload start value per DS60001476 */
             s->status |= (1 << 3); /* STOP */
             timer_del(s->timing.event_timer);
         }
@@ -253,18 +255,21 @@ static void samd20_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
         s->ctrlb &= ~val;
         break;
 
-    case 0x05: /* CTRLBSET */
+    case 0x05: { /* CTRLBSET */
         s->ctrlb |= val;
-        if (val & (1 << 6)) { /* CMD = Retrigger */
-            s->count = 0;
+        uint8_t cmd = (val >> 6) & 0x03;
+        if (cmd == 1) { /* CMD = Retrigger */
             s->status &= ~(1 << 3); /* Clear STOP */
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd20_tc_rearm(s);
-        } else if (val & (2 << 6)) { /* CMD = Stop */
+        } else if (cmd == 2) { /* CMD = Stop */
+            uint8_t dir = (s->ctrlb >> 0) & 0x01;
+            s->count = dir ? samd20_tc_get_top(s) : 0; /* Reload start value per DS60001476 */
             s->status |= (1 << 3);
             timer_del(s->timing.event_timer);
         }
         break;
+    }
 
     case 0x06: /* CTRLC */
         s->ctrlc = val;
@@ -352,7 +357,7 @@ static void samd20_tc_event_in(void *opaque, int n, int level)
     uint8_t evact = s->evctrl & 0x07;
     switch (evact) {
     case 1: /* RETRIGGER */
-        s->count = 0;
+        s->status &= ~(1 << 3); /* Clear STOP */
         s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         samd20_tc_rearm(s);
         break;
