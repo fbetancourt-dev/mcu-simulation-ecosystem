@@ -499,38 +499,54 @@ void Reset_Handler(void) {
     /* ------------------------------------------------------------- */
     /* 12. TEST 5: Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Latency   */
     /*     (DSTOP fires at TOP, DSBOTTOM fires at ZERO/2*TOP)        */
+    /*     Measured deterministically via TC0 reference timer        */
     /* ------------------------------------------------------------- */
+    /* Configure TC0 as 16-bit reference timer with DIV256 */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_CTRLA = (6 << 8) | (1 << 1); /* PRESCALER = DIV256, ENABLE */
+    delay_cycles(50);
+
+    /* Phase 1: Measure DSTOP latency (fires at TOP = 200 ticks) */
     TCC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
     TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
     TCC0_WAVE = 0x07; /* DSTOP: event at TOP (lat = TOP) */
     TCC0_PER = 200;
     TCC0_INTFLAG = 0xFFFFFFFF;
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t tc0_start_dstop = TC0_COUNT16;
     TCC0_CTRLA |= (1 << 1); /* Enable */
-    uint32_t t_dstop = 0;
-    for (volatile int i = 0; i < 300000; i++) {
-        t_dstop++;
+    for (volatile int i = 0; i < 500000; i++) {
         if (TCC0_INTFLAG & (1 << 0)) break;
         __asm__ volatile("nop");
     }
     int dstop_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t tc0_lat_dstop = (uint16_t)(TC0_COUNT16 - tc0_start_dstop);
 
+    /* Phase 2: Measure DSBOTTOM latency (fires at ZERO = 2*TOP = 400 ticks) */
     TCC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
     TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
     TCC0_WAVE = 0x05; /* DSBOTTOM: event at ZERO (lat = 2*TOP) */
     TCC0_PER = 200;
     TCC0_INTFLAG = 0xFFFFFFFF;
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t tc0_start_dsbottom = TC0_COUNT16;
     TCC0_CTRLA |= (1 << 1); /* Enable */
-    uint32_t t_dsbottom = 0;
-    for (volatile int i = 0; i < 300000; i++) {
-        t_dsbottom++;
+    for (volatile int i = 0; i < 500000; i++) {
         if (TCC0_INTFLAG & (1 << 0)) break;
         __asm__ volatile("nop");
     }
     int dsbottom_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t tc0_lat_dsbottom = (uint16_t)(TC0_COUNT16 - tc0_start_dsbottom);
 
-    if (dstop_ok && dsbottom_ok && (t_dstop < t_dsbottom)) {
+    /* Stop TC0 reference timer */
+    TC0_CTRLA &= ~(1 << 1);
+
+    if (dstop_ok && dsbottom_ok && (tc0_lat_dstop < tc0_lat_dsbottom)) {
         puts_uart("[PASS] TEST 5: TCC Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Latency Verified OK\r\n");
     } else {
         puts_uart("[FAIL] TEST 5: Dual-slope DSBOTTOM or DSTOP latency/event mismatch!\r\n");
