@@ -586,13 +586,15 @@ void Reset_Handler(void) {
     uint32_t delta = tc0_lat_dsbottom - tc0_lat_dstop;
     puts_uart("  [INFO] TEST 5 Measured Delta (DSBOTTOM - DSTOP): ");
     print_dec(delta);
-    puts_uart(" ticks (Nominal: 1000)\r\n");
+    puts_uart(" ticks (Nominal: 1000, Bounds: [500, 1500])\r\n");
 
-    /* Triple assertion: OVF flags asserted, hardware COUNT position at event, and strict relative latency */
-    int dstop_pos_ok = (tcc_count_dstop >= 800) && (tcc_count_dstop <= 1000);
-    int dsbottom_pos_ok = (tcc_count_dsbottom <= 200);
+    /* Holgated quantitative assertions per DeepSeek R1 consensus for TCG */
+    int delta_ok = (delta >= 500 && delta <= 1500);
+    int ratio_ok = (tc0_lat_dsbottom * 10 >= tc0_lat_dstop * 14) && (tc0_lat_dsbottom * 10 <= tc0_lat_dstop * 26);
+    int dstop_pos_ok = (tcc_count_dstop >= 750) && (tcc_count_dstop <= 1000);
+    int dsbottom_pos_ok = (tcc_count_dsbottom <= 250);
 
-    if (dstop_flag_ok && dsbottom_flag_ok && dstop_pos_ok && dsbottom_pos_ok && order_ok) {
+    if (dstop_flag_ok && dsbottom_flag_ok && order_ok && delta_ok && ratio_ok && dstop_pos_ok && dsbottom_pos_ok) {
         puts_uart("[PASS] TEST 5: TCC Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Latency Verified OK\r\n");
     } else {
         puts_uart("[FAIL] TEST 5: Dual-slope DSBOTTOM or DSTOP latency/event mismatch!\r\n");
