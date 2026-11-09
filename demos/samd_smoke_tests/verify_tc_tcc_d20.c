@@ -135,7 +135,7 @@ void Reset_Handler(void) {
     TC0_CC0_16 = 20;
     TC0_INTENSET = (1 << 4) | (1 << 0);
     TC0_CTRLA |= (1 << 1); /* ENABLE */
-    delay_cycles(2000);
+    delay_cycles(4000);
     TC0_CTRLA &= ~(1 << 1); /* Halt to test static W1C */
 
     /* Ensure both MC0 and OVF are set */

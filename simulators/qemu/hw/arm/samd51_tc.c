@@ -131,19 +131,16 @@ static void samd51_tc_timer_cb(void *opaque)
 
     /* Latch buffer registers on UPDATE if LUPD is not set */
     if (!(s->ctrlb & (1 << 1))) {
-        if (s->ccbuf_valid[0]) {
+        if (s->status & (1 << 4)) { /* CCBUFV0 */
             s->cc[0] = s->ccbuf[0];
-            s->ccbuf_valid[0] = false;
             s->status &= ~(1 << 4); /* Clear CCBUFV0 */
         }
-        if (s->ccbuf_valid[1]) {
+        if (s->status & (1 << 5)) { /* CCBUFV1 */
             s->cc[1] = s->ccbuf[1];
-            s->ccbuf_valid[1] = false;
             s->status &= ~(1 << 5); /* Clear CCBUFV1 */
         }
-        if (s->perbuf_valid) {
+        if (s->status & (1 << 1)) { /* PERBUFV */
             s->per = s->perbuf;
-            s->perbuf_valid = false;
             s->status &= ~(1 << 1); /* Clear PERBUFV */
         }
     }
@@ -321,19 +318,16 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
             timer_del(s->timing.event_timer);
         } else if (cmd == 3) { /* CMD = Update */
             if (!(s->ctrlb & (1 << 1))) { /* If LUPD not set */
-                if (s->ccbuf_valid[0]) {
+                if (s->status & (1 << 4)) {
                     s->cc[0] = s->ccbuf[0];
-                    s->ccbuf_valid[0] = false;
                     s->status &= ~(1 << 4); /* Clear CCBUFV0 */
                 }
-                if (s->ccbuf_valid[1]) {
+                if (s->status & (1 << 5)) {
                     s->cc[1] = s->ccbuf[1];
-                    s->ccbuf_valid[1] = false;
                     s->status &= ~(1 << 5); /* Clear CCBUFV1 */
                 }
-                if (s->perbuf_valid) {
+                if (s->status & (1 << 1)) {
                     s->per = s->perbuf;
-                    s->perbuf_valid = false;
                     s->status &= ~(1 << 1); /* Clear PERBUFV */
                 }
                 samd51_tc_rearm(s);
@@ -414,14 +408,12 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
 
     case 0x2F: /* PERBUF */
         s->perbuf = val & 0xFF;
-        s->perbuf_valid = true;
         s->status |= (1 << 1); /* PERBUFV */
         break;
 
     case 0x30: /* CCBUF0 */
     case 0x31:
         s->ccbuf[0] = (s->ccbuf[0] & ~0xFFFF) | (val & 0xFFFF);
-        s->ccbuf_valid[0] = true;
         s->status |= (1 << 4); /* CCBUFV0 */
         break;
 
@@ -429,11 +421,9 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
     case 0x33:
         if (((s->ctrla >> 2) & 0x03) == 0) { /* COUNT16 */
             s->ccbuf[1] = val & 0xFFFF;
-            s->ccbuf_valid[1] = true;
             s->status |= (1 << 5); /* CCBUFV1 */
         } else {
             s->ccbuf[0] = (s->ccbuf[0] & 0xFFFF) | ((uint32_t)val << 16);
-            s->ccbuf_valid[0] = true;
             s->status |= (1 << 4); /* CCBUFV0 */
         }
         break;
@@ -443,7 +433,6 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
     case 0x36:
     case 0x37:
         s->ccbuf[1] = val;
-        s->ccbuf_valid[1] = true;
         s->status |= (1 << 5); /* CCBUFV1 */
         break;
 
