@@ -309,22 +309,22 @@ void Reset_Handler(void) {
     /* ------------------------------------------------------------- */
     TC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
+    TC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
     TC0_WAVE = 0x01; /* MFRQ mode: TOP is CC0 */
     TC0_CC0_16 = 50000;
     TC0_CTRLBSET = (1 << 0); /* DIR = 1 (Down-counting) */
     TC0_COUNT16 = 40000;
     TC0_CTRLA |= (1 << 1); /* Enable */
-    for (volatile int i = 0; i < 500; i++) __asm__ volatile("nop");
+    delay_cycles(2000);
 
     TC0_CTRLBSET = (4 << 5); /* READSYNC */
     uint16_t down_cnt = TC0_COUNT16;
     if (down_cnt < 40000) {
-        /* Running RETRIGGER with DIR=1 must reload TOP (50000) */
+        /* Running RETRIGGER with DIR=1 must reload TOP (50000) directly while in flight */
         TC0_CTRLBSET = (1 << 5); /* CMD = RETRIGGER while running */
-        TC0_CTRLBSET = (2 << 5); /* CMD = STOP to freeze the reloaded count */
-        TC0_CTRLBSET = (4 << 5); /* READSYNC */
+        TC0_CTRLBSET = (4 << 5); /* READSYNC directly without calling STOP */
         uint16_t reload_cnt = TC0_COUNT16;
-        if (reload_cnt >= 48000 && reload_cnt <= 50000) {
+        if (reload_cnt >= 49500 && reload_cnt <= 50000) {
             puts_uart("[PASS] NC-46: DIR=1 Down-Counting Decrement & Running RETRIGGER TOP Reload Verified OK\r\n");
         } else {
             puts_uart("[FAIL] NC-46: Running RETRIGGER with DIR=1 did not reload TOP!\r\n");
@@ -339,13 +339,14 @@ void Reset_Handler(void) {
     /* ------------------------------------------------------------- */
     TC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
+    TC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
     TC0_WAVE = 0x01; /* MFRQ */
-    TC0_CC0_16 = 20000;
+    TC0_CC0_16 = 200;
     TC0_CTRLBSET = (1 << 2); /* ONESHOT = 1 */
     TC0_INTENSET = (1 << 0); /* OVF */
     TC0_CTRLA |= (1 << 1); /* Enable */
 
-    /* Wait for one-shot burst to finish and halt at OVF */
+    /* Wait for first one-shot burst to finish and halt at OVF */
     for (volatile int i = 0; i < 60000; i++) {
         if (TC0_STATUS & (1 << 0)) break;
         __asm__ volatile("nop");
@@ -357,7 +358,16 @@ void Reset_Handler(void) {
         /* Send RETRIGGER to restart another one-shot cycle */
         TC0_CTRLBSET = (1 << 5); /* CMD = RETRIGGER */
         if (!(TC0_STATUS & (1 << 0))) {
-            puts_uart("[PASS] NC-47: One-Shot STOP with ENABLE Persist & RETRIGGER Resumption Verified OK\r\n");
+            /* Verify count advances and second one-shot completes to OVF and halts at STOP */
+            for (volatile int i = 0; i < 60000; i++) {
+                if (TC0_STATUS & (1 << 0)) break;
+                __asm__ volatile("nop");
+            }
+            if ((TC0_STATUS & (1 << 0)) && (TC0_INTFLAG & (1 << 0))) {
+                puts_uart("[PASS] NC-47: One-Shot STOP with ENABLE Persist & RETRIGGER Second Burst OK\r\n");
+            } else {
+                puts_uart("[FAIL] NC-47: Second one-shot burst failed to complete or halt!\r\n");
+            }
         } else {
             puts_uart("[FAIL] NC-47: RETRIGGER did not resume one-shot halted timer!\r\n");
         }

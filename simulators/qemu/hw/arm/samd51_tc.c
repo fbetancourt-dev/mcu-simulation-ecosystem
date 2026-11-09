@@ -326,11 +326,31 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
         break;
 
     case 0x04: /* CTRLBCLR */
+        if ((val & (1 << 0)) && (s->ctrlb & (1 << 0))) { /* Clearing DIR while DIR=1 */
+            if ((s->ctrla & (1 << 1)) && !(s->status & (1 << 0))) { /* Running */
+                s->count = samd51_tc_get_count(s);
+                s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                s->ctrlb &= ~val;
+                samd51_tc_rearm(s);
+                break;
+            }
+        }
         s->ctrlb &= ~val;
         break;
 
     case 0x05: { /* CTRLBSET */
-        s->ctrlb |= (val & 0x1F); /* Control bits: DIR, LUPD, ONESHOT */
+        if ((val & (1 << 0)) && !(s->ctrlb & (1 << 0))) { /* Setting DIR while DIR=0 */
+            if ((s->ctrla & (1 << 1)) && !(s->status & (1 << 0))) { /* Running */
+                s->count = samd51_tc_get_count(s);
+                s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                s->ctrlb |= (val & 0x1F);
+                samd51_tc_rearm(s);
+            } else {
+                s->ctrlb |= (val & 0x1F);
+            }
+        } else {
+            s->ctrlb |= (val & 0x1F); /* Control bits: DIR, LUPD, ONESHOT */
+        }
         uint8_t cmd = (val >> 5) & 0x07;
         if (cmd == 1) { /* CMD = Retrigger per DS60001507 §48.6.2.5.2 */
             if (!(s->status & (1 << 0))) { /* If running, reload start value per DIR */

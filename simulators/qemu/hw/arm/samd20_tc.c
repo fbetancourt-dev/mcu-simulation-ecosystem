@@ -268,11 +268,31 @@ static void samd20_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
         break;
 
     case 0x04: /* CTRLBCLR */
+        if ((val & (1 << 0)) && (s->ctrlb & (1 << 0))) { /* Clearing DIR while DIR=1 */
+            if ((s->ctrla & (1 << 1)) && !(s->status & (1 << 3))) { /* Running */
+                s->count = samd20_tc_get_count(s);
+                s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                s->ctrlb &= ~val;
+                samd20_tc_rearm(s);
+                break;
+            }
+        }
         s->ctrlb &= ~val;
         break;
 
     case 0x05: { /* CTRLBSET */
-        s->ctrlb |= val;
+        if ((val & (1 << 0)) && !(s->ctrlb & (1 << 0))) { /* Setting DIR while DIR=0 */
+            if ((s->ctrla & (1 << 1)) && !(s->status & (1 << 3))) { /* Running */
+                s->count = samd20_tc_get_count(s);
+                s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                s->ctrlb |= val;
+                samd20_tc_rearm(s);
+            } else {
+                s->ctrlb |= val;
+            }
+        } else {
+            s->ctrlb |= val;
+        }
         uint8_t cmd = (val >> 6) & 0x03;
         if (cmd == 1) { /* CMD = Retrigger per DS60001504 */
             if (!(s->status & (1 << 3))) { /* If running, reload start value per DIR */
