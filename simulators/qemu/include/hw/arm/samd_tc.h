@@ -42,6 +42,7 @@ struct SAMD20TCState {
 
     MemoryRegion iomem;
     qemu_irq irq;
+    qemu_irq event_out;
 
     Clock *pclk;
     SAMDTCTiming timing;
@@ -70,6 +71,7 @@ struct SAMD51TCState {
 
     MemoryRegion iomem;
     qemu_irq irq;
+    qemu_irq event_out;
 
     Clock *pclk;
     SAMDTCTiming timing;

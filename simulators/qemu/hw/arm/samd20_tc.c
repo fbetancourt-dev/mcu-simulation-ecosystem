@@ -134,6 +134,10 @@ static void samd20_tc_timer_cb(void *opaque)
         samd20_tc_rearm(s);
     }
 
+    if (s->evctrl & (1 << 0)) { /* OVFEO (Overflow Event Output) */
+        qemu_irq_pulse(s->event_out);
+    }
+
     samd20_tc_update_irq(s);
 }
 
@@ -236,9 +240,13 @@ static void samd20_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
         s->readreq = val;
         if (val & (1 << 15)) { /* RREQ: Trigger read synchronization */
             uint8_t addr = val & 0x1F;
+            s->status |= (1 << 7); /* Mark SYNCBUSY active during bus handshake */
             if (addr >= 0x10 && addr <= 0x13) {
                 s->count_readback = samd20_tc_get_count(s);
+            } else if (addr >= 0x18 && addr <= 0x1C) {
+                s->count_readback = s->cc[0];
             }
+            s->status &= ~(1 << 7); /* Clear SYNCBUSY upon atomic transfer */
         }
         break;
 
@@ -334,6 +342,34 @@ static void samd20_tc_clock_update(void *opaque, ClockEvent event)
     samd20_tc_rearm(s);
 }
 
+static void samd20_tc_event_in(void *opaque, int n, int level)
+{
+    SAMD20TCState *s = opaque;
+    if (!level || !(s->evctrl & (1 << 4))) { /* TCEI bit 4 */
+        return;
+    }
+
+    uint8_t evact = s->evctrl & 0x07;
+    switch (evact) {
+    case 1: /* RETRIGGER */
+        s->count = 0;
+        s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        samd20_tc_rearm(s);
+        break;
+    case 2: /* COUNT */
+        s->count++;
+        break;
+    case 3: /* START */
+        s->ctrla |= (1 << 1); /* Enable */
+        s->status &= ~(1 << 3); /* Clear STOP */
+        s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        samd20_tc_rearm(s);
+        break;
+    default:
+        break;
+    }
+}
+
 static void samd20_tc_init(Object *obj)
 {
     SAMD20TCState *s = SAMD20_TC(obj);
@@ -342,6 +378,9 @@ static void samd20_tc_init(Object *obj)
     memory_region_init_io(&s->iomem, obj, &samd20_tc_ops, s, "samd20-tc", 0x400);
     sysbus_init_mmio(sbd, &s->iomem);
     sysbus_init_irq(sbd, &s->irq);
+    sysbus_init_irq(sbd, &s->event_out);
+
+    qdev_init_gpio_in_named(DEVICE(obj), samd20_tc_event_in, "event_in", 1);
 
     s->timing.gclk = qdev_init_clock_in(DEVICE(obj), "gclk", samd20_tc_clock_update, s, ClockUpdate);
     s->pclk = qdev_init_clock_in(DEVICE(obj), "pclk", NULL, s, 0);
