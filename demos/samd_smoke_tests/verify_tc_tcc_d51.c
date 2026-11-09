@@ -251,6 +251,8 @@ void Reset_Handler(void) {
         TC0_CTRLA = (1 << 0); /* SWRST */
         delay_cycles(50);
         TC0_CTRLA = (2 << 2); /* MODE = COUNT32 */
+        /* Write to CCBUF0 to activate CCBUFV0 in hardware */
+        TC0_CCBUF0_16 = 333;
         uint8_t st32 = TC0_STATUS;
         if ((st32 & ((1 << 4) | (1 << 5))) == 0) {
             puts_uart("[PASS] NC-44: TC STOP Reload to START (ZERO) & 32-bit STATUS Masking Verified OK\r\n");
