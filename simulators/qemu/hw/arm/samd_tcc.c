@@ -74,7 +74,7 @@ static uint32_t samd_tcc_get_top(SAMDTCCState *s)
 
 static uint32_t samd_tcc_get_count(SAMDTCCState *s)
 {
-    if (!(s->ctrla & (1 << 1))) { /* Not enabled */
+    if (!(s->ctrla & (1 << 1)) || (s->status & (1 << 0))) { /* Not enabled or STOP=1 */
         return s->count;
     }
 
@@ -88,7 +88,7 @@ static uint32_t samd_tcc_get_count(SAMDTCCState *s)
     }
 
     uint64_t elapsed_ticks = samd_tcc_ns_to_ticks(s, now - s->timing.last_ns);
-    uint32_t top = samd_tcc_get_top(s);
+    uint64_t top = samd_tcc_get_top(s);
     if (top == 0) top = 1;
 
     uint8_t wavegen = s->wave & 0x07;
@@ -96,16 +96,16 @@ static uint32_t samd_tcc_get_count(SAMDTCCState *s)
 
     if (!is_dual_slope) {
         /* Single slope */
-        return (s->count + elapsed_ticks) % (top + 1);
+        return (uint32_t)((s->count + elapsed_ticks) % (top + 1));
     } else {
         /* Dual slope */
         uint64_t cycle_ticks = top * 2;
         if (cycle_ticks == 0) cycle_ticks = 2;
         uint64_t pos = (s->count + elapsed_ticks) % cycle_ticks;
         if (pos <= top) {
-            return pos;
+            return (uint32_t)pos;
         } else {
-            return cycle_ticks - pos;
+            return (uint32_t)(cycle_ticks - pos);
         }
     }
 }
@@ -117,25 +117,25 @@ static void samd_tcc_commit_buffers(SAMDTCCState *s)
         return;
     }
 
-    if (s->status & (1 << 16)) { /* PERBUFV */
+    if (s->status & (1 << 7)) { /* PERBUFV is bit 7 per DS60001507 */
         s->per = s->perbuf;
-        s->status &= ~(1 << 16); /* Clear PERBUFV */
+        s->status &= ~(1 << 7); /* Clear PERBUFV */
     }
-    if (s->status & (1 << 17)) { /* PATTBUFV */
+    if (s->status & (1 << 5)) { /* PATTBUFV is bit 5 per DS60001507 */
         s->patt = s->pattbuf;
-        s->status &= ~(1 << 17); /* Clear PATTBUFV */
+        s->status &= ~(1 << 5); /* Clear PATTBUFV */
     }
     for (uint32_t i = 0; i < s->num_channels && i < SAMD_TCC_MAX_CHANNELS; i++) {
-        if (s->status & (1 << (24 + i))) { /* CCBUFVx */
+        if (s->status & (1 << (16 + i))) { /* CCBUFV0..5 are bits 16..21 per DS60001507 */
             s->cc[i] = s->ccbuf[i];
-            s->status &= ~(1 << (24 + i)); /* Clear CCBUFVx */
+            s->status &= ~(1 << (16 + i)); /* Clear CCBUFVx */
         }
     }
 }
 
 static void samd_tcc_rearm(SAMDTCCState *s)
 {
-    if (!(s->ctrla & (1 << 1))) { /* Not enabled */
+    if (!(s->ctrla & (1 << 1)) || (s->status & (1 << 0))) { /* Not enabled or STOP=1 */
         timer_del(s->timing.event_timer);
         return;
     }
@@ -145,7 +145,7 @@ static void samd_tcc_rearm(SAMDTCCState *s)
         return;
     }
 
-    uint32_t top = samd_tcc_get_top(s);
+    uint64_t top = samd_tcc_get_top(s);
     uint32_t count = samd_tcc_get_count(s);
     uint32_t remaining_ticks = (count < top) ? (top - count) : 1;
     uint64_t delay_ns = samd_tcc_ticks_to_ns(s, remaining_ticks);
@@ -186,7 +186,7 @@ static void samd_tcc_timer_cb(void *opaque)
         samd_tcc_rearm(s);
     }
 
-    if (s->evctrl & (1 << 0)) { /* OVFEO */
+    if (s->evctrl & (1 << 8)) { /* OVFEO is bit 8 per SVD */
         qemu_irq_pulse(s->event_out);
     }
 
@@ -326,13 +326,27 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         uint8_t cmd = (val >> 5) & 0x07;
         if (cmd == 1) { /* CMD = Retrigger */
             s->count = 0;
+            s->status &= ~(1 << 0); /* Clear STOP */
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd_tcc_rearm(s);
         } else if (cmd == 2) { /* CMD = Stop */
             s->status |= (1 << 0);
             timer_del(s->timing.event_timer);
-        } else if (cmd == 3) { /* CMD = Update */
-            samd_tcc_commit_buffers(s);
+        } else if (cmd == 3) { /* CMD = Update (Software UPDATE acts unconditionally, bypassing LUPD) */
+            if (s->status & (1 << 7)) { /* PERBUFV */
+                s->per = s->perbuf;
+                s->status &= ~(1 << 7);
+            }
+            if (s->status & (1 << 5)) { /* PATTBUFV */
+                s->patt = s->pattbuf;
+                s->status &= ~(1 << 5);
+            }
+            for (uint32_t i = 0; i < s->num_channels && i < SAMD_TCC_MAX_CHANNELS; i++) {
+                if (s->status & (1 << (16 + i))) { /* CCBUFVx */
+                    s->cc[i] = s->ccbuf[i];
+                    s->status &= ~(1 << (16 + i));
+                }
+            }
             samd_tcc_rearm(s);
         } else if (cmd == 4) { /* CMD = READSYNC */
             s->syncbusy &= ~(1 << 3);
@@ -409,19 +423,19 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
 
     case 0x64: /* PATTBUF */
         s->pattbuf = val & 0xFFFF;
-        s->status |= (1 << 17); /* PATTBUFV */
+        s->status |= (1 << 5); /* PATTBUFV is bit 5 per DS60001507 */
         break;
 
     case 0x6C: /* PERBUF */
         s->perbuf = val;
-        s->status |= (1 << 16); /* PERBUFV */
+        s->status |= (1 << 7); /* PERBUFV is bit 7 per DS60001507 */
         break;
 
     case 0x70 ... 0x84: { /* CCBUF0..CCBUF5 */
         uint32_t idx = (offset - 0x70) / 4;
         if (idx < s->num_channels && idx < SAMD_TCC_MAX_CHANNELS) {
             s->ccbuf[idx] = val;
-            s->status |= (1 << (24 + idx)); /* CCBUFVx */
+            s->status |= (1 << (16 + idx)); /* CCBUFV0..5 are bits 16..21 per DS60001507 */
         }
         break;
     }
@@ -451,7 +465,7 @@ static void samd_tcc_clock_update(void *opaque, ClockEvent event)
 static void samd_tcc_event_in(void *opaque, int n, int level)
 {
     SAMDTCCState *s = opaque;
-    if (!level || !(s->evctrl & (1 << 4))) { /* TCEI0 bit 4 */
+    if (!level || !(s->evctrl & (1 << 14))) { /* TCEI0 bit 14 per SVD */
         return;
     }
 

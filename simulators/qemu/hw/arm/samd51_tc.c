@@ -77,7 +77,7 @@ static uint32_t samd51_tc_get_top(SAMD51TCState *s)
 
 static uint32_t samd51_tc_get_count(SAMD51TCState *s)
 {
-    if (!(s->ctrla & (1 << 1))) { /* Not enabled */
+    if (!(s->ctrla & (1 << 1)) || (s->status & (1 << 0))) { /* Not enabled or STOP=1 */
         return s->count;
     }
 
@@ -91,17 +91,17 @@ static uint32_t samd51_tc_get_count(SAMD51TCState *s)
     }
 
     uint64_t elapsed_ticks = samd51_tc_ns_to_ticks(s, now - s->timing.last_ns);
-    uint32_t top = samd51_tc_get_top(s);
+    uint64_t top = samd51_tc_get_top(s);
     if (top == 0) {
         return 0;
     }
 
-    return (s->count + elapsed_ticks) % (top + 1);
+    return (uint32_t)((s->count + elapsed_ticks) % (top + 1));
 }
 
 static void samd51_tc_rearm(SAMD51TCState *s)
 {
-    if (!(s->ctrla & (1 << 1))) { /* ENABLE bit 1 */
+    if (!(s->ctrla & (1 << 1)) || (s->status & (1 << 0))) { /* Not enabled or STOP=1 */
         timer_del(s->timing.event_timer);
         return;
     }
@@ -111,7 +111,7 @@ static void samd51_tc_rearm(SAMD51TCState *s)
         return;
     }
 
-    uint32_t top = samd51_tc_get_top(s);
+    uint64_t top = samd51_tc_get_top(s);
     uint32_t count = samd51_tc_get_count(s);
     uint32_t remaining_ticks = (count < top) ? (top - count) : 1;
     uint64_t delay_ns = samd51_tc_ticks_to_ns(s, remaining_ticks);
@@ -139,9 +139,9 @@ static void samd51_tc_timer_cb(void *opaque)
             s->cc[1] = s->ccbuf[1];
             s->status &= ~(1 << 5); /* Clear CCBUFV1 */
         }
-        if (s->status & (1 << 1)) { /* PERBUFV */
+        if (s->status & (1 << 3)) { /* PERBUFV is bit 3 */
             s->per = s->perbuf;
-            s->status &= ~(1 << 1); /* Clear PERBUFV */
+            s->status &= ~(1 << 3); /* Clear PERBUFV */
         }
     }
 
@@ -164,7 +164,7 @@ static void samd51_tc_timer_cb(void *opaque)
         samd51_tc_rearm(s);
     }
 
-    if (s->evctrl & (1 << 0)) { /* OVFEO */
+    if (s->evctrl & (1 << 8)) { /* OVFEO is bit 8 per SVD */
         qemu_irq_pulse(s->event_out);
     }
 
@@ -311,27 +311,26 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
         uint8_t cmd = (val >> 5) & 0x07;
         if (cmd == 1) { /* CMD = Retrigger */
             s->count = 0;
+            s->status &= ~(1 << 0); /* Clear STOP */
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd51_tc_rearm(s);
         } else if (cmd == 2) { /* CMD = Stop */
             s->status |= (1 << 0);
             timer_del(s->timing.event_timer);
-        } else if (cmd == 3) { /* CMD = Update */
-            if (!(s->ctrlb & (1 << 1))) { /* If LUPD not set */
-                if (s->status & (1 << 4)) {
-                    s->cc[0] = s->ccbuf[0];
-                    s->status &= ~(1 << 4); /* Clear CCBUFV0 */
-                }
-                if (s->status & (1 << 5)) {
-                    s->cc[1] = s->ccbuf[1];
-                    s->status &= ~(1 << 5); /* Clear CCBUFV1 */
-                }
-                if (s->status & (1 << 1)) {
-                    s->per = s->perbuf;
-                    s->status &= ~(1 << 1); /* Clear PERBUFV */
-                }
-                samd51_tc_rearm(s);
+        } else if (cmd == 3) { /* CMD = Update (Software UPDATE acts unconditionally, bypassing LUPD) */
+            if (s->status & (1 << 4)) {
+                s->cc[0] = s->ccbuf[0];
+                s->status &= ~(1 << 4); /* Clear CCBUFV0 */
             }
+            if (s->status & (1 << 5)) {
+                s->cc[1] = s->ccbuf[1];
+                s->status &= ~(1 << 5); /* Clear CCBUFV1 */
+            }
+            if (s->status & (1 << 3)) { /* PERBUFV */
+                s->per = s->perbuf;
+                s->status &= ~(1 << 3); /* Clear PERBUFV */
+            }
+            samd51_tc_rearm(s);
         } else if (cmd == 4) { /* CMD = READSYNC */
             s->syncbusy &= ~(1 << 3);
         }
@@ -408,7 +407,7 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
 
     case 0x2F: /* PERBUF */
         s->perbuf = val & 0xFF;
-        s->status |= (1 << 1); /* PERBUFV */
+        s->status |= (1 << 3); /* PERBUFV is bit 3 per DS60001507 */
         break;
 
     case 0x30: /* CCBUF0 */
@@ -461,7 +460,7 @@ static void samd51_tc_clock_update(void *opaque, ClockEvent event)
 static void samd51_tc_event_in(void *opaque, int n, int level)
 {
     SAMD51TCState *s = opaque;
-    if (!level || !(s->evctrl & (1 << 4))) { /* TCEI bit 4 */
+    if (!level || !(s->evctrl & (1 << 5))) { /* TCEI bit 5 per SVD */
         return;
     }
 

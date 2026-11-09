@@ -71,7 +71,10 @@ void Reset_Handler(void) {
     TC0_INTENSET = (1 << 4) | (1 << 0); /* MC0 (bit 4) and OVF (bit 0) */
     TC0_CTRLA |= (1 << 1); /* ENABLE */
 
-    delay_cycles(3000);
+    for (volatile int i = 0; i < 40000; i++) {
+        if (TC0_INTFLAG & (1 << 4)) break;
+        __asm__ volatile("nop");
+    }
 
     /* Read synchronized COUNT via READREQ */
     TC0_READREQ = (1 << 14) | 0x10; /* RREQ | addr 0x10 (COUNT) */
@@ -93,7 +96,11 @@ void Reset_Handler(void) {
     TC0_INTENSET = (1 << 4) | (1 << 0); /* MC0 and OVF */
     TC0_CTRLA |= (1 << 1); /* ENABLE */
 
-    delay_cycles(4000);
+    for (volatile int i = 0; i < 40000; i++) {
+        uint8_t f = TC0_INTFLAG;
+        if ((f & (1 << 4)) && (f & (1 << 0))) break;
+        __asm__ volatile("nop");
+    }
 
     flags = TC0_INTFLAG;
     if ((flags & (1 << 4)) && (flags & (1 << 0))) {
@@ -135,7 +142,10 @@ void Reset_Handler(void) {
     TC0_CC0_16 = 20;
     TC0_INTENSET = (1 << 4) | (1 << 0);
     TC0_CTRLA |= (1 << 1); /* ENABLE */
-    delay_cycles(4000);
+    for (volatile int i = 0; i < 40000; i++) {
+        if ((TC0_INTFLAG & 0x11) == 0x11) break;
+        __asm__ volatile("nop");
+    }
     TC0_CTRLA &= ~(1 << 1); /* Halt to test static W1C */
 
     /* Ensure both MC0 and OVF are set */
