@@ -6,9 +6,11 @@ machine LoadPlatformDescription @targets/microchip_arm/atsamd51p19a/atsamd51p19a
 
 showAnalyzer sysbus.sercom3
 
+$bin?=@demos/samd_smoke_tests/verify_full_samd51.elf
+
 macro reset
 """
     sysbus LoadELF $bin
 """
 
-runMacro reset
+runMacro $reset
