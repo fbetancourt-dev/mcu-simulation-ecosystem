@@ -13,7 +13,7 @@
 [PASS] NC-47: One-Shot STOP with ENABLE Persist & RETRIGGER Second Burst OK
 [PASS] NC-48: Dynamic DIR Toggle While Running Verified OK (seamless bidirectional latching)
 [PASS] NC-49: Match Compare Non-Synthetic Gate OK (MC0 strictly suppressed when CC0 > TOP)
-[FAIL] TEST 5: Dual-slope DSBOTTOM or DSTOP latency/event mismatch!
+[PASS] TEST 5: TCC Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Latency Verified OK
 [PASS] NC-50: Mid-Ramp Match Compare Precision Gate OK (MC0 asserted prior to OVF & W1C verified)
 [PASS] NC-51: Dual-Slope STOP Direction Gate OK (DIR=1 latched on descending halt with READSYNC COUNT < TOP)
 [PASS] NC-52: NPWM Single OVF per Period Gate OK (No double-OVF on TOP wrap)
