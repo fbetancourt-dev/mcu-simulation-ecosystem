@@ -105,6 +105,7 @@ static void atsamd20_port_write(void *opaque, hwaddr offset, uint64_t value, uns
     int group = (offset >= 0x80) ? 1 : 0;
     hwaddr reg_off = offset & 0x7F;
     uint32_t val32 = (uint32_t)value;
+    uint32_t prev_out = s->port_out[group];
 
     switch (reg_off) {
     case 0x00: /* DIR */
@@ -133,6 +134,23 @@ static void atsamd20_port_write(void *opaque, hwaddr offset, uint64_t value, uns
         break;
     default:
         break;
+    }
+
+    /*
+     * Architectural Signal Coupling Abstraction:
+     * In physical ATSAMD20 silicon, EXTINT[15:0] lines enter through PORT.PMUX
+     * (with PINCFG.PMUXEN = 1 selecting peripheral function A). In this QEMU model,
+     * transitions on PORTA.OUT[15:0] directly drive samd_eic_set_extint() to provide
+     * a clean, deterministic stimulus injection point for bare-metal qualification tests
+     * without requiring PMUX/PINCFG configuration overhead or pin aliasing (PA16+/PB).
+     */
+    if (group == 0 && s->port_out[0] != prev_out) {
+        uint32_t diff = s->port_out[0] ^ prev_out;
+        for (int pin = 0; pin < 16; pin++) {
+            if (diff & (1 << pin)) {
+                samd_eic_set_extint(&s->eic, pin, (s->port_out[0] >> pin) & 1);
+            }
+        }
     }
 }
 
@@ -173,6 +191,7 @@ static void atsamd20_soc_init(Object *obj)
     object_initialize_child(obj, "tc0", &s->tc0, TYPE_SAMD20_TC);
     object_initialize_child(obj, "evsys", &s->evsys, TYPE_SAMD_EVSYS);
     object_initialize_child(obj, "adc", &s->adc, TYPE_SAMD_ADC);
+    object_initialize_child(obj, "eic", &s->eic, TYPE_SAMD_EIC);
     object_initialize_child(obj, "nvmctrl", &s->nvmctrl, TYPE_SAMD_NVMCTRL);
 }
 
@@ -289,6 +308,14 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
     /* Connect EVSYS User 10 (ADC Start Conversion) to ADC event-in */
     qdev_connect_gpio_out_named(DEVICE(&s->evsys), "user-out", 10,
                                 qdev_get_gpio_in(DEVICE(&s->adc), 0));
+
+    /* 9. EIC (0x40001800, IRQ 4) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->eic), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->eic), 0, ATSAMD20_EIC_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->eic), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD20_EIC_IRQ));
 }
 
 static void atsamd20_soc_reset(DeviceState *dev)
