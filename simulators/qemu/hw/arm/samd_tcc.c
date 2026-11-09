@@ -161,8 +161,11 @@ static void samd_tcc_rearm(SAMDTCCState *s)
     uint32_t remaining_ticks;
     if (!is_dual_slope && dir) {
         remaining_ticks = (count > 0) ? count : 1;
-    } else {
+    } else if (!is_dual_slope) {
         remaining_ticks = (count < top) ? (top - count) : 1;
+    } else {
+        uint64_t cycle_ticks = top * 2;
+        remaining_ticks = (cycle_ticks > count) ? (cycle_ticks - count) : 1;
     }
     uint64_t delay_ns = samd_tcc_ticks_to_ns(s, remaining_ticks);
     if (!delay_ns) {
@@ -182,8 +185,14 @@ static void samd_tcc_timer_cb(void *opaque)
     /* Execute atomic buffer commit on UPDATE event */
     samd_tcc_commit_buffers(s);
 
-    uint8_t dir = (s->ctrlb >> 0) & 0x01;
-    s->count = dir ? samd_tcc_get_top(s) : 0;
+    uint8_t wavegen = s->wave & 0x07;
+    bool is_dual_slope = (wavegen >= 4);
+    if (!is_dual_slope) {
+        uint8_t dir = (s->ctrlb >> 0) & 0x01;
+        s->count = dir ? samd_tcc_get_top(s) : 0;
+    } else {
+        s->count = 0;
+    }
     s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->intflag |= (1 << 0); /* OVF */
 
@@ -335,11 +344,31 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
 
     case 0x04: /* CTRLBCLR */
+        if ((val & (1 << 0)) && (s->ctrlb & (1 << 0))) { /* Clearing DIR while DIR=1 */
+            if ((s->ctrla & (1 << 1)) && !(s->status & (1 << 0))) { /* Running */
+                s->count = samd_tcc_get_count(s);
+                s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                s->ctrlb &= ~val;
+                samd_tcc_rearm(s);
+                break;
+            }
+        }
         s->ctrlb &= ~val;
         break;
 
     case 0x05: { /* CTRLBSET */
-        s->ctrlb |= (val & 0x1F); /* Control bits: DIR, LUPD, ONESHOT */
+        if ((val & (1 << 0)) && !(s->ctrlb & (1 << 0))) { /* Setting DIR while DIR=0 */
+            if ((s->ctrla & (1 << 1)) && !(s->status & (1 << 0))) { /* Running */
+                s->count = samd_tcc_get_count(s);
+                s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                s->ctrlb |= (val & 0x1F);
+                samd_tcc_rearm(s);
+            } else {
+                s->ctrlb |= (val & 0x1F);
+            }
+        } else {
+            s->ctrlb |= (val & 0x1F); /* Control bits: DIR, LUPD, ONESHOT */
+        }
         uint8_t cmd = (val >> 5) & 0x07;
         if (cmd == 1) { /* CMD = Retrigger per DS60001507 §49.6.2.4 */
             if (!(s->status & (1 << 0))) { /* If running, reload start value per DIR */

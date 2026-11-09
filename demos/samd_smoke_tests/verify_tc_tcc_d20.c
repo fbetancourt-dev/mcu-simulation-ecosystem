@@ -173,6 +173,76 @@ void Reset_Handler(void) {
         puts_uart("[FAIL] NC-41: Flags not asserted before test!\r\n");
     }
 
+    /* ------------------------------------------------------------- */
+    /* 6. Negative Control NC-46: DIR=1 Down-Counting & Running     */
+    /*    RETRIGGER TOP Reload Gate (DS60001504 §30.6.2.4)           */
+    /* ------------------------------------------------------------- */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_CTRLA = (1 << 5) | (6 << 8); /* MFRQ mode | PRESCALER = DIV256 */
+    TC0_CC0_16 = 50000; /* TOP = 50000 */
+    TC0_CTRLBSET = (1 << 0); /* DIR = 1 (Down-counting) */
+    TC0_COUNT16 = 40000;
+    TC0_CTRLA |= (1 << 1); /* Enable */
+    delay_cycles(2000);
+
+    TC0_READREQ = (1 << 15) | 0x10; /* Synchronized read of COUNT */
+    uint16_t down_cnt = TC0_COUNT16;
+    if (down_cnt < 40000) {
+        /* Running RETRIGGER with DIR=1 must reload TOP (50000) directly */
+        TC0_CTRLBSET = (1 << 6); /* CMD = RETRIGGER (bits 7:6 = 0x1) */
+        TC0_READREQ = (1 << 15) | 0x10;
+        uint16_t reload_cnt = TC0_COUNT16;
+        if (reload_cnt >= 49500 && reload_cnt <= 50000) {
+            puts_uart("[PASS] NC-46: DIR=1 Down-Counting Decrement & Running RETRIGGER TOP Reload Verified OK\r\n");
+        } else {
+            puts_uart("[FAIL] NC-46: Running RETRIGGER with DIR=1 did not reload TOP!\r\n");
+        }
+    } else {
+        puts_uart("[FAIL] NC-46: Counter did not decrement with DIR=1!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 7. Negative Control NC-47: One-Shot Mode (ONESHOT=1) &        */
+    /*    RETRIGGER Resumption Gate (DS60001504 §30.6.3.1)           */
+    /* ------------------------------------------------------------- */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_CTRLA = (1 << 5) | (6 << 8); /* MFRQ mode | PRESCALER = DIV256 */
+    TC0_CC0_16 = 200;
+    TC0_CTRLBSET = (1 << 2); /* ONESHOT = 1 */
+    TC0_INTENSET = (1 << 0); /* OVF */
+    TC0_CTRLA |= (1 << 1); /* Enable */
+
+    /* Wait for first one-shot burst to finish and halt at OVF */
+    for (volatile int i = 0; i < 60000; i++) {
+        if (TC0_STATUS & (1 << 3)) break; /* STOP is bit 3 in SAMD20 */
+        __asm__ volatile("nop");
+    }
+
+    /* Verify STATUS.STOP asserted while CTRLA.ENABLE remains active */
+    if ((TC0_STATUS & (1 << 3)) && (TC0_CTRLA & (1 << 1))) {
+        TC0_INTFLAG = 0xFF; /* Clear OVF */
+        /* Send RETRIGGER to restart another one-shot cycle */
+        TC0_CTRLBSET = (1 << 6); /* CMD = RETRIGGER */
+        if (!(TC0_STATUS & (1 << 3))) {
+            /* Verify count advances and second one-shot completes to OVF and halts at STOP */
+            for (volatile int i = 0; i < 60000; i++) {
+                if (TC0_STATUS & (1 << 3)) break;
+                __asm__ volatile("nop");
+            }
+            if ((TC0_STATUS & (1 << 3)) && (TC0_INTFLAG & (1 << 0))) {
+                puts_uart("[PASS] NC-47: One-Shot STOP with ENABLE Persist & RETRIGGER Second Burst OK\r\n");
+            } else {
+                puts_uart("[FAIL] NC-47: Second one-shot burst failed to complete or halt!\r\n");
+            }
+        } else {
+            puts_uart("[FAIL] NC-47: RETRIGGER did not resume one-shot halted timer!\r\n");
+        }
+    } else {
+        puts_uart("[FAIL] NC-47: One-shot did not assert STOP or erroneously cleared ENABLE!\r\n");
+    }
+
     puts_uart("\r\n=== ATSAMD20 TC Qualification Complete ===\r\n");
     while (1) {
         __asm__ volatile("wfi");
