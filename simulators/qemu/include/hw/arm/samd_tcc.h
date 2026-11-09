@@ -70,6 +70,10 @@ struct SAMDTCCState {
     uint32_t cc[SAMD_TCC_MAX_CHANNELS];
     uint32_t ccbuf[SAMD_TCC_MAX_CHANNELS];
 
+    bool ccbuf_valid[SAMD_TCC_MAX_CHANNELS];
+    bool perbuf_valid;
+    bool pattbuf_valid;
+
     /* Internal State */
     bool count_direction_down; /* For dual-slope */
 };
