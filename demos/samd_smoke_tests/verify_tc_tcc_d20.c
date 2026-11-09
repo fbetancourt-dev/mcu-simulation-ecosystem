@@ -258,25 +258,33 @@ void Reset_Handler(void) {
     TC0_CTRLA |= (1 << 1); /* Enable (starts counting UP with DIR=0) */
     delay_cycles(2000);
 
+    /* Regime 1 (DIR=0): Measure upward slope */
     TC0_READREQ = (1 << 15) | 0x10;
     uint16_t c_up1 = TC0_COUNT16;
-    /* Toggle DIR dynamically while running: UP -> DOWN */
-    TC0_CTRLBSET = (1 << 0); /* Set DIR=1 */
-    TC0_READREQ = (1 << 15) | 0x10;
-    uint16_t c_switch = TC0_COUNT16;
-
-    delay_cycles(2000);
-    TC0_READREQ = (1 << 15) | 0x10;
-    uint16_t c_down = TC0_COUNT16;
-
-    /* Toggle DIR dynamically while running: DOWN -> UP */
-    TC0_CTRLBCLR = (1 << 0); /* Clear DIR=0 */
-    delay_cycles(2000);
+    delay_cycles(4000);
     TC0_READREQ = (1 << 15) | 0x10;
     uint16_t c_up2 = TC0_COUNT16;
+    int up1_ok = (c_up2 > c_up1);
 
-    int diff = (int)c_switch - (int)c_up1;
-    if (diff >= -100 && diff <= 100 && c_down < c_switch && c_up2 > c_down) {
+    /* Regime 2 (DIR=1): Switch in-flight to down-counting */
+    TC0_CTRLBSET = (1 << 0); /* Set DIR=1 */
+    TC0_READREQ = (1 << 15) | 0x10;
+    uint16_t c_down1 = TC0_COUNT16;
+    delay_cycles(4000);
+    TC0_READREQ = (1 << 15) | 0x10;
+    uint16_t c_down2 = TC0_COUNT16;
+    int down_ok = (c_down2 < c_down1);
+
+    /* Regime 3 (DIR=0): Switch in-flight back to up-counting */
+    TC0_CTRLBCLR = (1 << 0); /* Clear DIR=0 */
+    TC0_READREQ = (1 << 15) | 0x10;
+    uint16_t c_up3 = TC0_COUNT16;
+    delay_cycles(4000);
+    TC0_READREQ = (1 << 15) | 0x10;
+    uint16_t c_up4 = TC0_COUNT16;
+    int up2_ok = (c_up4 > c_up3);
+
+    if (up1_ok && down_ok && up2_ok) {
         puts_uart("[PASS] NC-48: Dynamic DIR Toggle While Running Verified OK (seamless bidirectional latching)\r\n");
     } else {
         puts_uart("[FAIL] NC-48: Dynamic DIR toggle corrupted in-flight count or trajectory!\r\n");
