@@ -1,0 +1,113 @@
+# Silicon Ledger: Microchip ATSAMD51 NVMCTRL (Flash Memory Controller v2)
+target: ATSAMD51P19A
+peripheral: NVMCTRL
+version: v2
+base_address: 0x41004000
+irq:
+  nvic_nvmctrl_0: 29
+  nvic_nvmctrl_1: 30 # SmartEEPROM
+
+flash_geometry:
+  total_size_bytes: 524288 # 512 KB
+  page_size_bytes: 512
+  pages: 1024
+  block_size_bytes: 8192 # 16 pages per block
+  blocks: 64
+
+registers:
+  CTRLA:
+    offset: 0x00
+    size_bytes: 2
+    reset: 0x0004 # AUTOWS=1
+    fields:
+      AUTOWS: [2, 2]     # Auto Wait State Enable
+      SUSPEN: [3, 3]     # Suspend Enable
+      WMODE: [5, 4]      # Write Mode: 0=MAN, 1=ADW (Auto Double Word), 2=AQW (Auto Quad Word), 3=AP (Auto Page)
+      PRM: [7, 6]        # Power Reduction Mode: 0=SEMIAUTO, 1=FULLAUTO, 3=MANUAL
+      RWS: [11, 8]       # Read Wait States (0..15)
+      AHBNS0: [12, 12]   # Force AHB0 access NONSEQ
+      AHBNS1: [13, 13]   # Force AHB1 access NONSEQ
+      CACHEDIS0: [14, 14] # Cache Disable AHB0
+      CACHEDIS1: [15, 15] # Cache Disable AHB1
+
+  CTRLB:
+    offset: 0x04
+    size_bytes: 2
+    access: write-only
+    reset: 0x0000
+    fields:
+      CMD: [6, 0]      # 0x00=EP, 0x01=EB (Erase Block), 0x03=WP (Write Page), 0x04=WQW (Write Quad Word), 0x10=SWRST, 0x11=LR, 0x12=UR, 0x15=PBC, 0x17=BKSWRST
+      CMDEX: [15, 8]   # 0xA5 Execution Key
+
+  PARAM:
+    offset: 0x08
+    size_bytes: 4
+    reset: 0x80060400 # PSZ=6 (512 bytes), 1024 pages (0x400), SEE=1 (bit 31)
+    fields:
+      NVMP: [15, 0]  # Pages count (1024)
+      PSZ: [18, 16]  # Page size code (6 = 512 bytes)
+      SEE: [31, 31]  # SmartEEPROM supported
+
+  INTENCLR:
+    offset: 0x0C
+    size_bytes: 2
+    reset: 0x0000
+    fields:
+      DONE: [0, 0]
+      ADDRE: [1, 1]
+      PROGE: [2, 2]
+      LOCKE: [3, 3]
+      ECCSE: [4, 4]
+      ECCDE: [5, 5]
+      NVME: [6, 6]
+      SUSP: [7, 7]
+      SEESFULL: [8, 8]
+      SEESOVF: [9, 9]
+      SEEWRC: [10, 10]
+
+  INTENSET:
+    offset: 0x0E
+    size_bytes: 2
+    reset: 0x0000
+    fields:
+      DONE: [0, 0]
+      ADDRE: [1, 1]
+      PROGE: [2, 2]
+      LOCKE: [3, 3]
+
+  INTFLAG:
+    offset: 0x10
+    size_bytes: 2
+    reset: 0x0000
+    fields:
+      DONE: [0, 0] # W1C
+      ADDRE: [1, 1] # W1C
+      PROGE: [2, 2] # W1C
+      LOCKE: [3, 3] # W1C
+
+  STATUS:
+    offset: 0x12
+    size_bytes: 2
+    reset: 0x0001 # READY=1 initially
+    fields:
+      READY: [0, 0]
+      PRM: [1, 1]
+      LOAD: [2, 2]
+      SUSP: [3, 3]
+      AFIRST: [4, 4] # BANKA first
+      BPDIS: [5, 5]  # Bootloader Protection Disable
+      BOOTPROT: [11, 8] # Bootloader protection size
+
+  ADDR:
+    offset: 0x14
+    size_bytes: 4
+    reset: 0x00000000
+    fields:
+      ADDR: [23, 0] # Target flash byte address
+
+  RUNLOCK:
+    offset: 0x18
+    size_bytes: 4
+    reset: 0xFFFFFFFF # 32 regions unlocked by default
+    fields:
+      RUNLOCK: [31, 0]

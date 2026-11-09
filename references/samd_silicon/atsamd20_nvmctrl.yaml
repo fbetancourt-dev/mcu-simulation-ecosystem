@@ -1,0 +1,93 @@
+# Silicon Ledger: Microchip ATSAMD20 NVMCTRL (Flash Memory Controller v1)
+target: ATSAMD20E18A
+peripheral: NVMCTRL
+version: v1
+base_address: 0x41004000
+irq:
+  nvic: 5
+  name: NVMCTRL
+
+flash_geometry:
+  total_size_bytes: 262144 # 256 KB
+  page_size_bytes: 64
+  pages: 4096
+  row_size_bytes: 256 # 4 pages per row
+  rows: 1024
+
+registers:
+  CTRLA:
+    offset: 0x00
+    size_bytes: 2
+    reset: 0x0000
+    fields:
+      CMD: [6, 0]    # 0x02=ER (Erase Row), 0x04=WP (Write Page), 0x40=LR (Lock Region), 0x41=UR (Unlock Region), 0x44=PBC (Page Buffer Clear)
+      CMDEX: [15, 8] # 0xA5 Execution Key
+
+  CTRLB:
+    offset: 0x04
+    size_bytes: 4
+    reset: 0x00000000
+    fields:
+      RWS: [4, 1]      # Read Wait States
+      MANW: [7, 7]     # Manual Write mode
+      SLEEPPRM: [9, 8] # Power Reduction Mode
+      READMODE: [17, 16] # Read Mode
+      CACHEDIS: [18, 18] # Cache Disable
+
+  PARAM:
+    offset: 0x08
+    size_bytes: 4
+    reset: 0x00031000 # 4096 pages (0x1000) & PSZ=3 (64 bytes)
+    fields:
+      NVMP: [15, 0] # 4096 pages
+      PSZ: [18, 16] # 3 = 64 bytes
+
+  INTENCLR:
+    offset: 0x0C
+    size_bytes: 1
+    reset: 0x00
+    fields:
+      READY: [0, 0]
+      ERROR: [1, 1]
+
+  INTENSET:
+    offset: 0x10
+    size_bytes: 1
+    reset: 0x00
+    fields:
+      READY: [0, 0]
+      ERROR: [1, 1]
+
+  INTFLAG:
+    offset: 0x14
+    size_bytes: 1
+    reset: 0x01 # READY initially 1
+    fields:
+      READY: [0, 0] # W1C
+      ERROR: [1, 1] # W1C
+
+  STATUS:
+    offset: 0x18
+    size_bytes: 2
+    reset: 0x0000
+    fields:
+      PRM: [0, 0]
+      LOAD: [1, 1]
+      PROGE: [2, 2]
+      LOCKE: [3, 3]
+      NVME: [4, 4]
+      SB: [8, 8]
+
+  ADDR:
+    offset: 0x1C
+    size_bytes: 4
+    reset: 0x00000000
+    fields:
+      ADDR: [21, 0] # Address in 16-bit halfwords (ADDR << 1 = byte address)
+
+  LOCK:
+    offset: 0x20
+    size_bytes: 2
+    reset: 0xFFFF # 16 regions unlocked by default
+    fields:
+      LOCK: [15, 0]

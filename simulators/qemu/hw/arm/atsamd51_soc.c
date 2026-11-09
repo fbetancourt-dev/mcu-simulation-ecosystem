@@ -115,22 +115,14 @@ static const MemoryRegionOps atsamd51_oscctrl_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4 },
 };
 
-static uint64_t atsamd51_nvmctrl_read(void *opaque, hwaddr offset, unsigned size)
+static void atsamd51_flash_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 {
-    /* STATUS (0x04) and INTFLAG (0x10) */
-    if (offset == 0x04 || offset == 0x10) {
-        return 0x0001; /* Flash Ready */
-    }
-    return 0;
+    ATSAMD51SoCState *s = opaque;
+    samd_nvmctrl_flash_write(&s->nvmctrl, offset, value, size);
 }
 
-static void atsamd51_nvmctrl_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-{
-}
-
-static const MemoryRegionOps atsamd51_nvmctrl_ops = {
-    .read = atsamd51_nvmctrl_read,
-    .write = atsamd51_nvmctrl_write,
+static const MemoryRegionOps atsamd51_flash_ops = {
+    .write = atsamd51_flash_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = { .min_access_size = 1, .max_access_size = 4 },
 };
@@ -230,6 +222,7 @@ static void atsamd51_soc_init(Object *obj)
     object_initialize_child(obj, "adc0", &s->adc0, TYPE_SAMD_ADC);
     object_initialize_child(obj, "adc1", &s->adc1, TYPE_SAMD_ADC);
     object_initialize_child(obj, "usb", &s->usb, TYPE_SAMD_USB);
+    object_initialize_child(obj, "nvmctrl", &s->nvmctrl, TYPE_SAMD_NVMCTRL);
 }
 
 static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
@@ -238,9 +231,9 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
     MemoryRegion *system_memory = get_system_memory();
     DeviceState *armv7m;
 
-    /* 1. Flash memory (512 KB) */
-    memory_region_init_rom(&s->flash, OBJECT(dev), "atsamd51.flash",
-                           ATSAMD51_FLASH_SIZE, &error_fatal);
+    /* 1. Flash memory (512 KB) with write interception for page buffer */
+    memory_region_init_rom_device(&s->flash, OBJECT(dev), &atsamd51_flash_ops, s,
+                                  "atsamd51.flash", ATSAMD51_FLASH_SIZE, &error_fatal);
     memory_region_add_subregion(system_memory, ATSAMD51_FLASH_BASE, &s->flash);
 
     /* 2. SRAM memory (192 KB) */
@@ -285,9 +278,19 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
                           s, "atsamd51.dsu", 0x100);
     memory_region_add_subregion(system_memory, ATSAMD51_DSU_BASE, &s->dsu_iomem);
 
-    memory_region_init_io(&s->nvmctrl_iomem, OBJECT(dev), &atsamd51_nvmctrl_ops,
-                          s, "atsamd51.nvmctrl", 0x400);
-    memory_region_add_subregion(system_memory, ATSAMD51_NVMCTRL_BASE, &s->nvmctrl_iomem);
+    /* Real NVMCTRL v2 Model */
+    qdev_prop_set_uint8(DEVICE(&s->nvmctrl), "version", SAMD_NVMCTRL_VERSION_V2);
+    qdev_prop_set_uint32(DEVICE(&s->nvmctrl), "flash-size", ATSAMD51_FLASH_SIZE);
+    s->nvmctrl.flash_data = memory_region_get_ram_ptr(&s->flash);
+    s->nvmctrl.flash_mr = &s->flash;
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->nvmctrl), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->nvmctrl), 0, ATSAMD51_NVMCTRL_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->nvmctrl), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_NVMCTRL_IRQ0));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->nvmctrl), 1,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_NVMCTRL_IRQ1));
 
     memory_region_init_io(&s->port_iomem, OBJECT(dev), &atsamd51_port_ops,
                           s, "atsamd51.port", 0x800);
