@@ -76,3 +76,6 @@ sysbus:
 
         // ADC1 (Analog-to-Digital Converter 1: Base 0x43002000)
         Tag <0x43002000 0x80> "ADC1_REGISTERS"
+
+        // USB (Universal Serial Bus: Base 0x41000000)
+        Tag <0x41000000 0x200> "USB_REGISTERS"

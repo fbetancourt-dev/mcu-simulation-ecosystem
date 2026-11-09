@@ -1,0 +1,49 @@
+# Silicon Ledger: Microchip ATSAMD51 USB Full-Speed Controller (Device Mode)
+# Source: ATSAMD51P19A.svd & Silicon Datasheet DS60001507
+
+usb_fs_device:
+  base_address: "0x41000000"
+  address_span: "0x200"
+  max_endpoints: 8
+  irq_lines:
+    USB_OTHER: 80
+    USB_SOF_HSOF: 81
+    USB_TRCPT0: 82
+    USB_TRCPT1: 83
+  registers:
+    CTRLA: { offset: "0x00", size: 8, reset: "0x00", desc: "bit 0 SWRST, bit 1 ENABLE, bit 2 RUNSTDBY, bit 7 MODE (0=Device, 1=Host)" }
+    SYNCBUSY: { offset: "0x02", size: 8, reset: "0x00", access: "ro", desc: "bit 0 SWRST, bit 1 ENABLE" }
+    QOSCTRL: { offset: "0x03", size: 8, reset: "0x0F", desc: "bits 1:0 CQOS, bits 3:2 DQOS" }
+    CTRLB: { offset: "0x08", size: 16, reset: "0x0001", desc: "bit 0 DETACH, bit 1 UPRSM, bits 3:2 SPDCONF, bit 4 NREPLY, bit 9 GNAK, bits 11:10 LPMHDSK" }
+    DADD: { offset: "0x0A", size: 8, reset: "0x00", desc: "bits 6:0 DADD, bit 7 ADDEN" }
+    STATUS: { offset: "0x0C", size: 8, reset: "0x40", access: "ro", desc: "bits 3:2 SPEED (0=FS), bits 7:6 LINESTATE" }
+    FSMSTATUS: { offset: "0x0D", size: 8, reset: "0x01", access: "ro", desc: "bit 0 OFF, bit 1 ON, bit 2 SUSPEND, bit 3 SLEEP, bit 4 DNRESUME, bit 5 UPRESUME, bit 6 RESET" }
+    FNUM: { offset: "0x10", size: 16, reset: "0x0000", access: "ro", desc: "Frame number" }
+    INTENCLR: { offset: "0x14", size: 16, reset: "0x0000" }
+    INTENSET: { offset: "0x18", size: 16, reset: "0x0000" }
+    INTFLAG: { offset: "0x1C", size: 16, reset: "0x0000", access: "w1c", desc: "bit 0 SUSPEND, bit 2 SOF, bit 3 EORST, bit 4 WAKEUP, bit 5 EORSM, bit 6 UPRSM, bit 7 RAMACER" }
+    EPINTSMRY: { offset: "0x20", size: 16, reset: "0x0000", access: "ro", desc: "bits 7:0 EPINT0..7 summary flags" }
+    DESCADD: { offset: "0x24", size: 32, reset: "0x00000000", desc: "In-SRAM descriptor table base pointer (32-bit aligned)" }
+    PADCAL: { offset: "0x28", size: 16, reset: "0x0000" }
+
+  endpoint_registers:
+    base_offset: "0x100"
+    stride: "0x20"
+    count: 8
+    sub_registers:
+      EPCFG: { offset: "0x00", size: 8, reset: "0x00", desc: "bits 2:0 EPTYPE0, bits 6:4 EPTYPE1" }
+      EPSTATUSCLR: { offset: "0x04", size: 8, access: "wo" }
+      EPSTATUSSET: { offset: "0x05", size: 8, access: "wo" }
+      EPSTATUS: { offset: "0x06", size: 8, access: "ro", desc: "bit 0 DTGLOUT, bit 1 DTGLIN, bit 2 CURBK, bit 4 STALLRQ0, bit 5 STALLRQ1, bit 6 BK0RDY, bit 7 BK1RDY" }
+      EPINTFLAG: { offset: "0x07", size: 8, access: "w1c", desc: "bit 0 TRCPT0, bit 1 TRCPT1, bit 2 TRFAIL0, bit 3 TRFAIL1, bit 4 RXSTP, bit 5 STALL0, bit 6 STALL1" }
+      EPINTENCLR: { offset: "0x08", size: 8 }
+      EPINTENSET: { offset: "0x09", size: 8 }
+
+  sram_descriptor_table:
+    endpoint_stride: 32
+    bank_size: 16
+    fields:
+      ADDR: { offset: "0x00", size: 32, desc: "Buffer address in RAM" }
+      PCKSIZE: { offset: "0x04", size: 32, desc: "bits 13:0 BYTE_COUNT, bits 27:14 MULTI_PACKET_SIZE, bits 30:28 SIZE, bit 31 AUTO_ZLP" }
+      EXTREG: { offset: "0x08", size: 16 }
+      STATUS_BK: { offset: "0x0A", size: 8, desc: "bit 0 CRCERR, bit 1 ERRORFLOW" }

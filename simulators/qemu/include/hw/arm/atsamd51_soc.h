@@ -17,6 +17,7 @@
 #include "hw/arm/samd_tc.h"
 #include "hw/arm/samd_evsys.h"
 #include "hw/arm/samd_adc.h"
+#include "hw/arm/samd_usb.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD51_SOC "atsamd51-soc"
@@ -34,6 +35,11 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
 #define ATSAMD51_SERCOM0_BASE 0x40003000ULL
 #define ATSAMD51_TC0_BASE     0x40003800ULL
 #define ATSAMD51_TC0_IRQ      107
+#define ATSAMD51_USB_BASE     0x41000000ULL
+#define ATSAMD51_USB_IRQ0     80
+#define ATSAMD51_USB_IRQ1     81
+#define ATSAMD51_USB_IRQ2     82
+#define ATSAMD51_USB_IRQ3     83
 #define ATSAMD51_DSU_BASE     0x41002000ULL
 #define ATSAMD51_NVMCTRL_BASE 0x41004000ULL
 #define ATSAMD51_PORT_BASE    0x41008000ULL
@@ -77,6 +83,7 @@ struct ATSAMD51SoCState {
     SAMDEvsysState evsys;
     SAMDAdcState adc0;
     SAMDAdcState adc1;
+    SAMDUsbState usb;
 
     /* MCLK Mask registers */
     uint32_t mclk_cpudiv;

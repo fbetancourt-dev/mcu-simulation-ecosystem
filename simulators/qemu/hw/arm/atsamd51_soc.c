@@ -229,6 +229,7 @@ static void atsamd51_soc_init(Object *obj)
     object_initialize_child(obj, "evsys", &s->evsys, TYPE_SAMD_EVSYS);
     object_initialize_child(obj, "adc0", &s->adc0, TYPE_SAMD_ADC);
     object_initialize_child(obj, "adc1", &s->adc1, TYPE_SAMD_ADC);
+    object_initialize_child(obj, "usb", &s->usb, TYPE_SAMD_USB);
 }
 
 static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
@@ -376,6 +377,17 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
     /* Connect EVSYS User 46 (ADC1 START) to ADC1 event-in */
     qdev_connect_gpio_out_named(DEVICE(&s->evsys), "user-out", 46,
                                 qdev_get_gpio_in(DEVICE(&s->adc1), 0));
+
+    /* 9. USB Full-Speed Device Controller (Base 0x41000000, IRQs 80..83) */
+    s->usb.dma_as = &address_space_memory;
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->usb), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->usb), 0, ATSAMD51_USB_BASE);
+    for (int i = 0; i < 4; i++) {
+        sysbus_connect_irq(SYS_BUS_DEVICE(&s->usb), i,
+                           qdev_get_gpio_in(armv7m, ATSAMD51_USB_IRQ0 + i));
+    }
 }
 
 static void atsamd51_soc_reset(DeviceState *dev)
