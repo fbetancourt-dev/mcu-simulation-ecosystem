@@ -19,18 +19,30 @@
 
 static void samd20_gclk_update_channels(SAMD20GCLKState *s, uint8_t gen_id)
 {
-    /* Calculate generator frequency from input clock and divider */
-    uint64_t in_period = clock_get(s->gen_in);
-    if (!in_period) {
-        in_period = 20833; /* Default ~48MHz if unplugged (period in 2^-32 ns) */
+    /* Determine generator source clock */
+    uint8_t src = (s->genctrl[gen_id] >> 8) & 0x1F;
+    uint32_t in_hz;
+
+    if (src == 3 || src == 4 || src == 5) {
+        /* OSCULP32K / OSC32K / XOSC32K (32.768 kHz) per DS60001504 §14.8.3 */
+        in_hz = 32768;
+    } else if (src == 6) {
+        /* OSC8M (8 MHz) */
+        in_hz = 8000000;
+    } else {
+        /* DFLL48M or default from gen_in (e.g. 48 MHz) */
+        in_hz = clock_get_hz(s->gen_in);
+        if (!in_hz) {
+            in_hz = 48000000;
+        }
     }
 
-    uint32_t div = (s->gendiv[gen_id] >> 8) & 0xFF;
+    uint32_t div = (s->gendiv[gen_id] >> 8) & 0xFFFF;
     if (div == 0) {
         div = 1;
     }
 
-    uint64_t gen_period = in_period * div;
+    uint32_t gen_hz = in_hz / div;
     bool gen_en = (s->genctrl[gen_id] & (1 << 16)) != 0;
 
     for (int ch = 0; ch < SAMD20_GCLK_CH_SLOTS; ch++) {
@@ -40,7 +52,7 @@ static void samd20_gclk_update_channels(SAMD20GCLKState *s, uint8_t gen_id)
 
         if (assigned_gen == gen_id && s->channel_out[ch]) {
             if (gen_en && clk_en) {
-                clock_update(s->channel_out[ch], gen_period);
+                clock_update_hz(s->channel_out[ch], gen_hz);
             } else {
                 clock_update(s->channel_out[ch], 0);
             }

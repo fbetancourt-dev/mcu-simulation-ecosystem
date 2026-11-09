@@ -12,4 +12,13 @@ SECTIONS
     *(.text*)
     *(.rodata*)
   } > FLASH
+
+  .data : {
+    *(.data*)
+  } > RAM AT > FLASH
+
+  .bss : {
+    *(.bss*)
+    *(COMMON)
+  } > RAM
 }

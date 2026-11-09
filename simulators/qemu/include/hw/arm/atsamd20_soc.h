@@ -18,6 +18,7 @@
 #include "hw/arm/samd_nvmctrl.h"
 #include "hw/arm/samd_eic.h"
 #include "hw/arm/samd_wdt.h"
+#include "hw/arm/samd_rtc.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD20_SOC "atsamd20-soc"
@@ -33,6 +34,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD20SoCState, ATSAMD20_SOC)
 #define ATSAMD20_GCLK_BASE    0x40000C00ULL
 #define ATSAMD20_WDT_BASE     0x40001000ULL
 #define ATSAMD20_WDT_IRQ      2
+#define ATSAMD20_RTC_BASE     0x40001400ULL
+#define ATSAMD20_RTC_IRQ      3
 #define ATSAMD20_EIC_BASE     0x40001800ULL
 #define ATSAMD20_EIC_IRQ      4
 #define ATSAMD20_DSU_BASE     0x41002000ULL
@@ -78,6 +81,7 @@ struct ATSAMD20SoCState {
     SAMDAdcState adc;
     SAMDEICState eic;
     SAMDWDTState wdt;
+    SAMDRTCState rtc;
     SAMD20UARTState sercom0;
     SAMD20UARTState sercom1;
 };
