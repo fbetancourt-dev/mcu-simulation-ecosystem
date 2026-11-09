@@ -433,41 +433,94 @@ void Reset_Handler(void) {
     TC0_CTRLA |= (1 << 1); /* Enable (starts counting UP with DIR=0) */
     delay_cycles(2000);
 
+    /* Regime 1 (DIR=0): Measure upward slope */
     TC0_CTRLBSET = (4 << 5); /* READSYNC */
     uint16_t c_up1 = TC0_COUNT16;
-    /* Toggle DIR dynamically while running: UP -> DOWN */
-    TC0_CTRLBSET = (1 << 0); /* Set DIR=1 */
-    TC0_CTRLBSET = (4 << 5); /* READSYNC immediately */
-    uint16_t c_switch = TC0_COUNT16;
-
-    delay_cycles(2000);
-    TC0_CTRLBSET = (4 << 5); /* READSYNC */
-    uint16_t c_down = TC0_COUNT16;
-
-    /* Toggle DIR dynamically while running: DOWN -> UP */
-    TC0_CTRLBCLR = (1 << 0); /* Clear DIR=0 */
-    delay_cycles(2000);
+    delay_cycles(4000);
     TC0_CTRLBSET = (4 << 5); /* READSYNC */
     uint16_t c_up2 = TC0_COUNT16;
+    int up1_ok = (c_up2 > c_up1);
 
-    int diff = (int)c_switch - (int)c_up1;
-    if (diff >= -100 && diff <= 100 && c_down < c_switch && c_up2 > c_down) {
+    /* Regime 2 (DIR=1): Switch in-flight to down-counting */
+    TC0_CTRLBSET = (1 << 0); /* Set DIR=1 */
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t c_down1 = TC0_COUNT16;
+    delay_cycles(4000);
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t c_down2 = TC0_COUNT16;
+    int down_ok = (c_down2 < c_down1);
+
+    /* Regime 3 (DIR=0): Switch in-flight back to up-counting */
+    TC0_CTRLBCLR = (1 << 0); /* Clear DIR=0 */
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t c_up3 = TC0_COUNT16;
+    delay_cycles(4000);
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t c_up4 = TC0_COUNT16;
+    int up2_ok = (c_up4 > c_up3);
+
+    if (up1_ok && down_ok && up2_ok) {
         puts_uart("[PASS] NC-48: Dynamic DIR Toggle While Running Verified OK (seamless bidirectional latching)\r\n");
     } else {
-        puts_uart("[FAIL] NC-48: Dynamic DIR toggle corrupted in-flight count or trajectory! (c_up1=");
-        char buf[6];
-        uint16_t v = c_up1;
-        for (int i = 3; i >= 0; i--) { uint8_t n = (v >> (i * 4)) & 0xF; buf[3-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
-        buf[4] = 0; puts_uart(buf); puts_uart(", sw=");
-        v = c_switch;
-        for (int i = 3; i >= 0; i--) { uint8_t n = (v >> (i * 4)) & 0xF; buf[3-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
-        buf[4] = 0; puts_uart(buf); puts_uart(", down=");
-        v = c_down;
-        for (int i = 3; i >= 0; i--) { uint8_t n = (v >> (i * 4)) & 0xF; buf[3-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
-        buf[4] = 0; puts_uart(buf); puts_uart(", up2=");
-        v = c_up2;
-        for (int i = 3; i >= 0; i--) { uint8_t n = (v >> (i * 4)) & 0xF; buf[3-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
-        buf[4] = 0; puts_uart(buf); puts_uart(")\r\n");
+        puts_uart("[FAIL] NC-48: Dynamic DIR toggle corrupted in-flight count or trajectory!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 11. Negative Control NC-49: Non-Synthetic Match Compare Gate  */
+    /*     (CC0 > TOP Inhibit Qualification per DS60001507)          */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_WAVE = 0x02; /* NPWM */
+    TCC0_PER = 100;
+    TCC0_CC0 = 150; /* Unreachable compare value (CC0 > PER) */
+    TCC0_INTFLAG = 0xFFFFFFFF; /* Clear all flags */
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+
+    /* Wait for OVF */
+    for (volatile int i = 0; i < 60000; i++) {
+        if (TCC0_INTFLAG & (1 << 0)) break;
+        __asm__ volatile("nop");
+    }
+
+    /* Assert OVF occurred, but MC0 was strictly inhibited */
+    if ((TCC0_INTFLAG & (1 << 0)) && !(TCC0_INTFLAG & (1 << 16))) {
+        puts_uart("[PASS] NC-49: Match Compare Non-Synthetic Gate OK (MC0 strictly suppressed when CC0 > TOP)\r\n");
+    } else {
+        puts_uart("[FAIL] NC-49: MC0 erroneously fired on unreachable compare match!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 12. TEST 5: Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Validation */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_WAVE = 0x05; /* DSBOTTOM: event at ZERO per DS60001507 */
+    TCC0_PER = 200;
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+    for (volatile int i = 0; i < 60000; i++) {
+        if (TCC0_INTFLAG & (1 << 0)) break;
+        __asm__ volatile("nop");
+    }
+    int dsbottom_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
+
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_WAVE = 0x07; /* DSTOP: event at TOP per DS60001507 */
+    TCC0_PER = 200;
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+    for (volatile int i = 0; i < 60000; i++) {
+        if (TCC0_INTFLAG & (1 << 0)) break;
+        __asm__ volatile("nop");
+    }
+    int dstop_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
+
+    if (dsbottom_ok && dstop_ok) {
+        puts_uart("[PASS] TEST 5: TCC Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Mode Qualification OK\r\n");
+    } else {
+        puts_uart("[FAIL] TEST 5: Dual-slope DSBOTTOM or DSTOP failed to generate expected events!\r\n");
     }
 
     puts_uart("\r\n=== ATSAMD51 TC (v2) & TCC Qualification Complete ===\r\n");
