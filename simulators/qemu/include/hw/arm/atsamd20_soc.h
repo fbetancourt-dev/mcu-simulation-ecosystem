@@ -19,6 +19,7 @@
 #include "hw/arm/samd_eic.h"
 #include "hw/arm/samd_wdt.h"
 #include "hw/arm/samd_rtc.h"
+#include "hw/arm/samd_pm.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD20_SOC "atsamd20-soc"
@@ -30,6 +31,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD20SoCState, ATSAMD20_SOC)
 #define ATSAMD20_SRAM_SIZE    (32 * 1024)    /* 32 KB SRAM for E18A */
 
 #define ATSAMD20_PM_BASE      0x40000400ULL
+#define ATSAMD20_PM_IRQ       0
 #define ATSAMD20_SYSCTRL_BASE 0x40000800ULL
 #define ATSAMD20_GCLK_BASE    0x40000C00ULL
 #define ATSAMD20_WDT_BASE     0x40001000ULL
@@ -67,7 +69,7 @@ struct ATSAMD20SoCState {
 
     MemoryRegion dsu_iomem;
     MemoryRegion sysctrl_iomem;
-    MemoryRegion pm_iomem;
+    SAMDPMState pm;
     MemoryRegion port_iomem;
     SAMDNVMCtrlState nvmctrl;
 

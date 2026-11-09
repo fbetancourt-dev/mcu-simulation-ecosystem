@@ -194,6 +194,7 @@ static void atsamd20_soc_init(Object *obj)
     object_initialize_child(obj, "eic", &s->eic, TYPE_SAMD_EIC);
     object_initialize_child(obj, "wdt", &s->wdt, TYPE_SAMD_WDT);
     object_initialize_child(obj, "rtc", &s->rtc, TYPE_SAMD_RTC);
+    object_initialize_child(obj, "pm", &s->pm, TYPE_SAMD_PM);
     object_initialize_child(obj, "nvmctrl", &s->nvmctrl, TYPE_SAMD_NVMCTRL);
 }
 
@@ -234,9 +235,13 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
                           s, "atsamd20.sysctrl", 0x80);
     memory_region_add_subregion(system_memory, ATSAMD20_SYSCTRL_BASE, &s->sysctrl_iomem);
 
-    memory_region_init_io(&s->pm_iomem, OBJECT(dev), &atsamd20_stub_ops,
-                          s, "atsamd20.pm", 0x80);
-    memory_region_add_subregion(system_memory, ATSAMD20_PM_BASE, &s->pm_iomem);
+    /* Real PM (Power Manager) Model */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->pm), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->pm), 0, ATSAMD20_PM_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->pm), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD20_PM_IRQ));
 
     /* Real GCLK v1 Model */
     qdev_connect_clock_in(DEVICE(&s->gclk), "pclk", s->sysclk);
