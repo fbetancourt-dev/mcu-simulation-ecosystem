@@ -35,6 +35,10 @@ usart0: UART.SAMD20_UART @ sysbus 0x42000800
 rtc: Timers.SAMD21_RTC @ sysbus 0x40001400
     IRQ -> nvic@3
 
+// Watchdog Timer (WDT: Base 0x40001000, IRQ 2)
+wdt: Memory.MappedMemory @ sysbus 0x40001000
+    size: 0x10
+
 // External Interrupt Controller (EIC: Base 0x40001800, IRQ 4)
 eic: Memory.MappedMemory @ sysbus 0x40001800
     size: 0x20

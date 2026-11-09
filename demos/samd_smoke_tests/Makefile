@@ -4,7 +4,7 @@ CFLAGS_COMMON = -O2 -nostartfiles -Wall -Wextra
 CFLAGS_D51 = -mcpu=cortex-m4 -mthumb $(CFLAGS_COMMON) -T samd51.ld
 CFLAGS_D20 = -mcpu=cortex-m0plus -mthumb $(CFLAGS_COMMON) -T samd20.ld
 
-TARGETS = verify_full_samd51.elf verify_full_samd20.elf verify_eic_samd20.elf
+TARGETS = verify_full_samd51.elf verify_full_samd20.elf verify_eic_samd20.elf verify_wdt_samd20.elf
 
 all: $(TARGETS)
 
@@ -15,6 +15,9 @@ verify_full_samd20.elf: verify_full_samd20.c samd20.ld
 	$(CC) $(CFLAGS_D20) $< -o $@
 
 verify_eic_samd20.elf: verify_eic_samd20.c samd20.ld
+	$(CC) $(CFLAGS_D20) $< -o $@
+
+verify_wdt_samd20.elf: verify_wdt_samd20.c samd20.ld
 	$(CC) $(CFLAGS_D20) $< -o $@
 
 clean:

@@ -818,12 +818,16 @@ config SAMD_NVMCTRL
 config SAMD_EIC
     bool
 
+config SAMD_WDT
+    bool
+
 config ATSAMD20_SOC
     bool
     select ARM_V7M
     select SAMD20_UART
     select SAMD_SERCOM
     select SAMD_EIC
+    select SAMD_WDT
     select SAMD_EVSYS
     select SAMD_ADC
     select SAMD_NVMCTRL

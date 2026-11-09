@@ -192,6 +192,7 @@ static void atsamd20_soc_init(Object *obj)
     object_initialize_child(obj, "evsys", &s->evsys, TYPE_SAMD_EVSYS);
     object_initialize_child(obj, "adc", &s->adc, TYPE_SAMD_ADC);
     object_initialize_child(obj, "eic", &s->eic, TYPE_SAMD_EIC);
+    object_initialize_child(obj, "wdt", &s->wdt, TYPE_SAMD_WDT);
     object_initialize_child(obj, "nvmctrl", &s->nvmctrl, TYPE_SAMD_NVMCTRL);
 }
 
@@ -316,6 +317,14 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->eic), 0, ATSAMD20_EIC_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->eic), 0,
                        qdev_get_gpio_in(armv7m, ATSAMD20_EIC_IRQ));
+
+    /* 10. WDT (0x40001000, IRQ 2) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->wdt), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->wdt), 0, ATSAMD20_WDT_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->wdt), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD20_WDT_IRQ));
 }
 
 static void atsamd20_soc_reset(DeviceState *dev)
