@@ -59,6 +59,18 @@ void puts_uart(const char *s) {
     }
 }
 
+void print_hex(uint32_t val) {
+    const char hex_chars[] = "0123456789ABCDEF";
+    char buf[11];
+    buf[0] = '0';
+    buf[1] = 'x';
+    for (int i = 7; i >= 0; i--) {
+        buf[2 + (7 - i)] = hex_chars[(val >> (i * 4)) & 0x0F];
+    }
+    buf[10] = '\0';
+    puts_uart(buf);
+}
+
 void delay_cycles(volatile int count) {
     while (count-- > 0) {
         __asm__ volatile("nop");
@@ -494,7 +506,7 @@ void Reset_Handler(void) {
     TCC0_INTFLAG = 0xFFFFFFFF;
     TCC0_CTRLA |= (1 << 1); /* Enable */
     uint32_t t_dstop = 0;
-    for (volatile int i = 0; i < 60000; i++) {
+    for (volatile int i = 0; i < 300000; i++) {
         t_dstop++;
         if (TCC0_INTFLAG & (1 << 0)) break;
         __asm__ volatile("nop");
@@ -509,7 +521,7 @@ void Reset_Handler(void) {
     TCC0_INTFLAG = 0xFFFFFFFF;
     TCC0_CTRLA |= (1 << 1); /* Enable */
     uint32_t t_dsbottom = 0;
-    for (volatile int i = 0; i < 60000; i++) {
+    for (volatile int i = 0; i < 300000; i++) {
         t_dsbottom++;
         if (TCC0_INTFLAG & (1 << 0)) break;
         __asm__ volatile("nop");
@@ -530,26 +542,32 @@ void Reset_Handler(void) {
     delay_cycles(100);
     TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
     TCC0_WAVE = 0x02; /* NPWM */
-    TCC0_PER = 5000;
-    TCC0_CC0 = 50;
+    TCC0_PER = 100000;
+    TCC0_CC0 = 500;
     TCC0_INTFLAG = 0xFFFFFFFF;
     TCC0_CTRLA |= (1 << 1); /* Enable */
 
     int mc0_before_ovf = 0;
-    for (volatile int i = 0; i < 20000; i++) {
+    int w1c_mc0_cleared = 0;
+    for (volatile int i = 0; i < 2000000; i++) {
         if (TCC0_INTFLAG & (1 << 16)) { /* MC0 asserted */
             if (!(TCC0_INTFLAG & (1 << 0))) { /* OVF not yet asserted */
                 mc0_before_ovf = 1;
+                /* Verify W1C on MC0 while ramp is still progressing (COUNT > CC0) */
+                TCC0_INTFLAG = (1 << 16);
+                if (!(TCC0_INTFLAG & (1 << 16))) {
+                    w1c_mc0_cleared = 1;
+                }
             }
             break;
         }
         __asm__ volatile("nop");
     }
 
-    if (mc0_before_ovf) {
-        puts_uart("[PASS] NC-50: Mid-Ramp Match Compare Precision Gate OK (MC0 asserted prior to OVF)\r\n");
+    if (mc0_before_ovf && w1c_mc0_cleared) {
+        puts_uart("[PASS] NC-50: Mid-Ramp Match Compare Precision Gate OK (MC0 asserted prior to OVF & W1C verified)\r\n");
     } else {
-        puts_uart("[FAIL] NC-50: MC0 was not asserted mid-ramp before OVF!\r\n");
+        puts_uart("[FAIL] NC-50: MC0 was not asserted mid-ramp or W1C failed to clear!\r\n");
     }
 
     /* ------------------------------------------------------------- */
@@ -558,13 +576,14 @@ void Reset_Handler(void) {
     /* ------------------------------------------------------------- */
     TCC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
+    TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
     TCC0_WAVE = 0x06; /* DSBOTH */
     TCC0_PER = 1000;
     TCC0_INTFLAG = 0xFFFFFFFF;
     TCC0_CTRLA |= (1 << 1); /* Enable */
 
     /* Wait until first OVF (reaches TOP=1000, begins descending) */
-    for (volatile int i = 0; i < 60000; i++) {
+    for (volatile int i = 0; i < 500000; i++) {
         if (TCC0_INTFLAG & (1 << 0)) break;
         __asm__ volatile("nop");
     }
@@ -574,7 +593,6 @@ void Reset_Handler(void) {
     delay_cycles(200);
     TCC0_CTRLBSET = (2 << 5); /* CMD = STOP */
 
-    /* Verify DIR reflected as 1 (descending) while halted */
     if ((TCC0_STATUS & (1 << 0)) && (TCC0_CTRLBSET & (1 << 0))) {
         puts_uart("[PASS] NC-51: Dual-Slope STOP Direction Gate OK (DIR=1 latched on descending halt)\r\n");
     } else {
