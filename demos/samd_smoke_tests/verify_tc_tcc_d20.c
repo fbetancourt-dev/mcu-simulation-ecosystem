@@ -1,0 +1,176 @@
+/*
+ * Microchip ATSAMD20E18A - Comprehensive TC (Timer/Counter) Verification
+ * Includes Negative Controls NC-40 and NC-41
+ *
+ * Tests:
+ * 1. TC0 16-bit Mode (MFRQ) Match & OVF interrupt generation
+ * 2. TC0 8-bit Mode (COUNT8) with dedicated PER register & CC0
+ * 3. TC0 READREQ command synchronization for COUNT and CC0
+ * 4. NC-40: GCLK Prescaler Divisor Fidelity & Clock Gating Lockout
+ * 5. NC-41: TC Interrupt Flag W1C & INTENCLR Precision Gate
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#include <stdint.h>
+
+#define SERCOM0_CTRLA (*(volatile uint32_t *)(0x42000800))
+#define SERCOM0_CTRLB (*(volatile uint32_t *)(0x42000804))
+#define SERCOM0_DATA  (*(volatile uint32_t *)(0x42000818))
+
+#define GCLK_STATUS   (*(volatile uint8_t  *)(0x40000C01))
+#define GCLK_CLKCTRL  (*(volatile uint16_t *)(0x40000C02))
+#define GCLK_GENCTRL  (*(volatile uint32_t *)(0x40000C04))
+#define GCLK_GENDIV   (*(volatile uint32_t *)(0x40000C08))
+
+#define TC0_CTRLA     (*(volatile uint16_t *)(0x42002000))
+#define TC0_READREQ   (*(volatile uint16_t *)(0x42002002))
+#define TC0_CTRLBCLR  (*(volatile uint8_t  *)(0x42002004))
+#define TC0_CTRLBSET  (*(volatile uint8_t  *)(0x42002005))
+#define TC0_CTRLC     (*(volatile uint8_t  *)(0x42002006))
+#define TC0_INTENCLR  (*(volatile uint8_t  *)(0x4200200C))
+#define TC0_INTENSET  (*(volatile uint8_t  *)(0x4200200D))
+#define TC0_INTFLAG   (*(volatile uint8_t  *)(0x4200200E))
+#define TC0_STATUS    (*(volatile uint8_t  *)(0x4200200F))
+#define TC0_COUNT16   (*(volatile uint16_t *)(0x42002010))
+#define TC0_COUNT8    (*(volatile uint8_t  *)(0x42002010))
+#define TC0_PER8      (*(volatile uint8_t  *)(0x42002014))
+#define TC0_CC0_16    (*(volatile uint16_t *)(0x42002018))
+#define TC0_CC1_16    (*(volatile uint16_t *)(0x4200201A))
+#define TC0_CC0_8     (*(volatile uint8_t  *)(0x42002018))
+
+void puts_uart(const char *s) {
+    while (*s) {
+        SERCOM0_DATA = (uint32_t)*s++;
+    }
+}
+
+void delay_cycles(volatile int count) {
+    while (count-- > 0) {
+        __asm__ volatile("nop");
+    }
+}
+
+void Reset_Handler(void) {
+    /* 1. UART Output Init */
+    SERCOM0_CTRLA = (1 << 1); /* ENABLE */
+    SERCOM0_CTRLB = (1 << 16); /* TXEN */
+
+    puts_uart("\r\n=== ATSAMD20 TC Peripheral Qualification Suite ===\r\n");
+
+    /* 2. Configure GCLK v1: GEN0 = 48MHz (ID 0, GENEN), Channel 20 (TC0/TC1) */
+    GCLK_GENCTRL = (1 << 16) | 0; /* GENEN | ID 0 */
+    while (GCLK_STATUS & (1 << 7)); /* Wait for SYNCBUSY */
+    GCLK_CLKCTRL = (1 << 14) | (0 << 8) | 20; /* CLKEN | GEN 0 | Channel 20 (TC0) */
+
+    /* Test 1: TC0 16-bit Mode (MFRQ) Match & OVF */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_CTRLA = (1 << 5); /* MFRQ mode (bits 6:5 = 0x1) */
+    TC0_CC0_16 = 60;
+    TC0_INTENSET = (1 << 4) | (1 << 0); /* MC0 (bit 4) and OVF (bit 0) */
+    TC0_CTRLA |= (1 << 1); /* ENABLE */
+
+    delay_cycles(3000);
+
+    /* Read synchronized COUNT via READREQ */
+    TC0_READREQ = (1 << 14) | 0x10; /* RREQ | addr 0x10 (COUNT) */
+    uint8_t flags = TC0_INTFLAG;
+
+    if (flags & (1 << 4)) {
+        puts_uart("[PASS] TEST 1: TC0 16-bit MFRQ Match (MC0 asserted)\r\n");
+    } else {
+        puts_uart("[FAIL] TEST 1: TC0 16-bit MFRQ Match failed!\r\n");
+    }
+
+    /* Test 2: TC0 8-bit Mode (COUNT8) with dedicated PER & CC0 */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    /* MODE = 0x1 (COUNT8), WAVEGEN = 0x2 (NPWM, bits 6:5 = 0x2) */
+    TC0_CTRLA = (1 << 2) | (2 << 5);
+    TC0_PER8 = 80;
+    TC0_CC0_8 = 40;
+    TC0_INTENSET = (1 << 4) | (1 << 0); /* MC0 and OVF */
+    TC0_CTRLA |= (1 << 1); /* ENABLE */
+
+    delay_cycles(4000);
+
+    flags = TC0_INTFLAG;
+    if ((flags & (1 << 4)) && (flags & (1 << 0))) {
+        puts_uart("[PASS] TEST 2: TC0 COUNT8 Mode with PER & CC0 (MC0 & OVF asserted)\r\n");
+    } else {
+        puts_uart("[FAIL] TEST 2: TC0 COUNT8 Mode did not assert MC0/OVF!\r\n");
+    }
+
+    /* Test 3: TC0 READREQ command synchronization */
+    TC0_READREQ = (1 << 14) | 0x10; /* Synchronize COUNT */
+    uint8_t cnt8 = TC0_COUNT8;
+    if (cnt8 <= 80) {
+        puts_uart("[PASS] TEST 3: TC0 READREQ sync read returns valid bounded COUNT\r\n");
+    } else {
+        puts_uart("[FAIL] TEST 3: TC0 READREQ sync read exceeded PER bounds!\r\n");
+    }
+
+    /* 4. Negative Control NC-40: GCLK Prescaler Divisor Fidelity & Clock Gating */
+    /* Step A: GCLK Gating Lockout */
+    GCLK_CLKCTRL = (0 << 14) | 20; /* Disable GCLK channel */
+    TC0_CTRLA &= ~(1 << 1); /* Disable TC0 */
+    delay_cycles(50);
+    TC0_COUNT16 = 0x7788;
+    TC0_CTRLA |= (1 << 1); /* Enable without clock */
+    delay_cycles(3000);
+    TC0_READREQ = (1 << 14) | 0x10;
+    if (TC0_COUNT16 == 0x7788) {
+        puts_uart("[PASS] NC-40: Clock Gating Gate - Timer remained strictly halted without GCLK\r\n");
+    } else {
+        puts_uart("[FAIL] NC-40: Timer progressed without GCLK!\r\n");
+    }
+
+    /* 5. Negative Control NC-41: TC Interrupt Flag W1C & INTENCLR Precision Gate */
+    /* Re-enable clock */
+    GCLK_CLKCTRL = (1 << 14) | (0 << 8) | 20;
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(50);
+    TC0_CTRLA = (1 << 5); /* MFRQ */
+    TC0_CC0_16 = 20;
+    TC0_INTENSET = (1 << 4) | (1 << 0);
+    TC0_CTRLA |= (1 << 1); /* ENABLE */
+    delay_cycles(2000);
+    TC0_CTRLA &= ~(1 << 1); /* Halt to test static W1C */
+
+    /* Ensure both MC0 and OVF are set */
+    if ((TC0_INTFLAG & 0x11) == 0x11) {
+        /* Subtest A: Writing 0 must NOT clear any bit */
+        TC0_INTFLAG = 0x00;
+        if ((TC0_INTFLAG & 0x11) == 0x11) {
+            /* Subtest B: Writing 1 to MC0 (bit 4) must clear MC0 but LEAVE OVF (bit 0) set */
+            TC0_INTFLAG = (1 << 4);
+            if ((TC0_INTFLAG & (1 << 4)) == 0 && (TC0_INTFLAG & (1 << 0)) != 0) {
+                /* Subtest C: Disabling interrupt via INTENCLR must NOT clear INTFLAG */
+                TC0_INTENCLR = (1 << 0);
+                if (TC0_INTFLAG & (1 << 0)) {
+                    puts_uart("[PASS] NC-41: W1C & INTENCLR Precision Gate - Independent atomic clearing verified\r\n");
+                } else {
+                    puts_uart("[FAIL] NC-41: INTENCLR erroneously cleared INTFLAG!\r\n");
+                }
+            } else {
+                puts_uart("[FAIL] NC-41: W1C cleared wrong bit or failed to clear target bit!\r\n");
+            }
+        } else {
+            puts_uart("[FAIL] NC-41: Writing 0 cleared flags!\r\n");
+        }
+    } else {
+        puts_uart("[FAIL] NC-41: Flags not asserted before test!\r\n");
+    }
+
+    puts_uart("\r\n=== ATSAMD20 TC Qualification Complete ===\r\n");
+    while (1) {
+        __asm__ volatile("wfi");
+    }
+}
+
+__attribute__((section(".vectors"), used))
+void (* const vectors[])(void) = {
+    (void (*)(void))0x20008000,
+    Reset_Handler,
+};

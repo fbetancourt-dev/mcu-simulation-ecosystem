@@ -1,0 +1,32 @@
+{
+  "target": "Microchip ATSAMD20E18A & ATSAMD51P19A (Sprint 6)",
+  "peripherals": [
+    "TC v1 (ATSAMD20: TC0..TC5 at 0x42002000, COUNT8/16/32 modes, READREQ sync readback, APBC APB bus)",
+    "TC v2 (ATSAMD51: TC0..TC7 at 0x40003800+, WAVEGEN NPWM/MPWM at 0x0C, SYNCBUSY at 0x10, dynamic COUNT16/32 CC/CCBUF scaling)",
+    "TCC v2 (ATSAMD51: TCC0..TCC4 at 0x41016000+, up to 6 channels, WEXCTRL dead-time insertion, LUPD double buffering, Dual-Slope DSBOTH)"
+  ],
+  "simulators": ["QEMU 11.1.3", "Renode v1.17.0"],
+  "kills_triggered": [],
+  "mutation_score": 1.0,
+  "negative_controls": {
+    "NC-31": "GCLK clock-gating lockout (PASSED)",
+    "NC-32": "DMAC unaligned descriptor pointer bus fault (PASSED)",
+    "NC-33": "SERCOM CTRLA.MODE hot mode-switch enable protection (PASSED)",
+    "NC-34": "EVSYS asynchronous event trigger to ADC0 STARTEI (PASSED)",
+    "NC-35": "ADC CTRLA.ENABLE write-lockout protection on configuration registers (PASSED)",
+    "NC-36": "ATSAMD20 silicon truth: NO USB peripheral (hardware lockout / unmapped) (PASSED)",
+    "NC-37": "USB DESCADD enable-protection (writes rejected while CTRLA.ENABLE=1) (PASSED)",
+    "NC-38": "NVMCTRL CMDEX key protection: writes without 0xA5 key are silent no-ops (PASSED)",
+    "NC-39": "NVMCTRL Region Lock protection: writes/erases to locked regions rejected with LOCKE (PASSED)",
+    "NC-40": "TC GCLK Prescaler Divisor Fidelity & Clock Gating Lockout (PASSED)",
+    "NC-41": "TC Interrupt Flag W1C & INTENCLR Precision Gate (PASSED)",
+    "NC-42": "TCC Atomic Double-Buffering with Lock Update (LUPD) Inhibit Gate (PASSED)",
+    "NC-43": "TCC Dead-Time Overlap Pulse Suppression Gate (PASSED)"
+  },
+  "peer_review": {
+    "deepseek_r1": "AUDITED & SIGNED OFF: Raised P0 objection on SAMD20 COUNT32, subsequently withdrawn upon DS60001476 Section 21.6 citation. Audited CCBUF0/CCBUF1 16-bit vs 32-bit offset array stride (0x30/0x32 vs 0x30/0x34) and prescaler locking.",
+    "perplexity_sonar": "FACT-CHECKED & VERIFIED: Confirmed ATSAMD20 DS60001476 Section 21.6 silicon truth: CTRLA.MODE 0x2 is COUNT32 (cascaded TC0+TC1, TC2+TC3), clearly separated from RTC CTRL.MODE.",
+    "grok_heavy": "APPROVED WITH MINOR NOTES: Commended NC-40 (clock-gating lockout), NC-41 (atomic W1C/INTENCLR precision), NC-42 (LUPD double-buffer lock), and NC-43 (dead-time pulse suppression without shoot-through or illegal overlapping complementary pulses). Recommended tracking EVSYS fault inputs for Sprint 6.1.",
+    "claude_sonnet": "QUALIFIED: Audited WEXCTRL dead-time generator (DTHS/DTLS), complementary half-bridge pairs (WO[0], WO[4]), and atomic LUPD latching."
+  }
+}

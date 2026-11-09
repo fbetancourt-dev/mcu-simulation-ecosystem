@@ -2,8 +2,8 @@
  * Microchip SAMD Timer/Counter (TC) Models
  *
  * Implements:
- * - SAMD20 TC (16-bit CTRLA, READREQ, sync on STATUS bit 7)
- * - SAMD51 TC (32-bit CTRLA, dedicated 32-bit SYNCBUSY register)
+ * - SAMD20 TC (16-bit CTRLA, READREQ, sync on STATUS bit 7, 8/16/32-bit modes)
+ * - SAMD51 TC (32-bit CTRLA, dedicated 32-bit SYNCBUSY, WAVE, buffers, 8/16/32-bit modes)
  *
  * Copyright (c) 2026 Francisco Betancourt
  */
@@ -50,12 +50,18 @@ struct SAMD20TCState {
     uint16_t readreq;
     uint8_t ctrlb;
     uint8_t ctrlc;
+    uint8_t dbgctrl;
+    uint16_t evctrl;
     uint8_t inten;
     uint8_t intflag;
     uint8_t status;
-    uint16_t count;
-    uint16_t cc[SAMD_TC_NUM_CC];
-    uint16_t count_readback;
+    uint32_t count;
+    uint8_t per;
+    uint32_t cc[SAMD_TC_NUM_CC];
+    uint32_t count_readback;
+
+    struct SAMD20TCState *slave_tc;
+    bool is_slave;
 };
 
 /* SAMD51 TC */
@@ -70,13 +76,23 @@ struct SAMD51TCState {
 
     uint32_t ctrla;
     uint8_t ctrlb;
+    uint16_t evctrl;
     uint8_t inten;
     uint8_t intflag;
     uint8_t status;
+    uint8_t wave;
+    uint8_t drvctrl;
+    uint8_t dbgctrl;
     uint32_t syncbusy;
-    uint16_t count;
-    uint16_t cc[SAMD_TC_NUM_CC];
-    uint16_t count_readback;
+    uint32_t count;
+    uint8_t per;
+    uint8_t perbuf;
+    uint32_t cc[SAMD_TC_NUM_CC];
+    uint32_t ccbuf[SAMD_TC_NUM_CC];
+    uint32_t count_readback;
+
+    struct SAMD51TCState *slave_tc;
+    bool is_slave;
 };
 
 #endif /* HW_ARM_SAMD_TC_H */

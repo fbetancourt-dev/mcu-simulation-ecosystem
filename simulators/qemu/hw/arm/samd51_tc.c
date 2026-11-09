@@ -1,15 +1,14 @@
 /*
- * Microchip SAMD51 Timer/Counter (TC) Model
+ * Microchip SAMD51 Timer/Counter (TC v2) Model
  *
  * Implements:
- * - 16-bit COUNT16 mode with Match Frequency (TOP = CC0) via dedicated WAVE register (0x0C)
- * - 32-bit CTRLA register and dedicated 32-bit SYNCBUSY register (0x10)
- * - Equality match compare semantics (missed match runs to 0xFFFF)
- * - Prescalers DIV1, DIV2, DIV4, DIV8, DIV16, DIV64, DIV256, DIV1024
+ * - 32-bit CTRLA register, dedicated SYNCBUSY register at 0x10
+ * - Dedicated WAVE register at 0x0C (NFRQ, MFRQ, NPWM, MPWM)
+ * - STATUS register at 0x0B (STOP bit 0)
+ * - COUNT8, COUNT16, and COUNT32 modes
+ * - Double-buffered registers (PERBUF at 0x2F, CCBUF at 0x30/0x34)
+ * - Dynamic lazy tick evaluation
  * - Discrete NVIC IRQ assertion (OVF, MC0, MC1)
- * - GCLK-dependent SWRST and synchronization handshakes
- * - QEMU Clock* dynamic frequency scaling
- * - VMStateDescription migration serialization
  *
  * Copyright (c) 2026 Francisco Betancourt
  */
@@ -30,6 +29,65 @@ static void samd51_tc_update_irq(SAMD51TCState *s)
     qemu_set_irq(s->irq, level ? 1 : 0);
 }
 
+static uint64_t samd51_tc_get_tick_ns(SAMD51TCState *s)
+{
+    uint64_t clk_period = clock_get(s->timing.gclk);
+    if (!clk_period) {
+        return 0;
+    }
+    uint8_t prescaler_sel = (s->ctrla >> 8) & 0x07;
+    uint32_t div = samd51_tc_prescalers[prescaler_sel];
+    s->timing.prescaler_div = div;
+
+    /* clk_period is in 2^-32 ns units */
+    uint64_t tick_ns = (clk_period * div) >> 32;
+    return tick_ns ? tick_ns : 1;
+}
+
+static uint32_t samd51_tc_get_top(SAMD51TCState *s)
+{
+    uint8_t mode = (s->ctrla >> 2) & 0x03;
+    uint8_t wavegen = s->wave & 0x07;
+
+    if (mode == 1) { /* COUNT8 */
+        return s->per ? s->per : 0xFF;
+    } else if (mode == 2) { /* COUNT32 */
+        if ((wavegen == 1 || wavegen == 3) && s->cc[0] > 0) { /* MFRQ / MPWM */
+            return s->cc[0];
+        }
+        return 0xFFFFFFFF;
+    } else { /* COUNT16 */
+        if ((wavegen == 1 || wavegen == 3) && s->cc[0] > 0) { /* MFRQ / MPWM */
+            return s->cc[0];
+        }
+        return 0xFFFF;
+    }
+}
+
+static uint32_t samd51_tc_get_count(SAMD51TCState *s)
+{
+    if (!(s->ctrla & (1 << 1))) { /* Not enabled */
+        return s->count;
+    }
+
+    uint64_t tick_ns = samd51_tc_get_tick_ns(s);
+    if (!tick_ns) {
+        return s->count; /* Clock gated */
+    }
+
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    if (now <= s->timing.last_ns) {
+        return s->count;
+    }
+
+    uint64_t elapsed_ticks = (now - s->timing.last_ns) / tick_ns;
+    uint32_t top = samd51_tc_get_top(s);
+    if (top == 0) top = 1;
+
+    uint32_t current_count = (s->count + elapsed_ticks) % (top + 1);
+    return current_count;
+}
+
 static void samd51_tc_rearm(SAMD51TCState *s)
 {
     if (!(s->ctrla & (1 << 1))) { /* ENABLE bit 1 */
@@ -37,31 +95,19 @@ static void samd51_tc_rearm(SAMD51TCState *s)
         return;
     }
 
-    uint64_t clk_period = clock_get(s->timing.gclk);
-    if (!clk_period) {
+    uint64_t tick_ns = samd51_tc_get_tick_ns(s);
+    if (!tick_ns) {
         timer_del(s->timing.event_timer);
         return;
     }
 
-    uint8_t prescaler_sel = (s->ctrla >> 8) & 0x07;
-    uint32_t div = samd51_tc_prescalers[prescaler_sel];
-    s->timing.prescaler_div = div;
-
-    /* Period in nanoseconds for 1 TC tick */
-    uint64_t tick_ns = (clk_period * div) >> 32;
-    if (tick_ns == 0) {
-        tick_ns = 1;
-    }
-
-    /* Target top: CC0 in MFRQ */
-    uint16_t top = 0xFFFF;
-    if (s->cc[0] > 0) {
-        top = s->cc[0];
-    }
-
-    uint32_t remaining_ticks = (s->count < top) ? (top - s->count) : 1;
+    uint32_t top = samd51_tc_get_top(s);
+    uint32_t count = samd51_tc_get_count(s);
+    uint32_t remaining_ticks = (count < top) ? (top - count) : 1;
     int64_t deadline = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + (remaining_ticks * tick_ns);
 
+    s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    s->count = count;
     timer_mod(s->timing.event_timer, deadline);
 }
 
@@ -69,149 +115,281 @@ static void samd51_tc_timer_cb(void *opaque)
 {
     SAMD51TCState *s = opaque;
 
+    /* Latch buffer registers on UPDATE */
+    if (s->ccbuf[0]) {
+        s->cc[0] = s->ccbuf[0];
+    }
+    if (s->ccbuf[1]) {
+        s->cc[1] = s->ccbuf[1];
+    }
+    if (s->perbuf != 0xFF) {
+        s->per = s->perbuf;
+    }
+
     s->count = 0;
+    s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->intflag |= (1 << 0); /* OVF */
     if (s->cc[0] > 0) {
         s->intflag |= (1 << 4); /* MC0 */
     }
+    if (s->cc[1] > 0) {
+        s->intflag |= (1 << 5); /* MC1 */
+    }
+
+    /* Check one-shot mode */
+    if (s->ctrlb & (1 << 2)) {
+        s->status |= (1 << 0); /* STOP */
+        s->ctrla &= ~(1 << 1); /* Disable */
+        timer_del(s->timing.event_timer);
+    } else {
+        samd51_tc_rearm(s);
+    }
 
     samd51_tc_update_irq(s);
-    samd51_tc_rearm(s);
 }
 
-static void samd51_tc_clock_cb(void *opaque, ClockEvent event)
-{
-    SAMD51TCState *s = opaque;
-    samd51_tc_rearm(s);
-}
-
-static uint64_t samd51_tc_read(void *opaque, hwaddr addr, unsigned size)
+static uint64_t samd51_tc_read(void *opaque, hwaddr offset, unsigned size)
 {
     SAMD51TCState *s = opaque;
     uint32_t val = 0;
 
-    switch (addr) {
-    case 0x00: /* CTRLA (32-bit) */
+    switch (offset) {
+    case 0x00: /* CTRLA */
         val = s->ctrla;
         break;
     case 0x04: /* CTRLBCLR */
     case 0x05: /* CTRLBSET */
         val = s->ctrlb;
         break;
+    case 0x06: /* EVCTRL */
+        val = s->evctrl;
+        break;
     case 0x08: /* INTENCLR */
     case 0x09: /* INTENSET */
         val = s->inten;
         break;
-    case 0x0A: /* INTFLAG (8-bit) */
+    case 0x0A: /* INTFLAG */
         val = s->intflag;
         break;
-    case 0x0B: /* STATUS (8-bit) */
+    case 0x0B: /* STATUS */
         val = s->status;
         break;
-    case 0x0C: /* WAVE (8-bit) */
-        val = s->status & 0x03;
+    case 0x0C: /* WAVE */
+        val = s->wave;
         break;
-    case 0x10: /* SYNCBUSY (32-bit) */
+    case 0x0D: /* DRVCTRL */
+        val = s->drvctrl;
+        break;
+    case 0x0F: /* DBGCTRL */
+        val = s->dbgctrl;
+        break;
+    case 0x10: /* SYNCBUSY */
         val = s->syncbusy;
-        /* Transient syncbusy clears on read if clock is running */
-        if (clock_get(s->timing.gclk) != 0) {
-            s->syncbusy = 0;
-        }
         break;
-    case 0x14: /* COUNT (16-bit) */
-        val = s->count_readback;
+    case 0x14: /* COUNT */
+    case 0x15:
+    case 0x16:
+    case 0x17:
+        val = samd51_tc_get_count(s);
         break;
-    case 0x1C: /* CC0 (16-bit) */
+    case 0x1B: /* PER (COUNT8) */
+        val = s->per;
+        break;
+    case 0x1C: /* CC0 */
+    case 0x1D:
         val = s->cc[0];
         break;
-    case 0x1E: /* CC1 (16-bit) */
+    case 0x1E: /* CC1 in 16-bit, upper CC0 in 32-bit */
+    case 0x1F:
+        if (((s->ctrla >> 2) & 0x03) == 0) { /* COUNT16 */
+            val = s->cc[1];
+        } else {
+            val = s->cc[0] >> 16;
+        }
+        break;
+    case 0x20: /* CC1 in 32-bit */
+    case 0x21:
+    case 0x22:
+    case 0x23:
         val = s->cc[1];
         break;
+    case 0x2F: /* PERBUF */
+        val = s->perbuf;
+        break;
+    case 0x30: /* CCBUF0 */
+    case 0x31:
+        val = s->ccbuf[0];
+        break;
+    case 0x32: /* CCBUF1 in 16-bit, upper CCBUF0 in 32-bit */
+    case 0x33:
+        if (((s->ctrla >> 2) & 0x03) == 0) { /* COUNT16 */
+            val = s->ccbuf[1];
+        } else {
+            val = s->ccbuf[0] >> 16;
+        }
+        break;
+    case 0x34: /* CCBUF1 in 32-bit */
+    case 0x35:
+    case 0x36:
+    case 0x37:
+        val = s->ccbuf[1];
+        break;
     default:
-        qemu_log_mask(LOG_UNIMP, "samd51-tc: unhandled read at 0x%" HWADDR_PRIx "\n", addr);
+        qemu_log_mask(LOG_UNIMP, "samd51_tc: read offset 0x%" HWADDR_PRIx "\n", offset);
         break;
     }
 
     return val;
 }
 
-static void samd51_tc_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
+static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
 {
     SAMD51TCState *s = opaque;
 
-    switch (addr) {
+    switch (offset) {
     case 0x00: /* CTRLA */
-        s->ctrla = (uint32_t)val;
         if (val & (1 << 0)) { /* SWRST */
             s->ctrla = 0;
             s->ctrlb = 0;
             s->inten = 0;
             s->intflag = 0;
+            s->status = (1 << 0); /* STOP=1 */
+            s->wave = 0;
             s->count = 0;
-            s->count_readback = 0;
+            s->per = 0xFF;
+            s->perbuf = 0xFF;
             s->cc[0] = 0;
             s->cc[1] = 0;
+            s->ccbuf[0] = 0;
+            s->ccbuf[1] = 0;
+            s->syncbusy = 0;
             timer_del(s->timing.event_timer);
             samd51_tc_update_irq(s);
             return;
         }
-        s->syncbusy |= (1 << 1); /* ENABLE sync bit */
-        samd51_tc_rearm(s);
-        break;
 
-    case 0x04: /* CTRLBCLR */
-        s->ctrlb &= ~(uint8_t)val;
-        break;
-
-    case 0x05: /* CTRLBSET */
-        s->ctrlb |= (uint8_t)val;
-        if (val & (1 << 5)) { /* CMD = READSYNC */
-            s->count_readback = s->count;
-            s->syncbusy |= (1 << 5); /* COUNT sync bit */
+        s->ctrla = val;
+        if (s->ctrla & (1 << 1)) { /* ENABLE */
+            s->status &= ~(1 << 0); /* Clear STOP */
+            s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+            samd51_tc_rearm(s);
+        } else {
+            s->status |= (1 << 0); /* STOP */
+            timer_del(s->timing.event_timer);
         }
         break;
 
+    case 0x04: /* CTRLBCLR */
+        s->ctrlb &= ~val;
+        break;
+
+    case 0x05: /* CTRLBSET */
+        s->ctrlb |= val;
+        if (val & (1 << 6)) { /* CMD = Retrigger */
+            s->count = 0;
+            s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+            samd51_tc_rearm(s);
+        } else if (val & (2 << 6)) { /* CMD = Stop */
+            s->status |= (1 << 0);
+            timer_del(s->timing.event_timer);
+        }
+        break;
+
+    case 0x06: /* EVCTRL */
+        s->evctrl = val;
+        break;
+
     case 0x08: /* INTENCLR */
-        s->inten &= ~(uint8_t)val;
+        s->inten &= ~val;
         samd51_tc_update_irq(s);
         break;
 
     case 0x09: /* INTENSET */
-        s->inten |= (uint8_t)val;
+        s->inten |= val;
         samd51_tc_update_irq(s);
         break;
 
-    case 0x0A: /* INTFLAG (W1C) */
-        s->intflag &= ~(uint8_t)val;
+    case 0x0A: /* INTFLAG */
+        s->intflag &= ~val; /* Write-1-to-Clear */
         samd51_tc_update_irq(s);
         break;
 
     case 0x0C: /* WAVE */
-        s->status = (s->status & ~0x03) | (val & 0x03);
-        samd51_tc_rearm(s);
+        s->wave = val & 0x07;
+        break;
+
+    case 0x0D: /* DRVCTRL */
+        s->drvctrl = val;
+        break;
+
+    case 0x0F: /* DBGCTRL */
+        s->dbgctrl = val;
         break;
 
     case 0x14: /* COUNT */
-        s->count = (uint16_t)val;
-        s->count_readback = (uint16_t)val;
-        s->syncbusy |= (1 << 5);
+    case 0x15:
+    case 0x16:
+    case 0x17:
+        s->count = val;
+        s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        samd51_tc_rearm(s);
+        break;
+
+    case 0x1B: /* PER */
+        s->per = val & 0xFF;
         samd51_tc_rearm(s);
         break;
 
     case 0x1C: /* CC0 */
-        s->cc[0] = (uint16_t)val;
-        s->syncbusy |= (1 << 6);
+    case 0x1D:
+        s->cc[0] = (s->cc[0] & ~0xFFFF) | (val & 0xFFFF);
+        samd51_tc_rearm(s);
+        break;
+    case 0x1E: /* CC1 in 16-bit, upper CC0 in 32-bit */
+    case 0x1F:
+        if (((s->ctrla >> 2) & 0x03) == 0) { /* COUNT16 */
+            s->cc[1] = val & 0xFFFF;
+        } else {
+            s->cc[0] = (s->cc[0] & 0xFFFF) | ((uint32_t)val << 16);
+        }
         samd51_tc_rearm(s);
         break;
 
-    case 0x1E: /* CC1 */
-        s->cc[1] = (uint16_t)val;
-        s->syncbusy |= (1 << 7);
+    case 0x20: /* CC1 in 32-bit */
+    case 0x21:
+    case 0x22:
+    case 0x23:
+        s->cc[1] = val;
         samd51_tc_rearm(s);
+        break;
+
+    case 0x2F: /* PERBUF */
+        s->perbuf = val & 0xFF;
+        break;
+
+    case 0x30: /* CCBUF0 */
+    case 0x31:
+        s->ccbuf[0] = (s->ccbuf[0] & ~0xFFFF) | (val & 0xFFFF);
+        break;
+
+    case 0x32: /* CCBUF1 in 16-bit, upper CCBUF0 in 32-bit */
+    case 0x33:
+        if (((s->ctrla >> 2) & 0x03) == 0) { /* COUNT16 */
+            s->ccbuf[1] = val & 0xFFFF;
+        } else {
+            s->ccbuf[0] = (s->ccbuf[0] & 0xFFFF) | ((uint32_t)val << 16);
+        }
+        break;
+
+    case 0x34: /* CCBUF1 in 32-bit */
+    case 0x35:
+    case 0x36:
+    case 0x37:
+        s->ccbuf[1] = val;
         break;
 
     default:
-        qemu_log_mask(LOG_UNIMP, "samd51-tc: unhandled write at 0x%" HWADDR_PRIx "\n", addr);
+        qemu_log_mask(LOG_UNIMP, "samd51_tc: write offset 0x%" HWADDR_PRIx " = 0x%" PRIx64 "\n", offset, val);
         break;
     }
 }
@@ -220,46 +398,63 @@ static const MemoryRegionOps samd51_tc_ops = {
     .read = samd51_tc_read,
     .write = samd51_tc_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = {
-        .min_access_size = 1,
-        .max_access_size = 4,
-    },
     .impl = {
         .min_access_size = 1,
         .max_access_size = 4,
     },
 };
 
+static void samd51_tc_clock_update(void *opaque, ClockEvent event)
+{
+    SAMD51TCState *s = opaque;
+    samd51_tc_rearm(s);
+}
+
 static void samd51_tc_init(Object *obj)
 {
     SAMD51TCState *s = SAMD51_TC(obj);
     SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
 
-    memory_region_init_io(&s->iomem, obj, &samd51_tc_ops, s, TYPE_SAMD51_TC, 0x100);
+    memory_region_init_io(&s->iomem, obj, &samd51_tc_ops, s, "samd51-tc", 0x400);
     sysbus_init_mmio(sbd, &s->iomem);
     sysbus_init_irq(sbd, &s->irq);
 
-    s->pclk = qdev_init_clock_in(DEVICE(obj), "pclk", NULL, NULL, 0);
-    s->timing.gclk = qdev_init_clock_in(DEVICE(obj), "gclk", samd51_tc_clock_cb, s, ClockUpdate);
+    s->timing.gclk = qdev_init_clock_in(DEVICE(obj), "gclk", samd51_tc_clock_update, s, ClockUpdate);
+    s->pclk = qdev_init_clock_in(DEVICE(obj), "pclk", NULL, s, 0);
+
+    s->status = (1 << 0); /* STOP = 1 */
+    s->per = 0xFF;
+    s->perbuf = 0xFF;
+}
+
+static void samd51_tc_realize(DeviceState *dev, Error **errp)
+{
+    SAMD51TCState *s = SAMD51_TC(dev);
     s->timing.event_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, samd51_tc_timer_cb, s);
 }
 
 static const VMStateDescription vmstate_samd51_tc = {
     .name = "samd51-tc",
-    .version_id = 1,
-    .minimum_version_id = 1,
+    .version_id = 2,
+    .minimum_version_id = 2,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32(ctrla, SAMD51TCState),
         VMSTATE_UINT8(ctrlb, SAMD51TCState),
+        VMSTATE_UINT16(evctrl, SAMD51TCState),
         VMSTATE_UINT8(inten, SAMD51TCState),
         VMSTATE_UINT8(intflag, SAMD51TCState),
         VMSTATE_UINT8(status, SAMD51TCState),
+        VMSTATE_UINT8(wave, SAMD51TCState),
+        VMSTATE_UINT8(drvctrl, SAMD51TCState),
+        VMSTATE_UINT8(dbgctrl, SAMD51TCState),
         VMSTATE_UINT32(syncbusy, SAMD51TCState),
-        VMSTATE_UINT16(count, SAMD51TCState),
-        VMSTATE_UINT16_ARRAY(cc, SAMD51TCState, SAMD_TC_NUM_CC),
-        VMSTATE_UINT16(count_readback, SAMD51TCState),
-        VMSTATE_CLOCK(pclk, SAMD51TCState),
-        VMSTATE_CLOCK(timing.gclk, SAMD51TCState),
+        VMSTATE_UINT32(count, SAMD51TCState),
+        VMSTATE_UINT8(per, SAMD51TCState),
+        VMSTATE_UINT8(perbuf, SAMD51TCState),
+        VMSTATE_UINT32_ARRAY(cc, SAMD51TCState, SAMD_TC_NUM_CC),
+        VMSTATE_UINT32_ARRAY(ccbuf, SAMD51TCState, SAMD_TC_NUM_CC),
+        VMSTATE_INT64(timing.last_ns, SAMD51TCState),
+        VMSTATE_UINT32(timing.prescaler_div, SAMD51TCState),
         VMSTATE_TIMER_PTR(timing.event_timer, SAMD51TCState),
         VMSTATE_END_OF_LIST()
     }
@@ -268,8 +463,8 @@ static const VMStateDescription vmstate_samd51_tc = {
 static void samd51_tc_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    dc->realize = samd51_tc_realize;
     dc->vmsd = &vmstate_samd51_tc;
-    dc->desc = "Microchip SAMD51 Timer/Counter (TC)";
 }
 
 static const TypeInfo samd51_tc_info = {
