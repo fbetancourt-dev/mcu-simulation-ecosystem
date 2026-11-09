@@ -37,7 +37,18 @@ static void samd_tcc_update_irqs(SAMDTCCState *s)
     }
 }
 
-static uint64_t samd_tcc_get_tick_ns(SAMDTCCState *s)
+static uint64_t samd_tcc_ticks_to_ns(SAMDTCCState *s, uint64_t ticks)
+{
+    uint64_t clk_period = clock_get(s->timing.gclk); /* in 2^-32 ns units */
+    if (!clk_period) {
+        return 0;
+    }
+    uint8_t prescaler_sel = (s->ctrla >> 8) & 0x07;
+    uint32_t div = samd_tcc_prescalers[prescaler_sel];
+    return (uint64_t)(((unsigned __int128)(ticks * div) * clk_period) >> 32);
+}
+
+static uint64_t samd_tcc_ns_to_ticks(SAMDTCCState *s, uint64_t ns)
 {
     uint64_t clk_period = clock_get(s->timing.gclk);
     if (!clk_period) {
@@ -45,11 +56,11 @@ static uint64_t samd_tcc_get_tick_ns(SAMDTCCState *s)
     }
     uint8_t prescaler_sel = (s->ctrla >> 8) & 0x07;
     uint32_t div = samd_tcc_prescalers[prescaler_sel];
-    s->timing.prescaler_div = div;
-
-    /* clk_period is in 2^-32 ns units */
-    uint64_t tick_ns = (clk_period * div) >> 32;
-    return tick_ns ? tick_ns : 1;
+    uint64_t step = clk_period * div;
+    if (!step) {
+        return 0;
+    }
+    return (uint64_t)(((unsigned __int128)ns << 32) / step);
 }
 
 static uint32_t samd_tcc_get_top(SAMDTCCState *s)
@@ -67,8 +78,7 @@ static uint32_t samd_tcc_get_count(SAMDTCCState *s)
         return s->count;
     }
 
-    uint64_t tick_ns = samd_tcc_get_tick_ns(s);
-    if (!tick_ns) {
+    if (!clock_get(s->timing.gclk)) {
         return s->count; /* GCLK clock gated */
     }
 
@@ -77,7 +87,7 @@ static uint32_t samd_tcc_get_count(SAMDTCCState *s)
         return s->count;
     }
 
-    uint64_t elapsed_ticks = (now - s->timing.last_ns) / tick_ns;
+    uint64_t elapsed_ticks = samd_tcc_ns_to_ticks(s, now - s->timing.last_ns);
     uint32_t top = samd_tcc_get_top(s);
     if (top == 0) top = 1;
 
@@ -107,15 +117,21 @@ static void samd_tcc_commit_buffers(SAMDTCCState *s)
         return;
     }
 
-    if (s->perbuf != 0xFFFFFFFF) {
+    if (s->perbuf_valid) {
         s->per = s->perbuf;
+        s->perbuf_valid = false;
+        s->status &= ~(1 << 16); /* Clear PERBUFV */
     }
-    if (s->pattbuf) {
+    if (s->pattbuf_valid) {
         s->patt = s->pattbuf;
+        s->pattbuf_valid = false;
+        s->status &= ~(1 << 17); /* Clear PATTBUFV */
     }
     for (uint32_t i = 0; i < s->num_channels && i < SAMD_TCC_MAX_CHANNELS; i++) {
-        if (s->ccbuf[i]) {
+        if (s->ccbuf_valid[i]) {
             s->cc[i] = s->ccbuf[i];
+            s->ccbuf_valid[i] = false;
+            s->status &= ~(1 << (24 + i)); /* Clear CCBUFVx */
         }
     }
 }
@@ -127,8 +143,7 @@ static void samd_tcc_rearm(SAMDTCCState *s)
         return;
     }
 
-    uint64_t tick_ns = samd_tcc_get_tick_ns(s);
-    if (!tick_ns) {
+    if (!clock_get(s->timing.gclk)) {
         timer_del(s->timing.event_timer);
         return;
     }
@@ -136,7 +151,11 @@ static void samd_tcc_rearm(SAMDTCCState *s)
     uint32_t top = samd_tcc_get_top(s);
     uint32_t count = samd_tcc_get_count(s);
     uint32_t remaining_ticks = (count < top) ? (top - count) : 1;
-    int64_t deadline = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + (remaining_ticks * tick_ns);
+    uint64_t delay_ns = samd_tcc_ticks_to_ns(s, remaining_ticks);
+    if (!delay_ns) {
+        delay_ns = 1;
+    }
+    int64_t deadline = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + delay_ns;
 
     s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->count = count;
@@ -305,19 +324,24 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         s->ctrlb &= ~val;
         break;
 
-    case 0x05: /* CTRLBSET */
-        s->ctrlb |= val;
-        if (val & (1 << 5)) { /* CMD = Retrigger */
+    case 0x05: { /* CTRLBSET */
+        s->ctrlb |= (val & 0x1F); /* Control bits: DIR, LUPD, ONESHOT */
+        uint8_t cmd = (val >> 5) & 0x07;
+        if (cmd == 1) { /* CMD = Retrigger */
             s->count = 0;
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd_tcc_rearm(s);
-        } else if (val & (2 << 5)) { /* CMD = Stop */
+        } else if (cmd == 2) { /* CMD = Stop */
             s->status |= (1 << 0);
             timer_del(s->timing.event_timer);
-        } else if (val & (3 << 5)) { /* CMD = Update */
+        } else if (cmd == 3) { /* CMD = Update */
             samd_tcc_commit_buffers(s);
+            samd_tcc_rearm(s);
+        } else if (cmd == 4) { /* CMD = READSYNC */
+            s->syncbusy &= ~(1 << 3);
         }
         break;
+    }
 
     case 0x0C: /* FCTRLA */
         s->fctrla = val;
@@ -388,16 +412,22 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
 
     case 0x64: /* PATTBUF */
         s->pattbuf = val & 0xFFFF;
+        s->pattbuf_valid = true;
+        s->status |= (1 << 17); /* PATTBUFV */
         break;
 
     case 0x6C: /* PERBUF */
         s->perbuf = val;
+        s->perbuf_valid = true;
+        s->status |= (1 << 16); /* PERBUFV */
         break;
 
     case 0x70 ... 0x84: { /* CCBUF0..CCBUF5 */
         uint32_t idx = (offset - 0x70) / 4;
         if (idx < s->num_channels && idx < SAMD_TCC_MAX_CHANNELS) {
             s->ccbuf[idx] = val;
+            s->ccbuf_valid[idx] = true;
+            s->status |= (1 << (24 + idx)); /* CCBUFVx */
         }
         break;
     }

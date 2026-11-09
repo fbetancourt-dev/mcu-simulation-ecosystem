@@ -91,11 +91,29 @@ void Reset_Handler(void) {
     delay_cycles(4000);
 
     /* Check that CCBUF0 was latched into CC0 upon overflow */
-    TC0_CTRLBSET = (2 << 5); /* READSYNC command */
+    TC0_CTRLBSET = (4 << 5); /* READSYNC command (SVD bitfield: CMD 0x4) */
     if (TC0_CC0_16 == 100) {
         puts_uart("[PASS] TEST 1: TC0 (v2) MPWM & CCBUF0 Double-Buffering Latch OK\r\n");
     } else {
         puts_uart("[FAIL] TEST 1: TC0 (v2) CCBUF0 did not transfer to CC0!\r\n");
+    }
+
+    /* Test 1b: Verify legitimate 0% duty cycle (CCBUF0 = 0) latch */
+    TC0_CCBUF0_16 = 0;
+    /* Wait for hardware UPDATE event to clear CCBUFV0 flag */
+    for (volatile int i = 0; i < 40000; i++) {
+        if (!(TC0_STATUS & (1 << 4))) break;
+        __asm__ volatile("nop");
+    }
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    if (TC0_CC0_16 == 0) {
+        puts_uart("[PASS] TEST 1b: TC0 (v2) 0% Duty-Cycle Latch (CCBUF0=0) Verified OK\r\n");
+    } else {
+        if (TC0_STATUS & (1 << 4)) {
+            puts_uart("[FAIL] TEST 1b: CCBUFV0 is still set! (Update never fired)\r\n");
+        } else {
+            puts_uart("[FAIL] TEST 1b: CCBUFV0 cleared but CC0 is not 0!\r\n");
+        }
     }
 
     /* ------------------------------------------------------------- */
@@ -124,7 +142,7 @@ void Reset_Handler(void) {
     /* ------------------------------------------------------------- */
     TCC0_CTRLA &= ~(1 << 1); /* Disable */
     delay_cycles(100);
-    TCC0_WAVE = 0x05; /* DSBOTH mode (Dual-Slope Both) */
+    TCC0_WAVE = 0x06; /* DSBOTH mode (Dual-Slope Both per SVD: 6) */
     /* Dead-Time Configuration: DTHS=15, DTLS=15 */
     TCC0_WEXCTRL = (15 << 16) | (15 << 24);
     TCC0_PER = 300;

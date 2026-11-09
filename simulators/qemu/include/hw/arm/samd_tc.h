@@ -93,6 +93,9 @@ struct SAMD51TCState {
     uint32_t ccbuf[SAMD_TC_NUM_CC];
     uint32_t count_readback;
 
+    bool ccbuf_valid[SAMD_TC_NUM_CC];
+    bool perbuf_valid;
+
     struct SAMD51TCState *slave_tc;
     bool is_slave;
 };
