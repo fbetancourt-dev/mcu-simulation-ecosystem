@@ -96,7 +96,17 @@ static uint32_t samd51_tc_get_count(SAMD51TCState *s)
         return 0;
     }
 
-    return (uint32_t)((s->count + elapsed_ticks) % (top + 1));
+    uint8_t dir = (s->ctrlb >> 0) & 0x01;
+    if (!dir) {
+        /* Up-counting per DS60001507 §48.6.2.4 */
+        return (uint32_t)((s->count + elapsed_ticks) % (top + 1));
+    } else {
+        /* Down-counting per DS60001507 §48.6.2.4 */
+        uint64_t cycle = top + 1;
+        uint64_t cur = s->count % cycle;
+        uint64_t rem = elapsed_ticks % cycle;
+        return (uint32_t)((cur >= rem) ? (cur - rem) : (cur + cycle - rem));
+    }
 }
 
 static void samd51_tc_rearm(SAMD51TCState *s)
@@ -113,7 +123,13 @@ static void samd51_tc_rearm(SAMD51TCState *s)
 
     uint64_t top = samd51_tc_get_top(s);
     uint32_t count = samd51_tc_get_count(s);
-    uint32_t remaining_ticks = (count < top) ? (top - count) : 1;
+    uint8_t dir = (s->ctrlb >> 0) & 0x01;
+    uint32_t remaining_ticks;
+    if (!dir) {
+        remaining_ticks = (count < top) ? (top - count) : 1;
+    } else {
+        remaining_ticks = (count > 0) ? count : 1;
+    }
     uint64_t delay_ns = samd51_tc_ticks_to_ns(s, remaining_ticks);
     if (!delay_ns) {
         delay_ns = 1;
@@ -145,7 +161,8 @@ static void samd51_tc_timer_cb(void *opaque)
         }
     }
 
-    s->count = 0;
+    uint8_t dir = (s->ctrlb >> 0) & 0x01;
+    s->count = dir ? samd51_tc_get_top(s) : 0;
     s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->intflag |= (1 << 0); /* OVF */
     if (s->cc[0] > 0) {
@@ -155,10 +172,9 @@ static void samd51_tc_timer_cb(void *opaque)
         s->intflag |= (1 << 5); /* MC1 */
     }
 
-    /* Check one-shot mode */
+    /* Check one-shot mode: STATUS.STOP is set, ENABLE remains active per DS60001507 §48.6.3.1 */
     if (s->ctrlb & (1 << 2)) {
         s->status |= (1 << 0); /* STOP */
-        s->ctrla &= ~(1 << 1); /* Disable */
         timer_del(s->timing.event_timer);
     } else {
         samd51_tc_rearm(s);

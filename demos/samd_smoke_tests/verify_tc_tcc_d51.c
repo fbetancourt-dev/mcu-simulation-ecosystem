@@ -88,7 +88,10 @@ void Reset_Handler(void) {
     TC0_INTENSET = (1 << 4) | (1 << 0); /* MC0 and OVF */
     TC0_CTRLA |= (1 << 1); /* ENABLE */
 
-    delay_cycles(4000);
+    for (volatile int i = 0; i < 40000; i++) {
+        if (!(TC0_STATUS & (1 << 4))) break;
+        __asm__ volatile("nop");
+    }
 
     /* Check that CCBUF0 was latched into CC0 upon overflow */
     TC0_CTRLBSET = (4 << 5); /* READSYNC command (SVD bitfield: CMD 0x4) */
@@ -223,7 +226,11 @@ void Reset_Handler(void) {
     /* Dead time DTHS = 20, DTLS = 20 (Total dead time = 40 > pulse width 10) */
     TCC0_WEXCTRL = (20 << 16) | (20 << 24);
     TCC0_CTRLA |= (1 << 1);
-    delay_cycles(4000);
+    for (volatile int i = 0; i < 40000; i++) {
+        uint32_t f = TCC0_INTFLAG;
+        if ((f & (1 << 0)) && (f & (1 << 16))) break;
+        __asm__ volatile("nop");
+    }
 
     /* Verify timer runs normally through OVF/MC without internal deadlock or corruption */
     if ((TCC0_INTFLAG & (1 << 0)) && (TCC0_INTFLAG & (1 << 16))) {
@@ -294,6 +301,68 @@ void Reset_Handler(void) {
         }
     } else {
         puts_uart("[FAIL] NC-45: TCC STOP did not freeze in-flight count!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 8. Negative Control NC-46: DIR=1 Down-Counting & Running      */
+    /*    RETRIGGER Top Reload Gate (DS60001507 §48.6.2.4 & §49.6.2) */
+    /* ------------------------------------------------------------- */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_WAVE = 0x01; /* MFRQ mode: TOP is CC0 */
+    TC0_CC0_16 = 50000;
+    TC0_CTRLBSET = (1 << 0); /* DIR = 1 (Down-counting) */
+    TC0_COUNT16 = 40000;
+    TC0_CTRLA |= (1 << 1); /* Enable */
+    for (volatile int i = 0; i < 500; i++) __asm__ volatile("nop");
+
+    TC0_CTRLBSET = (4 << 5); /* READSYNC */
+    uint16_t down_cnt = TC0_COUNT16;
+    if (down_cnt < 40000) {
+        /* Running RETRIGGER with DIR=1 must reload TOP (50000) */
+        TC0_CTRLBSET = (1 << 5); /* CMD = RETRIGGER while running */
+        TC0_CTRLBSET = (2 << 5); /* CMD = STOP to freeze the reloaded count */
+        TC0_CTRLBSET = (4 << 5); /* READSYNC */
+        uint16_t reload_cnt = TC0_COUNT16;
+        if (reload_cnt >= 48000 && reload_cnt <= 50000) {
+            puts_uart("[PASS] NC-46: DIR=1 Down-Counting Decrement & Running RETRIGGER TOP Reload Verified OK\r\n");
+        } else {
+            puts_uart("[FAIL] NC-46: Running RETRIGGER with DIR=1 did not reload TOP!\r\n");
+        }
+    } else {
+        puts_uart("[FAIL] NC-46: Counter did not decrement with DIR=1!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 9. Negative Control NC-47: One-Shot Mode (ONESHOT=1) &        */
+    /*    RETRIGGER Resumption Gate (DS60001507 §48.6.3.1)           */
+    /* ------------------------------------------------------------- */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_WAVE = 0x01; /* MFRQ */
+    TC0_CC0_16 = 20000;
+    TC0_CTRLBSET = (1 << 2); /* ONESHOT = 1 */
+    TC0_INTENSET = (1 << 0); /* OVF */
+    TC0_CTRLA |= (1 << 1); /* Enable */
+
+    /* Wait for one-shot burst to finish and halt at OVF */
+    for (volatile int i = 0; i < 60000; i++) {
+        if (TC0_STATUS & (1 << 0)) break;
+        __asm__ volatile("nop");
+    }
+
+    /* Verify STATUS.STOP asserted while CTRLA.ENABLE remains active */
+    if ((TC0_STATUS & (1 << 0)) && (TC0_CTRLA & (1 << 1))) {
+        TC0_INTFLAG = 0xFF; /* Clear OVF */
+        /* Send RETRIGGER to restart another one-shot cycle */
+        TC0_CTRLBSET = (1 << 5); /* CMD = RETRIGGER */
+        if (!(TC0_STATUS & (1 << 0))) {
+            puts_uart("[PASS] NC-47: One-Shot STOP with ENABLE Persist & RETRIGGER Resumption Verified OK\r\n");
+        } else {
+            puts_uart("[FAIL] NC-47: RETRIGGER did not resume one-shot halted timer!\r\n");
+        }
+    } else {
+        puts_uart("[FAIL] NC-47: One-shot did not assert STOP or erroneously cleared ENABLE!\r\n");
     }
 
     puts_uart("\r\n=== ATSAMD51 TC (v2) & TCC Qualification Complete ===\r\n");
