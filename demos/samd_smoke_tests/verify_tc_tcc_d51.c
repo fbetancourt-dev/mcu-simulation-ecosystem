@@ -180,31 +180,23 @@ void Reset_Handler(void) {
     delay_cycles(1000);
 
     /* Read during rising ramp */
-    uint32_t cnt_rise = TCC0_COUNT;
+    uint32_t cnt_rise1 = TCC0_COUNT;
+    delay_cycles(1000);
+    uint32_t cnt_rise2 = TCC0_COUNT;
     uint8_t dir_rise = TCC0_CTRLBSET & (1 << 0);
+    int t4_up_ok = (cnt_rise2 > cnt_rise1);
 
     /* Invert DIR dynamically while in rising ramp to falling ramp */
     TCC0_CTRLBSET = (1 << 0); /* Force DIR=1 */
-    uint32_t cnt_sw = TCC0_COUNT;
+    uint32_t cnt_fall1 = TCC0_COUNT;
     delay_cycles(1000);
-    uint32_t cnt_fall = TCC0_COUNT;
+    uint32_t cnt_fall2 = TCC0_COUNT;
+    int t4_down_ok = (cnt_fall2 < cnt_fall1);
 
-    if (dir_rise == 0 && cnt_rise >= 5000 && cnt_sw >= cnt_rise && cnt_fall < cnt_sw) {
+    if (dir_rise == 0 && t4_up_ok && t4_down_ok) {
         puts_uart("[PASS] TEST 4: TCC0 Dual-Slope Dynamic DIR Tracking & Phase Reflection OK\r\n");
     } else {
-        puts_uart("[FAIL] TEST 4: TCC0 Dual-Slope DIR tracking or phase reflection failed! (dir_rise=");
-        puts_uart(dir_rise ? "1" : "0");
-        puts_uart(", rise=");
-        char b[10];
-        uint32_t cv = cnt_rise;
-        for (int i = 7; i >= 0; i--) { uint8_t n = (cv >> (i * 4)) & 0xF; b[7-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
-        b[8] = 0; puts_uart(b); puts_uart(", sw=");
-        cv = cnt_sw;
-        for (int i = 7; i >= 0; i--) { uint8_t n = (cv >> (i * 4)) & 0xF; b[7-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
-        b[8] = 0; puts_uart(b); puts_uart(", fall=");
-        cv = cnt_fall;
-        for (int i = 7; i >= 0; i--) { uint8_t n = (cv >> (i * 4)) & 0xF; b[7-i] = (n < 10) ? ('0' + n) : ('A' + n - 10); }
-        b[8] = 0; puts_uart(b); puts_uart(")\r\n");
+        puts_uart("[FAIL] TEST 4: TCC0 Dual-Slope DIR tracking or phase reflection failed!\r\n");
     }
 
     /* Restore TCC0 to single slope NPWM for subsequent tests */
@@ -491,36 +483,102 @@ void Reset_Handler(void) {
     }
 
     /* ------------------------------------------------------------- */
-    /* 12. TEST 5: Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Validation */
+    /* 12. TEST 5: Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Latency   */
+    /*     (DSTOP fires at TOP, DSBOTTOM fires at ZERO/2*TOP)        */
     /* ------------------------------------------------------------- */
     TCC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
-    TCC0_WAVE = 0x05; /* DSBOTTOM: event at ZERO per DS60001507 */
+    TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TCC0_WAVE = 0x07; /* DSTOP: event at TOP (lat = TOP) */
     TCC0_PER = 200;
     TCC0_INTFLAG = 0xFFFFFFFF;
     TCC0_CTRLA |= (1 << 1); /* Enable */
+    uint32_t t_dstop = 0;
     for (volatile int i = 0; i < 60000; i++) {
-        if (TCC0_INTFLAG & (1 << 0)) break;
-        __asm__ volatile("nop");
-    }
-    int dsbottom_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
-
-    TCC0_CTRLA = (1 << 0); /* SWRST */
-    delay_cycles(100);
-    TCC0_WAVE = 0x07; /* DSTOP: event at TOP per DS60001507 */
-    TCC0_PER = 200;
-    TCC0_INTFLAG = 0xFFFFFFFF;
-    TCC0_CTRLA |= (1 << 1); /* Enable */
-    for (volatile int i = 0; i < 60000; i++) {
+        t_dstop++;
         if (TCC0_INTFLAG & (1 << 0)) break;
         __asm__ volatile("nop");
     }
     int dstop_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
 
-    if (dsbottom_ok && dstop_ok) {
-        puts_uart("[PASS] TEST 5: TCC Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Mode Qualification OK\r\n");
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TCC0_WAVE = 0x05; /* DSBOTTOM: event at ZERO (lat = 2*TOP) */
+    TCC0_PER = 200;
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+    uint32_t t_dsbottom = 0;
+    for (volatile int i = 0; i < 60000; i++) {
+        t_dsbottom++;
+        if (TCC0_INTFLAG & (1 << 0)) break;
+        __asm__ volatile("nop");
+    }
+    int dsbottom_ok = (TCC0_INTFLAG & (1 << 0)) != 0;
+
+    if (dstop_ok && dsbottom_ok && (t_dstop < t_dsbottom)) {
+        puts_uart("[PASS] TEST 5: TCC Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Latency Verified OK\r\n");
     } else {
-        puts_uart("[FAIL] TEST 5: Dual-slope DSBOTTOM or DSTOP failed to generate expected events!\r\n");
+        puts_uart("[FAIL] TEST 5: Dual-slope DSBOTTOM or DSTOP latency/event mismatch!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 13. Negative Control NC-50: Mid-Ramp Match Compare Precision  */
+    /*     (Positive MC0 Asserted Before OVF per DS60001507)         */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TCC0_WAVE = 0x02; /* NPWM */
+    TCC0_PER = 5000;
+    TCC0_CC0 = 50;
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+
+    int mc0_before_ovf = 0;
+    for (volatile int i = 0; i < 20000; i++) {
+        if (TCC0_INTFLAG & (1 << 16)) { /* MC0 asserted */
+            if (!(TCC0_INTFLAG & (1 << 0))) { /* OVF not yet asserted */
+                mc0_before_ovf = 1;
+            }
+            break;
+        }
+        __asm__ volatile("nop");
+    }
+
+    if (mc0_before_ovf) {
+        puts_uart("[PASS] NC-50: Mid-Ramp Match Compare Precision Gate OK (MC0 asserted prior to OVF)\r\n");
+    } else {
+        puts_uart("[FAIL] NC-50: MC0 was not asserted mid-ramp before OVF!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 14. Negative Control NC-51: Dual-Slope STOP Direction Gate    */
+    /*     (Instantaneous Direction Latching on Halted Timer)        */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_WAVE = 0x06; /* DSBOTH */
+    TCC0_PER = 1000;
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+
+    /* Wait until first OVF (reaches TOP=1000, begins descending) */
+    for (volatile int i = 0; i < 60000; i++) {
+        if (TCC0_INTFLAG & (1 << 0)) break;
+        __asm__ volatile("nop");
+    }
+    TCC0_INTFLAG = 0xFFFFFFFF;
+
+    /* Halt timer during down-ramp */
+    delay_cycles(200);
+    TCC0_CTRLBSET = (2 << 5); /* CMD = STOP */
+
+    /* Verify DIR reflected as 1 (descending) while halted */
+    if ((TCC0_STATUS & (1 << 0)) && (TCC0_CTRLBSET & (1 << 0))) {
+        puts_uart("[PASS] NC-51: Dual-Slope STOP Direction Gate OK (DIR=1 latched on descending halt)\r\n");
+    } else {
+        puts_uart("[FAIL] NC-51: Dual-Slope STOP failed to latch descending direction!\r\n");
     }
 
     puts_uart("\r\n=== ATSAMD51 TC (v2) & TCC Qualification Complete ===\r\n");

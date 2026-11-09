@@ -168,16 +168,19 @@ static void samd_tcc_rearm(SAMDTCCState *s)
         /* Dual-slope phase calculation per DS60001507 §49.8.8 */
         uint64_t cycle_ticks = top * 2;
         if (cycle_ticks == 0) cycle_ticks = 2;
-        uint64_t phase = s->count_direction_down ? (cycle_ticks - (count % cycle_ticks)) : (count % cycle_ticks);
+        uint64_t count_mod = (count > top) ? top : count;
+        uint64_t phase = s->count_direction_down ? (cycle_ticks - (count_mod % cycle_ticks)) : (count_mod % cycle_ticks);
+        phase %= cycle_ticks;
+
         if (wavegen == 6) { /* DSBOTH: events at TOP and BOTTOM */
             if (phase < top) {
                 remaining_ticks = (top > phase) ? (top - phase) : 1;
             } else {
                 remaining_ticks = (cycle_ticks > phase) ? (cycle_ticks - phase) : 1;
             }
-        } else if (wavegen == 5) { /* DSBOTTOM: event at BOTTOM (ZERO) per SVD/DS60001507 */
+        } else if (wavegen == 5 || wavegen == 4) { /* DSBOTTOM (5) & DSCRITICAL (4): event at BOTTOM (ZERO) per DS60001507 §49.6.2.4 */
             remaining_ticks = (cycle_ticks > phase) ? (cycle_ticks - phase) : 1;
-        } else if (wavegen == 7 || wavegen == 4) { /* DSTOP (7) & DSCRITICAL (4): event at TOP */
+        } else if (wavegen == 7) { /* DSTOP (7): event at TOP */
             if (phase < top) {
                 remaining_ticks = (top > phase) ? (top - phase) : 1;
             } else {
@@ -221,6 +224,7 @@ static void samd_tcc_timer_cb(void *opaque)
         uint64_t cycle_ticks = top * 2;
         if (cycle_ticks == 0) cycle_ticks = 2;
         uint64_t phase = s->count_direction_down ? (cycle_ticks - (s->count % cycle_ticks)) : (s->count % cycle_ticks);
+        phase %= cycle_ticks;
         if (wavegen == 6) { /* DSBOTH */
             if (phase < top) {
                 /* Reached TOP: switch direction to descending */
@@ -233,11 +237,11 @@ static void samd_tcc_timer_cb(void *opaque)
                 s->count_direction_down = false;
                 s->ctrlb &= ~(1 << 0);
             }
-        } else if (wavegen == 5) { /* DSBOTTOM */
+        } else if (wavegen == 5 || wavegen == 4) { /* DSBOTTOM & DSCRITICAL: event at ZERO per DS60001507 */
             s->count = 0;
             s->count_direction_down = false;
             s->ctrlb &= ~(1 << 0);
-        } else if (wavegen == 7 || wavegen == 4) { /* DSTOP / DSCRITICAL */
+        } else if (wavegen == 7) { /* DSTOP: event at TOP */
             s->count = top;
             s->count_direction_down = true;
             s->ctrlb |= (1 << 0);
@@ -328,6 +332,33 @@ static uint64_t samd_tcc_read(void *opaque, hwaddr offset, unsigned size)
         break;
     case 0x2C: /* INTFLAG */
         val = s->intflag;
+        if ((s->ctrla & (1 << 1)) && !(s->status & (1 << 0))) {
+            /* Mid-ramp Match Compare evaluation per DS60001507 §49.6.2.5 */
+            uint32_t cur = samd_tcc_get_count(s);
+            uint32_t top = samd_tcc_get_top(s);
+            for (uint32_t i = 0; i < s->num_channels && i < SAMD_TCC_MAX_CHANNELS; i++) {
+                if (s->cc[i] <= top) {
+                    if ((s->wave & 0x07) < 4) { /* Single slope */
+                        uint8_t dir = (s->ctrlb >> 0) & 0x01;
+                        if (!dir && cur >= s->cc[i]) {
+                            val |= (1 << (16 + i));
+                        } else if (dir && cur <= s->cc[i]) {
+                            val |= (1 << (16 + i));
+                        }
+                    } else { /* Dual slope */
+                        uint64_t cycle_ticks = top * 2;
+                        if (cycle_ticks == 0) cycle_ticks = 2;
+                        uint64_t start_phase = s->count_direction_down ? (cycle_ticks - (s->count % cycle_ticks)) : (s->count % cycle_ticks);
+                        int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                        uint64_t elapsed = samd_tcc_ns_to_ticks(s, now - s->timing.last_ns);
+                        uint64_t pos = (start_phase + elapsed) % cycle_ticks;
+                        if (pos >= s->cc[i]) {
+                            val |= (1 << (16 + i));
+                        }
+                    }
+                }
+            }
+        }
         break;
     case 0x30: /* STATUS */
         val = s->status;
@@ -372,6 +403,30 @@ static uint64_t samd_tcc_read(void *opaque, hwaddr offset, unsigned size)
     return val;
 }
 
+static void samd_tcc_freeze(SAMDTCCState *s)
+{
+    s->count = samd_tcc_get_count(s);
+    if ((s->wave & 0x07) >= 4) {
+        /* Capture instantaneous dual-slope direction on freeze per DS60001507 §49.6.2.4 */
+        uint64_t top = samd_tcc_get_top(s);
+        if (top == 0) top = 1;
+        uint64_t cycle_ticks = top * 2;
+        if (cycle_ticks == 0) cycle_ticks = 2;
+        uint64_t start_phase = s->count_direction_down ? (cycle_ticks - (s->count % cycle_ticks)) : (s->count % cycle_ticks);
+        int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        uint64_t elapsed = samd_tcc_ns_to_ticks(s, now - s->timing.last_ns);
+        uint64_t pos = (start_phase + elapsed) % cycle_ticks;
+        s->count_direction_down = (pos > top);
+        if (s->count_direction_down) {
+            s->ctrlb |= (1 << 0);
+        } else {
+            s->ctrlb &= ~(1 << 0);
+        }
+    }
+    s->status |= (1 << 0); /* STOP */
+    timer_del(s->timing.event_timer);
+}
+
 static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
 {
     SAMDTCCState *s = opaque;
@@ -407,9 +462,7 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd_tcc_rearm(s);
         } else {
-            s->count = samd_tcc_get_count(s); /* Freeze current in-flight count per DS60001507 */
-            s->status |= (1 << 0); /* STOP */
-            timer_del(s->timing.event_timer);
+            samd_tcc_freeze(s);
         }
         break;
 
@@ -455,9 +508,7 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd_tcc_rearm(s);
         } else if (cmd == 2) { /* CMD = Stop */
-            s->count = samd_tcc_get_count(s); /* Freeze current in-flight count per DS60001507 */
-            s->status |= (1 << 0);
-            timer_del(s->timing.event_timer);
+            samd_tcc_freeze(s);
         } else if (cmd == 3) { /* CMD = Update (Software UPDATE acts unconditionally, bypassing LUPD) */
             if (s->status & (1 << 7)) { /* PERBUFV */
                 s->per = s->perbuf;
