@@ -117,20 +117,17 @@ static void samd_tcc_commit_buffers(SAMDTCCState *s)
         return;
     }
 
-    if (s->perbuf_valid) {
+    if (s->status & (1 << 16)) { /* PERBUFV */
         s->per = s->perbuf;
-        s->perbuf_valid = false;
         s->status &= ~(1 << 16); /* Clear PERBUFV */
     }
-    if (s->pattbuf_valid) {
+    if (s->status & (1 << 17)) { /* PATTBUFV */
         s->patt = s->pattbuf;
-        s->pattbuf_valid = false;
         s->status &= ~(1 << 17); /* Clear PATTBUFV */
     }
     for (uint32_t i = 0; i < s->num_channels && i < SAMD_TCC_MAX_CHANNELS; i++) {
-        if (s->ccbuf_valid[i]) {
+        if (s->status & (1 << (24 + i))) { /* CCBUFVx */
             s->cc[i] = s->ccbuf[i];
-            s->ccbuf_valid[i] = false;
             s->status &= ~(1 << (24 + i)); /* Clear CCBUFVx */
         }
     }
@@ -412,13 +409,11 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
 
     case 0x64: /* PATTBUF */
         s->pattbuf = val & 0xFFFF;
-        s->pattbuf_valid = true;
         s->status |= (1 << 17); /* PATTBUFV */
         break;
 
     case 0x6C: /* PERBUF */
         s->perbuf = val;
-        s->perbuf_valid = true;
         s->status |= (1 << 16); /* PERBUFV */
         break;
 
@@ -426,7 +421,6 @@ static void samd_tcc_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         uint32_t idx = (offset - 0x70) / 4;
         if (idx < s->num_channels && idx < SAMD_TCC_MAX_CHANNELS) {
             s->ccbuf[idx] = val;
-            s->ccbuf_valid[idx] = true;
             s->status |= (1 << (24 + idx)); /* CCBUFVx */
         }
         break;
