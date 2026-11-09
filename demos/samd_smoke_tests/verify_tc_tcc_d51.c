@@ -343,7 +343,9 @@ void Reset_Handler(void) {
             if (resumed_cnt >= 1500) {
                 puts_uart("[PASS] NC-45: TCC In-Flight Freeze & RETRIGGER Non-Destructive Resume Verified OK\r\n");
             } else {
-                puts_uart("[FAIL] NC-45: RETRIGGER reset count to 0 instead of resuming from 1500!\r\n");
+                puts_uart("[FAIL] NC-45: RETRIGGER resumed_cnt was: ");
+                print_hex(resumed_cnt);
+                puts_uart("\r\n");
             }
         } else {
             puts_uart("[FAIL] NC-45: RETRIGGER did not clear STATUS.STOP!\r\n");
@@ -589,14 +591,143 @@ void Reset_Handler(void) {
     }
     TCC0_INTFLAG = 0xFFFFFFFF;
 
-    /* Halt timer during down-ramp */
-    delay_cycles(200);
+    /* Halt timer during down-ramp (wait until count noticeably descends below TOP) */
+    for (volatile int i = 0; i < 500000; i++) {
+        if (TCC0_COUNT < 900) break;
+        __asm__ volatile("nop");
+    }
     TCC0_CTRLBSET = (2 << 5); /* CMD = STOP */
 
-    if ((TCC0_STATUS & (1 << 0)) && (TCC0_CTRLBSET & (1 << 0))) {
-        puts_uart("[PASS] NC-51: Dual-Slope STOP Direction Gate OK (DIR=1 latched on descending halt)\r\n");
+    if ((TCC0_STATUS & (1 << 0)) && (TCC0_CTRLBSET & (1 << 0)) && (TCC0_COUNT < 1000)) {
+        puts_uart("[PASS] NC-51: Dual-Slope STOP Direction Gate OK (DIR=1 latched on descending halt with COUNT < TOP)\r\n");
     } else {
         puts_uart("[FAIL] NC-51: Dual-Slope STOP failed to latch descending direction!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 15. Negative Control NC-52: NPWM Strict Single OVF per Period */
+    /*     (Verification of No Double-OVF in Single-Slope Ramps)    */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TCC0_WAVE = 0x02; /* NPWM */
+    TCC0_PER = 2000;
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+
+    /* Wait for first OVF */
+    int double_ovf_detected = 0;
+    for (volatile int i = 0; i < 500000; i++) {
+        if (TCC0_INTFLAG & (1 << 0)) {
+            /* Clear OVF via W1C immediately */
+            TCC0_INTFLAG = (1 << 0);
+            /* Check if OVF re-asserts immediately within a small window (< PER/4) */
+            for (volatile int j = 0; j < 500; j++) {
+                if (TCC0_INTFLAG & (1 << 0)) {
+                    double_ovf_detected = 1;
+                    break;
+                }
+                __asm__ volatile("nop");
+            }
+            break;
+        }
+        __asm__ volatile("nop");
+    }
+
+    if (!double_ovf_detected) {
+        puts_uart("[PASS] NC-52: NPWM Single OVF per Period Gate OK (No double-OVF on TOP wrap)\r\n");
+    } else {
+        puts_uart("[FAIL] NC-52: Double OVF detected in single-slope period!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 16. Negative Control NC-53: Down-Counting Single OVF Gate     */
+    /*     (Verification of Single OVF in DIR=1 Down-Ramps)          */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TCC0_WAVE = 0x02; /* NPWM */
+    TCC0_PER = 2000;
+    TCC0_CTRLBSET = (1 << 0); /* DIR = 1 */
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+
+    int double_ovf_down = 0;
+    for (volatile int i = 0; i < 500000; i++) {
+        if (TCC0_INTFLAG & (1 << 0)) {
+            TCC0_INTFLAG = (1 << 0); /* Clear OVF */
+            for (volatile int j = 0; j < 500; j++) {
+                if (TCC0_INTFLAG & (1 << 0)) {
+                    double_ovf_down = 1;
+                    break;
+                }
+                __asm__ volatile("nop");
+            }
+            break;
+        }
+        __asm__ volatile("nop");
+    }
+
+    if (!double_ovf_down) {
+        puts_uart("[PASS] NC-53: Down-Counting Single OVF Gate OK (No spurious OVF on wrap)\r\n");
+    } else {
+        puts_uart("[FAIL] NC-53: Spurious OVF detected in down-counting mode!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 17. Negative Control NC-54: Match Compare at ZERO (CC0 = 0)   */
+    /*     (Verification of MC0 match assertion when CC0 = 0)        */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TCC0_WAVE = 0x02; /* NPWM */
+    TCC0_PER = 3000;
+    TCC0_CC0 = 0; /* Match compare at zero */
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+
+    int mc0_at_zero = 0;
+    /* Wait for wrap through zero */
+    for (volatile int i = 0; i < 500000; i++) {
+        if (TCC0_INTFLAG & (1 << 16)) { /* MC0 asserted */
+            mc0_at_zero = 1;
+            break;
+        }
+        __asm__ volatile("nop");
+    }
+
+    if (mc0_at_zero) {
+        puts_uart("[PASS] NC-54: Match Compare at ZERO Gate OK (MC0 asserted when CC0=0)\r\n");
+    } else {
+        puts_uart("[FAIL] NC-54: MC0 failed to assert when CC0=0!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 18. Negative Control NC-55: One-Shot Mode Stop on Wrap Gate   */
+    /*     (Verification of Stop Latch on Full Period Wrap)          */
+    /* ------------------------------------------------------------- */
+    TCC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TCC0_WAVE = 0x02; /* NPWM */
+    TCC0_PER = 2000;
+    TCC0_CTRLBSET = (1 << 2); /* ONESHOT = 1 */
+    TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
+
+    /* Wait for timer to complete one-shot cycle and halt */
+    for (volatile int i = 0; i < 500000; i++) {
+        if (TCC0_STATUS & (1 << 0)) break; /* STOP latched */
+        __asm__ volatile("nop");
+    }
+
+    if ((TCC0_STATUS & (1 << 0)) && (TCC0_CTRLA & (1 << 1)) && (TCC0_INTFLAG & (1 << 0))) {
+        puts_uart("[PASS] NC-55: One-Shot Mode Stop on Wrap Gate OK (STOP latched with ENABLE active)\r\n");
+    } else {
+        puts_uart("[FAIL] NC-55: One-shot mode failed to latch STOP after wrap!\r\n");
     }
 
     puts_uart("\r\n=== ATSAMD51 TC (v2) & TCC Qualification Complete ===\r\n");
