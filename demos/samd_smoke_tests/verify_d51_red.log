@@ -1,0 +1,24 @@
+
+=== ATSAMD51 TC (v2) & TCC Qualification Suite ===
+[PASS] TEST 1: TC0 (v2) MPWM & CCBUF0 Double-Buffering Latch OK
+[PASS] TEST 1b: TC0 (v2) 0% Duty-Cycle Latch (CCBUF0=0) Verified OK
+[PASS] TEST 2: TCC0 NPWM Multi-Channel (OVF, MC0, MC1 asserted)
+[PASS] TEST 3: TCC0 Dual-Slope (DSBOTH) & WEXCTRL Dead-Time Setup OK
+[PASS] TEST 4: TCC0 Dual-Slope Dynamic DIR Tracking & Phase Reflection OK
+[PASS] NC-42: Lock-Update (LUPD) Inhibit Gate Verified OK (transfer blocked while locked, latched upon unlock)
+[PASS] NC-43: Dead-Time Overlap Pulse Suppression Gate Verified OK (no deadlock or corruption)
+[PASS] NC-44: TC STOP Reload to START (ZERO) & 32-bit STATUS Masking Verified OK
+[PASS] NC-45: TCC In-Flight Freeze & RETRIGGER Resumption Verified OK
+[PASS] NC-46: DIR=1 Down-Counting Decrement & Running RETRIGGER TOP Reload Verified OK
+[PASS] NC-47: One-Shot STOP with ENABLE Persist & RETRIGGER Second Burst OK
+[PASS] NC-48: Dynamic DIR Toggle While Running Verified OK (seamless bidirectional latching)
+[PASS] NC-49: Match Compare Non-Synthetic Gate OK (MC0 strictly suppressed when CC0 > TOP)
+[PASS] TEST 5: TCC Dual-Slope DSBOTTOM (0x5) & DSTOP (0x7) Latency Verified OK
+[PASS] NC-50: Mid-Ramp Match Compare Precision Gate OK (MC0 asserted prior to OVF & W1C verified)
+[PASS] NC-51: Dual-Slope STOP Direction Gate OK (DIR=1 latched on descending halt with READSYNC COUNT < TOP)
+[PASS] NC-52: NPWM Single OVF per Period Gate OK (No double-OVF on TOP wrap)
+[FAIL] NC-53: MC0 failed to assert at TOP on down-counting wrap!
+[FAIL] NC-54: MC0 failed to assert when CC0=0!
+[PASS] NC-55: One-Shot Mode Stop on Wrap Gate OK (STOP latched with ENABLE active)
+
+=== ATSAMD51 TC (v2) & TCC Qualification Complete ===

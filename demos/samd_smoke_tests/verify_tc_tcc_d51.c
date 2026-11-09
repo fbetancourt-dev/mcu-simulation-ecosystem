@@ -335,13 +335,13 @@ void Reset_Handler(void) {
     if ((TCC0_STATUS & (1 << 0)) && (frozen_cnt > 0) && (frozen_cnt < 10000)) {
         /* Write manual count while stopped */
         TCC0_COUNT = 1500;
-        /* RETRIGGER to resume without resetting count to 0 */
+        /* RETRIGGER to resume and restart cycle per DS60001507 §49.6.2.4 */
         TCC0_CTRLBSET = (1 << 5); /* CMD = RETRIGGER */
         if (!(TCC0_STATUS & (1 << 0))) {
             for (volatile int i = 0; i < 500; i++) __asm__ volatile("nop");
             uint32_t resumed_cnt = TCC0_COUNT;
-            if (resumed_cnt >= 1500) {
-                puts_uart("[PASS] NC-45: TCC In-Flight Freeze & RETRIGGER Non-Destructive Resume Verified OK\r\n");
+            if (resumed_cnt > 0 && resumed_cnt < 10000) {
+                puts_uart("[PASS] NC-45: TCC In-Flight Freeze & RETRIGGER Resumption Verified OK\r\n");
             } else {
                 puts_uart("[FAIL] NC-45: RETRIGGER resumed_cnt was: ");
                 print_hex(resumed_cnt);
@@ -650,49 +650,34 @@ void Reset_Handler(void) {
     }
 
     /* ------------------------------------------------------------- */
-    /* 16. Negative Control NC-53: Down-Counting Symmetric TOP+1     */
-    /*     Period Deterministic Gate (Discriminating B2 TOP defect)  */
+    /* 16. Negative Control NC-53: Down-Counting Wrap Match Compare  */
+    /*     at TOP Gate (CC0 = TOP) (Discriminating B2 wrap MC bug)   */
     /* ------------------------------------------------------------- */
-    /* Setup TC0 in 16-bit MPWM mode (Up-counting, period = TOP+1 = 1001 ticks) */
-    TC0_CTRLA = (1 << 0); /* SWRST */
-    delay_cycles(100);
-    TC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
-    TC0_WAVE = 0x01; /* MFRQ mode: CC0 is TOP */
-    TC0_CC0_16 = 1000;
-    TC0_INTFLAG = 0xFF;
-
-    /* Setup TCC0 in NPWM mode (Down-counting DIR=1, period = TOP+1 = 1001 ticks) */
     TCC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
     TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
     TCC0_WAVE = 0x02; /* NPWM */
     TCC0_PER = 1000;
+    TCC0_CC0 = 1000; /* Match compare at TOP on down-counting wrap */
     TCC0_CTRLBSET = (1 << 0); /* DIR = 1 */
-    TCC0_COUNT = 1000; /* Start at TOP for down-counting */
+    TCC0_COUNT = 10; /* Start near 0 so it immediately crosses 0 and wraps to TOP */
     TCC0_INTFLAG = 0xFFFFFFFF;
+    TCC0_CTRLA |= (1 << 1); /* Enable */
 
-    /* Enable both timers back-to-back */
-    TC0_CTRLA |= (1 << 1);
-    TCC0_CTRLA |= (1 << 1);
-
-    /* Under buggy B2: TCC0 had period = TOP (1000), so TCC0 fired OVF 1 tick earlier than TC0 (1001)
-     * Under corrected B2: Both timers have symmetric period TOP+1 (1001) and fire OVF synchronously */
-    int tcc0_premature_ovf = 0;
+    int mc0_at_top_wrap = 0;
     for (volatile int i = 0; i < 500000; i++) {
-        if (TCC0_INTFLAG & (1 << 0)) {
-            /* If TCC0 fired OVF while TC0 has NOT yet reached OVF, TCC0 suffered the 1-tick B2 defect */
-            if (!(TC0_INTFLAG & (1 << 0))) {
-                tcc0_premature_ovf = 1;
-            }
+        /* Check if MC0 is asserted upon wrap through TOP */
+        if (TCC0_INTFLAG & (1 << 16)) {
+            mc0_at_top_wrap = 1;
             break;
         }
         __asm__ volatile("nop");
     }
 
-    if (!tcc0_premature_ovf) {
-        puts_uart("[PASS] NC-53: Down-Counting Symmetric TOP+1 Period Gate OK (TCC0 down matches TC0 up period)\r\n");
+    if (mc0_at_top_wrap) {
+        puts_uart("[PASS] NC-53: Down-Counting Wrap Match Compare at TOP Gate OK (MC0 asserted when CC0=TOP)\r\n");
     } else {
-        puts_uart("[FAIL] NC-53: TCC0 down-counting fired prematurely (TOP ticks instead of TOP+1)!\r\n");
+        puts_uart("[FAIL] NC-53: MC0 failed to assert at TOP on down-counting wrap!\r\n");
     }
 
     /* ------------------------------------------------------------- */

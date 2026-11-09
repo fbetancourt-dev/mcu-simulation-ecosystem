@@ -1,0 +1,12 @@
+
+=== ATSAMD20 TC Peripheral Qualification Suite ===
+[PASS] TEST 1: TC0 16-bit MFRQ Match (MC0 asserted)
+[PASS] TEST 2: TC0 COUNT8 Mode with PER & CC0 (MC0 & OVF asserted)
+[PASS] TEST 3: TC0 READREQ sync read returns valid bounded COUNT
+[PASS] NC-40: Clock Gating Gate - Timer remained strictly halted without GCLK
+[PASS] NC-41: W1C & INTENCLR Precision Gate - Independent atomic clearing verified
+[PASS] NC-46: DIR=1 Down-Counting Decrement & Running RETRIGGER TOP Reload Verified OK
+[PASS] NC-47: One-Shot STOP with ENABLE Persist & RETRIGGER Second Burst OK
+[PASS] NC-48: Dynamic DIR Toggle While Running Verified OK (seamless bidirectional latching)
+
+=== ATSAMD20 TC Qualification Complete ===
