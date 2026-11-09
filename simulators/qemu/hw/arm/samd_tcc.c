@@ -95,8 +95,16 @@ static uint32_t samd_tcc_get_count(SAMDTCCState *s)
     bool is_dual_slope = (wavegen >= 4);
 
     if (!is_dual_slope) {
-        /* Single slope */
-        return (uint32_t)((s->count + elapsed_ticks) % (top + 1));
+        /* Single slope per DS60001507 §49.6.2.4 */
+        uint8_t dir = (s->ctrlb >> 0) & 0x01;
+        if (!dir) {
+            return (uint32_t)((s->count + elapsed_ticks) % (top + 1));
+        } else {
+            uint64_t cycle = top + 1;
+            uint64_t cur = s->count % cycle;
+            uint64_t rem = elapsed_ticks % cycle;
+            return (uint32_t)((cur >= rem) ? (cur - rem) : (cur + cycle - rem));
+        }
     } else {
         /* Dual slope */
         uint64_t cycle_ticks = top * 2;
@@ -147,7 +155,15 @@ static void samd_tcc_rearm(SAMDTCCState *s)
 
     uint64_t top = samd_tcc_get_top(s);
     uint32_t count = samd_tcc_get_count(s);
-    uint32_t remaining_ticks = (count < top) ? (top - count) : 1;
+    uint8_t dir = (s->ctrlb >> 0) & 0x01;
+    uint8_t wavegen = s->wave & 0x07;
+    bool is_dual_slope = (wavegen >= 4);
+    uint32_t remaining_ticks;
+    if (!is_dual_slope && dir) {
+        remaining_ticks = (count > 0) ? count : 1;
+    } else {
+        remaining_ticks = (count < top) ? (top - count) : 1;
+    }
     uint64_t delay_ns = samd_tcc_ticks_to_ns(s, remaining_ticks);
     if (!delay_ns) {
         delay_ns = 1;
@@ -166,7 +182,8 @@ static void samd_tcc_timer_cb(void *opaque)
     /* Execute atomic buffer commit on UPDATE event */
     samd_tcc_commit_buffers(s);
 
-    s->count = 0;
+    uint8_t dir = (s->ctrlb >> 0) & 0x01;
+    s->count = dir ? samd_tcc_get_top(s) : 0;
     s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->intflag |= (1 << 0); /* OVF */
 
@@ -177,10 +194,9 @@ static void samd_tcc_timer_cb(void *opaque)
         }
     }
 
-    /* Check one-shot mode */
+    /* Check one-shot mode: STATUS.STOP is set, ENABLE remains active per DS60001507 §49.6.2.4 */
     if (s->ctrlb & (1 << 2)) {
         s->status |= (1 << 0); /* STOP */
-        s->ctrla &= ~(1 << 1); /* Disable */
         timer_del(s->timing.event_timer);
     } else {
         samd_tcc_rearm(s);

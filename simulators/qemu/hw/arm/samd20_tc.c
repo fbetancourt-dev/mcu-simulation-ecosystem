@@ -84,7 +84,17 @@ static uint32_t samd20_tc_get_count(SAMD20TCState *s)
     uint64_t top = samd20_tc_get_top(s);
     if (top == 0) top = 1;
 
-    return (uint32_t)((s->count + elapsed_ticks) % (top + 1));
+    uint8_t dir = (s->ctrlb >> 0) & 0x01;
+    if (!dir) {
+        /* Up-counting per DS60001504 §30.6.2.4 */
+        return (uint32_t)((s->count + elapsed_ticks) % (top + 1));
+    } else {
+        /* Down-counting per DS60001504 §30.6.2.4 */
+        uint64_t cycle = top + 1;
+        uint64_t cur = s->count % cycle;
+        uint64_t rem = elapsed_ticks % cycle;
+        return (uint32_t)((cur >= rem) ? (cur - rem) : (cur + cycle - rem));
+    }
 }
 
 static void samd20_tc_rearm(SAMD20TCState *s)
@@ -102,7 +112,13 @@ static void samd20_tc_rearm(SAMD20TCState *s)
 
     uint64_t top = samd20_tc_get_top(s);
     uint32_t count = samd20_tc_get_count(s);
-    uint32_t remaining_ticks = (count < top) ? (top - count) : 1;
+    uint8_t dir = (s->ctrlb >> 0) & 0x01;
+    uint32_t remaining_ticks;
+    if (!dir) {
+        remaining_ticks = (count < top) ? (top - count) : 1;
+    } else {
+        remaining_ticks = (count > 0) ? count : 1;
+    }
     int64_t deadline = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + (remaining_ticks * tick_ns);
 
     s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -114,7 +130,8 @@ static void samd20_tc_timer_cb(void *opaque)
 {
     SAMD20TCState *s = opaque;
 
-    s->count = 0;
+    uint8_t dir = (s->ctrlb >> 0) & 0x01;
+    s->count = dir ? samd20_tc_get_top(s) : 0;
     s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->intflag |= (1 << 0); /* OVF */
     if (s->cc[0] > 0) {
@@ -124,10 +141,9 @@ static void samd20_tc_timer_cb(void *opaque)
         s->intflag |= (1 << 5); /* MC1 */
     }
 
-    /* Check one-shot mode */
+    /* Check one-shot mode: STATUS.STOP is set, ENABLE remains active per DS60001504 §30.6.3.1 */
     if (s->ctrlb & (1 << 2)) {
         s->status |= (1 << 3); /* STOP */
-        s->ctrla &= ~(1 << 1); /* Disable */
         timer_del(s->timing.event_timer);
     } else {
         samd20_tc_rearm(s);
@@ -231,7 +247,7 @@ static void samd20_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
             samd20_tc_rearm(s);
         } else {
             uint8_t dir = (s->ctrlb >> 0) & 0x01;
-            s->count = dir ? samd20_tc_get_top(s) : 0; /* Reload start value per DS60001476 */
+            s->count = dir ? samd20_tc_get_top(s) : 0; /* Reload start value per DS60001504 */
             s->status |= (1 << 3); /* STOP */
             timer_del(s->timing.event_timer);
         }
