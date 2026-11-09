@@ -1,0 +1,387 @@
+/*
+ * Microchip SAMD External Interrupt Controller (EIC) Model for QEMU
+ *
+ * Implements EIC for ATSAMD20 / ATSAMD21:
+ * - 16 external interrupt lines (EXTINT[15:0])
+ * - Sense modes: NONE (0), RISE (1), FALL (2), BOTH (3), HIGH (4), LOW (5)
+ * - Continuous level detection (HIGH / LOW persistent re-latch while level active)
+ * - Persistent pin_level tracking across ENABLE toggles
+ * - Byte/halfword access decoding (8-bit, 16-bit, 32-bit MMIO) across 0x00..0x1C
+ * - Atomic INTENSET / INTENCLR
+ * - W1C INTFLAG semantics
+ * - Enable-protected registers (EVCTRL, CONFIG0, CONFIG1, NMICTRL) per DS60001504 sec 20.8.5 / 21.6.5
+ * - Known Model Boundaries: NMI input line not routed to Cortex-M0+ NMI exception,
+ *   STATUS.SYNCBUSY reads as constant 0 (instantaneous bus sync),
+ *   EIC core clocked continuously (GCLK_EIC runtime dynamic gating not modeled).
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#include "qemu/osdep.h"
+#include "hw/arm/samd_eic.h"
+#include "hw/core/irq.h"
+#include "migration/vmstate.h"
+#include "qemu/log.h"
+#include "qemu/module.h"
+
+#define EIC_CTRL     0x00
+#define EIC_STATUS   0x01
+#define EIC_NMICTRL  0x02
+#define EIC_NMIFLAG  0x03
+#define EIC_EVCTRL   0x04
+#define EIC_INTENCLR 0x08
+#define EIC_INTENSET 0x0C
+#define EIC_INTFLAG  0x10
+#define EIC_WAKEUP   0x14
+#define EIC_CONFIG0  0x18
+#define EIC_CONFIG1  0x1C
+
+static void samd_eic_evaluate_level_sense(SAMDEICState *s)
+{
+    if (!(s->ctrl & 0x02)) {
+        return; /* EIC disabled */
+    }
+
+    for (int line = 0; line < SAMD_EIC_NUM_LINES; line++) {
+        uint32_t cfg = (line < 8) ? s->config[0] : s->config[1];
+        int shift = (line % 8) * 4;
+        int sense = (cfg >> shift) & 0x7;
+        int pin_val = (s->pin_level >> line) & 1;
+
+        if (sense == SAMD_EIC_SENSE_HIGH && pin_val == 1) {
+            s->intflag |= (1 << line);
+        } else if (sense == SAMD_EIC_SENSE_LOW && pin_val == 0) {
+            s->intflag |= (1 << line);
+        }
+    }
+}
+
+static void samd_eic_update_irq(SAMDEICState *s)
+{
+    samd_eic_evaluate_level_sense(s);
+    bool level = (s->intflag & s->inten) != 0;
+    qemu_set_irq(s->irq, level ? 1 : 0);
+}
+
+void samd_eic_set_extint(SAMDEICState *s, int line, int level)
+{
+    if (line < 0 || line >= SAMD_EIC_NUM_LINES) {
+        return;
+    }
+
+    /*
+     * Silicon Truth (B1): Pin state tracking must ALWAYS mirror physical pin level,
+     * even when EIC is disabled (ENABLE == 0), preventing phase/edge desynchronization.
+     */
+    int old_level = (s->pin_level >> line) & 1;
+    int new_level = level ? 1 : 0;
+    if (new_level) {
+        s->pin_level |= (1 << line);
+    } else {
+        s->pin_level &= ~(1 << line);
+    }
+
+    if (!(s->ctrl & 0x02)) {
+        /* Detection and flag latching gated while EIC is disabled */
+        return;
+    }
+
+    /* Extract SENSE configuration */
+    uint32_t cfg = (line < 8) ? s->config[0] : s->config[1];
+    int shift = (line % 8) * 4;
+    int sense = (cfg >> shift) & 0x7;
+
+    bool triggered = false;
+
+    switch (sense) {
+    case SAMD_EIC_SENSE_NONE:
+        break;
+    case SAMD_EIC_SENSE_RISE:
+        if (old_level == 0 && new_level == 1) {
+            triggered = true;
+        }
+        break;
+    case SAMD_EIC_SENSE_FALL:
+        if (old_level == 1 && new_level == 0) {
+            triggered = true;
+        }
+        break;
+    case SAMD_EIC_SENSE_BOTH:
+        if (old_level != new_level) {
+            triggered = true;
+        }
+        break;
+    case SAMD_EIC_SENSE_HIGH:
+        if (new_level == 1) {
+            triggered = true;
+        }
+        break;
+    case SAMD_EIC_SENSE_LOW:
+        if (new_level == 0) {
+            triggered = true;
+        }
+        break;
+    default:
+        break;
+    }
+
+    if (triggered) {
+        s->intflag |= (1 << line);
+        if (s->evctrl & (1 << line)) {
+            qemu_set_irq(s->event_out[line], 1);
+            qemu_set_irq(s->event_out[line], 0);
+        }
+        samd_eic_update_irq(s);
+    }
+}
+
+static uint64_t samd_eic_read(void *opaque, hwaddr offset, unsigned size)
+{
+    SAMDEICState *s = opaque;
+
+    /* Bytes 0x00..0x03: Full size-sensitive multi-byte decoding (B3 fix) */
+    if (offset < 4) {
+        uint32_t w0 = (uint32_t)s->ctrl |
+                      ((uint32_t)s->status << 8) |
+                      ((uint32_t)s->nmictrl << 16) |
+                      ((uint32_t)s->nmiflag << 24);
+        int shift = offset * 8;
+        return (w0 >> shift) & ((1ULL << (size * 8)) - 1);
+    } else if (offset >= EIC_EVCTRL && offset < EIC_EVCTRL + 4) {
+        int shift = (offset - EIC_EVCTRL) * 8;
+        return (s->evctrl >> shift) & ((1ULL << (size * 8)) - 1);
+    } else if ((offset >= EIC_INTENCLR && offset < EIC_INTENCLR + 4) ||
+               (offset >= EIC_INTENSET && offset < EIC_INTENSET + 4)) {
+        int base = (offset < EIC_INTENSET) ? EIC_INTENCLR : EIC_INTENSET;
+        int shift = (offset - base) * 8;
+        return (s->inten >> shift) & ((1ULL << (size * 8)) - 1);
+    } else if (offset >= EIC_INTFLAG && offset < EIC_INTFLAG + 4) {
+        int shift = (offset - EIC_INTFLAG) * 8;
+        return (s->intflag >> shift) & ((1ULL << (size * 8)) - 1);
+    } else if (offset >= EIC_WAKEUP && offset < EIC_WAKEUP + 4) {
+        int shift = (offset - EIC_WAKEUP) * 8;
+        return (s->wakeup >> shift) & ((1ULL << (size * 8)) - 1);
+    } else if (offset >= EIC_CONFIG0 && offset < EIC_CONFIG0 + 4) {
+        int shift = (offset - EIC_CONFIG0) * 8;
+        return (s->config[0] >> shift) & ((1ULL << (size * 8)) - 1);
+    } else if (offset >= EIC_CONFIG1 && offset < EIC_CONFIG1 + 4) {
+        int shift = (offset - EIC_CONFIG1) * 8;
+        return (s->config[1] >> shift) & ((1ULL << (size * 8)) - 1);
+    }
+
+    return 0;
+}
+
+static void samd_eic_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    SAMDEICState *s = opaque;
+    uint32_t val = (uint32_t)value;
+
+    /* Bytes 0x00..0x03: Size-sensitive sub-byte unpacking (B3 fix) & atomic bus transaction */
+    if (offset < 4) {
+        bool initial_enabled = (s->ctrl & 0x02) != 0;
+        uint8_t new_ctrl = s->ctrl;
+        bool has_ctrl_write = false;
+
+        for (unsigned b = 0; b < size; b++) {
+            hwaddr byte_addr = offset + b;
+            uint8_t byte_val = (val >> (b * 8)) & 0xFF;
+
+            if (byte_addr == EIC_CTRL) {
+                if (byte_val & 0x01) {
+                    /*
+                     * SWRST: Software Reset
+                     * Note: Physical pin levels (s->pin_level) are NOT reset by SWRST;
+                     * external pins maintain their real physical states.
+                     */
+                    s->ctrl = 0;
+                    s->status = 0;
+                    s->nmictrl = 0;
+                    s->nmiflag = 0;
+                    s->evctrl = 0;
+                    s->inten = 0;
+                    s->intflag = 0;
+                    s->wakeup = 0;
+                    s->config[0] = 0;
+                    s->config[1] = 0;
+                    s->write_lockout_violation = false;
+                    samd_eic_update_irq(s);
+                    return;
+                }
+                new_ctrl = byte_val & 0x02;
+                has_ctrl_write = true;
+            } else if (byte_addr == EIC_STATUS) {
+                /* Read-only status */
+            } else if (byte_addr == EIC_NMICTRL) {
+                if (initial_enabled) {
+                    s->write_lockout_violation = true;
+                } else {
+                    s->nmictrl = byte_val & 0x0F;
+                }
+            } else if (byte_addr == EIC_NMIFLAG) {
+                s->nmiflag &= ~(byte_val & 0x01);
+            }
+        }
+
+        if (has_ctrl_write) {
+            bool prev_enable = (s->ctrl & 0x02) != 0;
+            s->ctrl = new_ctrl;
+            if (!prev_enable && (s->ctrl & 0x02)) {
+                samd_eic_update_irq(s);
+            }
+        }
+        return;
+    } else if (offset >= EIC_EVCTRL && offset < EIC_EVCTRL + 4) {
+        /*
+         * Silicon Truth (DS60001504 sec 20.8.5 / sec 21.6.5):
+         * "This register is enable-protected, meaning that it can only be written
+         * when the EIC is disabled (CTRL.ENABLE is zero)."
+         */
+        if (s->ctrl & 0x02) {
+            s->write_lockout_violation = true;
+            return;
+        }
+        int shift = (offset - EIC_EVCTRL) * 8;
+        uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+        s->evctrl = (s->evctrl & ~mask) | ((val << shift) & mask);
+        s->evctrl &= 0xFFFF;
+        return;
+    } else if (offset >= EIC_INTENCLR && offset < EIC_INTENCLR + 4) {
+        int shift = (offset - EIC_INTENCLR) * 8;
+        uint32_t byte_mask = ((1ULL << (size * 8)) - 1) & 0xFFFF;
+        uint32_t mask = (val & byte_mask) << shift;
+        s->inten &= ~mask;
+        samd_eic_update_irq(s);
+        return;
+    } else if (offset >= EIC_INTENSET && offset < EIC_INTENSET + 4) {
+        int shift = (offset - EIC_INTENSET) * 8;
+        uint32_t byte_mask = ((1ULL << (size * 8)) - 1) & 0xFFFF;
+        uint32_t mask = (val & byte_mask) << shift;
+        s->inten |= mask;
+        s->inten &= 0xFFFF;
+        samd_eic_update_irq(s);
+        return;
+    } else if (offset >= EIC_INTFLAG && offset < EIC_INTFLAG + 4) {
+        /* W1C: writing 1 clears corresponding flag with exact sub-word mask */
+        int shift = (offset - EIC_INTFLAG) * 8;
+        uint32_t byte_mask = ((1ULL << (size * 8)) - 1) & 0xFFFF;
+        uint32_t mask = (val & byte_mask) << shift;
+        s->intflag &= ~mask;
+        samd_eic_update_irq(s);
+        return;
+    } else if (offset >= EIC_WAKEUP && offset < EIC_WAKEUP + 4) {
+        int shift = (offset - EIC_WAKEUP) * 8;
+        uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+        s->wakeup = (s->wakeup & ~mask) | ((val << shift) & mask);
+        s->wakeup &= 0xFFFF;
+        return;
+    } else if (offset >= EIC_CONFIG0 && offset < EIC_CONFIG0 + 4) {
+        if (s->ctrl & 0x02) {
+            s->write_lockout_violation = true;
+            return;
+        }
+        int shift = (offset - EIC_CONFIG0) * 8;
+        uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+        s->config[0] = (s->config[0] & ~mask) | ((val << shift) & mask);
+        return;
+    } else if (offset >= EIC_CONFIG1 && offset < EIC_CONFIG1 + 4) {
+        if (s->ctrl & 0x02) {
+            s->write_lockout_violation = true;
+            return;
+        }
+        int shift = (offset - EIC_CONFIG1) * 8;
+        uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+        s->config[1] = (s->config[1] & ~mask) | ((val << shift) & mask);
+        return;
+    }
+}
+
+static const MemoryRegionOps samd_eic_ops = {
+    .read = samd_eic_read,
+    .write = samd_eic_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+    .impl = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
+static void samd_eic_init(Object *obj)
+{
+    SAMDEICState *s = SAMD_EIC(obj);
+    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
+
+    memory_region_init_io(&s->iomem, obj, &samd_eic_ops, s,
+                          TYPE_SAMD_EIC, 0x20);
+    sysbus_init_mmio(sbd, &s->iomem);
+    sysbus_init_irq(sbd, &s->irq);
+
+    for (int i = 0; i < SAMD_EIC_NUM_LINES; i++) {
+        sysbus_init_irq(sbd, &s->event_out[i]);
+    }
+}
+
+static void samd_eic_reset(DeviceState *dev)
+{
+    SAMDEICState *s = SAMD_EIC(dev);
+    s->ctrl = 0;
+    s->status = 0;
+    s->nmictrl = 0;
+    s->nmiflag = 0;
+    s->evctrl = 0;
+    s->inten = 0;
+    s->intflag = 0;
+    s->wakeup = 0;
+    s->config[0] = 0;
+    s->config[1] = 0;
+    s->pin_level = 0;
+    s->write_lockout_violation = false;
+    samd_eic_update_irq(s);
+}
+
+static const VMStateDescription vmstate_samd_eic = {
+    .name = "samd_eic",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT8(ctrl, SAMDEICState),
+        VMSTATE_UINT8(status, SAMDEICState),
+        VMSTATE_UINT8(nmictrl, SAMDEICState),
+        VMSTATE_UINT8(nmiflag, SAMDEICState),
+        VMSTATE_UINT32(evctrl, SAMDEICState),
+        VMSTATE_UINT32(inten, SAMDEICState),
+        VMSTATE_UINT32(intflag, SAMDEICState),
+        VMSTATE_UINT32(wakeup, SAMDEICState),
+        VMSTATE_UINT32_ARRAY(config, SAMDEICState, 2),
+        VMSTATE_UINT16(pin_level, SAMDEICState),
+        VMSTATE_BOOL(write_lockout_violation, SAMDEICState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+static void samd_eic_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+    device_class_set_legacy_reset(dc, samd_eic_reset);
+    set_bit(DEVICE_CATEGORY_MISC, dc->categories);
+    dc->vmsd = &vmstate_samd_eic;
+}
+
+static const TypeInfo samd_eic_info = {
+    .name          = TYPE_SAMD_EIC,
+    .parent        = TYPE_SYS_BUS_DEVICE,
+    .instance_size = sizeof(SAMDEICState),
+    .instance_init = samd_eic_init,
+    .class_init    = samd_eic_class_init,
+};
+
+static void samd_eic_register_types(void)
+{
+    type_register_static(&samd_eic_info);
+}
+
+type_init(samd_eic_register_types)

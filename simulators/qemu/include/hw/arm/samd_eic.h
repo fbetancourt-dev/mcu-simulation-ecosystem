@@ -1,0 +1,71 @@
+/*
+ * Microchip SAMD External Interrupt Controller (EIC) Model for QEMU
+ *
+ * Implements EIC for ATSAMD20 / ATSAMD21:
+ * - 16 external interrupt lines (EXTINT[15:0])
+ * - Sense modes: NONE (0), RISE (1), FALL (2), BOTH (3), HIGH (4), LOW (5)
+ * - Continuous level detection (HIGH / LOW persistent re-latch while level active)
+ * - Persistent pin_level tracking across ENABLE toggles
+ * - Byte/halfword access decoding (8-bit, 16-bit, 32-bit MMIO) across 0x00..0x1C
+ * - Atomic INTENSET / INTENCLR
+ * - W1C INTFLAG semantics
+ * - SWRST and ENABLE synchronization
+ * - Enable-protected registers (EVCTRL, CONFIG0, CONFIG1, NMICTRL) per DS60001504 sec 20.8.5 / 21.6.5
+ * - Discrete event_out qemu_irq lines
+ * - Formal Signal Coupling Abstraction: In ATSAMD20 SoC, physical EXTINT[n] input
+ *   lines are driven via PORTA.OUT transitions to samd_eic_set_extint() as an
+ *   architectural emulation abstraction for PMUX/PINCFG to ensure zero-overhead
+ *   and deterministic bare-metal unit testing.
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#ifndef HW_ARM_SAMD_EIC_H
+#define HW_ARM_SAMD_EIC_H
+
+#include "hw/core/sysbus.h"
+#include "qom/object.h"
+
+#define TYPE_SAMD_EIC "samd-eic"
+OBJECT_DECLARE_SIMPLE_TYPE(SAMDEICState, SAMD_EIC)
+
+#define SAMD_EIC_NUM_LINES 16
+
+/* Sense configurations */
+#define SAMD_EIC_SENSE_NONE 0
+#define SAMD_EIC_SENSE_RISE 1
+#define SAMD_EIC_SENSE_FALL 2
+#define SAMD_EIC_SENSE_BOTH 3
+#define SAMD_EIC_SENSE_HIGH 4
+#define SAMD_EIC_SENSE_LOW  5
+
+struct SAMDEICState {
+    /*< private >*/
+    SysBusDevice parent_obj;
+
+    /*< public >*/
+    MemoryRegion iomem;
+    qemu_irq irq;
+    qemu_irq event_out[SAMD_EIC_NUM_LINES];
+
+    /* Registers */
+    uint8_t  ctrl;       /* 0x00: SWRST (bit 0), ENABLE (bit 1) */
+    uint8_t  status;     /* 0x01: SYNCBUSY (bit 7) */
+    uint8_t  nmictrl;    /* 0x02: NMISENSE (bits 2:0), NMIFILTEN (bit 3) */
+    uint8_t  nmiflag;    /* 0x03: NMI (bit 0, W1C) */
+    uint32_t evctrl;     /* 0x04: EXTINTEO[15:0] (Enable-Protected per DS60001504 sec 21.6.5) */
+    uint32_t inten;      /* 0x08: INTENCLR / 0x0C: INTENSET */
+    uint32_t intflag;    /* 0x10: INTFLAG (W1C) */
+    uint32_t wakeup;     /* 0x14: WAKEUP[15:0] */
+    uint32_t config[2];  /* 0x18: CONFIG0, 0x1C: CONFIG1 (Enable-Protected) */
+
+    /* Line state tracking */
+    uint16_t pin_level;  /* Mirrors physical pin levels continuously */
+
+    /* Lockout violation flag for negative controls */
+    bool write_lockout_violation;
+};
+
+void samd_eic_set_extint(SAMDEICState *s, int line, int level);
+
+#endif /* HW_ARM_SAMD_EIC_H */

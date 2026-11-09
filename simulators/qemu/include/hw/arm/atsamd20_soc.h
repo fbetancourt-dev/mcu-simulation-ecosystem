@@ -16,6 +16,7 @@
 #include "hw/arm/samd_evsys.h"
 #include "hw/arm/samd_adc.h"
 #include "hw/arm/samd_nvmctrl.h"
+#include "hw/arm/samd_eic.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD20_SOC "atsamd20-soc"
@@ -29,6 +30,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD20SoCState, ATSAMD20_SOC)
 #define ATSAMD20_PM_BASE      0x40000400ULL
 #define ATSAMD20_SYSCTRL_BASE 0x40000800ULL
 #define ATSAMD20_GCLK_BASE    0x40000C00ULL
+#define ATSAMD20_EIC_BASE     0x40001800ULL
+#define ATSAMD20_EIC_IRQ      4
 #define ATSAMD20_DSU_BASE     0x41002000ULL
 #define ATSAMD20_NVMCTRL_BASE 0x41004000ULL
 #define ATSAMD20_NVMCTRL_IRQ  5
@@ -70,6 +73,7 @@ struct ATSAMD20SoCState {
     SAMD20TCState tc0;
     SAMDEvsysState evsys;
     SAMDAdcState adc;
+    SAMDEICState eic;
     SAMD20UARTState sercom0;
     SAMD20UARTState sercom1;
 };

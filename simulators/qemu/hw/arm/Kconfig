@@ -815,16 +815,21 @@ config SAMD_USB
 config SAMD_NVMCTRL
     bool
 
+config SAMD_EIC
+    bool
+
 config ATSAMD20_SOC
     bool
     select ARM_V7M
     select SAMD20_UART
     select SAMD_SERCOM
+    select SAMD_EIC
     select SAMD_EVSYS
     select SAMD_ADC
     select SAMD_NVMCTRL
     select SAMD20_GCLK
     select SAMD20_TC
+
 
 config ATSAMD51_SOC
     bool
