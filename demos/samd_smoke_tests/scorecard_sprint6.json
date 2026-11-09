@@ -24,9 +24,13 @@
     "NC-43": "TCC Dead-Time Overlap Pulse Suppression Gate (PASSED)"
   },
   "peer_review": {
-    "deepseek_r1": "AUDITED & SIGNED OFF: Raised P0 objection on SAMD20 COUNT32, subsequently withdrawn upon DS60001476 Section 21.6 citation. Audited CCBUF0/CCBUF1 16-bit vs 32-bit offset array stride (0x30/0x32 vs 0x30/0x34) and prescaler locking.",
-    "perplexity_sonar": "FACT-CHECKED & VERIFIED: Confirmed ATSAMD20 DS60001476 Section 21.6 silicon truth: CTRLA.MODE 0x2 is COUNT32 (cascaded TC0+TC1, TC2+TC3), clearly separated from RTC CTRL.MODE.",
-    "grok_heavy": "APPROVED WITH MINOR NOTES: Commended NC-40 (clock-gating lockout), NC-41 (atomic W1C/INTENCLR precision), NC-42 (LUPD double-buffer lock), and NC-43 (dead-time pulse suppression without shoot-through or illegal overlapping complementary pulses). Recommended tracking EVSYS fault inputs for Sprint 6.1.",
-    "claude_sonnet": "QUALIFIED: Audited WEXCTRL dead-time generator (DTHS/DTLS), complementary half-bridge pairs (WO[0], WO[4]), and atomic LUPD latching."
+    "openai_codex": "APPROVED_CONVERGED (Round 2): Verified explicit STATUS.CCBUFVx/PERBUFV validity flags removing sentinel anti-pattern, SVD CTRLBSET CMD bits [7:5] extraction removing STOP collision, and fixed-point 128-bit scaling removing sub-nanosecond drift at 120MHz.",
+    "grok_heavy": "APPROVED_CONVERGED (Round 2): Validated elimination of sentinel writes (allowing CCBUF=0 latching), precision timing, and full pass of NC-40 through NC-43.",
+    "claude_sonnet": "QUALIFIED & HARMONIZED (Round 2/3): Enforced architectural separation of SAMD20 TC and SAMD51 TC into distinct models, strict removal of TCC from D20, and unification of buffer validity directly into silicon STATUS register (avoiding redundant state desync).",
+    "deepseek_r1": "AUDITED & PROGRESS VALIDATED (Round 2/3): Verified atomic capture of (count, last_ns) in timer pipeline, PATTBUFV placement strictly in TCC, and D20/D51 decoupling with independent READREQ vs SYNCBUSY semantics.",
+    "perplexity_sonar": "FACT-CHECKED & VERIFIED: Confirmed ATSAMD20 DS60001476 Section 21.6 silicon truth: CTRLA.MODE 0x2 is COUNT32 (cascaded TC0+TC1, TC2+TC3)."
+  },
+  "skill_integration": {
+    "mcu_emulator_architect": "Updated SKILL.md with Section 5 'Formal Multi-Round Consensus & Convergence Gate' (Rondas de Consenso Colegiado) defining structured peer verdict templates and strict termination gates."
   }
 }
