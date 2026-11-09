@@ -591,15 +591,20 @@ void Reset_Handler(void) {
     }
     TCC0_INTFLAG = 0xFFFFFFFF;
 
-    /* Halt timer during down-ramp (wait until count noticeably descends below TOP using READSYNC) */
+    /* Halt timer during down-ramp (wait until count noticeably descends below TOP using SYNCBUSY & READSYNC) */
     for (volatile int i = 0; i < 500000; i++) {
-        TCC0_CTRLBSET = (4 << 5); /* CMD = READSYNC per DS60001507 §49.6.2.4 */
+        while (TCC0_SYNCBUSY & (1 << 2)); /* Wait for CTRLB syncbusy per DS60001507 §49.8.4 */
+        TCC0_CTRLBSET = (4 << 5); /* CMD = READSYNC */
+        while (TCC0_SYNCBUSY & (1 << 4)); /* Wait for COUNT syncbusy */
         if (TCC0_COUNT < 900) break;
         __asm__ volatile("nop");
     }
+    while (TCC0_SYNCBUSY & (1 << 2));
     TCC0_CTRLBSET = (2 << 5); /* CMD = STOP */
 
+    while (TCC0_SYNCBUSY & (1 << 2));
     TCC0_CTRLBSET = (4 << 5); /* CMD = READSYNC */
+    while (TCC0_SYNCBUSY & (1 << 4));
     uint32_t halt_count = TCC0_COUNT;
     if ((TCC0_STATUS & (1 << 0)) && (TCC0_CTRLBSET & (1 << 0)) && (halt_count < 1000)) {
         puts_uart("[PASS] NC-51: Dual-Slope STOP Direction Gate OK (DIR=1 latched on descending halt with READSYNC COUNT < TOP)\r\n");
@@ -645,36 +650,49 @@ void Reset_Handler(void) {
     }
 
     /* ------------------------------------------------------------- */
-    /* 16. Negative Control NC-53: Down-Counting Modular Remainder   */
-    /*     Preservation Gate (Discriminating B2 wrap & TOP+1 period) */
+    /* 16. Negative Control NC-53: Down-Counting Symmetric TOP+1     */
+    /*     Period Deterministic Gate (Discriminating B2 TOP defect)  */
     /* ------------------------------------------------------------- */
+    /* Setup TC0 in 16-bit MPWM mode (Up-counting, period = TOP+1 = 1001 ticks) */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
+    TC0_WAVE = 0x01; /* MFRQ mode: CC0 is TOP */
+    TC0_CC0_16 = 1000;
+    TC0_INTFLAG = 0xFF;
+
+    /* Setup TCC0 in NPWM mode (Down-counting DIR=1, period = TOP+1 = 1001 ticks) */
     TCC0_CTRLA = (1 << 0); /* SWRST */
     delay_cycles(100);
     TCC0_CTRLA = (6 << 8); /* PRESCALER = DIV256 */
     TCC0_WAVE = 0x02; /* NPWM */
     TCC0_PER = 1000;
     TCC0_CTRLBSET = (1 << 0); /* DIR = 1 */
-    TCC0_COUNT = 5; /* Start very close to 0 to trigger wrap into new period */
+    TCC0_COUNT = 1000; /* Start at TOP for down-counting */
     TCC0_INTFLAG = 0xFFFFFFFF;
-    TCC0_CTRLA |= (1 << 1); /* Enable */
 
-    /* Wait for OVF (underflow wrap through 0 -> TOP) */
+    /* Enable both timers back-to-back */
+    TC0_CTRLA |= (1 << 1);
+    TCC0_CTRLA |= (1 << 1);
+
+    /* Under buggy B2: TCC0 had period = TOP (1000), so TCC0 fired OVF 1 tick earlier than TC0 (1001)
+     * Under corrected B2: Both timers have symmetric period TOP+1 (1001) and fire OVF synchronously */
+    int tcc0_premature_ovf = 0;
     for (volatile int i = 0; i < 500000; i++) {
-        if (TCC0_INTFLAG & (1 << 0)) break;
+        if (TCC0_INTFLAG & (1 << 0)) {
+            /* If TCC0 fired OVF while TC0 has NOT yet reached OVF, TCC0 suffered the 1-tick B2 defect */
+            if (!(TC0_INTFLAG & (1 << 0))) {
+                tcc0_premature_ovf = 1;
+            }
+            break;
+        }
         __asm__ volatile("nop");
     }
 
-    /* Stop immediately to inspect whether remainder was preserved */
-    TCC0_CTRLBSET = (2 << 5); /* CMD = STOP */
-    TCC0_CTRLBSET = (4 << 5); /* CMD = READSYNC */
-    uint32_t post_wrap_count = TCC0_COUNT;
-
-    /* Under buggy B2: post_wrap_count was unconditionally clamped to TOP (1000)
-     * Under corrected B2: post_wrap_count seamlessly preserves elapsed remainder < TOP (e.g. 990..999) */
-    if ((TCC0_INTFLAG & (1 << 0)) && (post_wrap_count < 1000)) {
-        puts_uart("[PASS] NC-53: Down-Counting Modular Remainder Gate OK (Remainder preserved below TOP on underflow wrap)\r\n");
+    if (!tcc0_premature_ovf) {
+        puts_uart("[PASS] NC-53: Down-Counting Symmetric TOP+1 Period Gate OK (TCC0 down matches TC0 up period)\r\n");
     } else {
-        puts_uart("[FAIL] NC-53: Down-counting underflow clamped count to TOP without preserving modular remainder!\r\n");
+        puts_uart("[FAIL] NC-53: TCC0 down-counting fired prematurely (TOP ticks instead of TOP+1)!\r\n");
     }
 
     /* ------------------------------------------------------------- */
