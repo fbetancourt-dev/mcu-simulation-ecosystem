@@ -128,7 +128,11 @@ void Reset_Handler(void) {
     TCC0_INTENSET = (1 << 0) | (1 << 16) | (1 << 17); /* OVF, MC0, MC1 */
     TCC0_CTRLA |= (1 << 1); /* ENABLE */
 
-    delay_cycles(5000);
+    for (volatile int i = 0; i < 40000; i++) {
+        uint32_t f = TCC0_INTFLAG;
+        if ((f & (1 << 0)) && (f & (1 << 16)) && (f & (1 << 17))) break;
+        __asm__ volatile("nop");
+    }
 
     uint32_t tcc_flags = TCC0_INTFLAG;
     if ((tcc_flags & (1 << 0)) && (tcc_flags & (1 << 16)) && (tcc_flags & (1 << 17))) {
@@ -142,6 +146,7 @@ void Reset_Handler(void) {
     /* ------------------------------------------------------------- */
     TCC0_CTRLA &= ~(1 << 1); /* Disable */
     delay_cycles(100);
+    TCC0_INTFLAG = 0xFFFFFFFF; /* Clear stale interrupt flags */
     TCC0_WAVE = 0x06; /* DSBOTH mode (Dual-Slope Both per SVD: 6) */
     /* Dead-Time Configuration: DTHS=15, DTLS=15 */
     TCC0_WEXCTRL = (15 << 16) | (15 << 24);
@@ -149,7 +154,10 @@ void Reset_Handler(void) {
     TCC0_CC0 = 150;
     TCC0_CTRLA |= (1 << 1); /* Re-enable */
 
-    delay_cycles(6000);
+    for (volatile int i = 0; i < 40000; i++) {
+        if (TCC0_INTFLAG & (1 << 0)) break;
+        __asm__ volatile("nop");
+    }
     if (TCC0_INTFLAG & (1 << 0)) {
         puts_uart("[PASS] TEST 3: TCC0 Dual-Slope (DSBOTH) & WEXCTRL Dead-Time Setup OK\r\n");
     } else {
@@ -172,14 +180,25 @@ void Reset_Handler(void) {
     TCC0_PERBUF = 999;
     TCC0_CCBUF0 = 444;
 
+    /* Verify hardware STATUS validity flags asserted: PERBUFV (bit 7) and CCBUFV0 (bit 16) */
+    uint32_t stat_before = TCC0_STATUS;
+    if (!(stat_before & (1 << 7)) || !(stat_before & (1 << 16))) {
+        puts_uart("[FAIL] NC-42: STATUS buffer valid bits (PERBUFV/CCBUFV0) missing!\r\n");
+    }
+
     TCC0_CTRLA |= (1 << 1); /* Enable and let run through multiple overflows */
-    delay_cycles(6000);
+    for (volatile int i = 0; i < 20000; i++) {
+        __asm__ volatile("nop");
+    }
 
     /* While LUPD was set, PER and CC0 must retain old values (200, 50) */
     if (TCC0_PER == 200 && TCC0_CC0 == 50) {
         /* Now unlock by clearing LUPD */
         TCC0_CTRLBCLR = (1 << 1); /* Clear LUPD */
-        delay_cycles(6000); /* Wait for next UPDATE */
+        for (volatile int i = 0; i < 40000; i++) {
+            if (TCC0_PER == 999 && TCC0_CC0 == 444) break;
+            __asm__ volatile("nop");
+        }
 
         if (TCC0_PER == 999 && TCC0_CC0 == 444) {
             puts_uart("[PASS] NC-42: Lock-Update (LUPD) Inhibit Gate Verified OK (transfer blocked while locked, latched upon unlock)\r\n");
@@ -197,6 +216,7 @@ void Reset_Handler(void) {
     /* must be completely suppressed without glitches or shoot-thru.  */
     TCC0_CTRLA &= ~(1 << 1);
     delay_cycles(50);
+    TCC0_INTFLAG = 0xFFFFFFFF; /* Clear stale interrupt flags */
     TCC0_WAVE = 0x02; /* NPWM */
     TCC0_PER = 100;
     TCC0_CC0 = 10;   /* Active high pulse width = 10 */

@@ -66,7 +66,7 @@ static uint32_t samd20_tc_get_top(SAMD20TCState *s)
 
 static uint32_t samd20_tc_get_count(SAMD20TCState *s)
 {
-    if (!(s->ctrla & (1 << 1))) { /* Not enabled */
+    if (!(s->ctrla & (1 << 1)) || (s->status & (1 << 3))) { /* Not enabled or STOP=1 */
         return s->count;
     }
 
@@ -81,16 +81,15 @@ static uint32_t samd20_tc_get_count(SAMD20TCState *s)
     }
 
     uint64_t elapsed_ticks = (now - s->timing.last_ns) / tick_ns;
-    uint32_t top = samd20_tc_get_top(s);
+    uint64_t top = samd20_tc_get_top(s);
     if (top == 0) top = 1;
 
-    uint32_t current_count = (s->count + elapsed_ticks) % (top + 1);
-    return current_count;
+    return (uint32_t)((s->count + elapsed_ticks) % (top + 1));
 }
 
 static void samd20_tc_rearm(SAMD20TCState *s)
 {
-    if (!(s->ctrla & (1 << 1))) { /* ENABLE bit 1 */
+    if (!(s->ctrla & (1 << 1)) || (s->status & (1 << 3))) { /* Not enabled or STOP=1 */
         timer_del(s->timing.event_timer);
         return;
     }
@@ -101,7 +100,7 @@ static void samd20_tc_rearm(SAMD20TCState *s)
         return;
     }
 
-    uint32_t top = samd20_tc_get_top(s);
+    uint64_t top = samd20_tc_get_top(s);
     uint32_t count = samd20_tc_get_count(s);
     uint32_t remaining_ticks = (count < top) ? (top - count) : 1;
     int64_t deadline = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + (remaining_ticks * tick_ns);
@@ -238,7 +237,7 @@ static void samd20_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
 
     case 0x02: /* READREQ */
         s->readreq = val;
-        if (val & (1 << 15)) { /* RREQ: Trigger read synchronization */
+        if (val & ((1 << 15) | (1 << 14))) { /* RREQ (bit 15) or RCONT (bit 14) */
             uint8_t addr = val & 0x1F;
             s->status |= (1 << 7); /* Mark SYNCBUSY active during bus handshake */
             if (addr >= 0x10 && addr <= 0x13) {
@@ -258,6 +257,7 @@ static void samd20_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
         s->ctrlb |= val;
         if (val & (1 << 6)) { /* CMD = Retrigger */
             s->count = 0;
+            s->status &= ~(1 << 3); /* Clear STOP */
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             samd20_tc_rearm(s);
         } else if (val & (2 << 6)) { /* CMD = Stop */
