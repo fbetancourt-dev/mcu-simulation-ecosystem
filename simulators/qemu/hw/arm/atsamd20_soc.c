@@ -58,88 +58,6 @@ static const MemoryRegionOps atsamd20_flash_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4 },
 };
 
-/* PORT (GPIO Controller) with atomic SET/CLR/TGL */
-static uint64_t atsamd20_port_read(void *opaque, hwaddr offset, unsigned size)
-{
-    ATSAMD20SoCState *s = opaque;
-    int group = (offset >= 0x80) ? 1 : 0;
-    hwaddr reg_off = offset & 0x7F;
-
-    switch (reg_off) {
-    case 0x00: /* DIR */
-        return s->port_dir[group];
-    case 0x10: /* OUT */
-        return s->port_out[group];
-    case 0x20: /* IN */
-        return s->port_out[group]; /* Reflect output state */
-    default:
-        return 0;
-    }
-}
-
-static void atsamd20_port_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-{
-    ATSAMD20SoCState *s = opaque;
-    int group = (offset >= 0x80) ? 1 : 0;
-    hwaddr reg_off = offset & 0x7F;
-    uint32_t val32 = (uint32_t)value;
-    uint32_t prev_out = s->port_out[group];
-
-    switch (reg_off) {
-    case 0x00: /* DIR */
-        s->port_dir[group] = val32;
-        break;
-    case 0x04: /* DIRCLR */
-        s->port_dir[group] &= ~val32;
-        break;
-    case 0x08: /* DIRSET */
-        s->port_dir[group] |= val32;
-        break;
-    case 0x0C: /* DIRTGL */
-        s->port_dir[group] ^= val32;
-        break;
-    case 0x10: /* OUT */
-        s->port_out[group] = val32;
-        break;
-    case 0x14: /* OUTCLR */
-        s->port_out[group] &= ~val32;
-        break;
-    case 0x18: /* OUTSET */
-        s->port_out[group] |= val32;
-        break;
-    case 0x1C: /* OUTTGL */
-        s->port_out[group] ^= val32;
-        break;
-    default:
-        break;
-    }
-
-    /*
-     * Architectural Signal Coupling Abstraction:
-     * In physical ATSAMD20 silicon, EXTINT[15:0] lines enter through PORT.PMUX
-     * (with PINCFG.PMUXEN = 1 selecting peripheral function A). In this QEMU model,
-     * transitions on PORTA.OUT[15:0] directly drive samd_eic_set_extint() to provide
-     * a clean, deterministic stimulus injection point for bare-metal qualification tests
-     * without requiring PMUX/PINCFG configuration overhead or pin aliasing (PA16+/PB).
-     */
-    if (group == 0 && s->port_out[0] != prev_out) {
-        uint32_t diff = s->port_out[0] ^ prev_out;
-        for (int pin = 0; pin < 16; pin++) {
-            if (diff & (1 << pin)) {
-                samd_eic_set_extint(&s->eic, pin, (s->port_out[0] >> pin) & 1);
-            }
-        }
-    }
-}
-
-static const MemoryRegionOps atsamd20_port_ops = {
-    .read = atsamd20_port_read,
-    .write = atsamd20_port_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 1, .max_access_size = 4 },
-};
-
-
 static void atsamd20_soc_init(Object *obj)
 {
     ATSAMD20SoCState *s = ATSAMD20_SOC(obj);
@@ -160,6 +78,7 @@ static void atsamd20_soc_init(Object *obj)
     object_initialize_child(obj, "pm", &s->pm, TYPE_SAMD_PM);
     object_initialize_child(obj, "sysctrl", &s->sysctrl, TYPE_SAMD_SYSCTRL);
     object_initialize_child(obj, "nvmctrl", &s->nvmctrl, TYPE_SAMD_NVMCTRL);
+    object_initialize_child(obj, "port", &s->port, TYPE_SAMD_PORT);
 }
 
 static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
@@ -231,9 +150,11 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->nvmctrl), 0,
                        qdev_get_gpio_in(armv7m, ATSAMD20_NVMCTRL_IRQ));
 
-    memory_region_init_io(&s->port_iomem, OBJECT(dev), &atsamd20_port_ops,
-                          s, "atsamd20.port", 0x200);
-    memory_region_add_subregion(system_memory, ATSAMD20_PORT_BASE, &s->port_iomem);
+    /* Real PORT & Pin Multiplexer (PORT/PMUX) Model */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->port), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->port), 0, ATSAMD20_PORT_BASE);
 
     /* Real TC0 Model */
     qdev_connect_clock_in(DEVICE(&s->tc0), "pclk", s->sysclk);
@@ -292,6 +213,12 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->eic), 0,
                        qdev_get_gpio_in(armv7m, ATSAMD20_EIC_IRQ));
 
+    /* Connect PORTA[15:0] extint outputs to EIC EXTINT[15:0] inputs */
+    for (int i = 0; i < 16; i++) {
+        sysbus_connect_irq(SYS_BUS_DEVICE(&s->port), i,
+                           qdev_get_gpio_in(DEVICE(&s->eic), i));
+    }
+
     /* 10. WDT (0x40001000, IRQ 2) */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->wdt), errp)) {
         return;
@@ -313,11 +240,7 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
 
 static void atsamd20_soc_reset(DeviceState *dev)
 {
-    ATSAMD20SoCState *s = ATSAMD20_SOC(dev);
-    s->port_dir[0] = 0;
-    s->port_dir[1] = 0;
-    s->port_out[0] = 0;
-    s->port_out[1] = 0;
+    /* Child devices (including PORT) are reset automatically by QOM tree traversal */
 }
 
 static void atsamd20_soc_class_init(ObjectClass *klass, const void *data)

@@ -21,6 +21,7 @@
 #include "hw/arm/samd_rtc.h"
 #include "hw/arm/samd_pm.h"
 #include "hw/arm/samd_sysctrl.h"
+#include "hw/arm/samd_port.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD20_SOC "atsamd20-soc"
@@ -72,12 +73,8 @@ struct ATSAMD20SoCState {
     MemoryRegion dsu_iomem;
     SAMDSysctrlState sysctrl;
     SAMDPMState pm;
-    MemoryRegion port_iomem;
+    SAMDPortState port;
     SAMDNVMCtrlState nvmctrl;
-
-    /* PORT Registers for Port A and Port B */
-    uint32_t port_dir[2];
-    uint32_t port_out[2];
 
     SAMD20GCLKState gclk;
     SAMD20TCState tc0;
