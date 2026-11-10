@@ -60,7 +60,7 @@ def test_qemu_samd20():
         print(f"❌ QEMU ATSAMD20 Output:\n{full_out}")
         return False
 
-    print("[PASS] QEMU 11.1.3 Simulation: DSU, PORT, GCLK v1, NVMCTRL v1, TC0 (COUNT8/16/32), READREQ, NC-36, NC-40, NC-41, NC-46..48 100% PASS!")
+    print("[PASS] QEMU 11.1.3 Simulation: DSU, PORT, PM, SYSCTRL, GCLK v1, NVMCTRL v1, WDT, RTC, TC0, EIC, NC-36, NC-40, NC-41, NC-46..48 100% PASS!")
     return True
 
 def test_qemu_samd51():
