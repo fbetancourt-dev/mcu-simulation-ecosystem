@@ -204,7 +204,7 @@ void samd_nvmctrl_flash_write(SAMDNVMCtrlState *s, hwaddr offset, uint32_t val, 
      * SAMD20 ADDR is half-words (offset >> 1), SAMD51 is direct byte address.
      */
     if (s->version == SAMD_NVMCTRL_VERSION_V1) {
-        s->addr = (offset >> 1) & 0x3FFFFF;
+        s->addr = (offset >> 1) & 0x003FFFFFU;
     } else {
         s->addr = offset & 0xFFFFFF;
     }
@@ -222,6 +222,17 @@ void samd_nvmctrl_flash_write(SAMDNVMCtrlState *s, hwaddr offset, uint32_t val, 
     s->buffer_loaded = true;
     if (s->version == SAMD_NVMCTRL_VERSION_V1) {
         s->status |= (1U << 1); /* LOAD */
+
+        /*
+         * DS60001504 §20.6.3.3: Automatic Page Write mode (CTRLB.MANW = 0).
+         * If MANW is 0, writing to the final word of the page buffer
+         * triggers an automatic page write (WP) operation.
+         */
+        if ((s->ctrlb & (1U << 7)) == 0) {
+            if (page_offset + size >= s->page_size) {
+                samd_nvmctrl_execute_cmd(s, 0x04); /* Automatic WP */
+            }
+        }
     } else {
         s->status |= (1U << 2); /* LOAD */
     }
@@ -239,17 +250,17 @@ static uint64_t samd_nvmctrl_read(void *opaque, hwaddr addr, unsigned size)
             return s->ctrlb;
         case 0x08: /* PARAM (32-bit) */
             return s->param;
-        case 0x0C: /* INTENCLR (8-bit) */
+        case 0x0C: /* INTENCLR (8-bit per CMSIS) */
             return s->inten & 0x03;
-        case 0x0D: /* INTENSET (8-bit) */
+        case 0x10: /* INTENSET (8-bit per CMSIS) */
             return s->inten & 0x03;
-        case 0x0E: /* INTFLAG (8-bit) */
+        case 0x14: /* INTFLAG (8-bit per CMSIS) */
             return s->intflag & 0x03;
-        case 0x10: /* STATUS (16-bit) */
+        case 0x18: /* STATUS (16-bit per CMSIS) */
             return s->status;
-        case 0x14: /* ADDR (32-bit) */
-            return s->addr & 0x3FFFFF;
-        case 0x18: /* LOCK (16-bit) */
+        case 0x1C: /* ADDR (32-bit, 22-bit halfwords mask 0x3FFFFF per CMSIS) */
+            return s->addr & 0x003FFFFFU;
+        case 0x20: /* LOCK (16-bit per CMSIS) */
             return s->lock_or_runlock & 0xFFFF;
         default:
             return 0;
@@ -292,30 +303,40 @@ static void samd_nvmctrl_write(void *opaque, hwaddr addr, uint64_t val, unsigned
             uint8_t cmd = val & 0x7F;
             if (cmdex == 0xA5) {
                 samd_nvmctrl_execute_cmd(s, cmd);
+            } else {
+                /* DS60001504 §20.8.1: If CMDEX is different from 0xA5, command aborts and PROGE is set */
+                s->status |= (1U << 2);  /* PROGE */
+                s->intflag |= (1U << 1); /* ERROR */
+                samd_nvmctrl_update_irq(s);
             }
-            /* If CMDEX != 0xA5: silent no-op per DeepSeek R1 audit */
             break;
         }
         case 0x04: /* CTRLB */
-            s->ctrlb = val;
+            s->ctrlb = val & 0x00070B9EU;
             break;
-        case 0x0C: /* INTENCLR (8-bit) */
+        case 0x08: /* PARAM (Read-only) */
+            qemu_log_mask(LOG_GUEST_ERROR, "SAMD NVMCTRL: PARAM is read-only\n");
+            break;
+        case 0x0C: /* INTENCLR (8-bit per CMSIS) */
             s->inten &= ~(val & 0x03);
             samd_nvmctrl_update_irq(s);
             break;
-        case 0x0D: /* INTENSET (8-bit) */
+        case 0x10: /* INTENSET (8-bit per CMSIS) */
             s->inten |= (val & 0x03);
             samd_nvmctrl_update_irq(s);
             break;
-        case 0x0E: /* INTFLAG (8-bit W1C) */
+        case 0x14: /* INTFLAG (8-bit W1C per CMSIS) */
             s->intflag &= ~(val & 0x03);
             samd_nvmctrl_update_irq(s);
             break;
-        case 0x10: /* STATUS (16-bit W1C on error bits) */
+        case 0x18: /* STATUS (16-bit W1C on error bits per CMSIS) */
             s->status &= ~(val & 0x1C);
             break;
-        case 0x14: /* ADDR (32-bit) */
-            s->addr = val & 0x3FFFFF;
+        case 0x1C: /* ADDR (32-bit, 22-bit halfwords mask 0x3FFFFF per CMSIS) */
+            s->addr = val & 0x003FFFFFU;
+            break;
+        case 0x20: /* LOCK (Read-only per §20.8.8 and CMSIS) */
+            qemu_log_mask(LOG_GUEST_ERROR, "SAMD NVMCTRL: LOCK is read-only per §20.8.8\n");
             break;
         default:
             break;
@@ -381,7 +402,7 @@ static void samd_nvmctrl_reset(DeviceState *dev)
 
     if (s->version == SAMD_NVMCTRL_VERSION_V1) {
         s->ctrla = 0x0000;
-        s->ctrlb = 0x00000000;
+        s->ctrlb = 0x00000000; /* MANW = 0 (Automatic Page Write default per DS60001504 §20.8.2) */
         s->param = 0x00031000; /* 4096 pages (256KB), PSZ=3 (64B) */
         s->inten = 0x00;
         s->intflag = 0x01; /* READY = 1 */
