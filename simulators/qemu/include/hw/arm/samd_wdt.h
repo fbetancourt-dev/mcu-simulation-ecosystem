@@ -36,13 +36,17 @@ struct SAMDWDTState {
     MemoryRegion iomem;
     qemu_irq irq;
 
+    /* Properties */
+    bool is_v2;
+
     /* Registers */
-    uint8_t ctrl;       /* 0x00: CTRL */
+    uint8_t ctrl;       /* 0x00: CTRL / CTRLA */
     uint8_t config;     /* 0x01: CONFIG (WINDOW[7:4], PER[3:0], reset 0xBB) */
     uint8_t ewctrl;     /* 0x02: EWCTRL (EWOFFSET[3:0], reset 0x0B) */
     uint8_t inten;      /* 0x04: INTENCLR / 0x05: INTENSET */
     uint8_t intflag;    /* 0x06: INTFLAG (EW bit 0, W1C) */
-    uint8_t status;     /* 0x07: STATUS (SYNCBUSY bit 7) */
+    uint8_t status;     /* 0x07: STATUS (v1: SYNCBUSY bit 7) */
+    uint32_t syncbusy;  /* 0x08: SYNCBUSY (v2: 32-bit) */
 
     /* Internal timing & counter state */
     QEMUTimer *timer;

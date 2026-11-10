@@ -43,22 +43,29 @@ struct SAMDEICState {
     /*< private >*/
     SysBusDevice parent_obj;
 
+    /* Properties */
+    bool is_v2;
+
     /*< public >*/
     MemoryRegion iomem;
-    qemu_irq irq;
+    qemu_irq irq; /* v1 multiplexed IRQ */
+    qemu_irq extint_irq[SAMD_EIC_NUM_LINES]; /* v2 discrete IRQs (NVIC 12..27) */
     qemu_irq nmi_irq;
     qemu_irq event_out[SAMD_EIC_NUM_LINES];
 
     /* Registers */
-    uint8_t  ctrl;       /* 0x00: SWRST (bit 0), ENABLE (bit 1) */
-    uint8_t  status;     /* 0x01: SYNCBUSY (bit 7) */
+    uint8_t  ctrl;       /* 0x00: CTRL / CTRLA */
+    uint8_t  status;     /* 0x01: STATUS (v1: SYNCBUSY bit 7) */
     uint8_t  nmictrl;    /* 0x02: NMISENSE (bits 2:0), NMIFILTEN (bit 3) */
     uint8_t  nmiflag;    /* 0x03: NMI (bit 0, W1C) */
-    uint32_t evctrl;     /* 0x04: EXTINTEO[15:0] (Enable-Protected per DS60001504 sec 21.6.5) */
-    uint32_t inten;      /* 0x08: INTENCLR / 0x0C: INTENSET */
-    uint32_t intflag;    /* 0x10: INTFLAG (W1C) */
-    uint32_t wakeup;     /* 0x14: WAKEUP[15:0] */
-    uint32_t config[2];  /* 0x18: CONFIG0, 0x1C: CONFIG1 (Enable-Protected) */
+    uint32_t syncbusy;   /* v2: 0x04 SYNCBUSY */
+    uint32_t evctrl;     /* EXTINTEO[15:0] (Enable-Protected) */
+    uint32_t inten;      /* INTENCLR / INTENSET */
+    uint32_t intflag;    /* INTFLAG (W1C) */
+    uint32_t wakeup;     /* WAKEUP[15:0] */
+    uint32_t asynch;     /* v2: 0x18 ASYNCH */
+    uint32_t config[2];  /* CONFIG0, CONFIG1 (Enable-Protected) */
+    uint32_t pinstate;   /* v2: 0x38 PINSTATE */
 
     /* Line state tracking */
     uint16_t pin_level;     /* Mirrors physical EXTINT pin levels continuously */

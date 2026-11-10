@@ -18,6 +18,7 @@
 #include "qemu/osdep.h"
 #include "hw/arm/samd_wdt.h"
 #include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
 #include "migration/vmstate.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
@@ -158,7 +159,16 @@ static uint64_t samd_wdt_read(void *opaque, hwaddr offset, unsigned size)
             bval = s->intflag;
             break;
         case WDT_STATUS:
-            bval = s->status;
+            bval = s->is_v2 ? 0 : s->status;
+            break;
+        case 0x08:
+        case 0x09:
+        case 0x0A:
+        case 0x0B:
+            bval = s->is_v2 ? ((s->syncbusy >> ((addr - 0x08) * 8)) & 0xFF) : 0;
+            break;
+        case 0x0C:
+            bval = 0;
             break;
         default:
             bval = 0;
@@ -254,11 +264,20 @@ static void samd_wdt_write(void *opaque, hwaddr offset, uint64_t value, unsigned
             /* Read-only register */
             break;
 
-        case WDT_CLEAR:
+        case WDT_CLEAR: /* 0x08 */
+        case 0x0C:
+            /*
+             * In v1 (SAMD20), CLEAR is at offset 0x08.
+             * In v2 (SAMD51), CLEAR is at offset 0x0C, and 0x08 is SYNCBUSY (RO).
+             */
+            if ((s->is_v2 && addr != 0x0C) || (!s->is_v2 && addr != WDT_CLEAR)) {
+                break;
+            }
+
             /*
              * Silicon Truth (O8):
              * CLEAR is strictly an 8-bit register. Wide accesses (size > 1, e.g. 16 or 32-bit)
-             * touching CLEAR are unsupported by SAMD20 silicon specification and are ignored
+             * touching CLEAR are unsupported by SAMD silicon specification and are ignored
              * without triggering spurious resets or affecting counter state.
              */
             if (size > 1) {
@@ -371,12 +390,14 @@ static const VMStateDescription vmstate_samd_wdt = {
     .minimum_version_id = 1,
     .post_load = samd_wdt_post_load,
     .fields = (const VMStateField[]) {
+        VMSTATE_BOOL(is_v2, SAMDWDTState),
         VMSTATE_UINT8(ctrl, SAMDWDTState),
         VMSTATE_UINT8(config, SAMDWDTState),
         VMSTATE_UINT8(ewctrl, SAMDWDTState),
         VMSTATE_UINT8(inten, SAMDWDTState),
         VMSTATE_UINT8(intflag, SAMDWDTState),
         VMSTATE_UINT8(status, SAMDWDTState),
+        VMSTATE_UINT32(syncbusy, SAMDWDTState),
         VMSTATE_INT64(last_refresh_ns, SAMDWDTState),
         VMSTATE_BOOL(ew_triggered, SAMDWDTState),
         VMSTATE_BOOL(reset_triggered, SAMDWDTState),
@@ -385,10 +406,15 @@ static const VMStateDescription vmstate_samd_wdt = {
     }
 };
 
+static const Property samd_wdt_properties[] = {
+    DEFINE_PROP_BOOL("is-v2", SAMDWDTState, is_v2, false),
+};
+
 static void samd_wdt_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     device_class_set_legacy_reset(dc, samd_wdt_reset);
+    device_class_set_props(dc, samd_wdt_properties);
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     dc->vmsd = &vmstate_samd_wdt;
 }

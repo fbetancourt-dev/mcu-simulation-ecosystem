@@ -21,6 +21,9 @@
 #include "hw/arm/samd_dac.h"
 #include "hw/arm/samd_usb.h"
 #include "hw/arm/samd_nvmctrl.h"
+#include "hw/arm/samd_wdt.h"
+#include "hw/arm/samd_trng.h"
+#include "hw/arm/samd_eic.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD51_SOC "atsamd51-soc"
@@ -35,6 +38,10 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
 #define ATSAMD51_MCLK_BASE    0x40000800ULL
 #define ATSAMD51_OSCCTRL_BASE 0x40001000ULL
 #define ATSAMD51_GCLK_BASE    0x40001C00ULL
+#define ATSAMD51_WDT_BASE     0x40002000ULL
+#define ATSAMD51_WDT_IRQ      10
+#define ATSAMD51_EIC_BASE     0x40002800ULL
+#define ATSAMD51_EIC_IRQ_BASE 12
 #define ATSAMD51_SERCOM0_BASE 0x40003000ULL
 #define ATSAMD51_TC0_BASE     0x40003800ULL
 #define ATSAMD51_TC0_IRQ      107
@@ -81,6 +88,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
 #define ATSAMD51_DAC_IRQ_RESRDY0 126
 #define ATSAMD51_DAC_IRQ_RESRDY1 127
 
+#define ATSAMD51_TRNG_BASE    0x42002800ULL
+#define ATSAMD51_TRNG_IRQ     131
+
 /* ATSAMD51P19A Silicon Device Identification */
 #define ATSAMD51P19A_DSU_DID  0x60060005U
 
@@ -112,6 +122,9 @@ struct ATSAMD51SoCState {
     SAMDDacState dac;
     SAMDUsbState usb;
     SAMDNVMCtrlState nvmctrl;
+    SAMDWDTState wdt;
+    SAMDTrngState trng;
+    SAMDEICState eic;
 
     /* MCLK Mask registers */
     uint32_t mclk_cpudiv;

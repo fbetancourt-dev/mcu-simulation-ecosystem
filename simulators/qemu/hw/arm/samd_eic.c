@@ -25,6 +25,7 @@
 #include "qemu/osdep.h"
 #include "hw/arm/samd_eic.h"
 #include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
 #include "migration/vmstate.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
@@ -81,8 +82,15 @@ static void samd_eic_evaluate_level_sense(SAMDEICState *s)
 static void samd_eic_update_irq(SAMDEICState *s)
 {
     samd_eic_evaluate_level_sense(s);
-    bool level = (s->intflag & s->inten) != 0;
-    qemu_set_irq(s->irq, level ? 1 : 0);
+    if (s->is_v2) {
+        for (int i = 0; i < SAMD_EIC_NUM_LINES; i++) {
+            bool line_irq = (s->intflag & (1U << i)) && (s->inten & (1U << i));
+            qemu_set_irq(s->extint_irq[i], line_irq ? 1 : 0);
+        }
+    } else {
+        bool level = (s->intflag & s->inten) != 0;
+        qemu_set_irq(s->irq, level ? 1 : 0);
+    }
 }
 
 void samd_eic_set_extint(SAMDEICState *s, int line, int level)
@@ -232,6 +240,44 @@ static uint64_t samd_eic_read(void *opaque, hwaddr offset, unsigned size)
 {
     SAMDEICState *s = opaque;
 
+    if (s->is_v2) {
+        /* SAM D51 EIC v2 decoding */
+        if (offset == 0x00) {
+            return s->ctrl;
+        } else if (offset == 0x01) {
+            return s->nmictrl;
+        } else if (offset == 0x02 || offset == 0x03) {
+            return (s->nmiflag >> ((offset - 0x02) * 8)) & 0xFF;
+        } else if (offset >= 0x04 && offset < 0x08) {
+            int shift = (offset - 0x04) * 8;
+            return (s->syncbusy >> shift) & ((1ULL << (size * 8)) - 1);
+        } else if (offset >= 0x08 && offset < 0x0C) {
+            int shift = (offset - 0x08) * 8;
+            return (s->evctrl >> shift) & ((1ULL << (size * 8)) - 1);
+        } else if ((offset >= 0x0C && offset < 0x10) ||
+                   (offset >= 0x10 && offset < 0x14)) {
+            int base = (offset < 0x10) ? 0x0C : 0x10;
+            int shift = (offset - base) * 8;
+            return (s->inten >> shift) & ((1ULL << (size * 8)) - 1);
+        } else if (offset >= 0x14 && offset < 0x18) {
+            int shift = (offset - 0x14) * 8;
+            return (s->intflag >> shift) & ((1ULL << (size * 8)) - 1);
+        } else if (offset >= 0x18 && offset < 0x1C) {
+            int shift = (offset - 0x18) * 8;
+            return (s->asynch >> shift) & ((1ULL << (size * 8)) - 1);
+        } else if (offset >= 0x1C && offset < 0x20) {
+            int shift = (offset - 0x1C) * 8;
+            return (s->config[0] >> shift) & ((1ULL << (size * 8)) - 1);
+        } else if (offset >= 0x20 && offset < 0x24) {
+            int shift = (offset - 0x20) * 8;
+            return (s->config[1] >> shift) & ((1ULL << (size * 8)) - 1);
+        } else if (offset >= 0x38 && offset < 0x3C) {
+            int shift = (offset - 0x38) * 8;
+            return (s->pin_level >> shift) & ((1ULL << (size * 8)) - 1);
+        }
+        return 0;
+    }
+
     /* Bytes 0x00..0x03: Full size-sensitive multi-byte decoding (B3 fix) */
     if (offset < 4) {
         uint32_t w0 = (uint32_t)s->ctrl |
@@ -269,6 +315,88 @@ static void samd_eic_write(void *opaque, hwaddr offset, uint64_t value, unsigned
 {
     SAMDEICState *s = opaque;
     uint32_t val = (uint32_t)value;
+
+    if (s->is_v2) {
+        bool enabled = (s->ctrl & 0x02) != 0;
+        if (offset == 0x00) {
+            if (val & 0x01) { /* SWRST */
+                s->ctrl = 0;
+                s->status = 0;
+                s->nmictrl = 0;
+                s->nmiflag = 0;
+                s->syncbusy = 0;
+                s->evctrl = 0;
+                s->inten = 0;
+                s->intflag = 0;
+                s->asynch = 0;
+                s->config[0] = 0;
+                s->config[1] = 0;
+                s->write_lockout_violation = false;
+                samd_eic_update_irq(s);
+                return;
+            }
+            bool prev = (s->ctrl & 0x02) != 0;
+            s->ctrl = val & 0x06;
+            if (!prev && (s->ctrl & 0x02)) {
+                samd_eic_update_irq(s);
+            }
+        } else if (offset == 0x01) {
+            if (enabled) {
+                s->write_lockout_violation = true;
+            } else {
+                s->nmictrl = val & 0x0F;
+            }
+        } else if (offset == 0x02) {
+            s->nmiflag &= ~val;
+            samd_eic_update_nmi_irq(s);
+        } else if (offset >= 0x08 && offset < 0x0C) {
+            if (enabled) {
+                s->write_lockout_violation = true;
+            } else {
+                int shift = (offset - 0x08) * 8;
+                uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+                s->evctrl = (s->evctrl & ~mask) | ((val << shift) & mask);
+            }
+        } else if (offset >= 0x0C && offset < 0x10) {
+            int shift = (offset - 0x0C) * 8;
+            uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+            s->inten &= ~((val << shift) & mask);
+            samd_eic_update_irq(s);
+        } else if (offset >= 0x10 && offset < 0x14) {
+            int shift = (offset - 0x10) * 8;
+            uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+            s->inten |= (val << shift) & mask;
+            samd_eic_update_irq(s);
+        } else if (offset >= 0x14 && offset < 0x18) {
+            int shift = (offset - 0x14) * 8;
+            uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+            s->intflag &= ~((val << shift) & mask);
+            samd_eic_update_irq(s);
+        } else if (offset >= 0x18 && offset < 0x1C) {
+            if (enabled) {
+                s->write_lockout_violation = true;
+            } else {
+                s->asynch = val;
+            }
+        } else if (offset >= 0x1C && offset < 0x20) {
+            if (enabled) {
+                s->write_lockout_violation = true;
+            } else {
+                int shift = (offset - 0x1C) * 8;
+                uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+                s->config[0] = (s->config[0] & ~mask) | ((val << shift) & mask);
+            }
+        } else if (offset >= 0x20 && offset < 0x24) {
+            if (enabled) {
+                s->write_lockout_violation = true;
+            } else {
+                int shift = (offset - 0x20) * 8;
+                uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+                s->config[1] = (s->config[1] & ~mask) | ((val << shift) & mask);
+            }
+        }
+        return;
+    }
 
     /* Bytes 0x00..0x03: Size-sensitive sub-byte unpacking (B3 fix) & atomic bus transaction */
     if (offset < 4) {
@@ -441,11 +569,21 @@ static void samd_eic_init(Object *obj)
     SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
 
     memory_region_init_io(&s->iomem, obj, &samd_eic_ops, s,
-                          TYPE_SAMD_EIC, 0x20);
+                          TYPE_SAMD_EIC, 0x40);
     sysbus_init_mmio(sbd, &s->iomem);
+
+    /* IRQ index 0: v1 multiplexed IRQ */
     sysbus_init_irq(sbd, &s->irq);
+
+    /* IRQ indices 1..16: v2 discrete EXTINT[15:0] IRQs */
+    for (int i = 0; i < SAMD_EIC_NUM_LINES; i++) {
+        sysbus_init_irq(sbd, &s->extint_irq[i]);
+    }
+
+    /* IRQ index 17: NMI IRQ */
     sysbus_init_irq(sbd, &s->nmi_irq);
 
+    /* Event outputs */
     for (int i = 0; i < SAMD_EIC_NUM_LINES; i++) {
         sysbus_init_irq(sbd, &s->event_out[i]);
     }
@@ -461,14 +599,17 @@ static void samd_eic_reset(DeviceState *dev)
     s->status = 0;
     s->nmictrl = 0;
     s->nmiflag = 0;
+    s->syncbusy = 0;
     s->evctrl = 0;
     s->inten = 0;
     s->intflag = 0;
     s->wakeup = 0;
+    s->asynch = 0;
     s->config[0] = 0;
     s->config[1] = 0;
     s->pin_level = 0;
     s->nmi_pin_level = 0;
+    s->pinstate = 0;
     s->write_lockout_violation = false;
     samd_eic_update_irq(s);
     samd_eic_update_nmi_irq(s);
@@ -479,26 +620,35 @@ static const VMStateDescription vmstate_samd_eic = {
     .version_id = 1,
     .minimum_version_id = 1,
     .fields = (const VMStateField[]) {
+        VMSTATE_BOOL(is_v2, SAMDEICState),
         VMSTATE_UINT8(ctrl, SAMDEICState),
         VMSTATE_UINT8(status, SAMDEICState),
         VMSTATE_UINT8(nmictrl, SAMDEICState),
         VMSTATE_UINT8(nmiflag, SAMDEICState),
+        VMSTATE_UINT32(syncbusy, SAMDEICState),
         VMSTATE_UINT32(evctrl, SAMDEICState),
         VMSTATE_UINT32(inten, SAMDEICState),
         VMSTATE_UINT32(intflag, SAMDEICState),
         VMSTATE_UINT32(wakeup, SAMDEICState),
+        VMSTATE_UINT32(asynch, SAMDEICState),
         VMSTATE_UINT32_ARRAY(config, SAMDEICState, 2),
         VMSTATE_UINT16(pin_level, SAMDEICState),
         VMSTATE_UINT8(nmi_pin_level, SAMDEICState),
+        VMSTATE_UINT32(pinstate, SAMDEICState),
         VMSTATE_BOOL(write_lockout_violation, SAMDEICState),
         VMSTATE_END_OF_LIST()
     }
+};
+
+static const Property samd_eic_properties[] = {
+    DEFINE_PROP_BOOL("is-v2", SAMDEICState, is_v2, false),
 };
 
 static void samd_eic_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     device_class_set_legacy_reset(dc, samd_eic_reset);
+    device_class_set_props(dc, samd_eic_properties);
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     dc->vmsd = &vmstate_samd_eic;
 }
