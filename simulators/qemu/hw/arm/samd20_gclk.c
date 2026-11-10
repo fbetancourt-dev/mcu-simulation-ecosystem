@@ -37,9 +37,24 @@ static void samd20_gclk_update_channels(SAMD20GCLKState *s, uint8_t gen_id)
         }
     }
 
-    uint32_t div = (s->gendiv[gen_id] >> 8) & 0xFFFF;
-    if (div == 0) {
-        div = 1;
+    uint32_t raw_div = (s->gendiv[gen_id] >> 8) & 0xFFFF;
+    bool divsel = (s->genctrl[gen_id] & (1 << 20)) != 0;
+    uint32_t div;
+
+    if (divsel) {
+        /*
+         * DS60001504 §14.8.4 (GENCTRL.DIVSEL):
+         * "1: The generator clock frequency equals the clock source frequency
+         *  divided by 2^(GENDIV.DIV + 1)."
+         */
+        uint32_t exp = (raw_div < 31) ? (raw_div + 1) : 31;
+        div = 1U << exp;
+    } else {
+        /*
+         * "0: The generator clock frequency equals the clock source frequency
+         *  divided by GENDIV.DIV. If GENDIV.DIV is 0, the clock is undivided."
+         */
+        div = (raw_div > 0) ? raw_div : 1;
     }
 
     uint32_t gen_hz = in_hz / div;
@@ -68,6 +83,12 @@ static uint64_t samd20_gclk_read(void *opaque, hwaddr addr, unsigned size)
     switch (addr) {
     case 0x00: /* CTRL */
         val = s->ctrl;
+        /*
+         * DS60001504 §14.8.1: CTRL.SWRST reads as 1 while reset synchronization
+         * is ongoing, then hardware clears it when reset completes. In simulated
+         * virtual time, clear SWRST bit upon readback.
+         */
+        s->ctrl &= ~0x01;
         break;
     case 0x01: /* STATUS */
         val = s->status;
@@ -97,18 +118,31 @@ static void samd20_gclk_write(void *opaque, hwaddr addr, uint64_t val, unsigned 
 
     switch (addr) {
     case 0x00: /* CTRL */
-        s->ctrl = val & 0xFF;
         if (val & 0x01) { /* SWRST */
-            memset(s->clkctrl, 0, sizeof(s->clkctrl));
+            s->ctrl = 0x01; /* Reads as 1 during sync handshake */
+            s->status |= (1 << 7); /* SYNCBUSY pulse */
+            /*
+             * Silicon Truth (DS60001504 §15.6.3.4):
+             * "The software reset (CTRL.SWRST) cannot unlock the registers.
+             *  WRTLOCK can only be unlocked by a Power Reset."
+             * Channels with wrtlock_mask active are preserved across SWRST.
+             */
+            for (int i = 0; i < SAMD20_GCLK_CH_SLOTS; i++) {
+                if (!(s->wrtlock_mask & (1U << i))) {
+                    s->clkctrl[i] = 0;
+                }
+            }
             memset(s->genctrl, 0, sizeof(s->genctrl));
             memset(s->gendiv, 0, sizeof(s->gendiv));
-            s->status = 0;
             s->clkctrl_id = 0;
             s->genctrl_id = 0;
             s->gendiv_id = 0;
+            s->lockout_violation = false;
             for (int i = 0; i < SAMD20_GCLK_GEN_SLOTS; i++) {
                 samd20_gclk_update_channels(s, i);
             }
+        } else {
+            s->ctrl = val & 0xFF;
         }
         break;
 
@@ -123,7 +157,20 @@ static void samd20_gclk_write(void *opaque, hwaddr addr, uint64_t val, unsigned 
             uint8_t id = val & 0x1F;
             s->clkctrl_id = id;
             if (id < SAMD20_GCLK_CH_SLOTS) {
+                if (s->wrtlock_mask & (1U << id)) {
+                    /*
+                     * Silicon Truth (DS60001504 §14.8.3):
+                     * "WRTLOCK: Writing a '1' to this bit locks the generic clock selected
+                     *  by the ID bitfield. It cannot be unlocked until a Power Reset or
+                     *  Software Reset (CTRL.SWRST) occurs."
+                     */
+                    s->lockout_violation = true;
+                    return;
+                }
                 s->clkctrl[id] = (uint16_t)val;
+                if (val & (1 << 15)) {
+                    s->wrtlock_mask |= (1U << id);
+                }
                 uint8_t gen = (val >> 8) & 0x0F;
                 if (gen < SAMD20_GCLK_GEN_SLOTS) {
                     samd20_gclk_update_channels(s, gen);
@@ -134,8 +181,16 @@ static void samd20_gclk_write(void *opaque, hwaddr addr, uint64_t val, unsigned 
 
     case 0x03: /* CLKCTRL upper byte */
         if (s->clkctrl_id < SAMD20_GCLK_CH_SLOTS) {
-            s->clkctrl[s->clkctrl_id] = (s->clkctrl[s->clkctrl_id] & 0x00FF) | ((val & 0xFF) << 8);
-            uint8_t gen = (s->clkctrl[s->clkctrl_id] >> 8) & 0x0F;
+            uint8_t id = s->clkctrl_id;
+            if (s->wrtlock_mask & (1U << id)) {
+                s->lockout_violation = true;
+                return;
+            }
+            s->clkctrl[id] = (s->clkctrl[id] & 0x00FF) | ((val & 0xFF) << 8);
+            if (val & 0x80) {
+                s->wrtlock_mask |= (1U << id);
+            }
+            uint8_t gen = (s->clkctrl[id] >> 8) & 0x0F;
             if (gen < SAMD20_GCLK_GEN_SLOTS) {
                 samd20_gclk_update_channels(s, gen);
             }
@@ -204,6 +259,24 @@ static void samd20_gclk_init(Object *obj)
     }
 }
 
+static void samd20_gclk_reset(DeviceState *dev)
+{
+    SAMD20GCLKState *s = SAMD20_GCLK(dev);
+    s->ctrl = 0;
+    s->status = 0;
+    memset(s->clkctrl, 0, sizeof(s->clkctrl));
+    memset(s->genctrl, 0, sizeof(s->genctrl));
+    memset(s->gendiv, 0, sizeof(s->gendiv));
+    s->clkctrl_id = 0;
+    s->genctrl_id = 0;
+    s->gendiv_id = 0;
+    s->wrtlock_mask = 0;
+    s->lockout_violation = false;
+    for (int i = 0; i < SAMD20_GCLK_GEN_SLOTS; i++) {
+        samd20_gclk_update_channels(s, i);
+    }
+}
+
 static const VMStateDescription vmstate_samd20_gclk = {
     .name = "samd20-gclk",
     .version_id = 1,
@@ -217,6 +290,8 @@ static const VMStateDescription vmstate_samd20_gclk = {
         VMSTATE_UINT8(clkctrl_id, SAMD20GCLKState),
         VMSTATE_UINT8(genctrl_id, SAMD20GCLKState),
         VMSTATE_UINT8(gendiv_id, SAMD20GCLKState),
+        VMSTATE_UINT32(wrtlock_mask, SAMD20GCLKState),
+        VMSTATE_BOOL(lockout_violation, SAMD20GCLKState),
         VMSTATE_CLOCK(pclk, SAMD20GCLKState),
         VMSTATE_CLOCK(gen_in, SAMD20GCLKState),
         VMSTATE_END_OF_LIST()
@@ -226,6 +301,7 @@ static const VMStateDescription vmstate_samd20_gclk = {
 static void samd20_gclk_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    device_class_set_legacy_reset(dc, samd20_gclk_reset);
     dc->vmsd = &vmstate_samd20_gclk;
     dc->desc = "Microchip SAMD20 Generic Clock Controller (GCLK v1)";
 }
