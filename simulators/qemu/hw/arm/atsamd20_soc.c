@@ -40,8 +40,8 @@ static void atsamd20_soc_init(Object *obj)
 
     object_initialize_child(obj, "armv7m", &s->armv7m, TYPE_ARMV7M);
 
-    object_initialize_child(obj, "sercom0", &s->sercom0, TYPE_SAMD20_UART);
-    object_initialize_child(obj, "sercom1", &s->sercom1, TYPE_SAMD20_UART);
+    object_initialize_child(obj, "sercom0", &s->sercom0, TYPE_SAMD_SERCOM);
+    object_initialize_child(obj, "sercom1", &s->sercom1, TYPE_SAMD_SERCOM);
     object_initialize_child(obj, "gclk", &s->gclk, TYPE_SAMD20_GCLK);
     object_initialize_child(obj, "tc0", &s->tc0, TYPE_SAMD20_TC);
     object_initialize_child(obj, "evsys", &s->evsys, TYPE_SAMD_EVSYS);
@@ -144,7 +144,9 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->tc0), 0,
                        qdev_get_gpio_in(armv7m, ATSAMD20_TC0_IRQ));
 
-    /* 5. SERCOM0 -> IRQ 9 */
+    /* 5. SERCOM0 -> IRQ 9 (UART console default, SPI/I2C capable) */
+    qdev_prop_set_bit(DEVICE(&s->sercom0), "is-samd51", false);
+    qdev_prop_set_bit(DEVICE(&s->sercom0), "spi-loopback", true);
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->sercom0), errp)) {
         return;
     }
@@ -152,7 +154,9 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->sercom0), 0,
                        qdev_get_gpio_in(armv7m, 9));
 
-    /* 6. SERCOM1 -> IRQ 10 */
+    /* 6. SERCOM1 -> IRQ 10 (Dedicated SPI/I2C peripheral) */
+    qdev_prop_set_bit(DEVICE(&s->sercom1), "is-samd51", false);
+    qdev_prop_set_bit(DEVICE(&s->sercom1), "spi-loopback", true);
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->sercom1), errp)) {
         return;
     }

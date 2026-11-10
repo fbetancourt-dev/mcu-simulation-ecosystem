@@ -10,7 +10,7 @@
 #define HW_ARM_ATSAMD20_SOC_H
 
 #include "hw/arm/armv7m.h"
-#include "hw/arm/samd20_uart.h"
+#include "hw/arm/samd_sercom.h"
 #include "hw/arm/samd_gclk.h"
 #include "hw/arm/samd_tc.h"
 #include "hw/arm/samd_evsys.h"
@@ -84,8 +84,8 @@ struct ATSAMD20SoCState {
     SAMDEICState eic;
     SAMDWDTState wdt;
     SAMDRTCState rtc;
-    SAMD20UARTState sercom0;
-    SAMD20UARTState sercom1;
+    SAMDSercomState sercom0;
+    SAMDSercomState sercom1;
 };
 
 #endif /* HW_ARM_ATSAMD20_SOC_H */
