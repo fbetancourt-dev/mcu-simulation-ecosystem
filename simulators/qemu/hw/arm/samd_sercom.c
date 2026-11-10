@@ -207,10 +207,23 @@ static void samd_sercom_write(void *opaque, hwaddr offset, uint64_t val64, unsig
             samd_sercom_reset(DEVICE(s));
             return;
         }
-        /* Enable protection: if ENABLE is set, MODE cannot be modified */
+        /* Enable protection: if ENABLE is set, only ENABLE and SWRST can be modified */
         if (s->ctrla & SERCOM_CTRLA_ENABLE) {
-            val &= ~SERCOM_CTRLA_MODE_MASK;
-            val |= (s->ctrla & SERCOM_CTRLA_MODE_MASK);
+            uint32_t preserved = s->ctrla & ~((1U << 1) | (1U << 0));
+            uint32_t new_enable = val & (1U << 1);
+            val = preserved | new_enable;
+        }
+        /* State cleanup on disable transition (ENABLE: 1 -> 0) */
+        if ((s->ctrla & SERCOM_CTRLA_ENABLE) && !(val & SERCOM_CTRLA_ENABLE)) {
+            s->intflag &= ~(SERCOM_INT_DRE | SERCOM_INT_RXC | SERCOM_INT_TXC);
+            if (mode == SERCOM_MODE_I2C_MASTER) {
+                s->status &= ~(0x03 << 4); /* Reset BUSSTATE to UNKNOWN (0) */
+                s->intflag &= ~(SERCOM_I2C_INT_MB | SERCOM_I2C_INT_SB);
+            }
+            s->rx_count = 0;
+            s->rx_head = 0;
+            s->rx_tail = 0;
+            samd_sercom_update_irq(s);
         }
         s->ctrla = val;
         break;
@@ -223,6 +236,10 @@ static void samd_sercom_write(void *opaque, hwaddr offset, uint64_t val64, unsig
         }
         break;
     case SERCOM_BAUD:
+        /* Enable-protected */
+        if (s->ctrla & SERCOM_CTRLA_ENABLE) {
+            return;
+        }
         s->baud = val;
         break;
     case SERCOM_INTENCLR:

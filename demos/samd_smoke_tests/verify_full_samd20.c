@@ -33,7 +33,7 @@
 /* SERCOM0 UART (Base: 0x42000800) */
 #define SERCOM0_CTRLA     (*(volatile uint32_t *)(0x42000800))
 #define SERCOM0_CTRLB     (*(volatile uint32_t *)(0x42000804))
-#define SERCOM0_DATA      (*(volatile uint32_t *)(0x42000818))
+#define SERCOM0_DATA      (*(volatile uint32_t *)(0x42000828))
 
 /* DSU (Base: 0x41002000) */
 #define DSU_CTRL          (*(volatile uint8_t  *)(0x41002000))
@@ -170,7 +170,7 @@ static void delay_cycles(volatile uint32_t count)
 void Reset_Handler(void)
 {
     /* 0. Init Console UART (SERCOM0) */
-    SERCOM0_CTRLA = (1 << 1);  /* ENABLE */
+    SERCOM0_CTRLA = (1 << 2) | (1 << 1);  /* ENABLE */
     SERCOM0_CTRLB = (1 << 16); /* TXEN */
 
     puts_uart("\r\n=======================================================\r\n");
