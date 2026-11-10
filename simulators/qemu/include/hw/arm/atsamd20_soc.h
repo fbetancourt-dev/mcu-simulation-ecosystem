@@ -22,6 +22,7 @@
 #include "hw/arm/samd_pm.h"
 #include "hw/arm/samd_sysctrl.h"
 #include "hw/arm/samd_port.h"
+#include "hw/arm/samd_dsu.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD20_SOC "atsamd20-soc"
@@ -70,7 +71,7 @@ struct ATSAMD20SoCState {
     MemoryRegion sram;
     MemoryRegion flash;
 
-    MemoryRegion dsu_iomem;
+    SAMDDSUState dsu;
     SAMDSysctrlState sysctrl;
     SAMDPMState pm;
     SAMDPortState port;

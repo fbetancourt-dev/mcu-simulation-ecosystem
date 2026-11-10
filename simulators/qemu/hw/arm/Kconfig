@@ -833,6 +833,9 @@ config SAMD_SYSCTRL
 config SAMD_PORT
     bool
 
+config SAMD_DSU
+    bool
+
 config ATSAMD20_SOC
     bool
     select ARM_V7M
@@ -844,6 +847,7 @@ config ATSAMD20_SOC
     select SAMD_PM
     select SAMD_SYSCTRL
     select SAMD_PORT
+    select SAMD_DSU
     select SAMD_EVSYS
     select SAMD_ADC
     select SAMD_NVMCTRL

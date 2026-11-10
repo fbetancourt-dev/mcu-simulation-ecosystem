@@ -16,32 +16,6 @@
 #include "qemu/log.h"
 #include "qemu/module.h"
 
-/* DSU (Device Service Unit) */
-#define DSU_CTRL 0x00
-#define DSU_STATUSA 0x01
-#define DSU_STATUSB 0x02
-#define DSU_DID  0x18
-
-static uint64_t atsamd20_dsu_read(void *opaque, hwaddr offset, unsigned size)
-{
-    if (offset == DSU_DID) {
-        return ATSAMD20E18A_DSU_DID;
-    }
-    return 0;
-}
-
-static void atsamd20_dsu_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-{
-}
-
-static const MemoryRegionOps atsamd20_dsu_ops = {
-    .read = atsamd20_dsu_read,
-    .write = atsamd20_dsu_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 1, .max_access_size = 4 },
-};
-
-
 /* NVMCTRL Register Offsets */
 #define NVMCTRL_INTFLAG 0x14
 #define NVMCTRL_STATUS  0x18
@@ -79,6 +53,7 @@ static void atsamd20_soc_init(Object *obj)
     object_initialize_child(obj, "sysctrl", &s->sysctrl, TYPE_SAMD_SYSCTRL);
     object_initialize_child(obj, "nvmctrl", &s->nvmctrl, TYPE_SAMD_NVMCTRL);
     object_initialize_child(obj, "port", &s->port, TYPE_SAMD_PORT);
+    object_initialize_child(obj, "dsu", &s->dsu, TYPE_SAMD_DSU);
 }
 
 static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
@@ -109,10 +84,12 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
         return;
     }
 
-    /* 4. Peripheral Stubs & Hardware Controllers */
-    memory_region_init_io(&s->dsu_iomem, OBJECT(dev), &atsamd20_dsu_ops,
-                          s, "atsamd20.dsu", 0x100);
-    memory_region_add_subregion(system_memory, ATSAMD20_DSU_BASE, &s->dsu_iomem);
+    /* Real DSU (Device Service Unit) Model */
+    qdev_prop_set_uint32(DEVICE(&s->dsu), "did", ATSAMD20E18A_DSU_DID);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->dsu), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->dsu), 0, ATSAMD20_DSU_BASE);
 
     /* Real SYSCTRL (System Controller) Model */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->sysctrl), errp)) {
