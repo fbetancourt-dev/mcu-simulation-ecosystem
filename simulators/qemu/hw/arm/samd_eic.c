@@ -310,6 +310,12 @@ static const MemoryRegionOps samd_eic_ops = {
     },
 };
 
+static void samd_eic_extint_handler(void *opaque, int n, int level)
+{
+    SAMDEICState *s = SAMD_EIC(opaque);
+    samd_eic_set_extint(s, n, level);
+}
+
 static void samd_eic_init(Object *obj)
 {
     SAMDEICState *s = SAMD_EIC(obj);
@@ -323,6 +329,8 @@ static void samd_eic_init(Object *obj)
     for (int i = 0; i < SAMD_EIC_NUM_LINES; i++) {
         sysbus_init_irq(sbd, &s->event_out[i]);
     }
+
+    qdev_init_gpio_in(DEVICE(s), samd_eic_extint_handler, SAMD_EIC_NUM_LINES);
 }
 
 static void samd_eic_reset(DeviceState *dev)
