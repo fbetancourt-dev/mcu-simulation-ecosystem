@@ -49,6 +49,10 @@ struct SAMD20GCLKState {
     uint8_t clkctrl_id;
     uint8_t genctrl_id;
     uint8_t gendiv_id;
+
+    /* Silicon Lockout & Write Protection */
+    uint32_t wrtlock_mask;          /* Bitmask of locked channels (CLKCTRL.WRTLOCK bit 15) */
+    bool lockout_violation;         /* Flag for negative controls gate */
 };
 
 /* GCLK v2 (SAMD51) */
