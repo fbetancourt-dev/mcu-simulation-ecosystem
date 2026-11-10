@@ -18,6 +18,7 @@
 #include "hw/arm/samd_tcc.h"
 #include "hw/arm/samd_evsys.h"
 #include "hw/arm/samd_adc.h"
+#include "hw/arm/samd_dac.h"
 #include "hw/arm/samd_usb.h"
 #include "hw/arm/samd_nvmctrl.h"
 #include "qom/object.h"
@@ -73,6 +74,13 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
 #define ATSAMD51_ADC1_IRQ0    120
 #define ATSAMD51_ADC1_IRQ1    121
 
+#define ATSAMD51_DAC_BASE     0x43002400ULL
+#define ATSAMD51_DAC_IRQ_OTHER   123
+#define ATSAMD51_DAC_IRQ_EMPTY0  124
+#define ATSAMD51_DAC_IRQ_EMPTY1  125
+#define ATSAMD51_DAC_IRQ_RESRDY0 126
+#define ATSAMD51_DAC_IRQ_RESRDY1 127
+
 /* ATSAMD51P19A Silicon Device Identification */
 #define ATSAMD51P19A_DSU_DID  0x60060005U
 
@@ -101,6 +109,7 @@ struct ATSAMD51SoCState {
     SAMDEvsysState evsys;
     SAMDAdcState adc0;
     SAMDAdcState adc1;
+    SAMDDacState dac;
     SAMDUsbState usb;
     SAMDNVMCtrlState nvmctrl;
 

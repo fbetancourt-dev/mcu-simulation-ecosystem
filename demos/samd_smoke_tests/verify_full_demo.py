@@ -21,7 +21,9 @@ PROJECT_ROOT = os.path.abspath(os.path.join(DEMO_DIR, "../.."))
 ELF_D20 = os.path.join(DEMO_DIR, "verify_full_samd20.elf")
 ELF_D20_ADC = os.path.join(DEMO_DIR, "verify_adc_samd20.elf")
 ELF_D20_SERCOM = os.path.join(DEMO_DIR, "verify_sercom_samd20.elf")
+ELF_D20_DAC = os.path.join(DEMO_DIR, "verify_dac_samd20.elf")
 ELF_D51 = os.path.join(DEMO_DIR, "verify_full_samd51.elf")
+ELF_D51_DAC = os.path.join(DEMO_DIR, "verify_dac_samd51.elf")
 
 QEMU_BIN = os.path.join(PROJECT_ROOT, "simulators/qemu/build/qemu-system-arm")
 RENODE_BIN = "/home/fbetancourt/Applications/renode/renode"
@@ -182,6 +184,84 @@ def test_qemu_samd51():
     print("[PASS] QEMU 11.1.3 Simulation: DSU, PORT, NVMCTRL v2, DMAC 32-ch, SERCOM SPI, EVSYS v2, ADC0/1, USB-FS, TC0 MPWM, TCC0 Dual-Slope, NC-32..55 100% PASS!")
     return True
 
+def test_qemu_samd20_dac():
+    print("=" * 70)
+    print(">>> 1C. TESTING ATSAMD20E18A DAC v1 (10-bit Single Channel, Double-Buffering)")
+    print("=" * 70)
+
+    cmd = [QEMU_BIN, "-M", "atsamd20e18a", "-kernel", ELF_D20_DAC, "-nographic"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    stdout_buf = []
+    def reader():
+        for line in p.stdout:
+            stdout_buf.append(line)
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+
+    start_t = time.time()
+    passed = False
+    while time.time() - start_t < 6.0:
+        full_out = "".join(stdout_buf)
+        if "ATSAMD20E18A 10-BIT DAC FULLY QUALIFIED (6/6 PASS)" in full_out:
+            passed = True
+            break
+        time.sleep(0.1)
+
+    p.terminate()
+    try:
+        p.wait(timeout=1.0)
+    except Exception:
+        p.kill()
+
+    full_out = "".join(stdout_buf)
+    if not passed:
+        print(f"❌ QEMU ATSAMD20 DAC Output:\n{full_out}")
+        return False
+
+    print("[PASS] QEMU 11.1.3 Simulation: ATSAMD20 10-bit DAC v1, Double-Buffering, Enable-Prot 100% PASS!")
+    return True
+
+def test_qemu_samd51_dac():
+    print("=" * 70)
+    print(">>> 2B. TESTING ATSAMD51P19A DUAL 12-BIT DAC v2 (1 MSPS, Double-Buffering, 5 IRQs)")
+    print("=" * 70)
+
+    cmd = [QEMU_BIN, "-M", "atsamd51p19a", "-kernel", ELF_D51_DAC, "-nographic"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    stdout_buf = []
+    def reader():
+        for line in p.stdout:
+            stdout_buf.append(line)
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+
+    start_t = time.time()
+    passed = False
+    while time.time() - start_t < 6.0:
+        full_out = "".join(stdout_buf)
+        if "ATSAMD51P19A DUAL 12-BIT DAC FULLY QUALIFIED (9/9 PASS)" in full_out:
+            passed = True
+            break
+        time.sleep(0.1)
+
+    p.terminate()
+    try:
+        p.wait(timeout=1.0)
+    except Exception:
+        p.kill()
+
+    full_out = "".join(stdout_buf)
+    if not passed:
+        print(f"❌ QEMU ATSAMD51 DAC Output:\n{full_out}")
+        return False
+
+    print("[PASS] QEMU 11.1.3 Simulation: ATSAMD51 Dual 12-bit DAC v2, Double-Buffering, 5 IRQs, NC-DAC-01..03 100% PASS!")
+    return True
+
 def test_renode_samd():
     print("=" * 70)
     print(">>> 3. TESTING ATSAMD20 & ATSAMD51 PLATFORMS ON RENODE v1.17.0")
@@ -214,12 +294,15 @@ def main():
     ok_qemu_d20 = test_qemu_samd20()
     ok_qemu_d20_adc = test_qemu_samd20_adc()
     ok_qemu_d20_sercom = test_qemu_samd20_sercom()
+    ok_qemu_d20_dac = test_qemu_samd20_dac()
     ok_qemu_d51 = test_qemu_samd51()
+    ok_qemu_d51_dac = test_qemu_samd51_dac()
     ok_renode = test_renode_samd()
     elapsed = time.time() - t0
 
     print("=" * 70)
-    if ok_qemu_d20 and ok_qemu_d20_adc and ok_qemu_d20_sercom and ok_qemu_d51 and ok_renode:
+    if (ok_qemu_d20 and ok_qemu_d20_adc and ok_qemu_d20_sercom and ok_qemu_d20_dac and
+        ok_qemu_d51 and ok_qemu_d51_dac and ok_renode):
         print(f"🎉 ALL MICROCHIP ATSAMD20 & ATSAMD51 TESTS PASSED ({elapsed:.2f}s)!")
         print("=" * 70)
         sys.exit(0)

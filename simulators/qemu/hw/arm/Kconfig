@@ -836,6 +836,9 @@ config SAMD_PORT
 config SAMD_DSU
     bool
 
+config SAMD_DAC
+    bool
+
 config ATSAMD20_SOC
     bool
     select ARM_V7M
@@ -850,6 +853,7 @@ config ATSAMD20_SOC
     select SAMD_DSU
     select SAMD_EVSYS
     select SAMD_ADC
+    select SAMD_DAC
     select SAMD_NVMCTRL
     select SAMD20_GCLK
     select SAMD20_TC
@@ -863,6 +867,7 @@ config ATSAMD51_SOC
     select SAMD51_DMAC
     select SAMD_EVSYS
     select SAMD_ADC
+    select SAMD_DAC
     select SAMD_USB
     select SAMD_NVMCTRL
     select SAMD51_GCLK
