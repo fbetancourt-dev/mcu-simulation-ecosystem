@@ -15,6 +15,7 @@
 #include "hw/arm/samd_tc.h"
 #include "hw/arm/samd_evsys.h"
 #include "hw/arm/samd_adc.h"
+#include "hw/arm/samd_dac.h"
 #include "hw/arm/samd_nvmctrl.h"
 #include "hw/arm/samd_eic.h"
 #include "hw/arm/samd_wdt.h"
@@ -56,6 +57,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD20SoCState, ATSAMD20_SOC)
 #define ATSAMD20_TC0_IRQ      15
 #define ATSAMD20_ADC_BASE     0x42004000ULL
 #define ATSAMD20_ADC_IRQ      23
+#define ATSAMD20_DAC_BASE     0x42004800ULL
+#define ATSAMD20_DAC_IRQ      25
 
 /* ATSAMD20E18A Silicon Device Identification */
 #define ATSAMD20E18A_DSU_DID  0x10001400U
@@ -81,6 +84,7 @@ struct ATSAMD20SoCState {
     SAMD20TCState tc0;
     SAMDEvsysState evsys;
     SAMDAdcState adc;
+    SAMDDacState dac;
     SAMDEICState eic;
     SAMDWDTState wdt;
     SAMDRTCState rtc;

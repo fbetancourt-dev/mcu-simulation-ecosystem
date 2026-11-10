@@ -223,6 +223,7 @@ static void atsamd51_soc_init(Object *obj)
     object_initialize_child(obj, "evsys", &s->evsys, TYPE_SAMD_EVSYS);
     object_initialize_child(obj, "adc0", &s->adc0, TYPE_SAMD_ADC);
     object_initialize_child(obj, "adc1", &s->adc1, TYPE_SAMD_ADC);
+    object_initialize_child(obj, "dac", &s->dac, TYPE_SAMD_DAC);
     object_initialize_child(obj, "usb", &s->usb, TYPE_SAMD_USB);
     object_initialize_child(obj, "nvmctrl", &s->nvmctrl, TYPE_SAMD_NVMCTRL);
 }
@@ -411,7 +412,24 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
     qdev_connect_gpio_out_named(DEVICE(&s->evsys), "user-out", 46,
                                 qdev_get_gpio_in(DEVICE(&s->adc1), 0));
 
-    /* 9. USB Full-Speed Device Controller (Base 0x41000000, IRQs 80..83) */
+    /* 9. DAC Dual 12-bit Controller (0x43002400, IRQs 123..127) */
+    qdev_prop_set_bit(DEVICE(&s->dac), "is-v2", true);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->dac), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->dac), 0, ATSAMD51_DAC_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dac), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_DAC_IRQ_OTHER));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dac), 1,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_DAC_IRQ_EMPTY0));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dac), 2,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_DAC_IRQ_EMPTY1));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dac), 3,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_DAC_IRQ_RESRDY0));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dac), 4,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_DAC_IRQ_RESRDY1));
+
+    /* 10. USB Full-Speed Device Controller (Base 0x41000000, IRQs 80..83) */
     s->usb.dma_as = &address_space_memory;
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->usb), errp)) {
         return;

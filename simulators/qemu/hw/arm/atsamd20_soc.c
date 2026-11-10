@@ -46,6 +46,7 @@ static void atsamd20_soc_init(Object *obj)
     object_initialize_child(obj, "tc0", &s->tc0, TYPE_SAMD20_TC);
     object_initialize_child(obj, "evsys", &s->evsys, TYPE_SAMD_EVSYS);
     object_initialize_child(obj, "adc", &s->adc, TYPE_SAMD_ADC);
+    object_initialize_child(obj, "dac", &s->dac, TYPE_SAMD_DAC);
     object_initialize_child(obj, "eic", &s->eic, TYPE_SAMD_EIC);
     object_initialize_child(obj, "wdt", &s->wdt, TYPE_SAMD_WDT);
     object_initialize_child(obj, "rtc", &s->rtc, TYPE_SAMD_RTC);
@@ -185,6 +186,15 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
     /* Connect EVSYS User 10 (ADC Start Conversion) to ADC event-in */
     qdev_connect_gpio_out_named(DEVICE(&s->evsys), "user-out", 10,
                                 qdev_get_gpio_in(DEVICE(&s->adc), 0));
+
+    /* DAC v1 (0x42004800, IRQ 25) */
+    qdev_prop_set_bit(DEVICE(&s->dac), "is-v2", false);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->dac), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->dac), 0, ATSAMD20_DAC_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dac), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD20_DAC_IRQ));
 
     /* 9. EIC (0x40001800, IRQ 4) */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->eic), errp)) {
