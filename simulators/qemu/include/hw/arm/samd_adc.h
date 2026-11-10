@@ -43,6 +43,8 @@ struct SAMDAdcState {
     uint32_t syncbusy;
     uint16_t result;
     uint16_t calib;
+    uint16_t gaincorr;
+    uint16_t offsetcorr;
 
     /* Test/Simulation inject registers */
     uint16_t analog_input_mv;

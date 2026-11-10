@@ -19,14 +19,94 @@ DEMO_DIR = os.path.abspath(os.path.dirname(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(DEMO_DIR, "../.."))
 
 ELF_D20 = os.path.join(DEMO_DIR, "verify_full_samd20.elf")
+ELF_D20_ADC = os.path.join(DEMO_DIR, "verify_adc_samd20.elf")
+ELF_D20_SERCOM = os.path.join(DEMO_DIR, "verify_sercom_samd20.elf")
 ELF_D51 = os.path.join(DEMO_DIR, "verify_full_samd51.elf")
 
 QEMU_BIN = os.path.join(PROJECT_ROOT, "simulators/qemu/build/qemu-system-arm")
 RENODE_BIN = "/home/fbetancourt/Applications/renode/renode"
 
+def test_qemu_samd20_adc():
+    print("=" * 70)
+    print(">>> 1A. TESTING ATSAMD20E18A ADC v1 (12-bit, Averaging, Window Monitor)")
+    print("=" * 70)
+
+    cmd = [QEMU_BIN, "-M", "atsamd20e18a", "-kernel", ELF_D20_ADC, "-nographic"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    stdout_buf = []
+    def reader():
+        for line in p.stdout:
+            stdout_buf.append(line)
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+
+    start_t = time.time()
+    passed = False
+    while time.time() - start_t < 6.0:
+        full_out = "".join(stdout_buf)
+        if "ALL 12 ADC v1 TESTS COMPLETED SUCCESSFULLY!" in full_out:
+            passed = True
+            break
+        time.sleep(0.1)
+
+    p.terminate()
+    try:
+        p.wait(timeout=1.0)
+    except Exception:
+        p.kill()
+
+    full_out = "".join(stdout_buf)
+    if not passed:
+        print(f"❌ QEMU ATSAMD20 ADC Output:\n{full_out}")
+        return False
+
+    print("[PASS] QEMU 11.1.3 Simulation: ADC v1, Accumulation Math, RESSEL 8/10/12-bit, WINMON, Overrun, NC-ADC-01..04 100% PASS!")
+    return True
+
+def test_qemu_samd20_sercom():
+    print("=" * 70)
+    print(">>> 1B. TESTING ATSAMD20E18A SERCOM v1 (SPI & I2C Master)")
+    print("=" * 70)
+
+    cmd = [QEMU_BIN, "-M", "atsamd20e18a", "-kernel", ELF_D20_SERCOM, "-nographic"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    stdout_buf = []
+    def reader():
+        for line in p.stdout:
+            stdout_buf.append(line)
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+
+    start_t = time.time()
+    passed = False
+    while time.time() - start_t < 6.0:
+        full_out = "".join(stdout_buf)
+        if "ALL ATSAMD20 SERCOM SPI & I2C TESTS PASSED" in full_out:
+            passed = True
+            break
+        time.sleep(0.1)
+
+    p.terminate()
+    try:
+        p.wait(timeout=1.0)
+    except Exception:
+        p.kill()
+
+    full_out = "".join(stdout_buf)
+    if not passed:
+        print(f"❌ QEMU ATSAMD20 SERCOM Output:\n{full_out}")
+        return False
+
+    print("[PASS] QEMU 11.1.3 Simulation: SERCOM SPI/I2C, Bus Machine, Enable-Protection, Single-IRQ 100% PASS!")
+    return True
+
 def test_qemu_samd20():
     print("=" * 70)
-    print(">>> 1. TESTING MICROCHIP ATSAMD20E18A ON QEMU 11.1.3")
+    print(">>> 1. TESTING MICROCHIP ATSAMD20E18A MASTER PERIPHERALS ON QEMU 11.1.3")
     print("=" * 70)
 
     cmd = [QEMU_BIN, "-M", "atsamd20e18a", "-kernel", ELF_D20, "-nographic"]
@@ -132,12 +212,14 @@ def main():
 
     t0 = time.time()
     ok_qemu_d20 = test_qemu_samd20()
+    ok_qemu_d20_adc = test_qemu_samd20_adc()
+    ok_qemu_d20_sercom = test_qemu_samd20_sercom()
     ok_qemu_d51 = test_qemu_samd51()
     ok_renode = test_renode_samd()
     elapsed = time.time() - t0
 
     print("=" * 70)
-    if ok_qemu_d20 and ok_qemu_d51 and ok_renode:
+    if ok_qemu_d20 and ok_qemu_d20_adc and ok_qemu_d20_sercom and ok_qemu_d51 and ok_renode:
         print(f"🎉 ALL MICROCHIP ATSAMD20 & ATSAMD51 TESTS PASSED ({elapsed:.2f}s)!")
         print("=" * 70)
         sys.exit(0)
