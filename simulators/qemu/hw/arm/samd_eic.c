@@ -9,10 +9,15 @@
  * - Byte/halfword access decoding (8-bit, 16-bit, 32-bit MMIO) across 0x00..0x1C
  * - Atomic INTENSET / INTENCLR
  * - W1C INTFLAG semantics
- * - Enable-protected registers (EVCTRL, CONFIG0, CONFIG1, NMICTRL) per DS60001504 sec 20.8.5 / 21.6.5
- * - Known Model Boundaries: NMI input line not routed to Cortex-M0+ NMI exception,
- *   STATUS.SYNCBUSY reads as constant 0 (instantaneous bus sync),
- *   EIC core clocked continuously (GCLK_EIC runtime dynamic gating not modeled).
+ * - Enable-protected registers (EVCTRL, CONFIG0, CONFIG1, NMICTRL, WAKEUP) per DS60001504 sec 20.8.5 / 21.6.5
+ * - Dedicated NMI interrupt line (nmi_irq) driving Cortex-M0+ NMI exception
+ * - Architectural Boundaries & Refinements (DS60001504 §26.6.2 / §29.6.3.1):
+ *   CONFIG0/1.FILTENx and NMICTRL.NMIFILTEN bits are faithfully stored and read
+ *   back (Refinement 1). Full periodic 3-sample majority voting clocked by
+ *   GCLK_EIC requires a cycle-level clock model; in this event-driven QEMU
+ *   model, 0->1 transitions emit LOG_GUEST_ERROR (Refinement 2) and propagate
+ *   unfiltered to preserve deterministic edge detection (Refinement 3).
+ * - STATUS.SYNCBUSY reads as constant 0 (instantaneous bus sync)
  *
  * Copyright (c) 2026 Francisco Betancourt
  */
@@ -35,6 +40,23 @@
 #define EIC_WAKEUP   0x14
 #define EIC_CONFIG0  0x18
 #define EIC_CONFIG1  0x1C
+
+static void samd_eic_warn_filter_unsupported(uint32_t old_cfg, uint32_t new_cfg,
+                                             const char *reg_name)
+{
+    /*
+     * Each 4-bit CONFIG slice has FILTEN at bit 3 (mask 0x88888888).
+     * Fire the warning only on the 0->1 transition of any FILTEN bit.
+     */
+    uint32_t filten_mask = 0x88888888;
+    if ((new_cfg & filten_mask) & ~(old_cfg & filten_mask)) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "SAMD EIC: %s.FILTENx set to 1 but GCLK_EIC-clocked "
+                      "majority-vote filtering is not modeled in this build; "
+                      "inputs are passed through unfiltered. "
+                      "See DS60001504 §26.6.2.\n", reg_name);
+    }
+}
 
 static void samd_eic_evaluate_level_sense(SAMDEICState *s)
 {
@@ -72,6 +94,9 @@ void samd_eic_set_extint(SAMDEICState *s, int line, int level)
     /*
      * Silicon Truth (B1): Pin state tracking must ALWAYS mirror physical pin level,
      * even when EIC is disabled (ENABLE == 0), preventing phase/edge desynchronization.
+     * Architectural Refinement 3: FILTENx is stored faithfully in CONFIGn; in this
+     * event-driven QEMU model, input levels pass through directly to avoid suppressing
+     * discrete pin edges (periodic 3-sample majority filtering requires GCLK_EIC clocking).
      */
     int old_level = (s->pin_level >> line) & 1;
     int new_level = level ? 1 : 0;
@@ -133,6 +158,74 @@ void samd_eic_set_extint(SAMDEICState *s, int line, int level)
         }
         samd_eic_update_irq(s);
     }
+}
+
+static void samd_eic_update_nmi_irq(SAMDEICState *s)
+{
+    int sense = s->nmictrl & 0x7;
+    if (sense == SAMD_EIC_SENSE_HIGH && s->nmi_pin_level == 1) {
+        s->nmiflag |= 0x01;
+    } else if (sense == SAMD_EIC_SENSE_LOW && s->nmi_pin_level == 0) {
+        s->nmiflag |= 0x01;
+    }
+    if (s->nmi_irq) {
+        qemu_set_irq(s->nmi_irq, (s->nmiflag & 0x01) ? 1 : 0);
+    }
+}
+
+void samd_eic_set_nmi(SAMDEICState *s, int level)
+{
+    /*
+     * DS60001504 §19.6.4.1 / §22.6.4.1 (Non-Maskable Interrupt):
+     * "NMI detection is enabled only by the NMICTRL.NMISENSE value,
+     *  and the EIC is not required to be enabled. When an NMI is detected,
+     *  NMIFLAG.NMI is set and generates an interrupt request."
+     * Architectural Refinement 3: NMIFILTEN is stored faithfully; input passes
+     * through directly to avoid suppressing discrete pin transitions.
+     */
+    int old_level = s->nmi_pin_level;
+    int new_level = level ? 1 : 0;
+    s->nmi_pin_level = new_level;
+
+    int sense = s->nmictrl & 0x7;
+    bool triggered = false;
+
+    switch (sense) {
+    case SAMD_EIC_SENSE_NONE:
+        break;
+    case SAMD_EIC_SENSE_RISE:
+        if (old_level == 0 && new_level == 1) {
+            triggered = true;
+        }
+        break;
+    case SAMD_EIC_SENSE_FALL:
+        if (old_level == 1 && new_level == 0) {
+            triggered = true;
+        }
+        break;
+    case SAMD_EIC_SENSE_BOTH:
+        if (old_level != new_level) {
+            triggered = true;
+        }
+        break;
+    case SAMD_EIC_SENSE_HIGH:
+        if (new_level == 1) {
+            triggered = true;
+        }
+        break;
+    case SAMD_EIC_SENSE_LOW:
+        if (new_level == 0) {
+            triggered = true;
+        }
+        break;
+    default:
+        break;
+    }
+
+    if (triggered) {
+        s->nmiflag |= 0x01;
+    }
+    samd_eic_update_nmi_irq(s);
 }
 
 static uint64_t samd_eic_read(void *opaque, hwaddr offset, unsigned size)
@@ -216,10 +309,19 @@ static void samd_eic_write(void *opaque, hwaddr offset, uint64_t value, unsigned
                 if (initial_enabled) {
                     s->write_lockout_violation = true;
                 } else {
+                    uint8_t old_nmictrl = s->nmictrl;
                     s->nmictrl = byte_val & 0x0F;
+                    if (!(old_nmictrl & 0x08) && (s->nmictrl & 0x08)) {
+                        qemu_log_mask(LOG_GUEST_ERROR,
+                                      "SAMD EIC: NMICTRL.NMIFILTEN set to 1 but GCLK_EIC-clocked "
+                                      "majority-vote filtering is not modeled in this build; "
+                                      "inputs are passed through unfiltered. "
+                                      "See DS60001504 §26.6.2.\n");
+                    }
                 }
             } else if (byte_addr == EIC_NMIFLAG) {
                 s->nmiflag &= ~(byte_val & 0x01);
+                samd_eic_update_nmi_irq(s);
             }
         }
 
@@ -270,6 +372,13 @@ static void samd_eic_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         samd_eic_update_irq(s);
         return;
     } else if (offset >= EIC_WAKEUP && offset < EIC_WAKEUP + 4) {
+        /*
+         * DS60001504 §22.8.9: WAKEUP is enable-protected in silicon.
+         */
+        if (s->ctrl & 0x02) {
+            s->write_lockout_violation = true;
+            return;
+        }
         int shift = (offset - EIC_WAKEUP) * 8;
         uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
         s->wakeup = (s->wakeup & ~mask) | ((val << shift) & mask);
@@ -282,7 +391,9 @@ static void samd_eic_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         }
         int shift = (offset - EIC_CONFIG0) * 8;
         uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+        uint32_t old_cfg = s->config[0];
         s->config[0] = (s->config[0] & ~mask) | ((val << shift) & mask);
+        samd_eic_warn_filter_unsupported(old_cfg, s->config[0], "CONFIG0");
         return;
     } else if (offset >= EIC_CONFIG1 && offset < EIC_CONFIG1 + 4) {
         if (s->ctrl & 0x02) {
@@ -291,7 +402,9 @@ static void samd_eic_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         }
         int shift = (offset - EIC_CONFIG1) * 8;
         uint32_t mask = ((1ULL << (size * 8)) - 1) << shift;
+        uint32_t old_cfg = s->config[1];
         s->config[1] = (s->config[1] & ~mask) | ((val << shift) & mask);
+        samd_eic_warn_filter_unsupported(old_cfg, s->config[1], "CONFIG1");
         return;
     }
 }
@@ -316,6 +429,12 @@ static void samd_eic_extint_handler(void *opaque, int n, int level)
     samd_eic_set_extint(s, n, level);
 }
 
+static void samd_eic_nmi_gpio_handler(void *opaque, int n, int level)
+{
+    SAMDEICState *s = SAMD_EIC(opaque);
+    samd_eic_set_nmi(s, level);
+}
+
 static void samd_eic_init(Object *obj)
 {
     SAMDEICState *s = SAMD_EIC(obj);
@@ -325,12 +444,14 @@ static void samd_eic_init(Object *obj)
                           TYPE_SAMD_EIC, 0x20);
     sysbus_init_mmio(sbd, &s->iomem);
     sysbus_init_irq(sbd, &s->irq);
+    sysbus_init_irq(sbd, &s->nmi_irq);
 
     for (int i = 0; i < SAMD_EIC_NUM_LINES; i++) {
         sysbus_init_irq(sbd, &s->event_out[i]);
     }
 
     qdev_init_gpio_in(DEVICE(s), samd_eic_extint_handler, SAMD_EIC_NUM_LINES);
+    qdev_init_gpio_in_named(DEVICE(s), samd_eic_nmi_gpio_handler, "nmi-in", 1);
 }
 
 static void samd_eic_reset(DeviceState *dev)
@@ -347,8 +468,10 @@ static void samd_eic_reset(DeviceState *dev)
     s->config[0] = 0;
     s->config[1] = 0;
     s->pin_level = 0;
+    s->nmi_pin_level = 0;
     s->write_lockout_violation = false;
     samd_eic_update_irq(s);
+    samd_eic_update_nmi_irq(s);
 }
 
 static const VMStateDescription vmstate_samd_eic = {
@@ -366,6 +489,7 @@ static const VMStateDescription vmstate_samd_eic = {
         VMSTATE_UINT32(wakeup, SAMDEICState),
         VMSTATE_UINT32_ARRAY(config, SAMDEICState, 2),
         VMSTATE_UINT16(pin_level, SAMDEICState),
+        VMSTATE_UINT8(nmi_pin_level, SAMDEICState),
         VMSTATE_BOOL(write_lockout_violation, SAMDEICState),
         VMSTATE_END_OF_LIST()
     }
