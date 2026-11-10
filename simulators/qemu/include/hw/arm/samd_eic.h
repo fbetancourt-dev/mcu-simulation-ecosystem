@@ -46,6 +46,7 @@ struct SAMDEICState {
     /*< public >*/
     MemoryRegion iomem;
     qemu_irq irq;
+    qemu_irq nmi_irq;
     qemu_irq event_out[SAMD_EIC_NUM_LINES];
 
     /* Registers */
@@ -60,12 +61,23 @@ struct SAMDEICState {
     uint32_t config[2];  /* 0x18: CONFIG0, 0x1C: CONFIG1 (Enable-Protected) */
 
     /* Line state tracking */
-    uint16_t pin_level;  /* Mirrors physical pin levels continuously */
+    uint16_t pin_level;     /* Mirrors physical EXTINT pin levels continuously */
+    uint8_t  nmi_pin_level; /* Mirrors physical NMI pin level continuously */
+
+    /*
+     * Architectural boundary note (DS60001504 §26.6.2 / §29.6.3.1):
+     * FILTENx and NMIFILTEN bits are faithfully stored and read back per register
+     * spec (Refinement 1). Full periodic 3-sample majority voting clocked by
+     * GCLK_EIC requires a cycle-level clock model; in this event-driven QEMU
+     * model, 0->1 transitions emit LOG_GUEST_ERROR (Refinement 2) and propagate
+     * unfiltered to preserve deterministic edge detection.
+     */
 
     /* Lockout violation flag for negative controls */
     bool write_lockout_violation;
 };
 
 void samd_eic_set_extint(SAMDEICState *s, int line, int level);
+void samd_eic_set_nmi(SAMDEICState *s, int level);
 
 #endif /* HW_ARM_SAMD_EIC_H */
