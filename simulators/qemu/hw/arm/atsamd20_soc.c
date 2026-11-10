@@ -41,28 +41,6 @@ static const MemoryRegionOps atsamd20_dsu_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4 },
 };
 
-/* SYSCTRL Register Offsets */
-#define SYSCTRL_PCLKSR 0x0C
-
-static uint64_t atsamd20_sysctrl_read(void *opaque, hwaddr offset, unsigned size)
-{
-    if (offset == SYSCTRL_PCLKSR) {
-        /* All oscillators ready and locked (OSC8M, DFLL48M, etc.) */
-        return 0x0000FFFF;
-    }
-    return 0;
-}
-
-static void atsamd20_sysctrl_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-{
-}
-
-static const MemoryRegionOps atsamd20_sysctrl_ops = {
-    .read = atsamd20_sysctrl_read,
-    .write = atsamd20_sysctrl_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 1, .max_access_size = 4 },
-};
 
 /* NVMCTRL Register Offsets */
 #define NVMCTRL_INTFLAG 0x14
@@ -161,21 +139,6 @@ static const MemoryRegionOps atsamd20_port_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4 },
 };
 
-static uint64_t atsamd20_stub_read(void *opaque, hwaddr offset, unsigned size)
-{
-    return 0;
-}
-
-static void atsamd20_stub_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-{
-}
-
-static const MemoryRegionOps atsamd20_stub_ops = {
-    .read = atsamd20_stub_read,
-    .write = atsamd20_stub_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 1, .max_access_size = 4 },
-};
 
 static void atsamd20_soc_init(Object *obj)
 {
@@ -195,6 +158,7 @@ static void atsamd20_soc_init(Object *obj)
     object_initialize_child(obj, "wdt", &s->wdt, TYPE_SAMD_WDT);
     object_initialize_child(obj, "rtc", &s->rtc, TYPE_SAMD_RTC);
     object_initialize_child(obj, "pm", &s->pm, TYPE_SAMD_PM);
+    object_initialize_child(obj, "sysctrl", &s->sysctrl, TYPE_SAMD_SYSCTRL);
     object_initialize_child(obj, "nvmctrl", &s->nvmctrl, TYPE_SAMD_NVMCTRL);
 }
 
@@ -231,9 +195,13 @@ static void atsamd20_soc_realize(DeviceState *dev, Error **errp)
                           s, "atsamd20.dsu", 0x100);
     memory_region_add_subregion(system_memory, ATSAMD20_DSU_BASE, &s->dsu_iomem);
 
-    memory_region_init_io(&s->sysctrl_iomem, OBJECT(dev), &atsamd20_sysctrl_ops,
-                          s, "atsamd20.sysctrl", 0x80);
-    memory_region_add_subregion(system_memory, ATSAMD20_SYSCTRL_BASE, &s->sysctrl_iomem);
+    /* Real SYSCTRL (System Controller) Model */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->sysctrl), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->sysctrl), 0, ATSAMD20_SYSCTRL_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->sysctrl), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD20_SYSCTRL_IRQ));
 
     /* Real PM (Power Manager) Model */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->pm), errp)) {
