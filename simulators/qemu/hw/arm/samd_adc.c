@@ -57,9 +57,32 @@ void samd_adc_start_conversion(SAMDAdcState *s)
     uint64_t accumulated = (uint64_t)raw_sample * samples_count;
     uint32_t computed = (uint32_t)(accumulated >> (auto_shift + adjres));
 
-    /* Clamp according to resolution (12-bit default up to 16-bit) */
-    if (computed > 65535) {
-        computed = 65535;
+    /* Resolution handling (CTRLB.RESSEL) */
+    uint8_t ressel = (s->ctrlb >> 2) & 0x03;
+    if (ressel == 2) { /* 10-bit */
+        if (computed > 1023) computed = 1023;
+    } else if (ressel == 3) { /* 8-bit */
+        if (computed > 255) computed = 255;
+    } else if (ressel == 0) { /* 12-bit */
+        if (computed > 4095) computed = 4095;
+    } else { /* 16-bit averaging */
+        if (computed > 65535) computed = 65535;
+    }
+
+    /* Window monitor comparison (DS60001504 §31.6.8.5) */
+    uint8_t winmode = s->winmode & 0x07;
+    bool win_hit = false;
+    if (winmode == 1) { /* Mode 1: RESULT > WINLT */
+        win_hit = (computed > s->winlt);
+    } else if (winmode == 2) { /* Mode 2: RESULT < WINUT */
+        win_hit = (computed < s->winut);
+    } else if (winmode == 3) { /* Mode 3: WINLT < RESULT < WINUT */
+        win_hit = (computed > s->winlt && computed < s->winut);
+    } else if (winmode == 4) { /* Mode 4: RESULT < WINLT || RESULT > WINUT */
+        win_hit = (computed < s->winlt || computed > s->winut);
+    }
+    if (win_hit) {
+        s->intflag |= (1U << 2); /* WINMON */
     }
 
     s->result = (uint16_t)computed;
@@ -96,6 +119,8 @@ static void samd_adc_reset(DeviceState *dev)
     s->winmode = 0;
     s->winlt = 0;
     s->winut = 0;
+    s->gaincorr = 0;
+    s->offsetcorr = 0;
     s->swtrig = 0;
     s->inten = 0;
     s->intflag = 0;
@@ -147,8 +172,18 @@ static uint64_t samd_adc_read(void *opaque, hwaddr addr, unsigned size)
             samd_adc_update_irqs(s);
             return res;
         }
+        case 0x1C:
+            return s->winlt;
+        case 0x1E:
+            return s->winut;
+        case 0x24:
+            return s->gaincorr;
+        case 0x26:
+            return s->offsetcorr;
         case 0x28:
             return s->calib;
+        case 0x2A:
+            return s->dbgctrl;
         default:
             return 0;
         }
@@ -206,10 +241,21 @@ static void samd_adc_write(void *opaque, hwaddr addr, uint64_t val64, unsigned s
     bool enabled = (s->ctrla & (1U << 1)) != 0;
 
     if (!s->is_v2) {
-        /* ADC v1 (SAMD20) */
+        /* ADC v1 (SAMD20) Enable-Protection check (DS60001504 §31.6.2) */
+        if (enabled) {
+            if (addr == 0x01 || addr == 0x02 || addr == 0x03 || addr == 0x04 ||
+                addr == 0x08 || addr == 0x10 || addr == 0x14 || addr == 0x1C ||
+                addr == 0x1E || addr == 0x24 || addr == 0x26 || addr == 0x28) {
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "samd_adc: write to enable-protected reg 0x%" HWADDR_PRIx
+                              " ignored while enabled (val=0x%x)\n", addr, val);
+                return;
+            }
+        }
+
         switch (addr) {
         case 0x00:
-            if (val & 0x01) {
+            if (val & 0x01) { /* SWRST */
                 device_cold_reset(DEVICE(s));
                 return;
             }
@@ -227,6 +273,9 @@ static void samd_adc_write(void *opaque, hwaddr addr, uint64_t val64, unsigned s
         case 0x04:
             s->ctrlb = (uint16_t)val;
             break;
+        case 0x08:
+            s->winmode = (uint8_t)(val & 0x07);
+            break;
         case 0x0C:
             s->swtrig = (uint8_t)val;
             if (val & (1U << 1)) { /* START */
@@ -239,20 +288,35 @@ static void samd_adc_write(void *opaque, hwaddr addr, uint64_t val64, unsigned s
         case 0x14:
             s->evctrl = (uint8_t)val;
             break;
-        case 0x16:
+        case 0x16: /* INTENCLR */
             s->inten &= ~(uint8_t)val;
             samd_adc_update_irqs(s);
             break;
-        case 0x17:
-            s->inten |= (uint8_t)val;
+        case 0x17: /* INTENSET */
+            s->inten |= (uint8_t)(val & 0x0F);
             samd_adc_update_irqs(s);
             break;
-        case 0x18:
-            s->intflag &= ~(uint8_t)val; /* W1C */
+        case 0x18: /* INTFLAG (W1C) */
+            s->intflag &= ~(uint8_t)(val & 0x0F);
             samd_adc_update_irqs(s);
+            break;
+        case 0x1C:
+            s->winlt = (uint16_t)val;
+            break;
+        case 0x1E:
+            s->winut = (uint16_t)val;
+            break;
+        case 0x24:
+            s->gaincorr = (uint16_t)val;
+            break;
+        case 0x26:
+            s->offsetcorr = (uint16_t)val;
             break;
         case 0x28:
             s->calib = (uint16_t)val;
+            break;
+        case 0x2A:
+            s->dbgctrl = (uint8_t)val;
             break;
         default:
             break;
@@ -388,6 +452,8 @@ static const VMStateDescription vmstate_samd_adc = {
         VMSTATE_UINT32(syncbusy, SAMDAdcState),
         VMSTATE_UINT16(result, SAMDAdcState),
         VMSTATE_UINT16(calib, SAMDAdcState),
+        VMSTATE_UINT16(gaincorr, SAMDAdcState),
+        VMSTATE_UINT16(offsetcorr, SAMDAdcState),
         VMSTATE_BOOL(result_unread, SAMDAdcState),
         VMSTATE_END_OF_LIST()
     }
