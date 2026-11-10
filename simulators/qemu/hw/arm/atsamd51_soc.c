@@ -226,6 +226,9 @@ static void atsamd51_soc_init(Object *obj)
     object_initialize_child(obj, "dac", &s->dac, TYPE_SAMD_DAC);
     object_initialize_child(obj, "usb", &s->usb, TYPE_SAMD_USB);
     object_initialize_child(obj, "nvmctrl", &s->nvmctrl, TYPE_SAMD_NVMCTRL);
+    object_initialize_child(obj, "wdt", &s->wdt, TYPE_SAMD_WDT);
+    object_initialize_child(obj, "trng", &s->trng, TYPE_SAMD_TRNG);
+    object_initialize_child(obj, "eic", &s->eic, TYPE_SAMD_EIC);
 }
 
 static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
@@ -439,6 +442,34 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
         sysbus_connect_irq(SYS_BUS_DEVICE(&s->usb), i,
                            qdev_get_gpio_in(armv7m, ATSAMD51_USB_IRQ0 + i));
     }
+
+    /* 11. WDT v2 Watchdog Timer (Base 0x40002000, IRQ 10) */
+    qdev_prop_set_bit(DEVICE(&s->wdt), "is-v2", true);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->wdt), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->wdt), 0, ATSAMD51_WDT_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->wdt), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_WDT_IRQ));
+
+    /* 12. EIC v2 External Interrupt Controller (Base 0x40002800, IRQs 12..27) */
+    qdev_prop_set_bit(DEVICE(&s->eic), "is-v2", true);
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->eic), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->eic), 0, ATSAMD51_EIC_BASE);
+    for (int i = 0; i < 16; i++) {
+        sysbus_connect_irq(SYS_BUS_DEVICE(&s->eic), i + 1,
+                           qdev_get_gpio_in(armv7m, ATSAMD51_EIC_IRQ_BASE + i));
+    }
+
+    /* 13. TRNG True Random Number Generator (Base 0x42002800, IRQ 131) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->trng), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->trng), 0, ATSAMD51_TRNG_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->trng), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_TRNG_IRQ));
 }
 
 static void atsamd51_soc_reset(DeviceState *dev)
