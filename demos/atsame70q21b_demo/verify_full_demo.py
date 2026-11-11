@@ -103,6 +103,40 @@ def test_qemu_qspi_dedicated():
 
     print("[PASS] QEMU 11.1.3 Simulation: Dedicated ATSAME70 QSPI Controller, Serial Memory Mode, AHB XIP Window, NC-QSPI-E70-01..03 100% PASS!\n")
 
+def test_qemu_dacc_dedicated():
+    print("=" * 65)
+    print(">>> 1C. TESTING ATSAME70Q21B DEDICATED DACC (DUAL 12-BIT DAC) SUITE")
+    print("=" * 65)
+
+    qemu_bin = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/simulators/qemu/build/qemu-system-arm"
+    kernel_elf = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/verify_dacc_same70.elf"
+
+    cmd = [
+        qemu_bin,
+        "-M", "sam-e70-xplained",
+        "-kernel", kernel_elf,
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        stdout, stderr = p.communicate(timeout=6.0)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        stdout, stderr = p.communicate()
+
+    assert ">>> [SUCCESS] ATSAME70Q21B DACC QUALIFIED <<<" in stdout, f"Dedicated DACC test failed! Output:\n{stdout}"
+    assert "[PASS] TEST 1: Reset Defaults Invariant Verified" in stdout
+    assert "[PASS] TEST 2: Channel Enable/Disable Handshake Verified" in stdout
+    assert "[PASS] TEST 3: Free-Running Conversion Ch0 Verified (Full Scale 0x0FFF)" in stdout
+    assert "[PASS] TEST 4: Dual-Channel Independent Conversion Verified" in stdout
+    assert "[PASS] TEST 5: Word Transfer Mode Verified (Single 32-bit CDR0 access)" in stdout
+    assert "[PASS] TEST 6: NC-DACC-E70-01 Disabled Channel Write Rejection Verified" in stdout
+    assert "[PASS] TEST 7: NC-DACC-E70-02 Write Protection Lockout Verified" in stdout
+    assert "[PASS] TEST 8: NC-DACC-E70-03 Read-Only ISR & SWRST Invariant Verified" in stdout
+
+    print("[PASS] QEMU 11.1.3 Simulation: Dedicated ATSAME70 DACC (Dual 12-bit DAC, Word Mode, NC-DACC-E70-01..03) 100% PASS!\n")
+
 def test_renode():
     print("=" * 65)
     print(">>> 2. TESTING MICROCHIP ATSAME70Q21B ON RENODE v1.17.0")
@@ -173,6 +207,7 @@ def test_renode():
 if __name__ == "__main__":
     test_qemu()
     test_qemu_qspi_dedicated()
+    test_qemu_dacc_dedicated()
     test_renode()
     print("=" * 65)
     print("🎉 ALL CROSS-SIMULATION TESTS PASSED (QEMU 11.1.3 + RENODE v1.17.0)!")

@@ -13,8 +13,9 @@ OBJS = $(patsubst $(SRC_DIR)/%.c, $(BUILD_DIR)/%.o, $(SRCS))
 TARGET = $(BUILD_DIR)/atsame70_demo.elf
 BIN = $(BUILD_DIR)/atsame70_demo.bin
 QSPI_TARGET = $(BUILD_DIR)/verify_qspi_same70.elf
+DACC_TARGET = $(BUILD_DIR)/verify_dacc_same70.elf
 
-all: $(TARGET) $(BIN) $(QSPI_TARGET)
+all: $(TARGET) $(BIN) $(QSPI_TARGET) $(DACC_TARGET)
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
@@ -27,6 +28,10 @@ $(TARGET): $(OBJS)
 	$(SIZE) $@
 
 $(QSPI_TARGET): verify_qspi_same70.c same70q21b.ld | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(LDFLAGS) $< -o $@
+	$(SIZE) $@
+
+$(DACC_TARGET): verify_dacc_same70.c same70q21b.ld | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(LDFLAGS) $< -o $@
 	$(SIZE) $@
 
