@@ -69,6 +69,40 @@ def test_qemu():
 
     print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, UART, SPI, TWIHS, MCAN, LIN, RS485, USB, FatFs, QSPI, XDMAC, FIFOs, DACC, Motor, Cache, MPU, AFEC0, WDT, CRYPTO+QDEC, RTC-CALENDAR, EEFC-GPNVM, GMAC-ETHERNET, MULTI-MASTER-STRESS, PACKET-FUZZING, POWER-LOSS-RESILIENCE 100% PASS!\n")
 
+def test_qemu_qspi_dedicated():
+    print("=" * 65)
+    print(">>> 1B. TESTING ATSAME70Q21B DEDICATED QSPI & XIP SUITE")
+    print("=" * 65)
+
+    qemu_bin = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/simulators/qemu/build/qemu-system-arm"
+    kernel_elf = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/verify_qspi_same70.elf"
+
+    cmd = [
+        qemu_bin,
+        "-M", "sam-e70-xplained",
+        "-kernel", kernel_elf,
+        "-nographic"
+    ]
+
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        stdout, stderr = p.communicate(timeout=6.0)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        stdout, stderr = p.communicate()
+
+    assert ">>> [SUCCESS] ATSAME70Q21B QSPI & XIP QUALIFIED <<<" in stdout, f"Dedicated QSPI test failed! Output:\n{stdout}"
+    assert "[PASS] TEST 1: QSPI Reset Defaults Invariant Verified" in stdout
+    assert "[PASS] TEST 2: QSPI Enable Handshake Verified" in stdout
+    assert "[PASS] TEST 3: SPI Mode Loopback Transfer Verified" in stdout
+    assert "[PASS] TEST 4: NC-QSPI-E70-03 Non-W1C Read-Clear Invariant Verified" in stdout
+    assert "[PASS] TEST 5: Instruction Execution & Clear-On-Read Handshake Verified" in stdout
+    assert "[PASS] TEST 6: AHB Direct XIP Read/Write Window Verified" in stdout
+    assert "[PASS] TEST 7: NC-QSPI-E70-02 Unenabled AHB Access Rejection Verified" in stdout
+    assert "[PASS] TEST 8: NC-QSPI-E70-01 Write Protection Lockout Verified" in stdout
+
+    print("[PASS] QEMU 11.1.3 Simulation: Dedicated ATSAME70 QSPI Controller, Serial Memory Mode, AHB XIP Window, NC-QSPI-E70-01..03 100% PASS!\n")
+
 def test_renode():
     print("=" * 65)
     print(">>> 2. TESTING MICROCHIP ATSAME70Q21B ON RENODE v1.17.0")
@@ -138,6 +172,7 @@ def test_renode():
 
 if __name__ == "__main__":
     test_qemu()
+    test_qemu_qspi_dedicated()
     test_renode()
     print("=" * 65)
     print("🎉 ALL CROSS-SIMULATION TESTS PASSED (QEMU 11.1.3 + RENODE v1.17.0)!")

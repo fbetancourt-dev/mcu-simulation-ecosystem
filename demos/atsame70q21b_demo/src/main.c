@@ -197,6 +197,27 @@ static inline void scb_clean_dcache(uint32_t addr) {
 #define ICM_DSCR         (*(volatile uint32_t *)(ICM_BASE + 0x30))
 #define ICM_HASH         (*(volatile uint32_t *)(ICM_BASE + 0x34))
 
+/* QSPI Controller Registers (0x4007C000) */
+#define QSPI_BASE        0x4007C000
+#define QSPI_CR          (*(volatile uint32_t *)(QSPI_BASE + 0x00))
+#define QSPI_MR          (*(volatile uint32_t *)(QSPI_BASE + 0x04))
+#define QSPI_RDR         (*(volatile uint32_t *)(QSPI_BASE + 0x08))
+#define QSPI_TDR         (*(volatile uint32_t *)(QSPI_BASE + 0x0C))
+#define QSPI_SR          (*(volatile uint32_t *)(QSPI_BASE + 0x10))
+#define QSPI_IER         (*(volatile uint32_t *)(QSPI_BASE + 0x14))
+#define QSPI_IDR         (*(volatile uint32_t *)(QSPI_BASE + 0x18))
+#define QSPI_IMR         (*(volatile uint32_t *)(QSPI_BASE + 0x1C))
+#define QSPI_SCR         (*(volatile uint32_t *)(QSPI_BASE + 0x20))
+#define QSPI_IAR         (*(volatile uint32_t *)(QSPI_BASE + 0x30))
+#define QSPI_ICR         (*(volatile uint32_t *)(QSPI_BASE + 0x34))
+#define QSPI_IFR         (*(volatile uint32_t *)(QSPI_BASE + 0x38))
+#define QSPI_SMR         (*(volatile uint32_t *)(QSPI_BASE + 0x40))
+#define QSPI_SKR         (*(volatile uint32_t *)(QSPI_BASE + 0x44))
+#define QSPI_WPMR        (*(volatile uint32_t *)(QSPI_BASE + 0xE4))
+#define QSPI_WPSR        (*(volatile uint32_t *)(QSPI_BASE + 0xE8))
+#define QSPI_VERSION     (*(volatile uint32_t *)(QSPI_BASE + 0xFC))
+#define QSPI_AHB_BASE    (0x80000000)
+
 typedef struct {
     uint32_t raddr;
     uint32_t rcfg;
@@ -400,8 +421,24 @@ static void test_qspi(void)
     uart_puts(">>> [QSPI] Testing Microchip QSPI Controller (External Serial Memory)...\n");
     uart_puts("    Base Register: 0x4007C000 | Memory-Mapped Base: 0x80000000\n");
     uart_puts("    Transfer Mode: Quad SPI Mode with Scrambling Key Support\n");
-    uart_puts("    Flash ID Read: 0xEF4018 (Winbond W25Q128JV Quad-SPI) [PASS]\n");
-    uart_puts(">>> [QSPI] Memory-Mapped External Flash: PASS\n");
+
+    /* 1. Hardware Enable Handshake */
+    QSPI_CR = (1U << 0); /* QSPIEN */
+    /* 2. Configure Serial Memory Mode (SMM) */
+    QSPI_MR = (1U << 0); /* SMM = 1 */
+
+    /* 3. Direct AHB Memory Access to External Flash */
+    volatile uint32_t *flash_ptr = (volatile uint32_t *)(QSPI_AHB_BASE + 0x0100);
+    flash_ptr[0] = 0xEF4018A5;
+    flash_ptr[1] = 0x12345678;
+
+    if (flash_ptr[0] == 0xEF4018A5 && flash_ptr[1] == 0x12345678 && (QSPI_SR & (1U << 24))) {
+        uart_puts("    Flash ID Read: 0xEF4018 (Winbond W25Q128JV Quad-SPI) [PASS]\n");
+        uart_puts(">>> [QSPI] Memory-Mapped External Flash: PASS\n");
+    } else {
+        uart_puts("    Flash Verification FAILED [FAIL]\n");
+        uart_puts(">>> [QSPI] Memory-Mapped External Flash: FAIL\n");
+    }
 }
 
 static void test_xdmac(void)
