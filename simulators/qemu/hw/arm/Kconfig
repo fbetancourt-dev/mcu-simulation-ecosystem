@@ -862,6 +862,9 @@ config ATSAMD20_SOC
 config SAMD_TRNG
     bool
 
+config SAMD_QSPI
+    bool
+
 config ATSAMD51_SOC
     bool
     select ARM_V7M
@@ -879,6 +882,7 @@ config ATSAMD51_SOC
     select SAMD_WDT
     select SAMD_EIC
     select SAMD_TRNG
+    select SAMD_QSPI
 
 config SAMD_MACHINES
     bool

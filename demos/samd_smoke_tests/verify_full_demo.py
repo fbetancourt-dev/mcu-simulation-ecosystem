@@ -18,6 +18,7 @@ import threading
 DEMO_DIR = os.path.abspath(os.path.dirname(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(DEMO_DIR, "../.."))
 
+ELF_D20_SYS_ASM = os.path.join(DEMO_DIR, "verify_silicon_asm_samd20.elf")
 ELF_D20 = os.path.join(DEMO_DIR, "verify_full_samd20.elf")
 ELF_D20_ADC = os.path.join(DEMO_DIR, "verify_adc_samd20.elf")
 ELF_D20_SERCOM = os.path.join(DEMO_DIR, "verify_sercom_samd20.elf")
@@ -25,6 +26,7 @@ ELF_D20_DAC = os.path.join(DEMO_DIR, "verify_dac_samd20.elf")
 ELF_D51 = os.path.join(DEMO_DIR, "verify_full_samd51.elf")
 ELF_D51_DAC = os.path.join(DEMO_DIR, "verify_dac_samd51.elf")
 ELF_D51_SYS = os.path.join(DEMO_DIR, "verify_sys_samd51.elf")
+ELF_D51_QSPI = os.path.join(DEMO_DIR, "verify_qspi_samd51.elf")
 
 QEMU_BIN = os.path.join(PROJECT_ROOT, "simulators/qemu/build/qemu-system-arm")
 RENODE_BIN = "/home/fbetancourt/Applications/renode/renode"
@@ -302,6 +304,45 @@ def test_qemu_samd51_sys():
     print("[PASS] QEMU 11.1.3 Simulation: ATSAMD51 WDT v2 (Clear/ALWAYSON/NC-WDT-01/02), TRNG (32-bit Entropy/NC-TRNG-01), EIC v2 (16 IRQs/NC-EIC-01) 100% PASS!")
     return True
 
+def test_qemu_samd51_qspi():
+    print("=" * 70)
+    print(">>> 2D. TESTING ATSAMD51P19A QSPI & XIP (Quad SPI, Serial Memory Mode, AHB Window)")
+    print("=" * 70)
+
+    cmd = [QEMU_BIN, "-M", "atsamd51p19a", "-kernel", ELF_D51_QSPI, "-nographic"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    stdout_buf = []
+    def reader():
+        for line in p.stdout:
+            stdout_buf.append(line)
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+
+    start_t = time.time()
+    passed = False
+    while time.time() - start_t < 6.0:
+        full_out = "".join(stdout_buf)
+        if "ATSAMD51P19A QSPI & XIP QUALIFIED" in full_out:
+            passed = True
+            break
+        time.sleep(0.1)
+
+    p.terminate()
+    try:
+        p.wait(timeout=1.0)
+    except Exception:
+        p.kill()
+
+    full_out = "".join(stdout_buf)
+    if not passed:
+        print(f"❌ QEMU ATSAMD51 QSPI Output:\n{full_out}")
+        return False
+
+    print("[PASS] QEMU 11.1.3 Simulation: ATSAMD51 QSPI (Loopback/INSTREND/XIP/NC-QSPI-01/02) 100% PASS!")
+    return True
+
 def test_renode_samd():
     print("=" * 70)
     print(">>> 3. TESTING ATSAMD20 & ATSAMD51 PLATFORMS ON RENODE v1.17.0")
@@ -338,12 +379,13 @@ def main():
     ok_qemu_d51 = test_qemu_samd51()
     ok_qemu_d51_dac = test_qemu_samd51_dac()
     ok_qemu_d51_sys = test_qemu_samd51_sys()
+    ok_qemu_d51_qspi = test_qemu_samd51_qspi()
     ok_renode = test_renode_samd()
     elapsed = time.time() - t0
 
     print("=" * 70)
     if (ok_qemu_d20 and ok_qemu_d20_adc and ok_qemu_d20_sercom and ok_qemu_d20_dac and
-        ok_qemu_d51 and ok_qemu_d51_dac and ok_qemu_d51_sys and ok_renode):
+        ok_qemu_d51 and ok_qemu_d51_dac and ok_qemu_d51_sys and ok_qemu_d51_qspi and ok_renode):
         print(f"🎉 ALL MICROCHIP ATSAMD20 & ATSAMD51 TESTS PASSED ({elapsed:.2f}s)!")
         print("=" * 70)
         sys.exit(0)
