@@ -24,6 +24,7 @@
 #include "hw/arm/samd_wdt.h"
 #include "hw/arm/samd_trng.h"
 #include "hw/arm/samd_eic.h"
+#include "hw/arm/samd_qspi.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD51_SOC "atsamd51-soc"
@@ -91,6 +92,11 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
 #define ATSAMD51_TRNG_BASE    0x42002800ULL
 #define ATSAMD51_TRNG_IRQ     131
 
+#define ATSAMD51_QSPI_BASE      0x42003400ULL
+#define ATSAMD51_QSPI_AHB_BASE  0x04000000ULL
+#define ATSAMD51_QSPI_AHB_SIZE  (16 * 1024 * 1024)
+#define ATSAMD51_QSPI_IRQ       134
+
 /* ATSAMD51P19A Silicon Device Identification */
 #define ATSAMD51P19A_DSU_DID  0x60060005U
 
@@ -125,6 +131,7 @@ struct ATSAMD51SoCState {
     SAMDWDTState wdt;
     SAMDTrngState trng;
     SAMDEICState eic;
+    SAMDQspiState qspi;
 
     /* MCLK Mask registers */
     uint32_t mclk_cpudiv;
