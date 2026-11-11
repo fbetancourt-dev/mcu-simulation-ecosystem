@@ -46,9 +46,13 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_TRNG_BASE    0x40070000
 #define ATSAME70_ICM_BASE     0x40048000
 #include "hw/arm/sam_cache.h"
+#include "hw/arm/sam_qspi.h"
 #define ATSAME70_CACHE_BASE   0x40074000
 #define ATSAME70_COHERENT_SRAM_BASE 0x20038000
 #define ATSAME70_EEFC_BASE    0x400E0A00
+#define ATSAME70_QSPI_BASE    0x4007C000
+#define ATSAME70_QSPI_XIP_BASE 0x80000000
+#define ATSAME70_QSPI_IRQ     43
 
 
 struct ATSAME70SoCState {
@@ -80,6 +84,7 @@ struct ATSAME70SoCState {
     SamAESState aes;
     SamICMState icm;
     SamCacheState cache;
+    SamQspiState qspi;
 
     Clock *sysclk;
 

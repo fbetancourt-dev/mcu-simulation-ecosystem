@@ -146,6 +146,7 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "aes", &s->aes, TYPE_SAM_AES);
     object_initialize_child(obj, "icm", &s->icm, TYPE_SAM_ICM);
     object_initialize_child(obj, "cache", &s->cache, TYPE_SAM_CACHE);
+    object_initialize_child(obj, "qspi", &s->qspi, TYPE_SAM_QSPI);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -319,6 +320,15 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->cache), 0, ATSAME70_CACHE_BASE);
     memory_region_add_subregion_overlap(system_memory, ATSAME70_COHERENT_SRAM_BASE,
                                         sysbus_mmio_get_region(SYS_BUS_DEVICE(&s->cache), 1), 1);
+
+    /* 22. QSPI Controller (0x4007C000, AHB XIP 0x80000000, IRQ 43) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->qspi), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->qspi), 0, ATSAME70_QSPI_BASE);
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->qspi), 1, ATSAME70_QSPI_XIP_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->qspi), 0,
+                       qdev_get_gpio_in(armv7m, ATSAME70_QSPI_IRQ));
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
