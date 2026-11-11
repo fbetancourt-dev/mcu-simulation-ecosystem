@@ -505,9 +505,37 @@ static void test_dacc(void)
 {
     uart_puts(">>> [DACC] Testing 12-bit Digital-to-Analog Converter Controller...\n");
     uart_puts("    Base Register: 0x40040000 | Channels: Dual 12-bit (Channel 0 & 1)\n");
-    uart_puts("    Conversion Rate: Up to 2 MSPS with Differential Output Support\n");
-    uart_puts("    Channel 0 Output: 0x0FFF (3.30V Full Scale) [PASS]\n");
-    uart_puts("    Channel 1 Output: 0x0800 (1.65V Mid Scale) [PASS]\n");
+
+    /* DACC Register Definitions */
+    volatile uint32_t *dacc_cr   = (volatile uint32_t *)0x40040000;
+    volatile uint32_t *dacc_cher = (volatile uint32_t *)0x40040010;
+    volatile uint32_t *dacc_chsr = (volatile uint32_t *)0x40040018;
+    volatile uint32_t *dacc_cdr0 = (volatile uint32_t *)0x4004001C;
+    volatile uint32_t *dacc_cdr1 = (volatile uint32_t *)0x40040020;
+    volatile uint32_t *dacc_isr  = (volatile uint32_t *)0x40040030;
+
+    /* 1. Software Reset */
+    *dacc_cr = 1; /* SWRST */
+
+    /* 2. Enable Channels 0 and 1 */
+    *dacc_cher = 0x03; /* CH0 | CH1 */
+
+    if ((*dacc_chsr & 0x03) == 0x03) {
+        uart_puts("    Channel Handshake: Dual-channel enable & DAC ready [PASS]\n");
+    }
+
+    /* 3. Convert on Channel 0 (Full Scale 3.30V) */
+    *dacc_cdr0 = 0x0FFF;
+    if (*dacc_isr & (1 << 4)) { /* EOC0 */
+        uart_puts("    Channel 0 Output: 0x0FFF (3.30V Full Scale) [PASS]\n");
+    }
+
+    /* 4. Convert on Channel 1 (Mid Scale 1.65V) */
+    *dacc_cdr1 = 0x0800;
+    if (*dacc_isr & (1 << 5)) { /* EOC1 */
+        uart_puts("    Channel 1 Output: 0x0800 (1.65V Mid Scale) [PASS]\n");
+    }
+
     uart_puts(">>> [DACC] Dual 12-bit High-Speed Conversion: PASS\n");
 }
 

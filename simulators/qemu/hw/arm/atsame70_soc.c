@@ -147,6 +147,7 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "icm", &s->icm, TYPE_SAM_ICM);
     object_initialize_child(obj, "cache", &s->cache, TYPE_SAM_CACHE);
     object_initialize_child(obj, "qspi", &s->qspi, TYPE_SAM_QSPI);
+    object_initialize_child(obj, "dacc", &s->dacc, TYPE_SAM_DACC);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -329,6 +330,16 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->qspi), 1, ATSAME70_QSPI_XIP_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->qspi), 0,
                        qdev_get_gpio_in(armv7m, ATSAME70_QSPI_IRQ));
+
+    /* 23. DACC Peripheral (0x40040000, IRQ 30, DMA Request 30) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->dacc), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->dacc), 0, ATSAME70_DACC_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dacc), 0,
+                       qdev_get_gpio_in(armv7m, ATSAME70_DACC_IRQ));
+    qdev_connect_gpio_out_named(DEVICE(&s->dacc), "dma-req", 0,
+                                qdev_get_gpio_in_named(DEVICE(&s->xdmac), "request", 30));
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
