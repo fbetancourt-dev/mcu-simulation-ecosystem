@@ -674,8 +674,9 @@ def test_nc29_pic32cx_negative_controls():
     require_in_stdout("[NC-PIC32CX-03] QSPI Realization Integrity: [PASS]", stdout, "NC-PIC32CX-03 failed")
     require_in_stdout("[NC-PIC32CX-04] SRAM Boundary Check (256KB limit): [PASS]", stdout, "NC-PIC32CX-04 failed")
     require_in_stdout("[NC-PIC32CX-05] WDT Unkeyed Service Rejection: [PASS]", stdout, "NC-PIC32CX-05 failed")
+    require_in_stdout("[NC-PIC32CX-06] GMAC Queue Descriptor Alignment: [PASS]", stdout, "NC-PIC32CX-06 failed")
     require_in_stdout(">>> ALL PIC32CX1025SG TESTS AND NEGATIVE CONTROLS PASSED <<<", stdout, "Master PASS failed")
-    print("✅ [NC-29 PASS] PIC32CX1025SG DID Trap, NVMCTRL Lockout, QSPI Window & SRAM Boundary Enforcement OK.")
+    print("✅ [NC-29 PASS] PIC32CX1025SG DID Trap, NVMCTRL Lockout, QSPI Window, GMAC Descriptor & SRAM Boundary Enforcement OK.")
     return True
 
 def main():

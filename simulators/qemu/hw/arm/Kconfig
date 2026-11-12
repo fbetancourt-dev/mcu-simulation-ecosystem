@@ -913,6 +913,7 @@ config PIC32CX_SG_SOC
     select SAMD_TCC
     select SAMD_WDT
     select SAMD_TRNG
+    select CADENCE
     select UNIMP
 
 config PIC32CX_SG41_CULT

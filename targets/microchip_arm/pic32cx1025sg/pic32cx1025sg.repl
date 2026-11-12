@@ -95,3 +95,13 @@ sysbus:
 qspi_xip: Memory.MappedMemory @ sysbus 0x04000000
     size: 0x1000000
 
+gmac: Network.CadenceGEM @ sysbus 0x42000800
+    IRQ -> nvic@84
+
+phy: Network.EthernetPhysicalLayer @ gmac 0
+    Id1: 0x0007
+    Id2: 0xC0F1
+    AutoNegotiationAdvertisement: 0x00A1
+    AutoNegotiationLinkPartnerBasePageAbility: 0x0001
+
+
