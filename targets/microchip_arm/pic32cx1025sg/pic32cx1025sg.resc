@@ -1,0 +1,16 @@
+# Renode script for Microchip PIC32CX1025SG41128
+using sysbus
+
+mach create "pic32cx1025sg"
+machine LoadPlatformDescription @targets/microchip_arm/pic32cx1025sg/pic32cx1025sg.repl
+
+showAnalyzer sysbus.sercom3
+
+$bin?=@demos/pic32cx_demo/build/verify_full_pic32cx.elf
+
+macro reset
+"""
+    sysbus LoadELF $bin
+"""
+
+runMacro $reset

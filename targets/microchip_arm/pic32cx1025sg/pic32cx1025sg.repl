@@ -1,0 +1,97 @@
+//
+// Microchip PIC32CX1025SG41128 Platform Description for Renode
+// Core: ARM Cortex-M4F @ 120 MHz | Flash: 1024KB Dual-Panel | RAM: 256KB ECC | 128-pin Package
+// Silicon Truth: Ports A, B, C, D; SERCOMs 0-7; SAMD5_UART; DSU DID 0x61870005 (Rev B1).
+//
+// Copyright (c) 2026 Francisco Betancourt / Antigravity
+//
+
+cpu0: CPU.CortexM @ sysbus
+    cpuType: "cortex-m4f"
+    nvic: nvic
+
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    -> cpu0@0
+
+sercom3: UART.SAMD5_UART @ sysbus 0x41014000
+    -> nvic@58
+
+tc0: Timers.SAMD21_Timer @ sysbus 0x40003800
+    baseFrequency: 120000000
+    IRQ -> nvic@107
+
+sram0: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x40000
+
+flash0: Memory.MappedMemory @ sysbus 0x0
+    size: 0x100000
+
+dwt: Miscellaneous.DWT @ sysbus 0xE0001000
+    frequency: 120000000
+
+sysbus:
+    init:
+        // Device Service Unit (DSU) DID: PIC32CX1025SG41128 (0x61870005)
+        Tag <0x41002018 0x4> "DSU_DID_PIC32CX1025SG41128" 0x61870005
+        Tag <0x41002000 0x18> "DSU_CTRL_STATUSA"
+        
+        // MCLK (Main Clock)
+        Tag <0x40000800 0x04> "MCLK_CTRLA"
+        Tag <0x40000801 0x01> "MCLK_INTFLAG_CKRDY" 0x01
+        Tag <0x40000804 0x01> "MCLK_CPUDIV" 0x01
+        Tag <0x40000810 0x30> "MCLK_MASKS" 0xFFFFFFFF
+        
+        // OSCCTRL (Oscillator Controller) & OSC32KCTRL
+        Tag <0x40001000 0x18> "OSCCTRL_BASE"
+        Tag <0x40001018 0x04> "OSCCTRL_STATUS" 0xFFFFFFFF
+        Tag <0x40001400 0x08> "OSC32KCTRL_BASE"
+        Tag <0x40001408 0x04> "OSC32KCTRL_STATUS" 0xFFFFFFFF
+        
+        // GCLK v2 (Generic Clock Controller)
+        Tag <0x40001C00 0x04> "GCLK_CTRLA" 0x00000000
+        Tag <0x40001C04 0x04> "GCLK_SYNCBUSY" 0x00000000
+        Tag <0x40001C20 0x30> "GCLK_GENCTRL" 0x00000100
+        Tag <0x40001C80 0xC0> "GCLK_PCHCTRL" 0x00000040
+        
+        // Non-Volatile Memory Controller (NVMCTRL)
+        Tag <0x41004000 0x14> "NVMCTRL_CTRL"
+        Tag <0x41004014 0x04> "NVMCTRL_INTFLAG_READY" 0x00000001
+        Tag <0x41004018 0x04> "NVMCTRL_STATUS_READY" 0x00000001
+
+        // PORT C (Group 2, 128-pin P-package exclusive)
+        Tag <0x41008100 0x20> "PORTC_DIR_OUT"
+        Tag <0x41008120 0x04> "PORTC_IN" 0x00040000
+
+        // DMAC (Direct Memory Access Controller: Base 0x4100A000, 32 Channels)
+        Tag <0x4100A000 0x240> "DMAC_REGISTERS"
+
+        // SERCOM0 (Base 0x40003000, Multi-mode SPI/I2C/USART)
+        Tag <0x40003000 0x400> "SERCOM0_REGISTERS"
+
+        // EVSYS v2 (Event System: Base 0x4100E000, 32 Channels)
+        Tag <0x4100E000 0x240> "EVSYS_REGISTERS"
+
+        // ADC0 (Analog-to-Digital Converter 0: Base 0x43001C00)
+        Tag <0x43001C00 0x80> "ADC0_REGISTERS"
+
+        // ADC1 (Analog-to-Digital Converter 1: Base 0x43002000)
+        Tag <0x43002000 0x80> "ADC1_REGISTERS"
+
+        // DAC (Base 0x43002400)
+        Tag <0x43002400 0x40> "DAC_REGISTERS"
+
+        // USB (Universal Serial Bus: Base 0x41000000)
+        Tag <0x41000000 0x200> "USB_REGISTERS"
+
+        // TCC0 (Timer Counter for Control 0: Base 0x41016000)
+        Tag <0x41016000 0x400> "TCC0_REGISTERS" 0x00000001
+
+        // TCC1 (Timer Counter for Control 1: Base 0x41018000)
+        Tag <0x41018000 0x400> "TCC1_REGISTERS" 0x00000001
+
+        // QSPI (Quad SPI Controller & 16MB AHB XIP window)
+        Tag <0x42003400 0x40> "QSPI_CTRL_REGISTERS"
+
+qspi_xip: Memory.MappedMemory @ sysbus 0x04000000
+    size: 0x1000000
+

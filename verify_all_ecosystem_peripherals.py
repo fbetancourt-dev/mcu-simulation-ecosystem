@@ -37,7 +37,11 @@ def run_suite(target_name, script_path):
     res = subprocess.run([sys.executable, script_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     elapsed = time.time() - start_t
 
-    print(res.stdout)
+    if res.stdout:
+        for line in res.stdout.splitlines():
+            print(line)
+        sys.stdout.flush()
+
     if res.returncode == 0:
         print(f"✅ [{target_name}] ALL BASIC PERIPHERALS VALIDATED IN QEMU 11.1.3 & RENODE v1.17.0 ({elapsed:.2f}s)\n")
         return {"status": "PASSED", "duration_sec": round(elapsed, 2), "exit_code": 0}
@@ -46,6 +50,11 @@ def run_suite(target_name, script_path):
         return {"status": "FAILED", "duration_sec": round(elapsed, 2), "exit_code": res.returncode}
 
 def main():
+    try:
+        os.set_blocking(sys.stdout.fileno(), True)
+    except Exception:
+        pass
+
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - MASTER PERIPHERAL AUDIT")
     print("      Emulators: QEMU 11.1.3 & Renode v1.17.0")
@@ -59,6 +68,7 @@ def main():
         ("Renesas Target Board RX66N (R5F566ND)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/verify_full_demo.py"),
         ("STMicroelectronics STR710RZ (STR710FZ2)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/verify_full_demo.py"),
         ("Microchip ATSAMD20 & ATSAMD51 (SAM D20/D51)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_full_demo.py"),
+        ("Microchip PIC32CX1025SG41128 (PIC32CX SG)", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/verify_full_demo.py"),
     ]
 
     results = {}
