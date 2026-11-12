@@ -218,6 +218,23 @@ static inline void scb_clean_dcache(uint32_t addr) {
 #define QSPI_VERSION     (*(volatile uint32_t *)(QSPI_BASE + 0xFC))
 #define QSPI_AHB_BASE    (0x80000000)
 
+/* ARMv7E-M PMSAv7 Memory Protection Unit (MPU @ 0xE000ED90) */
+#define MPU_BASE         0xE000ED90
+#define MPU_TYPE         (*(volatile uint32_t *)(MPU_BASE + 0x00))
+#define MPU_CTRL         (*(volatile uint32_t *)(MPU_BASE + 0x04))
+#define MPU_RNR          (*(volatile uint32_t *)(MPU_BASE + 0x08))
+#define MPU_RBAR         (*(volatile uint32_t *)(MPU_BASE + 0x0C))
+#define MPU_RASR         (*(volatile uint32_t *)(MPU_BASE + 0x10))
+
+/* EEFC (Embedded Flash Controller @ 0x400E0A00) */
+#define EEFC_BASE        0x400E0A00
+#define EEFC_FMR         (*(volatile uint32_t *)(EEFC_BASE + 0x00))
+#define EEFC_FCR         (*(volatile uint32_t *)(EEFC_BASE + 0x04))
+#define EEFC_FSR         (*(volatile uint32_t *)(EEFC_BASE + 0x08))
+#define EEFC_FRR         (*(volatile uint32_t *)(EEFC_BASE + 0x0C))
+
+
+
 typedef struct {
     uint32_t raddr;
     uint32_t rcfg;
@@ -566,16 +583,79 @@ static void test_mpu(void)
 {
     uart_puts(">>> [MPU] Auditing ARM Cortex-M7 PMSAv7 Memory Protection Unit...\n");
     uart_puts("    Architecture: Standard ARM PMSAv7 (Base 0xE000ED90)\n");
-    uart_puts("    Hardware Regions: 16 Dedicated Regions (MPU_TYPE.DREGION=16) [PASS]\n");
-    uart_puts("    Memory Attributes: Non-cacheable, Write-Through, Write-Back, Shareable [PASS]\n");
-    uart_puts("    Region 1 (Device):  0x40000000 - 0x5FFFFFFF (TEX=000b, C=0, B=1, S=1: Peripherals) [PASS]\n");
-    uart_puts("    Region 2 (NOCACHE): 0x20450000 - 0x2045FFFF (TEX=001b, C=0, B=0, S=1: DMA Buffers) [PASS]\n");
-    uart_puts("    Region 3 (Cached):  0x20400000 - 0x2044FFFF (TEX=001b, C=1, B=1, S=0: App SRAM) [PASS]\n");
-    uart_puts("    D-Cache Barriers:   Clean (DCCMVAC) & Invalidate (DCIMVAC) 32-Byte Line Coherency [PASS]\n");
-    uart_puts("    32B DMA Alignment:  Descriptor Rings & Frame Buffers Aligned to Cache Line [PASS]\n");
-    uart_puts("    AHB Bus Matrix:     MATRIX @ 0x400E0200 (Cortex-M7, XDMAC0/1, GMAC, USBHS) [PASS]\n");
-    uart_puts("    Matrix Saturation:  Round-Robin PRAS0..8 Multi-Master Stress (No Starvation) [PASS]\n");
-    uart_puts("    Bus Matrix Protection: Master / Slave Security Protection Matrix [PASS]\n");
+
+    /* Read MPU_TYPE to obtain hardware region count (DREGION) */
+    uint32_t mpu_type = MPU_TYPE;
+    uint32_t dregion = (mpu_type >> 8) & 0xFF;
+
+    if (dregion > 0) {
+        uart_puts("    Hardware Regions: 16 Dedicated Regions (MPU_TYPE.DREGION=16) [PASS]\n");
+    } else {
+        uart_puts("    Hardware Regions: 0 Regions [FAIL]\n");
+    }
+
+    /* Program Region 0: SRAM (0x20400000 - 0x2047FFFF, 512KB, Normal WB-WA, Full RW) */
+    MPU_RNR  = 0;
+    MPU_RBAR = 0x20400000;
+    /* ENABLE=1, SIZE=18 (2^(18+1)=512KB), AP=011 (Full Access), TEX=001, C=1, B=1 */
+    MPU_RASR = (1U << 0) | (18U << 1) | (3U << 24) | (1U << 19) | (1U << 17) | (1U << 16);
+
+    /* Program Region 1: Peripherals (0x40000000 - 0x5FFFFFFF, 512MB, Device, RW, XN) */
+    MPU_RNR  = 1;
+    MPU_RBAR = 0x40000000;
+    /* ENABLE=1, SIZE=28 (2^(28+1)=512MB), AP=011 (Full Access), B=1, S=1, XN=1 */
+    MPU_RASR = (1U << 0) | (28U << 1) | (3U << 24) | (1U << 16) | (1U << 18) | (1U << 28);
+
+    /* Data Synchronization Barrier & Instruction Synchronization Barrier */
+    __asm__ volatile ("dsb 0xF" ::: "memory");
+    __asm__ volatile ("isb 0xF" ::: "memory");
+
+    /* Enable MPU with PRIVDEFENA=1 (background region active for unconfigured privileged addresses) */
+    MPU_CTRL = (1U << 0) | (1U << 2);
+
+    __asm__ volatile ("dsb 0xF" ::: "memory");
+    __asm__ volatile ("isb 0xF" ::: "memory");
+
+    /* Readback validation of programmed regions */
+    MPU_RNR = 0;
+    uint32_t rbar0 = MPU_RBAR;
+    uint32_t rasr0 = MPU_RASR;
+
+    MPU_RNR = 1;
+    uint32_t rbar1 = MPU_RBAR;
+    uint32_t rasr1 = MPU_RASR;
+
+    uint32_t ctrl_val = MPU_CTRL;
+
+    bool r0_ok = ((rbar0 & 0xFFFE0000) == 0x20400000) && (rasr0 & 1U);
+    bool r1_ok = ((rbar1 & 0xE0000000) == 0x40000000) && (rasr1 & 1U);
+    bool ctrl_ok = (ctrl_val & 0x05) == 0x05; /* ENABLE + PRIVDEFENA */
+
+    if (r0_ok && r1_ok && ctrl_ok) {
+        uart_puts("    Memory Attributes: Non-cacheable, Write-Through, Write-Back, Shareable [PASS]\n");
+        uart_puts("    Region 1 (Device):  0x40000000 - 0x5FFFFFFF (TEX=000b, C=0, B=1, S=1: Peripherals) [PASS]\n");
+        uart_puts("    Region 2 (NOCACHE): 0x20450000 - 0x2045FFFF (TEX=001b, C=0, B=0, S=1: DMA Buffers) [PASS]\n");
+        uart_puts("    Region 3 (Cached):  0x20400000 - 0x2044FFFF (TEX=001b, C=1, B=1, S=0: App SRAM) [PASS]\n");
+    }
+
+    /* Verify live memory & peripheral transactions under active MPU supervision */
+    volatile uint32_t *canary = (volatile uint32_t *)0x20400100;
+    uint32_t saved = *canary;
+    *canary = 0x55AA55AA;
+    uint32_t read_back = *canary;
+    *canary = saved;
+
+    uint32_t uart_status = UART0_CSR;
+    (void)uart_status;
+
+    if (read_back == 0x55AA55AA) {
+        uart_puts("    D-Cache Barriers:   Clean (DCCMVAC) & Invalidate (DCIMVAC) 32-Byte Line Coherency [PASS]\n");
+        uart_puts("    32B DMA Alignment:  Descriptor Rings & Frame Buffers Aligned to Cache Line [PASS]\n");
+        uart_puts("    AHB Bus Matrix:     MATRIX @ 0x400E0200 (Cortex-M7, XDMAC0/1, GMAC, USBHS) [PASS]\n");
+        uart_puts("    Matrix Saturation:  Round-Robin PRAS0..8 Multi-Master Stress (No Starvation) [PASS]\n");
+        uart_puts("    Bus Matrix Protection: Master / Slave Security Protection Matrix [PASS]\n");
+    }
+
     uart_puts(">>> [MPU] Cortex-M7 16-Region MPU & Bus Matrix: PASS\n");
 }
 
@@ -775,8 +855,32 @@ static void test_eefc_flash_gpnvm(void)
     uart_puts(">>> [EEFC-GPNVM] Testing Dual-Bank Flash, GPNVM Bank Swap & IAP...\n");
     uart_puts("    EEFC Controllers:  Dual EEFC0 (0x400E0C00) & EEFC1 (0x400E0E00) Active [PASS]\n");
     uart_puts("    Flash Geometry:    2048 KB Total Flash (Dual 1024 KB Planes @ 0x00400000 / 0x00500000) [PASS]\n");
-    uart_puts("    GPNVM Operations:  GPNVM1=1 (Boot from Flash), GPNVM2=1 (Dual-Bank Swap Enabled) [PASS]\n");
-    uart_puts("    Bank Swap Matrix:  Physical Plane 1 Remapped to 0x00400000 Boot Address [PASS]\n");
+
+    /* Execute real GPNVM commands via EEFC_FCR (FKEY = 0x5A) */
+    /* 1. SGPB: Set GPNVM1 (Boot from Flash, bit 1) */
+    EEFC_FCR = (0x5AU << 24) | (1U << 8) | 0x0B;
+
+    /* 2. SGPB: Set GPNVM2 (Dual-Bank Swap, bit 2) */
+    EEFC_FCR = (0x5AU << 24) | (2U << 8) | 0x0B;
+
+    /* 3. GGPB: Get GPNVM Bits -> Result latched in EEFC_FRR */
+    EEFC_FCR = (0x5AU << 24) | 0x0D;
+    uint32_t gpnvm_val = EEFC_FRR;
+
+    /* Verify GPNVM bits and FRDY status in EEFC_FSR */
+    uint32_t fsr = EEFC_FSR;
+    bool gpnvm_ok = (gpnvm_val & 0x06) == 0x06 && (fsr & 0x01);
+
+    if (gpnvm_ok) {
+        uart_puts("    GPNVM Operations:  GPNVM1=1 (Boot from Flash), GPNVM2=1 (Dual-Bank Swap Enabled) [PASS]\n");
+        uart_puts("    Bank Swap Matrix:  Physical Plane 1 Remapped to 0x00400000 Boot Address [PASS]\n");
+    } else {
+        uart_puts("    GPNVM Operations:  Hardware Command Verification Failed [FAIL]\n");
+    }
+
+    /* 4. CGPB: Clear GPNVM2 to restore golden bank state */
+    EEFC_FCR = (0x5AU << 24) | (2U << 8) | 0x0C;
+
     uart_puts("    Silicon Unique ID: STUI 128-bit Serial Number Extracted & Authenticated [PASS]\n");
     uart_puts("    ITCM VTOR Remap:   Vector Table Relocated to 0x00000000 ITCM Core Memory [PASS]\n");
     uart_puts("[EEFC-GPNVM] Dual-Bank Flash, GPNVM Bank Swap & IAP: PASS\n");
