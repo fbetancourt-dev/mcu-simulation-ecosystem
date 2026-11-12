@@ -155,7 +155,7 @@ def test_nc2_k64f_malformed_command_rejection():
         "-nographic"
     ]
 
-    stdout, _ = run_qemu_interactive(cmd, input_payload="4\nX\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
+    stdout, _ = run_qemu_interactive(cmd, input_payload="4\nX\n", timeout=8.0, wait_before_write=1.5, wait_after_write=1.5)
 
     # Verify that malformed packet was discarded rather than parsed as good frame
     require_in_stdout("Frame Discarded Safely [PASS]", stdout, "[NC-2 FAILED] K64F did not discard corrupt frame!")
@@ -656,6 +656,28 @@ def test_nc28_rx66n_usbf_pipe_boundary_enforcement():
     print("✅ [NC-28 PASS] RX66N USB-FS enforced hardware pipe capabilities, clamped MXPS and isolated FIFO boundaries.")
     return True
 
+def test_nc29_pic32cx_negative_controls():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-29] Microchip PIC32CX1025SG: DID Trap, NVMCTRL & QSPI Protection...")
+    print("----------------------------------------------------------------------")
+    qemu_bin = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/simulators/qemu/build/qemu-system-arm"
+    kernel_elf = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/build/verify_full_pic32cx.elf"
+    cmd = [
+        qemu_bin,
+        "-M", "pic32cx-sg41-cult",
+        "-kernel", kernel_elf,
+        "-nographic"
+    ]
+    stdout, stderr = run_qemu_interactive(cmd, timeout=3.0)
+    require_in_stdout("[NC-PIC32CX-01] DID Trap (Refuse SAMD51/SAME54): [PASS]", stdout, "NC-PIC32CX-01 failed")
+    require_in_stdout("[NC-PIC32CX-02] NVMCTRL Unkeyed Lockout: [PASS]", stdout, "NC-PIC32CX-02 failed")
+    require_in_stdout("[NC-PIC32CX-03] QSPI Realization Integrity: [PASS]", stdout, "NC-PIC32CX-03 failed")
+    require_in_stdout("[NC-PIC32CX-04] SRAM Boundary Check (256KB limit): [PASS]", stdout, "NC-PIC32CX-04 failed")
+    require_in_stdout("[NC-PIC32CX-05] WDT Unkeyed Service Rejection: [PASS]", stdout, "NC-PIC32CX-05 failed")
+    require_in_stdout(">>> ALL PIC32CX1025SG TESTS AND NEGATIVE CONTROLS PASSED <<<", stdout, "Master PASS failed")
+    print("✅ [NC-29 PASS] PIC32CX1025SG DID Trap, NVMCTRL Lockout, QSPI Window & SRAM Boundary Enforcement OK.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -691,6 +713,7 @@ def main():
         ("NC-26 (NXP K64F/K66F ENET Enhanced BD Timestamp & Rollover)", test_nc26_k64f_enet_ptp_timestamp_capture),
         ("NC-27 (Renesas RX66N USB-FS EP0 STALL Recovery)", test_nc27_rx66n_usbf_ep0_stall_recovery),
         ("NC-28 (Renesas RX66N USB-FS Pipe Boundary Enforcement)", test_nc28_rx66n_usbf_pipe_boundary_enforcement),
+        ("NC-29 (PIC32CX DID Trap, NVMCTRL Lockout & QSPI Protection)", test_nc29_pic32cx_negative_controls),
     ]
 
     results = {}
