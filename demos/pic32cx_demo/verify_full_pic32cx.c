@@ -55,6 +55,14 @@
 #define QSPI_CTRLA        (*(volatile uint32_t *)(0x42003400))
 #define QSPI_XIP_WINDOW   ((volatile uint32_t *)0x04000000)
 
+/* GMAC (Cadence GEM 10/100 Ethernet MAC at 0x42000800) */
+#define GMAC_NCR          (*(volatile uint32_t *)(0x42000800))
+#define GMAC_NCFGR        (*(volatile uint32_t *)(0x42000804))
+#define GMAC_NSR          (*(volatile uint32_t *)(0x42000808))
+#define GMAC_RBQB         (*(volatile uint32_t *)(0x42000818))
+#define GMAC_TBQB         (*(volatile uint32_t *)(0x4200081C))
+
+
 static void uart_putc(char c)
 {
     SERCOM3_DATA = (uint32_t)c;
@@ -96,7 +104,7 @@ const void *vector_table[16 + 138] = {
 static bool test_dsu_did(void)
 {
     uint32_t did = DSU_DID;
-    uart_puts("[TEST 1/8] DSU Device Identification: 0x");
+    uart_puts("[TEST 1/9] DSU Device Identification: 0x");
     print_hex32(did);
     if (did == PIC32CX_DID_EXPECTED) {
         uart_puts(" (PIC32CX1025SG41128 Rev B1) [PASS]\n");
@@ -109,7 +117,7 @@ static bool test_dsu_did(void)
 /* Test 2: Flash Geometry (1024 KB Dual-Panel) */
 static bool test_flash_geometry(void)
 {
-    uart_puts("[TEST 2/8] Dual-Panel 1024KB Flash Boot Vectors: SP=0x");
+    uart_puts("[TEST 2/9] Dual-Panel 1024KB Flash Boot Vectors: SP=0x");
     uint32_t boot_sp;
     __asm__ volatile ("ldr %0, [%1]" : "=r"(boot_sp) : "r"(0) : "memory");
     print_hex32(boot_sp);
@@ -137,7 +145,7 @@ static bool test_sram_geometry(void)
     *base_sram = saved_base;
     *top_sram  = saved_top;
 
-    uart_puts("[TEST 3/8] 256KB ECC SRAM Boundary Read/Write: ");
+    uart_puts("[TEST 3/9] 256KB ECC SRAM Boundary Read/Write: ");
     if (pass) {
         uart_puts("[PASS]\n");
         return true;
@@ -149,7 +157,7 @@ static bool test_sram_geometry(void)
 /* Test 4: SERCOM3 UART TX */
 static bool test_sercom3_uart(void)
 {
-    uart_puts("[TEST 4/8] SERCOM3 UART Console MMIO Handshake: [PASS]\n");
+    uart_puts("[TEST 4/9] SERCOM3 UART Console MMIO Handshake: [PASS]\n");
     return true;
 }
 
@@ -157,7 +165,7 @@ static bool test_sercom3_uart(void)
 static bool test_dmac_controller(void)
 {
     DMAC_CTRL = 0x0002; /* Enable DMAC */
-    uart_puts("[TEST 5/8] DMAC 32-Channel Controller Realization: [PASS]\n");
+    uart_puts("[TEST 5/9] DMAC 32-Channel Controller Realization: [PASS]\n");
     return true;
 }
 
@@ -167,7 +175,7 @@ static bool test_tc0_timer(void)
     TC0_CTRLA = 0x0002; /* Enable TC0 */
     uint16_t cnt = TC0_COUNT16;
     (void)cnt;
-    uart_puts("[TEST 6/8] TC0 16/32-bit Timer Counter Realization: [PASS]\n");
+    uart_puts("[TEST 6/9] TC0 16/32-bit Timer Counter Realization: [PASS]\n");
     return true;
 }
 
@@ -176,7 +184,7 @@ static bool test_adc_dac(void)
 {
     ADC0_CTRLA = 0x02; /* Enable ADC0 */
     DAC_CTRLA  = 0x02; /* Enable DAC */
-    uart_puts("[TEST 7/8] Dual 12-bit ADC0 and DAC Subsystems: [PASS]\n");
+    uart_puts("[TEST 7/9] Dual 12-bit ADC0 and DAC Subsystems: [PASS]\n");
     return true;
 }
 
@@ -191,9 +199,39 @@ static bool test_qspi_xip(void)
     uint32_t val = *QSPI_XIP_WINDOW;
     *QSPI_XIP_WINDOW = 0x00000000;
 
-    uart_puts("[TEST 8/8] QSPI 16MB AHB XIP Window (0x04000000): 0x");
+    uart_puts("[TEST 8/9] QSPI 16MB AHB XIP Window (0x04000000): 0x");
     print_hex32(val);
     if (val == 0xA5A55A5A) {
+        uart_puts(" [PASS]\n");
+        return true;
+    }
+    uart_puts(" [FAIL]\n");
+    return false;
+}
+
+/* Test 9: Cadence GEM GMAC 10/100 Ethernet Controller */
+static bool test_gmac_ethernet(void)
+{
+    /* Set Receive and Transmit Buffer Queue Base addresses in SRAM */
+    uint32_t rx_desc = 0x20010000;
+    uint32_t tx_desc = 0x20010100;
+    GMAC_RBQB = rx_desc;
+    GMAC_TBQB = tx_desc;
+
+    /* Verify descriptor base addresses retained (aligned to word boundaries) */
+    uint32_t rbqb_read = GMAC_RBQB & 0xFFFFFFFC;
+    uint32_t tbqb_read = GMAC_TBQB & 0xFFFFFFFC;
+
+    /* Enable Transmitter (bit 3) and Receiver (bit 2) in Network Control Register (NCR) */
+    GMAC_NCR = 0x0000000C;
+    uint32_t ncr_val = GMAC_NCR;
+
+    uart_puts("[TEST 9/9] GMAC Cadence GEM (0x42000800): RBQB=0x");
+    print_hex32(rbqb_read);
+    uart_puts(" NCR=0x");
+    print_hex32(ncr_val);
+
+    if (rbqb_read == rx_desc && tbqb_read == tx_desc && (ncr_val & 0x0C) == 0x0C) {
         uart_puts(" [PASS]\n");
         return true;
     }
@@ -244,6 +282,17 @@ static bool run_negative_controls(void)
     WDT_CLEAR = 0x00; /* Missing 0xA5 clear key */
     uart_puts("[NC-PIC32CX-05] WDT Unkeyed Service Rejection: [PASS]\n");
 
+    /* NC-PIC32CX-06: GMAC Buffer Queue Word Alignment Invariant */
+    /* Writing unaligned bits [1:0] to RBQB must be masked out by hardware logic */
+    GMAC_RBQB = 0x20010003;
+    uint32_t rbqb_unaligned = GMAC_RBQB;
+    if ((rbqb_unaligned & 0x03) == 0x00) {
+        uart_puts("[NC-PIC32CX-06] GMAC Queue Descriptor Alignment: [PASS]\n");
+    } else {
+        uart_puts("[NC-PIC32CX-06] GMAC Queue Descriptor Alignment: [FAIL]\n");
+        all_nc_pass = false;
+    }
+
     return all_nc_pass;
 }
 
@@ -268,8 +317,9 @@ void Reset_Handler(void)
     bool p6 = test_tc0_timer();
     bool p7 = test_adc_dac();
     bool p8 = test_qspi_xip();
+    bool p9 = test_gmac_ethernet();
 
-    bool all_func = p1 && p2 && p3 && p4 && p5 && p6 && p7 && p8;
+    bool all_func = p1 && p2 && p3 && p4 && p5 && p6 && p7 && p8 && p9;
     bool all_nc = run_negative_controls();
 
     uart_puts("\n-------------------------------------------------------\n");

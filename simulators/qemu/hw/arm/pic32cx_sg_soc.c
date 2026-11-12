@@ -84,6 +84,7 @@ static void pic32cx_sg_soc_init(Object *obj)
     object_initialize_child(obj, "trng", &s->trng, TYPE_SAMD_TRNG);
     object_initialize_child(obj, "eic", &s->eic, TYPE_SAMD_EIC);
     object_initialize_child(obj, "qspi", &s->qspi, TYPE_SAMD_QSPI);
+    object_initialize_child(obj, "gmac", &s->gmac, TYPE_CADENCE_GEM);
 
     s->dsu_did = PIC32CX1025SG41128_DID;
 }
@@ -291,7 +292,18 @@ static void pic32cx_sg_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(sbd, 1, PIC32CX_QSPI_AHB_BASE);
     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, PIC32CX_IRQ_QSPI));
 
-    /* 20. Benign / unimplemented peripherals */
+    /* 20. GMAC (Cadence GEM 10/100 Ethernet MAC at 0x42000800) -> IRQ 84 */
+    object_property_set_link(OBJECT(&s->gmac), "dma",
+                             OBJECT(system_memory), &error_fatal);
+    qdev_prop_set_uint8(DEVICE(&s->gmac), "num-priority-queues", 1);
+    sbd = SYS_BUS_DEVICE(&s->gmac);
+    if (!sysbus_realize(sbd, errp)) {
+        return;
+    }
+    sysbus_mmio_map(sbd, 0, PIC32CX_GMAC_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, PIC32CX_IRQ_GMAC));
+
+    /* 21. Benign / unimplemented peripherals */
     create_unimplemented_device("pic32cx.mclk", PIC32CX_MCLK_BASE, 0x400);
     create_unimplemented_device("pic32cx.oscctrl", PIC32CX_OSCCTRL_BASE, 0x400);
     create_unimplemented_device("pic32cx.osc32k", PIC32CX_OSC32K_BASE, 0x400);
@@ -299,7 +311,6 @@ static void pic32cx_sg_soc_realize(DeviceState *dev, Error **errp)
     create_unimplemented_device("pic32cx.port", PIC32CX_PORT_BASE, 0x800);
     create_unimplemented_device("pic32cx.mcan0", PIC32CX_MCAN0_BASE, 0x400);
     create_unimplemented_device("pic32cx.mcan1", PIC32CX_MCAN1_BASE, 0x400);
-    create_unimplemented_device("pic32cx.gmac", PIC32CX_GMAC_BASE, 0x1000);
 }
 
 static const Property pic32cx_sg_soc_properties[] = {

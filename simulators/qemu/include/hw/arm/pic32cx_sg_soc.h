@@ -32,6 +32,7 @@
 #include "hw/arm/samd_trng.h"
 #include "hw/arm/samd_eic.h"
 #include "hw/arm/samd_qspi.h"
+#include "hw/net/cadence_gem.h"
 #include "qom/object.h"
 
 #define TYPE_PIC32CX_SG_SOC "pic32cx-sg-soc"
@@ -134,6 +135,7 @@ struct PIC32CXSGState {
     SAMDQspiState qspi;
     SAMDSercomState sercom0;
     SAMD5UARTState sercom3;
+    CadenceGEMState gmac;
 
     char *cpu_type;
     uint32_t dsu_did;
