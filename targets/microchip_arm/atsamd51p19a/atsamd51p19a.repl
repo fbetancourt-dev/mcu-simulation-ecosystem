@@ -80,8 +80,24 @@ sysbus:
         // USB (Universal Serial Bus: Base 0x41000000)
         Tag <0x41000000 0x200> "USB_REGISTERS"
 
+        // DAC (Digital-to-Analog Converter: Base 0x43002400)
+        Tag <0x43002400 0x40> "DAC_REGISTERS"
+
+        // WDT (Watchdog Timer: Base 0x40002000)
+        Tag <0x40002000 0x20> "WDT_REGISTERS"
+
+        // TRNG (True Random Number Generator: Base 0x42002800)
+        Tag <0x42002800 0x20> "TRNG_REGISTERS"
+
+        // QSPI (Quad SPI Controller MMIO: Base 0x42003400)
+        Tag <0x42003400 0x40> "QSPI_CTRL_REGISTERS"
+
         // TCC0 (Timer Counter for Control 0: Base 0x41016000)
         Tag <0x41016000 0x400> "TCC0_REGISTERS" 0x00000001
 
         // TCC1 (Timer Counter for Control 1: Base 0x41018000)
         Tag <0x41018000 0x400> "TCC1_REGISTERS" 0x00000001
+
+qspi_xip: Memory.MappedMemory @ sysbus 0x04000000
+    size: 0x1000000
+

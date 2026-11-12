@@ -140,8 +140,8 @@ def test_renode():
         load_out = send_cmd(f"s @{resc_file}", 1.5)
         assert "Platform loaded successfully" in load_out or "(frdm-" in load_out, "Failed to load resc script in Renode"
 
-        pc = send_cmd("cpu PC", 0.2)
-        sp = send_cmd("cpu SP", 0.2)
+        pc = send_cmd("cpu PC", 0.4)
+        sp = send_cmd("cpu SP", 0.4)
         print(f"[*] Initial PC: {pc.strip()}")
         print(f"[*] Initial SP: {sp.strip()}")
 

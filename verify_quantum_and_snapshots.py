@@ -35,7 +35,7 @@ def connect_renode(port=12395):
             pass
     return None
 
-def send_renode_cmd(s, cmd_str, wait_sec=0.3):
+def send_renode_cmd(s, cmd_str, wait_sec=0.3, expected_prompt=None):
     # Drain any leftover prompt or echo before sending the command
     s.settimeout(0.05)
     while True:
@@ -56,7 +56,10 @@ def send_renode_cmd(s, cmd_str, wait_sec=0.3):
             if not data:
                 break
             out += data
-            if any(p in out for p in ["(monitor)", "(atsame70-demo)", "(frdm-k64f)", "(str710)"]):
+            if expected_prompt:
+                if expected_prompt in out:
+                    break
+            elif any(p in out for p in ["(str710)", "(atsame70-demo)", "(frdm-k64f)", "(monitor)"]):
                 break
         except socket.timeout:
             break
@@ -78,35 +81,45 @@ def test_renode_quantum_sweep(target_name, resc_relpath, port=12395):
             s = connect_renode(port)
             assert s is not None, f"Could not connect to Renode on port {port}"
             
-            # Drain banner
-            s.recv(4096)
+            # Drain banner until initial monitor prompt
+            drain_t = time.time()
+            s.settimeout(0.5)
+            while time.time() - drain_t < 4.0:
+                try:
+                    b = s.recv(4096).decode("utf-8", errors="ignore")
+                    if "(monitor)" in b:
+                        break
+                except Exception:
+                    time.sleep(0.1)
             
             # Set global quantum before loading platform
-            q_out = send_renode_cmd(s, f'emulation SetGlobalQuantum "{q}"', 0.2)
+            q_out = send_renode_cmd(s, f'emulation SetGlobalQuantum "{q}"', 0.2, expected_prompt="(monitor)")
             assert "error" not in q_out.lower(), f"Failed setting quantum {q}: {q_out}"
 
-            send_renode_cmd(s, f"s @{resc_file}", 2.0)
+            send_renode_cmd(s, f"s @{resc_file}", 1.0, expected_prompt="(str710)")
             
             # Record initial execution state
-            out_inst1 = send_renode_cmd(s, "sysbus.cpu ExecutedInstructions", 0.4)
+            out_inst1 = send_renode_cmd(s, "sysbus.cpu ExecutedInstructions", 0.4, expected_prompt="(str710)")
             import re
-            m1 = re.findall(r'0x[0-9a-fA-F]+', out_inst1)
-            assert len(m1) > 0, f"Failed reading initial ExecutedInstructions counter from Renode: {out_inst1}"
-            inst_start = int(m1[-1], 16)
+            m1 = re.findall(r'0x[0-9a-fA-F]+|\b\d+\b', out_inst1)
+            nums1 = [int(x, 16) if x.startswith("0x") else int(x) for x in m1 if x not in [str(port), "12395"]]
+            assert len(nums1) > 0, f"Failed reading initial ExecutedInstructions counter from Renode: {out_inst1}"
+            inst_start = nums1[-1]
 
-            out_pc1 = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
+            out_pc1 = send_renode_cmd(s, "sysbus.cpu PC", 0.2, expected_prompt="(str710)")
             m_pc1 = re.search(r'0x[0-9a-fA-F]+', out_pc1)
             pc_start = m_pc1.group(0) if m_pc1 else "NONE"
 
             # Execute normal simulation under the configured quantum
-            send_renode_cmd(s, "start", 0.4)
+            send_renode_cmd(s, "start", 0.4, expected_prompt="(str710)")
             time.sleep(0.4)
-            send_renode_cmd(s, "pause", 0.2)
+            send_renode_cmd(s, "pause", 0.2, expected_prompt="(str710)")
 
-            out_inst2 = send_renode_cmd(s, "sysbus.cpu ExecutedInstructions", 0.2)
-            m2 = re.findall(r'0x[0-9a-fA-F]+', out_inst2)
-            assert len(m2) > 0, f"Failed reading final ExecutedInstructions counter from Renode: {out_inst2}"
-            inst_end = int(m2[-1], 16)
+            out_inst2 = send_renode_cmd(s, "sysbus.cpu ExecutedInstructions", 0.2, expected_prompt="(str710)")
+            m2 = re.findall(r'0x[0-9a-fA-F]+|\b\d+\b', out_inst2)
+            nums2 = [int(x, 16) if x.startswith("0x") else int(x) for x in m2 if x not in [str(port), "12395"]]
+            assert len(nums2) > 0, f"Failed reading final ExecutedInstructions counter from Renode: {out_inst2}"
+            inst_end = nums2[-1]
 
             out_pc2 = send_renode_cmd(s, "sysbus.cpu PC", 0.2)
             m_pc2 = re.search(r'0x[0-9a-fA-F]+', out_pc2)
