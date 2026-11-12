@@ -133,7 +133,7 @@ def test_renode():
 
         time.sleep(0.5)
 
-        def send_cmd(cmd_str, timeout_sec=3.0):
+        def send_cmd(cmd_str, timeout_sec=5.0, expected_prompt="(str710)"):
             s.sendall((cmd_str + "\n").encode("utf-8"))
             out = ""
             start_t = time.time()
@@ -143,7 +143,7 @@ def test_renode():
                     data = s.recv(4096).decode("utf-8", errors="ignore")
                     if data:
                         out += data
-                        if "(str710)" in out or "(monitor)" in out:
+                        if expected_prompt and expected_prompt in out:
                             break
                 except socket.timeout:
                     pass
@@ -151,15 +151,20 @@ def test_renode():
                     break
             return out
 
-        # Drain initial Telnet negotiation banner
-        time.sleep(0.5)
-        try:
-            s.settimeout(1.0)
-            s.recv(4096)
-        except Exception:
-            pass
+        # Drain initial Telnet negotiation banner until monitor prompt
+        drain_start = time.time()
+        init_banner = ""
+        s.settimeout(0.5)
+        while time.time() - drain_start < 4.0:
+            try:
+                chunk = s.recv(4096).decode("utf-8", errors="ignore")
+                init_banner += chunk
+                if "(monitor)" in init_banner:
+                    break
+            except Exception:
+                time.sleep(0.1)
 
-        load_out = send_cmd(f"s @{RESC_PATH}", timeout_sec=4.0)
+        load_out = send_cmd(f"s @{RESC_PATH}", timeout_sec=6.0, expected_prompt="(str710)")
         assert "Platform loaded successfully" in load_out or "(str710)" in load_out, f"Failed to load resc in Renode: {load_out}"
 
         pc = send_cmd("sysbus.cpu PC", timeout_sec=1.0)
