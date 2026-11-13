@@ -33,6 +33,12 @@ config RX_DTC
 config RX_USBF
     bool
 
+config RX_MPU
+    bool
+
+config RX_FACI
+    bool
+
 config RX66N_MCU
     bool
     select RX_ICU
@@ -47,6 +53,9 @@ config RX66N_MCU
     select RX_ELC
     select RX_DTC
     select RX_USBF
+    select RX_MPU
+    select RX_FACI
+
 
 config TARGET_BOARD_RX66N
     bool
