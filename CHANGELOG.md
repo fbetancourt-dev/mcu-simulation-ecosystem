@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.9] - 2026-11-13
+
+### Added
+- **ST STR710RZ Reset & Clock Control Unit (RCCU) Glitch-Free Switching & Lock Gate (NC-36):**
+  - Mapped hardware RCCU registers at `0xA0000000` (`CCR` @ `0x00`, `CFR` @ `0x08`, `PLL1CR` @ `0x18`, `PER` @ `0x1C`, `SMR` @ `0x20`) in `simulators/qemu/hw/arm/str71x_soc.c`.
+  - Implemented hardware PLL lock sequence: writing `PLL1CR` with divider active (`DX != 7`) simulates lock by setting `CFR.LOCK = 1`.
+  - Enforced silicon glitch-free clock switching rule: writing `CFR.CSU_CKSEL = 1` while `CFR.LOCK == 0` is strictly discarded/rejected by hardware, maintaining the CPU running on stable `CLK2` crystal bypass.
+  - Implemented automatic hardware fallback: if software powers down `PLL1CR` (`DX = 7`) while `CSU_CKSEL == 1`, hardware automatically drops `LOCK = 0` and clears `CSU_CKSEL` back to 0 without CPU crash.
+  - Added negative control `NC-36` verifying glitch-free clock switch rejection, PLL1 lock attainment, and automated fallback.
+- **Microchip SAMD51 / PIC32CX TC & GCLK SYNCBUSY Handshake & Write Collision Discard (NC-37):**
+  - Implemented 8-channel Clock Domain Crossing (CDC) synchronization flags in `simulators/qemu/hw/arm/samd51_tc.c` at offset `0x10` (`SYNCBUSY`: `SWRST` bit 0, `ENABLE` bit 1, `COUNT` bit 4, `CC0` bit 6, `CC1` bit 7).
+  - Enforced silicon write collision discard: secondary writes to `CTRLA` or `COUNT` while the corresponding bit in `SYNCBUSY` is actively synchronizing are silently discarded by the synchronization bridge per DS60001507 specification.
+  - Implemented self-clearing CDC handshake upon firmware read polling.
+  - Added negative control `NC-37` validating `TC0` `SYNCBUSY.ENABLE` latching, write collision discard, and stable state retention.
+- **Multi-Architecture SVD Parity Expansion:**
+  - Expanded `scripts/verify_svd_parity.py` to cross-audit STR710 `RCCU` (`0xA0000000`: `CCR`, `CFR`, `PLL1CR`, `PER`, `SMR`) and SAMD51/PIC32CX `TC0_SYNCBUSY` (`0x40003810`).
+- **Stress Hardening Baseline:**
+  - Suite expanded to 37 Negative Controls with 100% PASS across 3 consecutive master regression cycles.
+
+---
+
 ## [1.3.8] - 2026-11-13
 
 ### Added

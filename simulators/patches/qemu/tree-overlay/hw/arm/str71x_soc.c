@@ -33,6 +33,12 @@ static uint64_t str71x_prccu_read(void *opaque, hwaddr offset, unsigned size)
         return s->rccu_ccr;
     case 0x08: /* RCCU_CFR */
         return s->rccu_cfr;
+    case 0x18: /* RCCU_PLL1CR */
+        return s->rccu_pll1cr;
+    case 0x1C: /* RCCU_PER */
+        return s->rccu_per;
+    case 0x20: /* RCCU_SMR */
+        return s->rccu_smr;
     case 0x44: /* PCU_PDIVR */
         return s->pcu_pdivr;
     case 0x50: /* PCU_PWRCR */
@@ -55,7 +61,35 @@ static void str71x_prccu_write(void *opaque, hwaddr offset, uint64_t value, unsi
         s->rccu_ccr = val;
         break;
     case 0x08: /* RCCU_CFR */
-        s->rccu_cfr = val;
+        /*
+         * Silicon Rule: Bit 0 is CSU_CKSEL (0 = CLK2 bypass, 1 = PLL1).
+         * Switching to PLL1 (bit 0 = 1) is only permitted if PLL1 is locked
+         * (CFR.LOCK bit 1 is set) and PLL1 is enabled (PLL1CR.DX != 7).
+         * If software attempts to switch with LOCK == 0, the switch is discarded.
+         */
+        if ((val & (1U << 0)) && (!(s->rccu_cfr & (1U << 1)) || ((s->rccu_pll1cr & 7) == 7))) {
+            val &= ~(1U << 0); /* Keep CSU_CKSEL = 0 */
+        }
+        /* Preserve read-only hardware status bits (LOCK bit 1, CK2_16 bit 3, DIV2 bit 15) */
+        s->rccu_cfr = (s->rccu_cfr & 0x0000800A) | (val & ~0x0000800A);
+        break;
+    case 0x18: /* RCCU_PLL1CR */
+        s->rccu_pll1cr = val;
+        if ((val & 7) != 7) {
+            /* PLL1 enabled: simulate lock */
+            s->rccu_cfr |= (1U << 1); /* CFR.LOCK = 1 */
+        } else {
+            /* PLL1 disabled/power down */
+            s->rccu_cfr &= ~(1U << 1); /* CFR.LOCK = 0 */
+            /* Hardware fallback: if CSU_CKSEL was active, revert to CLK2 */
+            s->rccu_cfr &= ~(1U << 0);
+        }
+        break;
+    case 0x1C: /* RCCU_PER */
+        s->rccu_per = val;
+        break;
+    case 0x20: /* RCCU_SMR */
+        s->rccu_smr = val;
         break;
     case 0x44: /* PCU_PDIVR */
         s->pcu_pdivr = val;
@@ -1106,6 +1140,9 @@ static void str71x_soc_reset(DeviceState *dev)
     if (s->rccu_cfr != 0x00008088) {
         s->rccu_cfr = 0x00008008;
     }
+    s->rccu_pll1cr = 0x00000007; /* PLL1 disabled / power down */
+    s->rccu_per = 0x0000001F;    /* All system peripheral clocks enabled */
+    s->rccu_smr = 0x00000001;
     s->pcu_pwrcr = 0x00000000;
     s->apb1_ckdis = 0x00000000;
     s->apb2_ckdis = 0x00000000;

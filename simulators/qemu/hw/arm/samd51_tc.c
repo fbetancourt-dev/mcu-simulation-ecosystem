@@ -229,6 +229,8 @@ static uint64_t samd51_tc_read(void *opaque, hwaddr offset, unsigned size)
         break;
     case 0x10: /* SYNCBUSY */
         val = s->syncbusy;
+        /* Silicon Handshake: When firmware polls SYNCBUSY, clear the in-flight synchronization flags */
+        s->syncbusy = 0;
         break;
     case 0x14: /* COUNT */
     case 0x15:
@@ -306,13 +308,23 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
             s->cc[1] = 0;
             s->ccbuf[0] = 0;
             s->ccbuf[1] = 0;
-            s->syncbusy = 0;
+            s->syncbusy = (1 << 0); /* Assert SYNCBUSY.SWRST */
             timer_del(s->timing.event_timer);
             samd51_tc_update_irq(s);
             return;
         }
 
+        /*
+         * Silicon Rule: Write Collision Gate.
+         * Writing to CTRLA while SYNCBUSY.ENABLE (bit 1) or SWRST (bit 0) is asserted
+         * is discarded per DS60001507 synchronization rules.
+         */
+        if (s->syncbusy & ((1 << 0) | (1 << 1))) {
+            return; /* Discard secondary write during active synchronization */
+        }
+
         s->ctrla = val;
+        s->syncbusy |= (1 << 1); /* Assert SYNCBUSY.ENABLE on CTRLA write */
         if (s->ctrla & (1 << 1)) { /* ENABLE */
             s->status &= ~(1 << 0); /* Clear STOP */
             s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);

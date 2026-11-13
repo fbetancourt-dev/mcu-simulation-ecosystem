@@ -39,6 +39,7 @@
 
 /* TC0 (0x40003800) */
 #define TC0_CTRLA         (*(volatile uint32_t *)(0x40003800))
+#define TC0_SYNCBUSY      (*(volatile uint32_t *)(0x40003810))
 #define TC0_COUNT16       (*(volatile uint16_t *)(0x40003814))
 
 /* ADC0 (0x43001C00) */
@@ -290,6 +291,21 @@ static bool run_negative_controls(void)
         uart_puts("[NC-PIC32CX-06] GMAC Queue Descriptor Alignment: [PASS]\n");
     } else {
         uart_puts("[NC-PIC32CX-06] GMAC Queue Descriptor Alignment: [FAIL]\n");
+        all_nc_pass = false;
+    }
+    /* NC-PIC32CX-07: TC0 SYNCBUSY Handshake & Write Collision Protection (NC-37) */
+    /* Step 1: Write CTRLA = 0x02 (ENABLE=1) -> SYNCBUSY.ENABLE (bit 1) is asserted */
+    TC0_CTRLA = 0x00000002;
+    /* Step 2: Attempt secondary write collision to CTRLA while SYNCBUSY is active */
+    TC0_CTRLA = 0x00000000; /* Attempt illegal disable during in-flight sync */
+    /* Step 3: Now poll SYNCBUSY to observe active handshake and consume it */
+    uint32_t sb = TC0_SYNCBUSY;
+    /* Step 4: Verify secondary write collision was discarded: ENABLE bit remains set */
+    uint32_t ctrla_after = TC0_CTRLA;
+    if ((sb & (1U << 1)) && (ctrla_after & (1U << 1))) {
+        uart_puts("[NC-PIC32CX-07] TC0 SYNCBUSY & Write Collision Discard: [PASS]\n");
+    } else {
+        uart_puts("[NC-PIC32CX-07] TC0 SYNCBUSY & Write Collision Discard: [FAIL]\n");
         all_nc_pass = false;
     }
 
