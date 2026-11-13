@@ -1,10 +1,10 @@
 // Platform description for Microchip ATSAME70Q21B on SAM E70 Xplained Ultra
 
 sram: Memory.MappedMemory @ sysbus 0x20000000
-    size: 0x10000000
+    size: 0x00060000
 
 flash: Memory.MappedMemory @ sysbus 0x0
-    size: 0x10000000
+    size: 0x00200000
 
 nvic: IRQControllers.NVIC @ sysbus 0xE000E000
     priorityMask: 0xE0
