@@ -23,6 +23,8 @@
 #define SIM_SCGC5_OFF    0x1038
 #define SIM_SCGC6_OFF    0x103C
 #define SIM_CLKDIV1_OFF  0x1044
+#define SIM_FCFG1_OFF    0x104C
+#define SIM_FCFG2_OFF    0x1050
 
 static uint64_t kinetis_sim_read(void *opaque, hwaddr offset, unsigned size)
 {
@@ -43,6 +45,10 @@ static uint64_t kinetis_sim_read(void *opaque, hwaddr offset, unsigned size)
         return s->sim_scgc6;
     case SIM_CLKDIV1_OFF:
         return s->sim_clkdiv1;
+    case SIM_FCFG1_OFF:
+        return 0x0F000000; /* 1MB Program Flash, NVMSIZE */
+    case SIM_FCFG2_OFF:
+        return (s->ftfe.swap_mode == FTFE_SWAP_MODE_COMPLETE ? (1U << 23) : 0) | 0x007F007F;
     default:
         return 0;
     }
@@ -227,6 +233,8 @@ static void kinetis_k6x_soc_init(Object *obj)
     object_initialize_child(obj, "rnga", &s->rnga, TYPE_KINETIS_RNGA);
     object_initialize_child(obj, "crc", &s->crc, TYPE_KINETIS_CRC);
     object_initialize_child(obj, "ewm", &s->ewm, TYPE_KINETIS_EWM);
+    object_initialize_child(obj, "axbs", &s->axbs, TYPE_KINETIS_AXBS);
+    object_initialize_child(obj, "ftfe", &s->ftfe, TYPE_KINETIS_FTFE);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 
@@ -396,6 +404,18 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     sysbus_realize(sbd, &error_fatal);
     sysbus_mmio_map(sbd, 0, KINETIS_EWM_BASE);
     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_EWM_IRQ));
+
+    /* Configure Crossbar Switch (AXBS @ 0x40004000) */
+    sbd = SYS_BUS_DEVICE(&s->axbs);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_AXBS_BASE);
+
+    /* Configure Flash Memory Controller (FTFE @ 0x40020000) */
+    sbd = SYS_BUS_DEVICE(&s->ftfe);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_FTFE_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_FTFE_IRQ));
+    sysbus_connect_irq(sbd, 1, qdev_get_gpio_in(armv7m, KINETIS_FTFE_COL_IRQ));
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)
@@ -407,7 +427,7 @@ static void kinetis_k6x_soc_reset(DeviceState *dev)
     s->sim_sdid = 0x00000180; /* Kinetis K Family ID */
     s->sim_scgc4 = 0;
     s->sim_scgc5 = 0;
-    s->sim_scgc6 = (1U << 9); /* RNGA clocked by default in silicon */
+    s->sim_scgc6 = (1U << 9) | (1U << 0); /* RNGA (bit 9) and FTFE (bit 0) clocked */
     s->rnga.clock_gated = false;
     s->sim_clkdiv1 = 0x00010000;
 

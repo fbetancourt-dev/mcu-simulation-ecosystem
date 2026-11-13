@@ -48,3 +48,11 @@ gpio: Python.PythonPeripheral @ sysbus 0x400FF000
     size: 0x200
     initable: true
     filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/kinetis_gpio.py"
+
+// Crossbar Switch (AXBS @ 0x40004000)
+axbs: Memory.MappedMemory @ sysbus 0x40004000
+    size: 0x1000
+
+// Flash Memory Controller (FTFE @ 0x40020000)
+ftfe: Memory.MappedMemory @ sysbus 0x40020000
+    size: 0x1000

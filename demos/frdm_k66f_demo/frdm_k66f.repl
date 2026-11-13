@@ -74,3 +74,11 @@ rnga: Memory.MappedMemory @ sysbus 0x40029000
 // CRC Engine (0x40032000)
 crc: Memory.MappedMemory @ sysbus 0x40032000
     size: 0x1000
+
+// Crossbar Switch (AXBS @ 0x40004000)
+axbs: Memory.MappedMemory @ sysbus 0x40004000
+    size: 0x1000
+
+// Flash Memory Controller (FTFE @ 0x40020000)
+ftfe: Memory.MappedMemory @ sysbus 0x40020000
+    size: 0x1000
