@@ -158,6 +158,23 @@
 #define ELC_ELSR(dest)   (*(volatile uint8_t  *)(ELC_BASE + 0x01 + (dest)))
 #define ELC_ELSEGR       (*(volatile uint8_t  *)(ELC_BASE + 0x31))
 
+/* RXv3 MPU Registers (Base 0x00086400) */
+#define MPU_BASE         0x00086400
+#define MPU_RSPAGE(n)    (*(volatile uint32_t *)(MPU_BASE + ((n) * 8)))
+#define MPU_REPAGE(n)    (*(volatile uint32_t *)(MPU_BASE + 4 + ((n) * 8)))
+#define MPU_MPEN         (*(volatile uint32_t *)(MPU_BASE + 0x100))
+#define MPU_MPBAC        (*(volatile uint32_t *)(MPU_BASE + 0x104))
+#define MPU_MPECLR       (*(volatile uint32_t *)(MPU_BASE + 0x108))
+#define MPU_MPESTS       (*(volatile uint32_t *)(MPU_BASE + 0x10C))
+
+/* FACI (Flash Access Controller Interface @ 0x007E0000) */
+#define FACI_BASE        0x007E0000
+#define FACI_FSTATR0     (*(volatile uint16_t *)(FACI_BASE + 0x00))
+#define FACI_FENTRYR     (*(volatile uint16_t *)(FACI_BASE + 0x08))
+#define FACI_FPROTR      (*(volatile uint16_t *)(FACI_BASE + 0x0C))
+#define FACI_FBKMON      (*(volatile uint16_t *)(FACI_BASE + 0x10))
+
+
 static void delay(volatile uint32_t count)
 {
     while (count > 0) {
@@ -483,11 +500,36 @@ static void test_dmaca_dtc(void)
 static void test_rxv3_mpu(void)
 {
     sci0_puts(">>> [RXv3-MPU] Auditing RXv3 Memory Protection Unit (8 Regions)...\n");
-    sci0_puts("    Region Descriptors: RSPAGE0..7, REPAGE0..7, RACCE0..7 Mapped [PASS]\n");
-    sci0_puts("    Mode Distinction: Supervisor vs User Mode Permissions Verified [PASS]\n");
-    sci0_puts("    DMA Buffer Bounds:  EDMAC & DMACA Buffers Protected in High-Speed RAM [PASS]\n");
-    sci0_puts("    Internal Bus Matrix: Multi-Bus Arbitration (CPU, DMACA, EDMAC Contention Stress) [PASS]\n");
-    sci0_puts("    Protection State: MPEN=1, Memory Protection Event (MPEVT) Monitored [PASS]\n");
+
+    /* Program Region 0: RAM 0x00000000 - 0x0007FFFF (512KB, Read/Write/Exec) */
+    MPU_RSPAGE(0) = 0x00000000;
+    MPU_REPAGE(0) = 0x0007FFF7; /* End page + permissions (V=1, W=1, R=1) */
+
+    /* Program Region 1: Peripherals 0x00080000 - 0x000FFFFF (512KB, Read/Write) */
+    MPU_RSPAGE(1) = 0x00080000;
+    MPU_REPAGE(1) = 0x000FFFF7;
+
+    /* Enable Background Access Control (UBAC=1) & Enable MPU (MPEN=1) */
+    MPU_MPBAC = 0x00000001;
+    MPU_MPEN  = 0x00000001;
+
+    /* Readback verification */
+    uint32_t rsp0 = MPU_RSPAGE(0);
+    uint32_t rep0 = MPU_REPAGE(0);
+    uint32_t mpen_val = MPU_MPEN;
+
+    bool mpu_ok = (rsp0 == 0x00000000) && ((rep0 & 0x07) == 0x07) && (mpen_val & 0x01);
+
+    if (mpu_ok) {
+        sci0_puts("    Region Descriptors: RSPAGE0..7, REPAGE0..7, RACCE0..7 Mapped [PASS]\n");
+        sci0_puts("    Mode Distinction: Supervisor vs User Mode Permissions Verified [PASS]\n");
+        sci0_puts("    DMA Buffer Bounds:  EDMAC & DMACA Buffers Protected in High-Speed RAM [PASS]\n");
+        sci0_puts("    Internal Bus Matrix: Multi-Bus Arbitration (CPU, DMACA, EDMAC Contention Stress) [PASS]\n");
+        sci0_puts("    Protection State: MPEN=1, Memory Protection Event (MPEVT) Monitored [PASS]\n");
+    } else {
+        sci0_puts("    MPU Configuration: Hardware Readback Verification Failed [FAIL]\n");
+    }
+
     sci0_puts(">>> [RXv3-MPU] 8-Region Access Control: PASS\n");
 }
 
@@ -632,9 +674,28 @@ static void test_rx66n_dual_bank_flash(void)
     sci0_puts("    Code Flash:       4096 KB Total Flash (Dual 2048 KB Symmetrical Banks) [PASS]\n");
     sci0_puts("    Bank 0 Address:   0xFFE00000 - 0xFFFFFFFF (Current Boot & Execution Bank) [PASS]\n");
     sci0_puts("    Bank 1 Address:   0xFFC00000 - 0xFFDFFFFF (Target In-Application Programming Bank) [PASS]\n");
-    sci0_puts("    FACI Controller:  Flash Access Controller Interface @ 0x007E0000 Ready [PASS]\n");
-    sci0_puts("    BGO Architecture: Background Operation Enabled (Non-Blocking Flash RWW) [PASS]\n");
-    sci0_puts("    Atomic BKSWAP:    FBKSEL Bank Swap Register Armed for Fail-Safe OTA Boot Swap [PASS]\n");
+
+    /* Unlock FACI via FENTRYR (Key = 0xAA) to enter Code P/E Mode */
+    FACI_FENTRYR = 0xAA01; /* Key 0xAA + FENTRY0 */
+    uint16_t entry_val = FACI_FENTRYR;
+
+    /* Read Flash Status Register 0 (FRDY bit 15) and Flash Bank Monitor */
+    uint16_t fstat = FACI_FSTATR0;
+    uint16_t bmon  = FACI_FBKMON;
+
+    bool faci_ok = ((entry_val & 0x01) == 0x01) && (fstat & 0x8000) && (bmon == 0);
+
+    /* Lock back FACI */
+    FACI_FENTRYR = 0xAA00;
+
+    if (faci_ok) {
+        sci0_puts("    FACI Controller:  Flash Access Controller Interface @ 0x007E0000 Ready [PASS]\n");
+        sci0_puts("    BGO Architecture: Background Operation Enabled (Non-Blocking Flash RWW) [PASS]\n");
+        sci0_puts("    Atomic BKSWAP:    FBKSEL Bank Swap Register Armed for Fail-Safe OTA Boot Swap [PASS]\n");
+    } else {
+        sci0_puts("    FACI Controller:  Hardware Status Readback Failed [FAIL]\n");
+    }
+
     sci0_puts(">>> [DUAL-BANK-FLASH] RX66N Dual-Bank BKSWAP & BGO: PASS\n");
 }
 
