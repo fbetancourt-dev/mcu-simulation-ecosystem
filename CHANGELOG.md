@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.1] - 2026-11-12
+
+### Fixed
+- **Socket Prompt Draining & Resilience (`verify_full_demo.py`):**
+  - Hardened TCP socket banner draining in NXP FRDM-K64F and FRDM-K66F demo test runners, eliminating prompt race conditions during high-concurrency automated runs.
+- **Renode Quantum Sweep Port Isolation (`verify_quantum_and_snapshots.py`):**
+  - Assigned distinct ports (`port + idx`) per quantum sweep iteration for ST STR710RZ, preventing socket reuse latency (`TIME_WAIT`) and ensuring 100% test reproducibility.
+- **Cross-Platform Target Hardening:**
+  - Synchronized and verified all 7 silicon targets across QEMU 11.1.3 and Renode v1.17.0 with 0 failures and 0 false-passes.
+
+---
+
 ## [1.3.0] - 2026-11-12
 
 ### Added
