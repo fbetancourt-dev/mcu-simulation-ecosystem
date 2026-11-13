@@ -157,6 +157,7 @@ static void pic32cx_sg_soc_realize(DeviceState *dev, Error **errp)
 
     /* 8. SERCOM0 (at 0x40003000) */
     sbd = SYS_BUS_DEVICE(&s->sercom0);
+    qdev_prop_set_bit(DEVICE(&s->sercom0), "is-samd51", true);
     if (!sysbus_realize(sbd, errp)) {
         return;
     }
