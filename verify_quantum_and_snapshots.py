@@ -71,15 +71,16 @@ def test_renode_quantum_sweep(target_name, resc_relpath, port=12395):
     resc_file = os.path.join(REPO_ROOT, resc_relpath)
     results = {}
 
-    for q in quanta:
+    for idx, q in enumerate(quanta):
+        curr_port = port + idx
         proc = subprocess.Popen([
             RENODE_BIN,
-            "--disable-gui", "--plain", "--port", str(port)
+            "--disable-gui", "--plain", "--port", str(curr_port)
         ], cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
         try:
-            s = connect_renode(port)
-            assert s is not None, f"Could not connect to Renode on port {port}"
+            s = connect_renode(curr_port)
+            assert s is not None, f"Could not connect to Renode on port {curr_port}"
             
             # Drain banner until initial monitor prompt
             drain_t = time.time()
@@ -102,7 +103,7 @@ def test_renode_quantum_sweep(target_name, resc_relpath, port=12395):
             out_inst1 = send_renode_cmd(s, "sysbus.cpu ExecutedInstructions", 0.4, expected_prompt="(str710)")
             import re
             m1 = re.findall(r'0x[0-9a-fA-F]+|\b\d+\b', out_inst1)
-            nums1 = [int(x, 16) if x.startswith("0x") else int(x) for x in m1 if x not in [str(port), "12395"]]
+            nums1 = [int(x, 16) if x.startswith("0x") else int(x) for x in m1 if x not in [str(curr_port), str(port), "12395"]]
             assert len(nums1) > 0, f"Failed reading initial ExecutedInstructions counter from Renode: {out_inst1}"
             inst_start = nums1[-1]
 
@@ -117,7 +118,7 @@ def test_renode_quantum_sweep(target_name, resc_relpath, port=12395):
 
             out_inst2 = send_renode_cmd(s, "sysbus.cpu ExecutedInstructions", 0.2, expected_prompt="(str710)")
             m2 = re.findall(r'0x[0-9a-fA-F]+|\b\d+\b', out_inst2)
-            nums2 = [int(x, 16) if x.startswith("0x") else int(x) for x in m2 if x not in [str(port), "12395"]]
+            nums2 = [int(x, 16) if x.startswith("0x") else int(x) for x in m2 if x not in [str(curr_port), str(port), "12395"]]
             assert len(nums2) > 0, f"Failed reading final ExecutedInstructions counter from Renode: {out_inst2}"
             inst_end = nums2[-1]
 

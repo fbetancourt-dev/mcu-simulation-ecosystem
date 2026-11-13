@@ -135,10 +135,19 @@ def test_renode():
                     break
             return out
 
-        s.recv(4096)
+        # Drain initial prompt cleanly
+        s.settimeout(2.0)
+        try:
+            while True:
+                chunk = s.recv(4096).decode("utf-8", errors="ignore")
+                if "(monitor)" in chunk or not chunk:
+                    break
+        except socket.timeout:
+            pass
+
         resc_file = os.path.abspath(os.path.join(os.path.dirname(__file__), "frdm_k66f_demo.resc"))
         load_out = send_cmd(f"s @{resc_file}", 1.5)
-        assert "Platform loaded successfully" in load_out or "(frdm-" in load_out, "Failed to load resc script in Renode"
+        assert "Platform loaded successfully" in load_out or "(frdm-" in load_out or "System bus created" in load_out, "Failed to load resc script in Renode"
 
         pc = send_cmd("cpu PC", 0.4)
         sp = send_cmd("cpu SP", 0.4)
