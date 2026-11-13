@@ -1342,6 +1342,35 @@ static void test_power_loss_resilience(void)
         uart0_puts("    7. NC-8 Bus Fault Trap:    DMA Error Flag NOT Asserted [FAIL]\n");
     }
 
+    /* 7b. Negative Control NC-30: Destination Bus Error (DBE) on Direct Flash Write Attempt */
+    DMA_CERR = 0x40; /* Clear all previous errors */
+    DMA_TCD0_SADDR    = (uint32_t)dma_src;
+    DMA_TCD0_SOFF     = 4;
+    DMA_TCD0_ATTR     = 0x0202;
+    DMA_TCD0_NBYTES   = 4;
+    DMA_TCD0_SLAST    = 0;
+    DMA_TCD0_DADDR    = 0x00000000; /* Read-Only Flash Memory Address */
+    DMA_TCD0_DOFF     = 4;
+    DMA_TCD0_CITER    = 1;
+    DMA_TCD0_BITER    = 1;
+    DMA_TCD0_DLASTSGA = 0;
+    DMA_TCD0_CSR      = 0;
+
+    /* Trigger channel 0 */
+    DMA_SSRT = 0;
+    uint32_t es_flash = DMA_ES;
+    uint32_t err_flash = DMA_ERR;
+    bool nc30_trapped = (es_flash & (1U << 31)) != 0 && /* VLD */
+                        (es_flash & (1U << 0)) != 0 &&  /* DBE (Destination Bus Error) */
+                        ((es_flash >> 8) & 0x0F) == 0 && /* ERRCHN == 0 */
+                        (err_flash & (1U << 0)) != 0;   /* Channel 0 Error */
+    DMA_CERR = 0x40; /* Clear error */
+    if (nc30_trapped) {
+        uart0_puts("    NC-30 Flash Write Trap:    DMA_ES.VLD+DBE Captured Flash Write [PASS]\n");
+    } else {
+        uart0_puts("    NC-30 Flash Write Trap:    DMA Destination Error NOT Asserted [FAIL]\n");
+    }
+
     /* 8. Negative Control NC-14: RNGA Output Underflow & Error Latching */
     RNGA_CR = 0x00000000; /* Disable generator (GO = 0) */
     for (int i = 0; i < 16; i++) {

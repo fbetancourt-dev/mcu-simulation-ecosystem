@@ -118,6 +118,16 @@ static void sam_xdmac_transfer_channel(SamXDMACState *s, int ch_idx, bool periph
             return;
         }
 
+        /* Silicon Truth check: Direct DMA write into Read-Only Flash/ROM space
+         * (< 0x20000000) violates bus mastering rules. Flash programming requires
+         * EEFC command sequences. Direct writes must trigger XDMAC_CIS_WBE. */
+        if (c->cda < 0x20000000) {
+            c->cis |= XDMAC_CIS_WBE;
+            s->gs &= ~(1U << ch_idx);
+            sam_xdmac_update_irq(s);
+            return;
+        }
+
         res = address_space_write(&address_space_memory, c->cda, MEMTXATTRS_UNSPECIFIED,
                                   &data, width);
         if (res != MEMTX_OK) {

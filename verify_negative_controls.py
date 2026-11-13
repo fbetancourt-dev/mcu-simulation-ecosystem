@@ -679,6 +679,25 @@ def test_nc29_pic32cx_negative_controls():
     print("✅ [NC-29 PASS] PIC32CX1025SG DID Trap, NVMCTRL Lockout, QSPI Window, GMAC Descriptor & SRAM Boundary Enforcement OK.")
     return True
 
+def test_nc30_dma_flash_write_containment():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-30] NXP K64F: Verifying DMA Destination Bus Error on Flash Memory...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
+
+    require_in_stdout("NC-30 Flash Write Trap:    DMA_ES.VLD+DBE Captured Flash Write [PASS]", stdout, "[NC-30 FAILED] K64F eDMA failed to trap direct Flash write access!")
+
+    print("✅ [NC-30 PASS] K64F eDMA cleanly trapped direct Flash write in DMA_ES with DBE & zero runaway.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -715,6 +734,7 @@ def main():
         ("NC-27 (Renesas RX66N USB-FS EP0 STALL Recovery)", test_nc27_rx66n_usbf_ep0_stall_recovery),
         ("NC-28 (Renesas RX66N USB-FS Pipe Boundary Enforcement)", test_nc28_rx66n_usbf_pipe_boundary_enforcement),
         ("NC-29 (PIC32CX DID Trap, NVMCTRL Lockout & QSPI Protection)", test_nc29_pic32cx_negative_controls),
+        ("NC-30 (DMA Flash Write Trap & DBE Containment)", test_nc30_dma_flash_write_containment),
     ]
 
     results = {}

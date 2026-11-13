@@ -87,6 +87,14 @@ static void rx_dmaca_execute_transfer(RxDMACAState *s, int ch_idx)
             bus_error = true;
             break;
         }
+        /* Silicon Truth check: Direct DMA write into Read-Only Code ROM (0xFFE00000+)
+         * or Data Flash (0x00100000-0x00107FFF) violates bus mastering rules.
+         * Programming requires the FACI sequencers. Direct writes must trigger DTERR. */
+        if (dst >= 0xFFE00000 || (dst >= 0x00100000 && dst < 0x00108000)) {
+            bus_error = true;
+            break;
+        }
+
         MemTxResult r_write = address_space_write(&address_space_memory, dst, MEMTXATTRS_UNSPECIFIED,
                                                  &data, unit_size);
         if (r_write != MEMTX_OK) {
