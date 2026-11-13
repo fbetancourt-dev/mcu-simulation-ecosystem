@@ -151,7 +151,10 @@ static void samd51_dmac_run_channel(SAMD51DmacState *s, unsigned ch)
                 return;
             }
 
-            if (dma_memory_write(s->dma_as, dst, buf, beat_bytes, MEMTXATTRS_UNSPECIFIED) != MEMTX_OK) {
+            /* Silicon Truth check: Direct DMA write into Read-Only Flash/ROM space
+             * (< 0x20000000) violates bus mastering rules. Flash programming requires
+             * NVMCTRL command sequences. Direct writes must trigger DMAC_INT_TERR. */
+            if (dst < 0x20000000 || dma_memory_write(s->dma_as, dst, buf, beat_bytes, MEMTXATTRS_UNSPECIFIED) != MEMTX_OK) {
                 c->intflag |= DMAC_INT_TERR;
                 c->status &= ~DMAC_CHSTATUS_BUSY;
                 dmac_writeback_descriptor(s, ch, c);

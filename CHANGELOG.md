@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.4] - 2026-11-13
+
+### Added
+- **DMA Destination Bus Error Trapping on Flash Memory (NC-30):**
+  - Enforced strict hardware bus mastering rules in QEMU DMA engines (`kinetis_edma.c`, `sam_xdmac.c`, `samd51_dmac.c`, and `rx_dmaca.c`). Direct DMA writes targeting Read-Only Flash/ROM space without sequencer commands now immediately trigger destination bus errors (`DMA_ES.VLD` + `DMA_ES.DBE` on Kinetis, `XDMAC_CIS_WBE` on SAME70, `DMAC_INT_TERR` on SAMD51/PIC32CX, and `DTERR` on RX66N).
+  - Added oracle test `NC-30` across `verify_negative_controls.py` and `demos/frdm_k64f_demo/src/main.c`, achieving 30/30 Negative Controls passed with 0 false-passes.
+
+### Fixed
+- **Sub-Word DMA & RMW-Safe AllowedTranslations in Renode:**
+  - Decorated `RX66N_Port.cs` and `K6xF_UART.cs` with `[AllowedTranslations(AllowedTranslation.DoubleWordToByte | AllowedTranslation.WordToByte)]`, preventing Renode's `SysBus` from synthesizing destructive 32-bit Read-Modify-Write cycles that pop FIFO entries or clear W1C status flags during 8-bit and 16-bit DMA/CPU transfers.
+
+---
+
 ## [1.3.3] - 2026-11-12
 
 ### Fixed

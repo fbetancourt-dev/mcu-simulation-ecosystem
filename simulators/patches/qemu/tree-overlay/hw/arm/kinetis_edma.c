@@ -148,6 +148,14 @@ static void kinetis_edma_execute_channel(KinetisEDMAState *s, int ch)
             break;
         }
 
+        /* Silicon Truth check: Direct DMA write into Read-Only Flash memory space
+         * (0x00000000 - 0x1FFFEFFF) violates bus mastering rules. Flash programming
+         * requires the FTFE command sequence. Direct writes must trigger DBE. */
+        if (dst < 0x1FFF0000) {
+            write_error = true;
+            break;
+        }
+
         res = address_space_write(&address_space_memory, dst, MEMTXATTRS_UNSPECIFIED,
                                   &data, xfer_size);
         if (res != MEMTX_OK) {

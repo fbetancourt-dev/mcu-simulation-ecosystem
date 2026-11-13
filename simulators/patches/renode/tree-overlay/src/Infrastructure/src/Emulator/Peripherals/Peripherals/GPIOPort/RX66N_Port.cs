@@ -18,6 +18,7 @@ using Antmicro.Renode.Logging;
 
 namespace Antmicro.Renode.Peripherals.GPIOPort
 {
+    [AllowedTranslations(AllowedTranslation.DoubleWordToByte | AllowedTranslation.WordToByte)]
     public class RX66N_Port : IBytePeripheral, IGPIOReceiver, IKnownSize
     {
         private const int NumPorts = 32;
