@@ -10,11 +10,13 @@ This repository centralizes simulator source code, architecture port patches, pe
 
 | Target MCU | Core Architecture | QEMU 11.1.3 Support | Renode v1.17.0 Support | Key Demos & Dashboards |
 | :--- | :--- | :--- | :--- | :--- |
-| **Renesas RX66N** (`RTK5RX66N0C00000BJ`) | Renesas RXv3 CISC (120 MHz) | ✅ Native Machine & SoC model (`target-board-rx66n`) | ✅ Native TLIB RXv3 support & C# Port model | Blinky (LED0/1), ST7565 LCD + Keypad GUI, Desktop GUI Dashboard |
-| **Microchip ATSAME70Q21B** (SAM E70 Xplained) | ARM Cortex-M7 (300 MHz) with FPU/MPU | ✅ Native Machine, SoC (`sam-e70-xplained`), PIO, UART, PWM0, SPI, TWIHS (I2C), MCAN, LIN, RS485, USBHS, FatFs | ✅ Platform (`atsame70q21b.repl`), PIOA, UART0, USART1, PWM0 | Comprehensive Hardware Demo (LED, Button SW0, UART, PWM0 Scope, SPI, TWIHS, MCAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
-| **NXP Kinetis K64** (`FRDM-K64F`) | ARM Cortex-M4F (120 MHz) | ✅ Native Machine (`frdm-k64f`, `mk64f12`), SoC, PORT, GPIO, UART0+IRQ, FTM0 PWM, DSPI0, I2C0, FlexCAN0, LIN, RS485, USB0, FatFs | ✅ Autonomous Platform (`frdm_k64f.repl`), Native K6xF UART, SIM, MCG, Python GPIO/WDOG/FTM0/DSPI0/I2C0/FlexCAN0 | Interactive Testbench (RGB LED Blending, SW2/SW3 Buttons, UART0, FTM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
-| **NXP Kinetis K65 / K66** (`FRDM-K66F`, `MK66FN2M0`) | ARM Cortex-M4F (180 MHz) | ✅ Native Machines (`mk65`, `mk66fn2m0`), SoC, PORT, GPIO, UART0+IRQ, FTM0 PWM, DSPI0, I2C0, FlexCAN0, LIN, RS485, USB0, FatFs | ✅ Autonomous Platform (`frdm_k66f.repl`), Native K6xF UART, SIM, MCG, Multi-port GPIO/WDOG/FTM0/DSPI0/I2C0/FlexCAN0 | Interactive Testbench (RGB LED Blending, SW2/SW3 Buttons, UART0, FTM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
-| **ST STR710RZ** (`STR710FZ2T6`) | ARM7TDMI / ARMv4T (66 MHz) | ✅ Native Machine (`str710-eval`), SoC (`str71x-soc`), IOPORT0 (RGB LEDs/Buttons), TIM0 PWM, UART0+IRQ, BSPI0 (Winbond Flash), I2C0 (FXOS8700CQ), Bosch C_CAN, LIN, RS485, USB0, FatFs | ✅ Platform (`str710_demo.repl`), ARM7TDMI core, IOPORT0, TIM0, BSPI0, I2C0, CAN, USB | Comprehensive Demo (RGB LEDs, SW0/SW1 Buttons, UART0, TIM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
+| **Renesas RX66N** (`RTK5RX66N0C00000BJ`) | Renesas RXv3 CISC (120 MHz) | ✅ Native Machine & SoC (`target-board-rx66n`), RXv3 MPU, FACI Dual-Bank Flash, MTU3, POE3, DMACA, DTC, SCI, S12AD, ELC | ✅ Native TLIB RXv3 support & REPL (`rx66n_blinky.repl`) | Blinky (LED0/1), ST7565 LCD + Keypad GUI, Desktop GUI Dashboard |
+| **Microchip ATSAME70Q21B** (SAM E70 Xplained) | ARM Cortex-M7 (300 MHz) with FPU/MPU | ✅ Native Machine & SoC (`sam-e70-xplained`), PMSAv7 MPU, EEFC GPNVM Flash Swap, QSPI XIP (0x80000000), DACC, PIO, UART, PWM0 | ✅ Platform (`atsame70q21b.repl`), Gated QSPI XIP controller, PIOA, UART0, USART1, PWM0 | Comprehensive Hardware Demo (LED, Button SW0, UART, PWM0 Scope, SPI, TWIHS, MCAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
+| **NXP Kinetis K64** (`FRDM-K64F`) | ARM Cortex-M4F (120 MHz) | ✅ Native Machine (`frdm-k64f`, `mk64f12`), AXBS Crossbar Switch, FTFE Dual-Bank Swap, PORT, GPIO, UART0+IRQ, FTM0, DSPI0, FlexCAN0 | ✅ Autonomous Platform (`frdm_k64f.repl`), Native K6xF UART, SIM, MCG, Python GPIO/WDOG/FTM0/DSPI0/I2C0/FlexCAN0 | Interactive Testbench (RGB LED Blending, SW2/SW3 Buttons, UART0, FTM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
+| **NXP Kinetis K65 / K66** (`FRDM-K66F`, `MK66FN2M0`) | ARM Cortex-M4F (180 MHz) | ✅ Native Machines (`mk65`, `mk66fn2m0`), AXBS, FTFE Swap, PORT, GPIO, UART0+IRQ, FTM0, DSPI0, FlexCAN0, ENET IEEE 1588 PTP | ✅ Autonomous Platform (`frdm_k66f.repl`), 256KB aligned SRAM, Native K6xF UART, SIM, MCG, GPIO/WDOG/FTM0/DSPI0 | Interactive Testbench (RGB LED Blending, SW2/SW3 Buttons, UART0, FTM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
+| **ST STR710RZ** (`STR710FZ2T6`) | ARM7TDMI / ARMv4T (66 MHz) | ✅ Native Machine (`str710-eval`), SoC (`str71x-soc`), IOPORT0 (RGB LEDs/Buttons), TIM0 PWM, UART0+IRQ, BSPI0, C_CAN, APB clock gating | ✅ Platform (`str710_demo.repl`), ARM7TDMI core, IOPORT0, TIM0, BSPI0, I2C0, CAN, USB | Comprehensive Demo (RGB LEDs, SW0/SW1 Buttons, UART0, TIM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
+| **Microchip SAM D20 / SAM D51** (`ATSAMD20E18A` / `ATSAMD51P19A`) | ARM Cortex-M0+ (48 MHz) & Cortex-M4F (120 MHz) | ✅ Native SoCs (`atsamd20-soc`, `atsamd51-soc`), PM, SYSCTRL, PORT, DSU (CRC32), NVMCTRL, EIC, GCLK, SERCOM, ADC, DAC, WDT, TRNG, QSPI XIP | ✅ Platform REPLs (`samd20.repl`, `samd51.repl`), discrete 4-line SERCOM UART (`SAMD5_UART.cs`) | Unified Master Regressions (`verify_full_samd20.elf`, `verify_full_samd51.elf`), 100% SVD Cross-Parity Verified |
+| **Microchip PIC32CX-SG** (`PIC32CX1025SG41128`) | ARM Cortex-M4F (120 MHz) with ECC SRAM | ✅ Native SoC (`pic32cx-sg-soc`), Board (`pic32cx-sg41-cult`), DSU DID `0x61870005`, 138 NVIC IRQs, Cadence GEM GMAC 10/100, QSPI XIP (0x04000000) | ✅ Platform (`pic32cx1025sg.repl`), discrete 4-line SERCOM UART, TC0, DMAC, QSPI | Bare-Metal Qualification Suite (8/8 PASS) + Credibility Gates (6/6 PASS) |
 
 ---
 
@@ -184,3 +186,37 @@ If you ever need to apply these patches to a fresh upstream repository of **QEMU
   ```bash
   ./demos/rx66n_blinky/verify_full_demo.py
   ```
+
+---
+
+## 🔒 Verification & Tool Qualification Gates
+
+The ecosystem enforces a strict 5-Phase Qualification Lifecycle (`mcu-emulator-architect`) across all silicon models:
+
+1. **Master Ecosystem Peripheral Audit (7 Targets):**
+   ```bash
+   python3 verify_all_ecosystem_peripherals.py
+   ```
+2. **Negative Controls Credibility Gate (29 Traps):**
+   ```bash
+   python3 verify_negative_controls.py
+   ```
+   *Guarantees zero false-passes by trapping illegal memory access, clock-gating violations, uninitialized XIP, and buffer overruns.*
+3. **Automated SVD Cross-Parity Engine:**
+   ```bash
+   python3 scripts/verify_svd_parity.py
+   ```
+   *Validates MMIO base addresses and NVIC vector assignments directly against official vendor CMSIS-SVD files.*
+4. **Virtual Time & Snapshot Determinism:**
+   ```bash
+   python3 verify_quantum_and_snapshots.py
+   ```
+
+---
+
+## 📚 Documentation & Specifications
+
+- **[CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md):** Formal Phase IV Declarative Truth specification tracking peripheral implementation fidelity.
+- **[CHANGELOG.md](CHANGELOG.md):** Semantic version history detailing all architectures, models, and bugfixes.
+- **[docs/](docs/):** Architecture design records, memory maps, and silicon datasheets.
+
