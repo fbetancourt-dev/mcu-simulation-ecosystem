@@ -38,6 +38,9 @@
 #define RX66N_ELC_BASE   0x0008b100
 #define RX66N_DTC_BASE   0x00082400
 #define RX66N_USB0_BASE  0x000a0000
+#define RX66N_MPU_BASE   0x00086400
+#define RX66N_FACI_BASE  0x007e0000
+
 
 #define RX66N_TMR_IRQ   174
 #define RX66N_CMT_IRQ   28
@@ -251,6 +254,24 @@ static void register_usbf(RX66NState *s)
     sysbus_mmio_map(usbf, 0, RX66N_USB0_BASE);
 }
 
+static void register_mpu(RX66NState *s)
+{
+    SysBusDevice *mpu;
+    object_initialize_child(OBJECT(s), "mpu", &s->mpu, TYPE_RX_MPU);
+    mpu = SYS_BUS_DEVICE(&s->mpu);
+    sysbus_realize(mpu, &error_abort);
+    sysbus_mmio_map(mpu, 0, RX66N_MPU_BASE);
+}
+
+static void register_faci(RX66NState *s)
+{
+    SysBusDevice *faci;
+    object_initialize_child(OBJECT(s), "faci", &s->faci, TYPE_RX_FACI);
+    faci = SYS_BUS_DEVICE(&s->faci);
+    sysbus_realize(faci, &error_abort);
+    sysbus_mmio_map(faci, 0, RX66N_FACI_BASE);
+}
+
 static void rx66n_realize(DeviceState *dev, Error **errp)
 {
     RX66NState *s = RX66N_MCU(dev);
@@ -288,9 +309,12 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     register_elc(s);
     register_dtc(s);
     register_usbf(s);
+    register_mpu(s);
+    register_faci(s);
     s->icu.dtc = &s->dtc;
     s->poe3.mtu3 = &s->mtu3;
     s->mtu3.poe3 = &s->poe3;
+
 
     /* Hardware Event Link Routing: MTU3 Compare Match (0x10) -> ELC -> S12AD ADC */
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->mtu3), 0,
