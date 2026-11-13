@@ -1,0 +1,78 @@
+# Changelog
+
+All notable changes to the **MCU Simulation Ecosystem** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [1.3.0] - 2026-11-12
+
+### Added
+- **Multi-Peer AI Parity & Audit Framework:** Completed a 5-pass peer review campaign across OpenAI Codex CLI, DeepSeek R1, Claude Sonnet, and Google Gemini Pro.
+- **Renesas RX66N RXv3 MPU (`rx_mpu.c`/`.h`):** Memory Protection Unit at `0x00086400` with 8 16-byte page regions (`RSPAGE0..7`, `REPAGE0..7`), `MPEN`, `MPBAC`, `MPESTS`, and `MPECLR`.
+- **Renesas RX66N Flash Access Control Interface (`rx_faci.c`/`.h`):** Dual-bank flash controller at `0x007E0000` with `FSTATR0.FRDY`, P/E unlock key `0xAA` in `FENTRYR`, and active bank monitoring (`FBKMON`).
+- **NXP Kinetis Crossbar Switch (`kinetis_axbs.c`/`.h`):** Matrix interconnect at `0x40004000` with 5 slave ports, 8 master ports, `PRSn` and `CRSn` arbitration (Fixed-Priority and Round-Robin), and contention telemetry.
+- **NXP Kinetis Flash Memory Controller (`kinetis_ftfe.c`/`.h`):** Dual-bank swap controller at `0x40020000` with big-endian FCCOB registers, Swap Control command `0x46` (sub-commands `0x01` Init, `0x08` Report), and `SIM_FCFG2` mirror.
+- **Gated QSPI AHB XIP Memory Controller (`demos/atsame70q21b_demo/qspi_xip_gate.py`):** Renode PythonPeripheral rejecting uninitialized AHB read accesses to enforce hardware mode invariants.
+- **Automated SVD Cross-Parity Engine (`scripts/verify_svd_parity.py`):** Parser for official vendor CMSIS-SVD files validating MMIO bases and NVIC vector assignments against QEMU and Renode.
+- **Discrete 4-Line IRQ Vectorization in Renode (`SAMD5_UART.cs`):** Exposed independent `DRE_IRQ`, `TXC_IRQ`, `RXC_IRQ`, and `ERR_IRQ` lines for hardware parity with SAMD51 and PIC32CX.
+
+### Changed
+- **Memory Geometry Alignment:**
+  - Corrected Microchip ATSAME70 Renode REPL memory from 256 MiB to **384 KiB SRAM** (`0x00060000`) and **2048 KiB Flash** (`0x00200000`).
+  - Corrected NXP FRDM-K66F Renode REPL SRAM_U to **192 KiB** (`0x30000`), yielding exactly **256 KiB total SRAM** (matching MK66FN2M0 silicon).
+  - Eliminated Renode RX66N address overlaps (`port3` adjusted to `0x100` isolating `poe3`; `dmaca` adjusted to `0x400` isolating `dtc`).
+- **Model Hardening:**
+  - Strictly enforced 32-bit aligned access on `kinetis_axbs_ops` (`.valid = 4..4`, `.impl = 4..4`).
+  - Implemented dynamic level-sensitive IRQ evaluation helper `kinetis_ftfe_update_irq()` tied to VMState `post_load`.
+  - Restricted `rx_faci_ops` access size to 16-bit (`.valid = 2..2`, `.impl = 2..2`).
+  - Enabled `is-samd51` property on PIC32CX SERCOM0 for 32-bit register dialect and discrete IRQ vectoring.
+
+---
+
+## [1.2.0] - 2026-11-10
+
+### Added
+- **Microchip PIC32CX-SG Silicon Target (`PIC32CX1025SG41128`):**
+  - QEMU SoC model `pic32cx_sg_soc.c`/`.h` and evaluation board `pic32cx_sg41_cult.c`.
+  - Renode platform description `pic32cx1025sg.repl` and startup script `pic32cx1025sg.resc`.
+  - 1024 KB Dual-Panel Flash at `0x00000000`, 256 KB ECC SRAM at `0x20000000`, DSU DID `0x61870005`, and 138 NVIC lines.
+  - Cadence GEM 10/100 Ethernet GMAC at `0x42000800` (APBC / HPB2).
+  - AHB QSPI Direct XIP Window of 16 MB at `0x04000000`.
+- **Negative Controls NC-29 & NC-PIC32CX-01..06:** Enforced DID trapping, NVMCTRL flash lockouts, QSPI uninitialized protection, and unaligned descriptor trapping.
+
+---
+
+## [1.1.0] - 2026-11-09
+
+### Added
+- **Microchip ATSAMD20 & ATSAMD51 Complete Peripheral Suite:**
+  - `samd_pm.c`/`.h`: Power Manager with virtual-time CKRDY transitions and strict bus masking.
+  - `samd_sysctrl.c`/`.h`: System Controller with microsecond oscillators (XOSC, DFLL48M) and PCLKSR handshake.
+  - `samd_port.c`/`.h`: Dual-group GPIO/PMUX with atomic DIR/OUT SET/CLR/TGL registers and batch WRCONFIG.
+  - `samd_dsu.c`/`.h`: Device Service Unit with IEEE 802.3 hardware CRC32 engine and CoreSight ROM tables.
+  - `samd_nvmctrl.c`/`.h`: Non-Volatile Memory Controller with page buffers and CMDEX `0xA5` security guard.
+  - `samd_eic.c`/`.h`: External Interrupt Controller with independent NMI detection and write-lockouts.
+  - `samd20_gclk.c`/`samd_gclk.h`: Generic Clock Controller v1 with `CLKCTRL.WRTLOCK` reset-persistence.
+  - `samd_sercom.c`/`.h`: SERCOM v1 with SPI and I2C Master state machines and Enable-Protection.
+  - `samd_adc.c`/`.h` & `samd_dac.c`/`.h`: 12-bit ADC with window comparator and dual 12-bit DAC with double-buffering.
+  - `samd_wdt.c`/`.h` & `samd_trng.c`/`.h`: Watchdog with ALWAYSON lock and True Random Number Generator.
+
+---
+
+## [1.0.0] - 2026-10-31
+
+### Added
+- **Initial Multi-Architecture Simulation Ecosystem:**
+  - Dual simulation engines: **QEMU 11.1.3** and **Renode v1.17.0**.
+  - Renesas Target Board RX66N (`RTK5RX66N0C00000BJ` / RXv3 core @ 120 MHz).
+  - Microchip ATSAME70Q21B (SAM E70 Xplained Ultra / Cortex-M7 @ 300 MHz).
+  - NXP FRDM-K64F (`MK64FN1M0` / Cortex-M4F @ 120 MHz).
+  - NXP FRDM-K66F (`MK66FN2M0` / Cortex-M4F @ 180 MHz).
+  - STMicroelectronics STR710RZ (`STR710FZ2` / ARM7TDMI @ 66 MHz).
+- **Tool Qualification Baseline:**
+  - 29 Negative Controls credibility gate (`verify_negative_controls.py`) guaranteeing zero false-passes.
+  - Virtual time quantum sensitivity sweeps and VM snapshot save/restore continuity verification.
+  - Master peripheral audit suite (`verify_all_ecosystem_peripherals.py`).
