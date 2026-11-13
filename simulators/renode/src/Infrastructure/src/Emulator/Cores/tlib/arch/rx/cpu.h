@@ -103,6 +103,8 @@ void rx_cpu_do_interrupt(CPUState *env);
 #include "cpu-all.h"
 #include "exec-all.h"
 
+#define CPU_INTERRUPT_FIR CPU_INTERRUPT_TGT_INT_1
+
 static inline void cpu_get_tb_cpu_state(CPUState *env, target_ulong *pc, target_ulong *cs_base, int *flags)
 {
     *pc = env->pc;
