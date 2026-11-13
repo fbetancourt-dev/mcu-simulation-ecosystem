@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.2] - 2026-11-12
+
+### Added
+- **Defensive Firmware Polling Helpers (`wait_flag` Pattern):**
+  - Integrated bounded timeout polling helpers (`wait_flag8`, `wait_flag16`, `wait_flag32`) across NXP FRDM-K64F, FRDM-K66F, and STMicroelectronics STR710RZ test firmwares.
+  - Replaced infinite `while (!(REG & MASK))` loops on UART TX/TDRE buffers, BSPI0 RX FIFO flushes, and FTFE command execution (`CCIF`), preventing CPU lockups and ensuring zero hung states during emulator startup or peripheral degradation.
+
+---
+
 ## [1.3.1] - 2026-11-12
 
 ### Fixed
