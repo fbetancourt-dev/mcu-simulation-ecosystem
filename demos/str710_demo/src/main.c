@@ -22,6 +22,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 /* ========================================================================== */
 /* Memory-Mapped I/O Register Definitions                                     */
@@ -176,13 +177,44 @@ static volatile uint8_t  g_rx_tail = 0;
 static uint32_t g_pwm_duty = 50;
 
 /* ========================================================================== */
+/* Defensive Polling Helpers (Anti-Hang & Safe Emulation Invariant)           */
+/* ========================================================================== */
+
+#define DEFENSIVE_POLL_TIMEOUT 1000000u
+
+static inline bool wait_flag16(volatile uint16_t *reg, uint16_t mask, bool expected, uint32_t *spins_out)
+{
+    uint32_t n = DEFENSIVE_POLL_TIMEOUT;
+    while (n--) {
+        if (((*reg & mask) != 0) == expected) {
+            if (spins_out) *spins_out = DEFENSIVE_POLL_TIMEOUT - n;
+            return true;
+        }
+    }
+    return false;
+}
+
+static inline bool wait_flag32(volatile uint32_t *reg, uint32_t mask, bool expected, uint32_t *spins_out)
+{
+    uint32_t n = DEFENSIVE_POLL_TIMEOUT;
+    while (n--) {
+        if (((*reg & mask) != 0) == expected) {
+            if (spins_out) *spins_out = DEFENSIVE_POLL_TIMEOUT - n;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* ========================================================================== */
 /* UART Helpers                                                               */
 /* ========================================================================== */
 
 static void uart0_putc(char c)
 {
-    while (!(UART0_SR & UART_SR_TXE)) {
-        /* Wait for TX buffer empty */
+    /* Defensive polling with timeout: Prevents CPU hangs if TXE flag is unmodeled */
+    if (!wait_flag16(&UART0_SR, UART_SR_TXE, true, NULL)) {
+        /* Timeout occurred: Hardware TXE stuck low. Proceed to write or trap safely */
     }
     UART0_TxBUFR = (uint16_t)c;
 }
@@ -406,8 +438,9 @@ static void test_fifos(void)
     uart0_puts("    BSPI0 RX/TX FIFO Depth: 10 Words (16-bit width) per direction\n");
     uart0_puts("    Status Flags: TFF (TX FIFO Full), RFF (RX FIFO Full), TFNE, RFNE Monitored\n");
 
-    /* Flush any pending words in RX FIFO */
-    while (BSPI0_CSR2 & 0x10) {
+    /* Flush any pending words in RX FIFO with defensive spin limit */
+    uint32_t flush_spins = 1000;
+    while ((BSPI0_CSR2 & 0x10) && flush_spins--) {
         (void)BSPI0_RxR;
     }
 

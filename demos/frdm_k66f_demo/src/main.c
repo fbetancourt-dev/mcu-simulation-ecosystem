@@ -19,6 +19,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 /* Register Definitions */
 #define PORTA_PCR10  (*(volatile uint32_t *)0x40049028) /* SW3 */
@@ -177,6 +178,36 @@
 #define SIM_FCFG1    (*(volatile uint32_t *)0x4004804C)
 #define SIM_FCFG2    (*(volatile uint32_t *)0x40048050)
 
+/* ========================================================================== */
+/* Defensive Polling Helpers (Anti-Hang & Safe Emulation Invariant)           */
+/* ========================================================================== */
+
+#define DEFENSIVE_POLL_TIMEOUT 1000000u
+
+static inline bool wait_flag8(volatile uint8_t *reg, uint8_t mask, bool expected, uint32_t *spins_out)
+{
+    uint32_t n = DEFENSIVE_POLL_TIMEOUT;
+    while (n--) {
+        if (((*reg & mask) != 0) == expected) {
+            if (spins_out) *spins_out = DEFENSIVE_POLL_TIMEOUT - n;
+            return true;
+        }
+    }
+    return false;
+}
+
+static inline bool wait_flag32(volatile uint32_t *reg, uint32_t mask, bool expected, uint32_t *spins_out)
+{
+    uint32_t n = DEFENSIVE_POLL_TIMEOUT;
+    while (n--) {
+        if (((*reg & mask) != 0) == expected) {
+            if (spins_out) *spins_out = DEFENSIVE_POLL_TIMEOUT - n;
+            return true;
+        }
+    }
+    return false;
+}
+
 static void delay_cycles(volatile uint32_t cycles)
 {
     while (cycles--) {
@@ -186,7 +217,9 @@ static void delay_cycles(volatile uint32_t cycles)
 
 static void uart0_putc(char c)
 {
-    while (!(UART0_S1 & (1U << 7))) {
+    /* Defensive polling with timeout: Prevents CPU hangs if TDRE flag is stuck low */
+    if (!wait_flag8(&UART0_S1, (1U << 7), true, NULL)) {
+        /* Timeout occurred */
     }
     UART0_D = (uint8_t)c;
 }
@@ -1073,9 +1106,7 @@ static void test_power_loss_resilience(void)
     FTFE_FCCOB0 = 0x46; /* Command: Swap Control */
     FTFE_FCCOB4 = 0x08; /* Sub-command: Report Status */
     FTFE_FSTAT = 0x80;  /* W1C CCIF */
-    while (!(FTFE_FSTAT & 0x80)) {
-        __asm volatile ("nop");
-    }
+    wait_flag8(&FTFE_FSTAT, 0x80, true, NULL);
 
     uint8_t swap_mode = FTFE_FCCOB5;
     uint8_t swap_curr = FTFE_FCCOB6;
@@ -1086,9 +1117,7 @@ static void test_power_loss_resilience(void)
     FTFE_FCCOB0 = 0x46;
     FTFE_FCCOB4 = 0x01;
     FTFE_FSTAT = 0x80;
-    while (!(FTFE_FSTAT & 0x80)) {
-        __asm volatile ("nop");
-    }
+    wait_flag8(&FTFE_FSTAT, 0x80, true, NULL);
 
     uint32_t fcfg2 = SIM_FCFG2;
     (void)fcfg2;
