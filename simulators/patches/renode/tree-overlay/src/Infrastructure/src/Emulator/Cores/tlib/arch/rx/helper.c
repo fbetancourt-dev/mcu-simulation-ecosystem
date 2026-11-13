@@ -53,7 +53,14 @@ void do_interrupt(CPUState *env)
     save_psw = rx_cpu_pack_psw(env);
     env->psw_pm = env->psw_i = env->psw_u = 0;
 
-    if (env->interrupt_request & CPU_INTERRUPT_HARD) {
+    if (env->interrupt_request & CPU_INTERRUPT_FIR) {
+        env->bpc = env->pc;
+        env->bpsw = save_psw;
+        env->pc = env->fintv;
+        env->psw_ipl = 15;
+        env->interrupt_request &= ~CPU_INTERRUPT_FIR;
+        tlib_acknowledge_interrupt(env->ack_irq);
+    } else if (env->interrupt_request & CPU_INTERRUPT_HARD) {
         env->isp -= 4;
         tlib_write_double_word(env->isp, save_psw, 0);
         env->isp -= 4;
@@ -147,6 +154,12 @@ void restore_state_to_opc(CPUState *env, struct TranslationBlock *tb, target_ulo
 
 int process_interrupt(int interrupt_request, CPUState *env)
 {
+    if (interrupt_request & CPU_INTERRUPT_FIR) {
+        if (env->psw_ipl < 15) {
+            do_interrupt(env);
+            return 1;
+        }
+    }
     if (interrupt_request & CPU_INTERRUPT_HARD) {
         if (env->psw_i && (env->psw_ipl < env->ack_ipl)) {
             do_interrupt(env);

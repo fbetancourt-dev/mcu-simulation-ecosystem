@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.5] - 2026-11-13
+
+### Added
+- **Fast Interrupt Microarchitecture Parity (RXv3 FIR/FINTV & STR710 FIQ):**
+  - Implemented `CPU_INTERRUPT_FIR` (`CPU_INTERRUPT_TGT_INT_1`) in Renode's RX core (`tlib/arch/rx/cpu.h` and `helper.c`), providing atomic register latching (`BPC = PC`, `BPSW = PSW`), direct jump to `FINTV` without stack push (`ISP`), and elevation to IPL 15. This establishes complete microarchitectural parity with QEMU's RX target and the silicon specification for zero-latency `RTFI` returns.
+  - Cross-audited STMicroelectronics STR710RZ Enhanced Interrupt Controller (EIC) dedicated high-vector alias (`0xFFFFF800`) and non-vectored FIQ routing against silicon contract.
+
+- **Multi-Architecture Semantic SVD Parity Engine (`scripts/verify_svd_parity.py`):**
+  - Expanded the automated silicon verification suite across all ecosystem architectures:
+    * Microchip ATSAMD51 & PIC32CX: QSPI register access semantics (read-only `RXDATA`, write-only `TXDATA`), DMAC, and 4-way SERCOM3 interrupt vectors (NVIC lines 58, 59, 60, 61).
+    * Microchip ATSAMD20 & ATSAMD21: DSU, DMAC, ADC, DAC, AC, and IRQ vectors 6 & 23.
+    * NXP Kinetis K64F & K66F: SIM, MCG, WDOG, FTFE, AXBS, eDMA 16-channel TCD cluster stride (`0x20` @ `0x1000`), RNGA, SPI0, UART0, and FlexCAN0.
+    * Microchip ATSAME70Q21B: PMC, EEFC, TRNG, AES, XDMAC 24-channel cluster stride (`0x40` @ `0x50`), PIOA, UART0, USART1, QSPI, and PWM0.
+    * Non-NVIC Fast Interrupt Microarchitecture: Renesas RX66N `FINTV`/`BPC`/`BPSW` and STR710RZ EIC FIQ alias.
+
+### Changed
+- **Renode Target Description Alignment (`.repl`):**
+  - Mapped eDMA (`0x40008000`) and DMAMUX (`0x40021000`) peripheral address spaces into `demos/frdm_k64f_demo/frdm_k64f.repl` and `demos/frdm_k66f_demo/frdm_k66f.repl`.
+  - Mapped EEFC (`0x400E0A00`), XDMAC (`0x40078000`), QSPI (`0x4007C000`), and MATRIX (`0x40088000`) peripheral address spaces into `demos/atsame70q21b_demo/atsame70q21b.repl`.
+
+---
+
 ## [1.3.4] - 2026-11-13
 
 ### Added

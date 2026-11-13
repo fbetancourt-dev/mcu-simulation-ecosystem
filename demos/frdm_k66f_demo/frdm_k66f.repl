@@ -82,3 +82,12 @@ axbs: Memory.MappedMemory @ sysbus 0x40004000
 // Flash Memory Controller (FTFE @ 0x40020000)
 ftfe: Memory.MappedMemory @ sysbus 0x40020000
     size: 0x1000
+
+// eDMA Controller (0x40008000)
+edma: Memory.MappedMemory @ sysbus 0x40008000
+    size: 0x2000
+
+// DMAMUX (0x40021000)
+dmamux: Memory.MappedMemory @ sysbus 0x40021000
+    size: 0x1000
+
