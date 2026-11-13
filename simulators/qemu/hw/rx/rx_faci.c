@@ -84,7 +84,12 @@ static const MemoryRegionOps rx_faci_ops = {
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = {
         .min_access_size = 2,
-        .max_access_size = 4,
+        .max_access_size = 2,
+        .unaligned = false,
+    },
+    .impl = {
+        .min_access_size = 2,
+        .max_access_size = 2,
     },
 };
 
