@@ -14,7 +14,10 @@ nvic: IRQControllers.NVIC @ sysbus 0xE000E000
     -> cpu0@0
 
 sercom3: UART.SAMD5_UART @ sysbus 0x41014000
-    -> nvic@58
+    DRE_IRQ -> nvic@58
+    TXC_IRQ -> nvic@59
+    RXC_IRQ -> nvic@60
+    ERR_IRQ -> nvic@61
 
 tc0: Timers.SAMD21_Timer @ sysbus 0x40003800
     baseFrequency: 120000000
