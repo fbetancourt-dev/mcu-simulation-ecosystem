@@ -4,7 +4,7 @@ using sysbus
 mach create "pic32cx1025sg"
 machine LoadPlatformDescription @targets/microchip_arm/pic32cx1025sg/pic32cx1025sg.repl
 
-showAnalyzer sysbus.sercom3
+sysbus.sercom3 CreateFileBackend @demos/pic32cx_demo/build/uart.log true
 
 $bin?=@demos/pic32cx_demo/build/verify_full_pic32cx.elf
 
