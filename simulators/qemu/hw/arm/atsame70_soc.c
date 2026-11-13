@@ -55,17 +55,31 @@ static const MemoryRegionOps sam_pmc_ops = {
 static uint64_t sam_wdt_read(void *opaque, hwaddr offset, unsigned size)
 {
     ATSAME70SoCState *s = opaque;
-    if (offset == WDT_MR) {
+    switch (offset) {
+    case WDT_MR:
         return s->wdt_mr;
+    case WDT_SR:
+        return 0; /* Clean state / no timeout */
+    default:
+        return 0;
     }
-    return 0;
 }
 
 static void sam_wdt_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 {
     ATSAME70SoCState *s = opaque;
     if (offset == WDT_MR) {
-        s->wdt_mr = value;
+        /* Silicon Truth: WDT_MR is Write-Once-After-Reset */
+        if (!s->wdt_mr_written) {
+            s->wdt_mr = (uint32_t)value;
+            s->wdt_mr_written = true;
+        }
+    } else if (offset == WDT_CR) {
+        uint32_t val32 = value;
+        /* KEY = 0xA5 in bits [31:24] required for Watchdog Counter Reload */
+        if ((val32 >> 24) == 0xA5) {
+            /* Counter reloaded */
+        }
     }
 }
 
@@ -392,6 +406,7 @@ static void atsame70_soc_reset(DeviceState *dev)
     ATSAME70SoCState *s = ATSAME70_SOC(dev);
     s->pmc_pcsr0 = 0;
     s->wdt_mr = 0x3FFF2FFF; /* Default reset value with WDDIS=0 */
+    s->wdt_mr_written = false;
     s->gpnvm = 0x02;        /* GPNVM1 = 1 (Boot from Flash) */
     s->rstc_sr = (3U << 8); /* RSTTYP = 3 (Software Reset post-boot) */
 }

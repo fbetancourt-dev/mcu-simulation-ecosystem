@@ -110,7 +110,24 @@ static void kinetis_edma_execute_channel(KinetisEDMAState *s, int ch)
         return;
     }
 
-    if (tcd->nbytes == 0 || tcd->citer == 0) {
+    /* Decode TCDn_NBYTES: MLOFFNO (32-bit linear) vs MLOFFYES (10-bit NBYTES + 20-bit signed MLOFF)
+     * Bit 31: SMLOE (Source Minor Loop Offset Enable)
+     * Bit 30: DMLOE (Destination Minor Loop Offset Enable)
+     */
+    bool smloe = (tcd->nbytes & (1U << 31)) != 0;
+    bool dmloe = (tcd->nbytes & (1U << 30)) != 0;
+    uint32_t actual_nbytes;
+    int32_t mloff = 0;
+
+    if (smloe || dmloe) {
+        actual_nbytes = tcd->nbytes & 0x03FF; /* 10-bit byte count [9:0] */
+        /* Extract 20-bit signed offset [29:10] with two's complement sign-extension */
+        mloff = ((int32_t)(tcd->nbytes << 2)) >> 12;
+    } else {
+        actual_nbytes = tcd->nbytes;
+    }
+
+    if (actual_nbytes == 0 || tcd->citer == 0) {
         return;
     }
 
@@ -133,10 +150,10 @@ static void kinetis_edma_execute_channel(KinetisEDMAState *s, int ch)
     bool read_error = false;
     bool write_error = false;
 
-    while (bytes_transferred < tcd->nbytes) {
+    while (bytes_transferred < actual_nbytes) {
         uint32_t xfer_size = unit_size;
-        if (bytes_transferred + xfer_size > tcd->nbytes) {
-            xfer_size = tcd->nbytes - bytes_transferred;
+        if (bytes_transferred + xfer_size > actual_nbytes) {
+            xfer_size = actual_nbytes - bytes_transferred;
         }
 
         uint32_t data = 0;
@@ -167,6 +184,14 @@ static void kinetis_edma_execute_channel(KinetisEDMAState *s, int ch)
         src += tcd->soff;
         dst += tcd->doff;
         bytes_transferred += xfer_size;
+    }
+
+    /* Apply Minor Loop Offsets if enabled */
+    if (smloe) {
+        src += mloff;
+    }
+    if (dmloe) {
+        dst += mloff;
     }
 
     if (read_error || write_error) {

@@ -96,6 +96,7 @@ struct ATSAME70SoCState {
 
     uint32_t pmc_pcsr0;
     uint32_t wdt_mr;
+    bool wdt_mr_written;
     uint32_t gpnvm;
     uint32_t rstc_sr;
 };

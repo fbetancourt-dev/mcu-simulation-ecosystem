@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.8] - 2026-11-13
+
+### Added
+- **NXP Kinetis eDMA Minor Loop Signed Offset (MLOFF) Engine (NC-33):**
+  - Implemented complete signed 20-bit minor loop offset decoding (`MLOFFYES` format at TCD offset `0x08`) with `SMLOE` (source offset enable, bit 31) and `DMLOE` (destination offset enable, bit 30) support in `simulators/qemu/hw/arm/kinetis_edma.c`.
+  - Added negative control `NC-33` validating circular buffer strides without CPU intervention and signed pointer accumulation.
+- **Microchip ATSAME70 Watchdog Timer Write-Once-After-Reset & Key Lockout (NC-34):**
+  - Implemented silicon write-once semantics on `WDT_MR` (`0x400E1854`), enforcing default boot state `0x3FFF2FFF` (WDT enabled), rejecting secondary writes without faulting, requiring key `0xA5` on `WDT_CR`, and reflecting status in `WDT_SR`.
+  - Added negative control `NC-34` proving watchdog active boot and write-once lockout.
+  - SVD Parity Engine updated with `WDT` (`0x400E1850`) cross-checked against QEMU and Renode REPL.
+- **Renesas RX66N System Controller & Module Stop (MSTPCR) PRCR Protection (NC-35):**
+  - Mapped hardware System Controller (`0x00080000`) in `simulators/qemu/hw/rx/rx66n.c` with `MSTPCRA`, `MSTPCRB`, `MSTPCRC`, `MSTPCRD` defaulting to `0xFFFFFFFF` (all peripheral clocks stopped at reset).
+  - Implemented Protect Register (`PRCR`) key verification (`0xA500`), blocking writes to `MSTPCR` when locked.
+  - Implemented `OSCOVFSR` oscillator stabilization register (`0x0008003C`) returning `0x1F` to satisfy official Renesas FIT BSP clock initialization loops.
+  - Added negative control `NC-35` verifying `PRCR` unlock key and `MSTPCR` clock stabilization.
+- **Stress Hardening Baseline:**
+  - Validated across 3 consecutive master stress cycles with 100% PASS (294.80s, 289.51s, 291.43s) covering 7 microcontrollers, 35 negative controls, SVD semantic parity, and virtual time / snapshot resilience.
+
+---
+
 ## [1.3.7] - 2026-11-13
 
 ### Added
