@@ -20,6 +20,8 @@
 #include "hw/arm/kinetis_adc.h"
 #include "hw/arm/kinetis_crypto.h"
 #include "hw/arm/kinetis_ewm.h"
+#include "hw/arm/kinetis_axbs.h"
+#include "hw/arm/kinetis_ftfe.h"
 #include "hw/net/imx_fec.h"
 #include "qom/object.h"
 
@@ -33,7 +35,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_SRAM_U_BASE    0x20000000
 
 /* Peripherals */
+#define KINETIS_AXBS_BASE      0x40004000
 #define KINETIS_EDMA_BASE      0x40008000
+#define KINETIS_FTFE_BASE      0x40020000
 #define KINETIS_FLEXCAN0_BASE  0x40024000
 #define KINETIS_RNGA_BASE      0x40029000
 #define KINETIS_SPI0_BASE      0x4002C000
@@ -62,6 +66,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_GPIOE_BASE     0x400FF100
 
 /* IRQ Numbers */
+#define KINETIS_FTFE_IRQ       18
+#define KINETIS_FTFE_COL_IRQ   19
 #define KINETIS_EWM_IRQ        21
 #define KINETIS_RNGA_IRQ       23
 #define KINETIS_I2C0_IRQ       24
@@ -122,6 +128,8 @@ struct KinetisK6xSoCState {
     KinetisRngaState rnga;
     KinetisCrcState crc;
     KinetisEwmState ewm;
+    KinetisAXBSState axbs;
+    KinetisFTFEState ftfe;
 
     Clock *sysclk;
 
