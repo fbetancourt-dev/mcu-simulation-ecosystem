@@ -151,7 +151,12 @@ static const MemoryRegionOps kinetis_axbs_ops = {
     .write = kinetis_axbs_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = {
-        .min_access_size = 1,
+        .min_access_size = 4,
+        .max_access_size = 4,
+        .unaligned = false,
+    },
+    .impl = {
+        .min_access_size = 4,
         .max_access_size = 4,
     },
 };

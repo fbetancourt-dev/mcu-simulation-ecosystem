@@ -43,6 +43,12 @@ static int ftfe_offset_to_fccob_index(hwaddr offset)
     return word_base + (3 - byte_in_word);
 }
 
+static void kinetis_ftfe_update_irq(KinetisFTFEState *s)
+{
+    bool level = ((s->fstat & FTFE_FSTAT_CCIF) != 0) && ((s->fcnfg & (1U << 7)) != 0);
+    qemu_set_irq(s->irq, level ? 1 : 0);
+}
+
 static void kinetis_ftfe_execute_command(KinetisFTFEState *s)
 {
     uint8_t cmd = s->fccob[0];
@@ -90,12 +96,9 @@ static void kinetis_ftfe_execute_command(KinetisFTFEState *s)
         break;
     }
 
-    /* Command completed */
+    /* Command completed: assert CCIF and evaluate IRQ output */
     s->fstat |= FTFE_FSTAT_CCIF;
-
-    if (s->fcnfg & (1U << 7)) { /* CCIE */
-        qemu_set_irq(s->irq, 1);
-    }
+    kinetis_ftfe_update_irq(s);
 }
 
 static uint64_t kinetis_ftfe_read(void *opaque, hwaddr offset, unsigned size)
@@ -154,11 +157,13 @@ static void kinetis_ftfe_write(void *opaque, hwaddr offset, uint64_t value, unsi
             }
             if (val8 & FTFE_FSTAT_CCIF) {
                 s->fstat &= ~FTFE_FSTAT_CCIF;
+                kinetis_ftfe_update_irq(s);
                 kinetis_ftfe_execute_command(s);
             }
             break;
         case FTFE_FCNFG_OFFSET:
             s->fcnfg = val8;
+            kinetis_ftfe_update_irq(s);
             break;
         default:
             if (offset >= FTFE_FCCOB_BASE && offset < FTFE_FCCOB_BASE + FTFE_FCCOB_COUNT) {
@@ -200,6 +205,15 @@ static void kinetis_ftfe_reset(DeviceState *dev)
     s->swap_mode = FTFE_SWAP_MODE_UNINITIALIZED;
     s->current_swap_block = 0;
     s->next_swap_block = 0;
+
+    kinetis_ftfe_update_irq(s);
+}
+
+static int kinetis_ftfe_post_load(void *opaque, int version_id)
+{
+    KinetisFTFEState *s = opaque;
+    kinetis_ftfe_update_irq(s);
+    return 0;
 }
 
 static void kinetis_ftfe_init(Object *obj)
@@ -217,6 +231,7 @@ static const VMStateDescription vmstate_kinetis_ftfe = {
     .name = "kinetis_ftfe",
     .version_id = 1,
     .minimum_version_id = 1,
+    .post_load = kinetis_ftfe_post_load,
     .fields = (VMStateField[]) {
         VMSTATE_UINT8(fstat, KinetisFTFEState),
         VMSTATE_UINT8(fcnfg, KinetisFTFEState),
