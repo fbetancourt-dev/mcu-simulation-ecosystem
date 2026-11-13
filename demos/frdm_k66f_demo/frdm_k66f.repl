@@ -91,3 +91,8 @@ edma: Memory.MappedMemory @ sysbus 0x40008000
 dmamux: Memory.MappedMemory @ sysbus 0x40021000
     size: 0x1000
 
+// Reset Control Module (RCM @ 0x4007F000)
+rcm: Memory.MappedMemory @ sysbus 0x4007F000
+    size: 0x1000
+
+

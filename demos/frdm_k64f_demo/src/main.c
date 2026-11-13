@@ -107,6 +107,8 @@
 /* NVIC Registers */
 #define NVIC_ISER0   (*(volatile uint32_t *)0xE000E100)
 #define NVIC_ICER0   (*(volatile uint32_t *)0xE000E180)
+#define NVIC_ISPR0   (*(volatile uint32_t *)0xE000E200)
+#define NVIC_ICPR0   (*(volatile uint32_t *)0xE000E280)
 
 /* ADC0 & PDB0 Registers */
 #define ADC0_SC1A    (*(volatile uint32_t *)0x4003B000)
@@ -1364,11 +1366,53 @@ static void test_power_loss_resilience(void)
                         (es_flash & (1U << 0)) != 0 &&  /* DBE (Destination Bus Error) */
                         ((es_flash >> 8) & 0x0F) == 0 && /* ERRCHN == 0 */
                         (err_flash & (1U << 0)) != 0;   /* Channel 0 Error */
-    DMA_CERR = 0x40; /* Clear error */
     if (nc30_trapped) {
         uart0_puts("    NC-30 Flash Write Trap:    DMA_ES.VLD+DBE Captured Flash Write [PASS]\n");
     } else {
         uart0_puts("    NC-30 Flash Write Trap:    DMA Destination Error NOT Asserted [FAIL]\n");
+    }
+
+    /* 7c. Negative Control NC-31: WFI/WFE Wakeup with Masked PRIMASK & SEVONPEND */
+    volatile uint32_t *scb_scr = (volatile uint32_t *)0xE000ED10;
+    *scb_scr |= (1U << 4); /* SEVONPEND = 1 */
+
+    /* Mask interrupts at core level */
+    __asm__ volatile ("cpsid i" : : : "memory");
+
+    /* Pend an enabled NVIC interrupt (UART0 IRQ 31 in ISER0 / ISPR0) */
+    NVIC_ISER0 |= (1U << 31);
+    NVIC_ISPR0 = (1U << 31); /* Pend IRQ 31 */
+
+    /* Under ARM Cortex-M architecture, WFI MUST exit immediately because an enabled
+     * interrupt is pending, but MUST NOT take the exception vector while PRIMASK=1. */
+    __asm__ volatile ("wfi" : : : "memory");
+
+    /* Execution reaches here: verify we woke up and did not hang */
+    bool nc31_wfi_escaped = (NVIC_ISPR0 & (1U << 31)) != 0;
+
+    /* Test WFE with SEVONPEND: consumes the pending event and returns immediately */
+    __asm__ volatile ("wfe" : : : "memory");
+
+    /* Unpend IRQ and re-enable interrupts */
+    NVIC_ICPR0 = (1U << 31);
+    __asm__ volatile ("cpsie i" : : : "memory");
+
+    if (nc31_wfi_escaped) {
+        uart0_puts("    NC-31 WFI Masked Wakeup:   WFI/WFE Escaped with PRIMASK=1 [PASS]\n");
+    } else {
+        uart0_puts("    NC-31 WFI Masked Wakeup:   WFI Blocked or ISR Vector Runaway [FAIL]\n");
+    }
+
+    /* 7d. Negative Control NC-32: Network & DMA Buffer Descriptor Alignment Trap */
+    /* ENET Buffer Descriptors must be 8-byte aligned; writing unaligned pointer must mask [2:0] */
+    ENET_RDSR = 0x20001003; /* Intentionally misaligned by +3 */
+    uint32_t enet_rdsr_val = ENET_RDSR;
+    bool nc32_aligned = (enet_rdsr_val & 0x07) == 0; /* Bits [2:0] forced to 0 */
+    ENET_RDSR = 0x20001000; /* Restore clean aligned pointer */
+    if (nc32_aligned) {
+        uart0_puts("    NC-32 Descriptor Align:    Buffer Ring Pointer Masked [2:0] [PASS]\n");
+    } else {
+        uart0_puts("    NC-32 Descriptor Align:    Misaligned Pointer Tolerated [FAIL]\n");
     }
 
     /* 8. Negative Control NC-14: RNGA Output Underflow & Error Latching */

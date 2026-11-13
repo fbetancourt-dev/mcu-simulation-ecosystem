@@ -128,6 +128,46 @@ static const MemoryRegionOps sam_eefc_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+/* RSTC (Reset Controller) registers: RSTC_CR (0x00), RSTC_SR (0x04), RSTC_MR (0x08) */
+#define RSTC_CR 0x00
+#define RSTC_SR 0x04
+#define RSTC_MR 0x08
+
+static uint64_t sam_rstc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    switch (offset) {
+    case RSTC_SR:
+        /* Bit [10:8] RSTTYP: 0=General/POR, 1=Backup, 2=Watchdog, 3=Software, 4=User */
+        return s->rstc_sr;
+    case RSTC_MR:
+        return 0x01;
+    default:
+        return 0;
+    }
+}
+
+static void sam_rstc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    if (offset == RSTC_CR) {
+        uint32_t val32 = value;
+        /* KEY = 0xA5 in bits [31:24] */
+        if ((val32 >> 24) == 0xA5) {
+            if (val32 & (1U << 0)) { /* PROCRST */
+                s->rstc_sr = (3U << 8); /* RSTTYP = 3 (Software Reset) */
+            }
+        }
+    }
+}
+
+static const MemoryRegionOps sam_rstc_ops = {
+    .read = sam_rstc_read,
+    .write = sam_rstc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
 static void atsame70_soc_init(Object *obj)
 {
     ATSAME70SoCState *s = ATSAME70_SOC(obj);
@@ -340,6 +380,11 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
                        qdev_get_gpio_in(armv7m, ATSAME70_DACC_IRQ));
     qdev_connect_gpio_out_named(DEVICE(&s->dacc), "dma-req", 0,
                                 qdev_get_gpio_in_named(DEVICE(&s->xdmac), "request", 30));
+
+    /* 24. RSTC Reset Controller (0x400E1800) */
+    memory_region_init_io(&s->rstc_iomem, OBJECT(dev), &sam_rstc_ops, s,
+                          "atsame70.rstc", 0x100);
+    memory_region_add_subregion(system_memory, ATSAME70_RSTC_BASE, &s->rstc_iomem);
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
@@ -348,6 +393,7 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->pmc_pcsr0 = 0;
     s->wdt_mr = 0x3FFF2FFF; /* Default reset value with WDDIS=0 */
     s->gpnvm = 0x02;        /* GPNVM1 = 1 (Boot from Flash) */
+    s->rstc_sr = (3U << 8); /* RSTTYP = 3 (Software Reset post-boot) */
 }
 
 static void atsame70_soc_class_init(ObjectClass *klass, const void *data)

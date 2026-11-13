@@ -698,6 +698,44 @@ def test_nc30_dma_flash_write_containment():
     print("✅ [NC-30 PASS] K64F eDMA cleanly trapped direct Flash write in DMA_ES with DBE & zero runaway.")
     return True
 
+def test_nc31_wfi_masked_wakeup():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-31] Cortex-M: Verifying WFI/WFE Wakeup with Masked PRIMASK=1 & SEVONPEND...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
+
+    require_in_stdout("NC-31 WFI Masked Wakeup:   WFI/WFE Escaped with PRIMASK=1 [PASS]", stdout, "[NC-31 FAILED] Core deadlocked in WFI/WFE or falsely trapped masked IRQ!")
+
+    print("✅ [NC-31 PASS] Core cleanly escaped WFI/WFE under PRIMASK=1 & consumed SEVONPEND without vector runaway.")
+    return True
+
+def test_nc32_descriptor_alignment():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-32] Network & DMA: Verifying Buffer Descriptor 8-Byte Alignment Enforcement...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
+
+    require_in_stdout("NC-32 Descriptor Align:    Buffer Ring Pointer Masked [2:0] [PASS]", stdout, "[NC-32 FAILED] Hardware failed to clamp unaligned descriptor pointer!")
+
+    print("✅ [NC-32 PASS] Hardware cleanly masked low bits [2:0] enforcing strict 8-byte descriptor alignment.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -735,6 +773,8 @@ def main():
         ("NC-28 (Renesas RX66N USB-FS Pipe Boundary Enforcement)", test_nc28_rx66n_usbf_pipe_boundary_enforcement),
         ("NC-29 (PIC32CX DID Trap, NVMCTRL Lockout & QSPI Protection)", test_nc29_pic32cx_negative_controls),
         ("NC-30 (DMA Flash Write Trap & DBE Containment)", test_nc30_dma_flash_write_containment),
+        ("NC-31 (WFI/WFE Wakeup with Masked PRIMASK & SEVONPEND)", test_nc31_wfi_masked_wakeup),
+        ("NC-32 (Network & DMA Buffer Descriptor Alignment Trap)", test_nc32_descriptor_alignment),
     ]
 
     results = {}

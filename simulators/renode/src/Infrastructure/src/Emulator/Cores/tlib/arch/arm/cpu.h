@@ -1072,7 +1072,8 @@ static inline bool is_cpu_event_pending(CPUState *env)
     bool event_pending = env->event_register;
 #ifdef TARGET_PROTO_ARM_M
     //  Any exception entering the Pending state if SEVONPEND in the System Control Register is set.
-    event_pending |= env->sev_on_pending && tlib_nvic_get_pending_masked_irq();
+    //  Per ARMv7-M architecture, pending state triggers WFE wakeup even if masked by PRIMASK/BASEPRI.
+    event_pending |= env->sev_on_pending && (tlib_nvic_find_pending_irq() != 0);
     //  An asynchronous exception at a priority that preempts any currently active exceptions.
     event_pending |= is_interrupt_pending(env, CPU_INTERRUPT_HARD);
 #else
@@ -1103,7 +1104,9 @@ static inline bool cpu_has_work(CPUState *env)
 #ifndef TARGET_PROTO_ARM_M
         has_work = is_interrupt_pending(env, CPU_INTERRUPT_FIQ | CPU_INTERRUPT_HARD | CPU_INTERRUPT_EXITTB);
 #else
-        has_work = tlib_nvic_get_pending_masked_irq() != 0;
+        /* In ARM Cortex-M, WFI wakes up if any enabled exception is pending in NVIC,
+         * even when masked by PRIMASK or BASEPRI (PRIMASK only inhibits taking the ISR vector). */
+        has_work = (tlib_nvic_find_pending_irq() != 0) || is_interrupt_pending(env, CPU_INTERRUPT_HARD);
 #endif
         if(has_work) {
             env->wfi = 0;

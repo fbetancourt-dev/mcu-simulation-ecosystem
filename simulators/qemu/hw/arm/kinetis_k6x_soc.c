@@ -202,6 +202,38 @@ static const MemoryRegionOps kinetis_mcg_ops = {
     },
 };
 
+/* RCM (Reset Control Module) registers: RCM_SRS0 (0x00), RCM_SRS1 (0x01) */
+#define RCM_SRS0_OFF 0x00
+#define RCM_SRS1_OFF 0x01
+
+static uint64_t kinetis_rcm_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    switch (offset) {
+    case RCM_SRS0_OFF:
+        return s->rcm_srs0; /* 0x80: POR, 0x20: WDOG */
+    case RCM_SRS1_OFF:
+        return s->rcm_srs1; /* 0x04: SW (SYSRESETREQ) */
+    default:
+        return 0;
+    }
+}
+
+static void kinetis_rcm_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    /* SRS0 and SRS1 are read-only hardware status registers */
+}
+
+static const MemoryRegionOps kinetis_rcm_ops = {
+    .read = kinetis_rcm_read,
+    .write = kinetis_rcm_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
 static void kinetis_k6x_soc_init(Object *obj)
 {
     KinetisK6xSoCState *s = KINETIS_K6X_SOC(obj);
@@ -416,6 +448,11 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(sbd, 0, KINETIS_FTFE_BASE);
     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_FTFE_IRQ));
     sysbus_connect_irq(sbd, 1, qdev_get_gpio_in(armv7m, KINETIS_FTFE_COL_IRQ));
+
+    /* Configure Reset Control Module (RCM @ 0x4007F000) */
+    memory_region_init_io(&s->rcm_iomem, OBJECT(dev), &kinetis_rcm_ops, s,
+                          "kinetis.rcm", 0x1000);
+    memory_region_add_subregion(system_memory, KINETIS_RCM_BASE, &s->rcm_iomem);
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)
@@ -430,6 +467,9 @@ static void kinetis_k6x_soc_reset(DeviceState *dev)
     s->sim_scgc6 = (1U << 9) | (1U << 0); /* RNGA (bit 9) and FTFE (bit 0) clocked */
     s->rnga.clock_gated = false;
     s->sim_clkdiv1 = 0x00010000;
+
+    s->rcm_srs0 = 0x80; /* Power-On Reset (POR) */
+    s->rcm_srs1 = 0x04; /* Software Reset (SW / SYSRESETREQ) */
 
     s->wdog_stctrlh = 0x01D3; /* WDOGEN active */
     s->wdog_unlock_seq = 0;

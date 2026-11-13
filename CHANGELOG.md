@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.7] - 2026-11-13
+
+### Added
+- **Cortex-M WFI / WFE Wakeup with Masked PRIMASK & SEVONPEND (NC-31):**
+  - Updated Renode's ARM Cortex-M Translation Library (`tlib/arch/arm/cpu.h`) so that `cpu_has_work()` checks `tlib_nvic_find_pending_irq() != 0` rather than the masked pending IRQ query. Under ARMv7-M silicon rules, any pending interrupt wakes the processor from `WFI` even when `PRIMASK = 1` (interrupts globally masked), allowing tickless idle schedulers to wake, service timing state, and clear the event before re-enabling interrupts.
+  - Implemented `is_cpu_event_pending()` checking `env->sev_on_pending && (tlib_nvic_find_pending_irq() != 0)` to conform with ARM `SCR.SEVONPEND` semantics.
+  - Added oracle test `NC-31` validating `WFI` and `WFE` escape under `PRIMASK=1` without taking the interrupt vector, ensuring 0 false passes across the suite.
+
+- **Network & DMA Buffer Descriptor 8-Byte Alignment Enforcement (NC-32):**
+  - Integrated negative control `NC-32` checking that Ethernet and DMA ring pointer registers (`ENET_RDSR`, `ENET_TDSR`) strictly mask low bits `[2:0]`, trapping misaligned memory addresses and guaranteeing 64-bit alignment required by hardware ring controllers.
+
+- **Hardware Reset Cause Controllers (RCM & RSTC):**
+  - Added NXP Kinetis Reset Control Module (RCM) model mapped at `0x4007F000` supporting `SRS0` and `SRS1` registers, reporting Power-On Reset (`0x80`) and Software Reset (`0x04`) cause flags across K64F/K66F in QEMU and Renode REPLs.
+  - Added Microchip ATSAME70 Reset Controller (RSTC) model mapped at `0x400E1800` supporting `RSTC_SR` reporting Software Reset (`RSTTYP = 3`), enabling bootloaders and RTOS crash handlers to distinguish watchdog, software, and power resets.
+- **Cross-Platform Automated Simulator Builder & Installer (`build_simulators.sh` & `.bat` / `.ps1`):**
+  - Added native Linux builder (`scripts/build_simulators.sh`) supporting modular flags: `--all`, `--qemu`, `--renode`, `--build-only` (default), `--install` (installing to system path and symlinking to `~/.local/bin/`), `--clean`, parallel threads `-j`, and `--cross-windows` for generating Windows `.exe` binaries directly on Linux via MinGW.
+  - Added native Windows builder (`scripts/build_simulators.ps1` and `build_simulators.bat`) with identical argument syntax (`-Qemu`, `-Renode`, `-Install`, `-Clean`), auto-detecting MSYS2 / MinGW-w64 toolchains and .NET SDK to compile and install native `.exe` executables.
+
+---
+
 ## [1.3.6] - 2026-11-13
 
 ### Added

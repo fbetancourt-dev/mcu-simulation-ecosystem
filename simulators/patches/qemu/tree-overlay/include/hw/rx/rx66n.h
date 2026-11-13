@@ -25,6 +25,8 @@
 #include "hw/rx/rx_elc.h"
 #include "hw/rx/rx_dtc.h"
 #include "hw/rx/rx_usbf.h"
+#include "hw/rx/rx_mpu.h"
+#include "hw/rx/rx_faci.h"
 #include "qom/object.h"
 
 #define TYPE_RX66N_MCU "rx66n-mcu"
@@ -54,6 +56,9 @@ struct RX66NState {
     RxELCState elc;
     RxDTCState dtc;
     RxUSBFState usbf;
+    RXMPUState mpu;
+    RXFACIState faci;
+
 
     MemoryRegion *sysmem;
     MemoryRegion iram;

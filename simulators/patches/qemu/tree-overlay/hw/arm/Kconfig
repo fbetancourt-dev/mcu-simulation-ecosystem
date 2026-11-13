@@ -754,6 +754,12 @@ config SAM_ICM
 config SAM_CACHE
     bool
 
+config SAM_QSPI
+    bool
+
+config SAM_DACC
+    bool
+
 config ATSAME70_SOC
     bool
     select ARM_V7M
@@ -766,6 +772,8 @@ config ATSAME70_SOC
     select SAM_CRYPTO
     select SAM_ICM
     select SAM_CACHE
+    select SAM_QSPI
+    select SAM_DACC
     select CADENCE
     select UNIMP
 
@@ -774,6 +782,145 @@ config SAM_E70_XPLAINED
     default y
     depends on TCG && ARM
     select ATSAME70_SOC
+
+config SAMD20_UART
+    bool
+
+config SAMD5_UART
+    bool
+
+config SAMD20_GCLK
+    bool
+
+config SAMD51_GCLK
+    bool
+
+config SAMD20_TC
+    bool
+
+config SAMD51_TC
+    bool
+
+config SAMD_TCC
+    bool
+
+config SAMD_SERCOM
+    bool
+    select SSI
+
+config SAMD51_DMAC
+    bool
+
+config SAMD_EVSYS
+    bool
+
+config SAMD_ADC
+    bool
+
+config SAMD_USB
+    bool
+
+config SAMD_NVMCTRL
+    bool
+
+config SAMD_EIC
+    bool
+
+config SAMD_WDT
+    bool
+
+config SAMD_RTC
+    bool
+
+config SAMD_PM
+    bool
+
+config SAMD_SYSCTRL
+    bool
+
+config SAMD_PORT
+    bool
+
+config SAMD_DSU
+    bool
+
+config SAMD_DAC
+    bool
+
+config ATSAMD20_SOC
+    bool
+    select ARM_V7M
+    select SAMD20_UART
+    select SAMD_SERCOM
+    select SAMD_EIC
+    select SAMD_WDT
+    select SAMD_RTC
+    select SAMD_PM
+    select SAMD_SYSCTRL
+    select SAMD_PORT
+    select SAMD_DSU
+    select SAMD_EVSYS
+    select SAMD_ADC
+    select SAMD_DAC
+    select SAMD_NVMCTRL
+    select SAMD20_GCLK
+    select SAMD20_TC
+
+
+config SAMD_TRNG
+    bool
+
+config SAMD_QSPI
+    bool
+
+config ATSAMD51_SOC
+    bool
+    select ARM_V7M
+    select SAMD5_UART
+    select SAMD_SERCOM
+    select SAMD51_DMAC
+    select SAMD_EVSYS
+    select SAMD_ADC
+    select SAMD_DAC
+    select SAMD_USB
+    select SAMD_NVMCTRL
+    select SAMD51_GCLK
+    select SAMD51_TC
+    select SAMD_TCC
+    select SAMD_WDT
+    select SAMD_EIC
+    select SAMD_TRNG
+    select SAMD_QSPI
+
+config SAMD_MACHINES
+    bool
+    default y
+    depends on TCG && ARM
+    select ATSAMD20_SOC
+    select ATSAMD51_SOC
+
+config PIC32CX_SG_SOC
+    bool
+    select ARM_V7M
+    select SAMD5_UART
+    select SAMD_SERCOM
+    select SAMD51_DMAC
+    select SAMD_EVSYS
+    select SAMD_ADC
+    select SAMD_DAC
+    select SAMD_USB
+    select SAMD51_TC
+    select SAMD_TCC
+    select SAMD_WDT
+    select SAMD_TRNG
+    select CADENCE
+    select UNIMP
+
+config PIC32CX_SG41_CULT
+    bool
+    default y
+    depends on TCG && ARM
+    select PIC32CX_SG_SOC
 
 config KINETIS_PORT
     bool
@@ -808,6 +955,12 @@ config KINETIS_CRYPTO
 config KINETIS_EWM
     bool
 
+config KINETIS_AXBS
+    bool
+
+config KINETIS_FTFE
+    bool
+
 config KINETIS_K6X_SOC
     bool
     select ARM_V7M
@@ -822,6 +975,8 @@ config KINETIS_K6X_SOC
     select KINETIS_ADC
     select KINETIS_CRYPTO
     select KINETIS_EWM
+    select KINETIS_AXBS
+    select KINETIS_FTFE
     select IMX_FEC
     select UNIMP
 

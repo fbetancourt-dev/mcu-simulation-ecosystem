@@ -187,6 +187,7 @@ def audit_kinetis_hardware_parity():
         ("SPI0", 0x4002C000, "Deserial Serial Peripheral Interface 0"),
         ("UART0", 0x4006A000, "Primary System Console UART"),
         ("FlexCAN0", 0x40024000, "Controller Area Network Transceiver"),
+        ("RCM", 0x4007F000, "Reset Control Module & Status SRS0/SRS1"),
     ]
     
     mismatches = 0
@@ -241,6 +242,7 @@ def audit_same70_hardware_parity():
         ("USART1", 0x40028000, "Synchronous USART1 Interface"),
         ("QSPI", 0x4007C000, "Quad SPI AHB Controller"),
         ("PWM0", 0x40020000, "Pulse Width Modulation Controller 0"),
+        ("RSTC", 0x400E1800, "Reset Controller & Status Register RSTC_SR"),
     ]
     
     mismatches = 0
