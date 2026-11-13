@@ -18,6 +18,10 @@ namespace Antmicro.Renode.Peripherals.UART
         {
             RegistersCollection = new ByteRegisterCollection(this);
             IRQ = new GPIO();
+            DRE_IRQ = new GPIO();
+            TXC_IRQ = new GPIO();
+            RXC_IRQ = new GPIO();
+            ERR_IRQ = new GPIO();
             DefineRegisters();
             Reset();
         }
@@ -36,9 +40,17 @@ namespace Antmicro.Renode.Peripherals.UART
         {
             base.Reset();
             RegistersCollection.Reset();
+            DRE_IRQ.Unset();
+            TXC_IRQ.Unset();
+            RXC_IRQ.Unset();
+            ERR_IRQ.Unset();
         }
 
         public GPIO IRQ { get; }
+        public GPIO DRE_IRQ { get; }
+        public GPIO TXC_IRQ { get; }
+        public GPIO RXC_IRQ { get; }
+        public GPIO ERR_IRQ { get; }
 
         public ByteRegisterCollection RegistersCollection { get; }
 
@@ -125,13 +137,21 @@ namespace Antmicro.Renode.Peripherals.UART
 
         private void UpdateInterrupt()
         {
-            var flag = (dataRegisterEmptyInterruptEnable.Value && Count == 0)
-                || (transmitCompleteInterruptEnable.Value && transmitComplete.Value)
-                || (receiveCompleteInterruptEnable.Value && receiveComplete.Value)
-                || (receiveStartInterruptEnable.Value && receiveStart.Value);
+            var dre = dataRegisterEmptyInterruptEnable.Value && (Count == 0);
+            var txc = transmitCompleteInterruptEnable.Value && transmitComplete.Value;
+            var rxc = receiveCompleteInterruptEnable.Value && receiveComplete.Value;
+            var rxs = receiveStartInterruptEnable.Value && receiveStart.Value;
+            var err = false;
 
-            this.Log(LogLevel.Debug, "IRQ set to: {0}", flag);
+            var flag = dre || txc || rxc || rxs || err;
+
+            this.Log(LogLevel.Debug, "IRQ set to: {0} (DRE:{1}, TXC:{2}, RXC:{3})", flag, dre, txc, rxc);
             IRQ.Set(flag);
+
+            DRE_IRQ.Set(dre);
+            TXC_IRQ.Set(txc);
+            RXC_IRQ.Set(rxc || rxs);
+            ERR_IRQ.Set(err);
         }
 
         private IFlagRegisterField transmitComplete;
