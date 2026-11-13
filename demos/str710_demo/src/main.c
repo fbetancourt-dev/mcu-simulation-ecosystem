@@ -32,6 +32,9 @@
 #define PRCCU_BOOTCR   (*(volatile uint32_t *)0xA0000000)
 #define PRCCU_RCCU_CCR (*(volatile uint32_t *)0xA0000004)
 #define PRCCU_RCCU_CFR (*(volatile uint32_t *)0xA0000008)
+#define PRCCU_RCCU_PLL1CR (*(volatile uint32_t *)0xA0000018)
+#define PRCCU_RCCU_PER (*(volatile uint32_t *)0xA000001C)
+#define PRCCU_RCCU_SMR (*(volatile uint32_t *)0xA0000020)
 #define PRCCU_PCU_PDIVR (*(volatile uint32_t *)0xA0000044)
 #define PRCCU_PCU_PWRCR (*(volatile uint32_t *)0xA0000050)
 
@@ -856,10 +859,58 @@ static void print_menu(void)
     uart0_puts("   [4] Test Protocol Fuzzing (CAN, BSPI0 & UART0 Malformed Injection)\n");
     uart0_puts("   [5] Test Power-Loss Resilience (Non-Volatile Flash & BOOTCR Abort)\n");
     uart0_puts("   [7] Test STANDBY Mode & RTC Wake-up Vector (NC-22)\n");
+    uart0_puts("   [8] Test RCCU Glitch-Free Clock Switch & Lock Protection (NC-36)\n");
     uart0_puts("   [s] Print Complete Status Telemetry\n");
     uart0_puts("   [h] Help Menu\n");
     uart0_puts("=======================================================\n");
     uart0_puts("STR710> ");
+}
+
+static void test_str710_rccu_clock_switch_lock(void)
+{
+    uart0_puts("\n[NC-36] Testing STR710 RCCU Glitch-Free Clock Switch & Lock Protection...\n");
+
+    /* Step 1: Ensure PLL1 is disabled (PLL1CR = 0x07, DX=7) and LOCK is 0 */
+    PRCCU_RCCU_PLL1CR = 0x00000007;
+    uint32_t cfr = PRCCU_RCCU_CFR;
+    if (cfr & (1U << 1)) {
+        uart0_puts("NC-36 RCCU:               FAIL - CFR.LOCK was set with PLL disabled!\n");
+        return;
+    }
+
+    /* Step 2: Attempt illegal switch to PLL1 (CSU_CKSEL = 1) without LOCK */
+    PRCCU_RCCU_CFR = cfr | (1U << 0); /* Write CSU_CKSEL = 1 */
+    cfr = PRCCU_RCCU_CFR;
+    if (cfr & (1U << 0)) {
+        uart0_puts("NC-36 RCCU:               FAIL - Silicon allowed clock switch without LOCK!\n");
+        return;
+    }
+
+    /* Step 3: Enable PLL1 (DX=1, MX=1 -> x24, /2) and wait for LOCK */
+    PRCCU_RCCU_PLL1CR = 0x00000011;
+    cfr = PRCCU_RCCU_CFR;
+    if (!(cfr & (1U << 1))) {
+        uart0_puts("NC-36 RCCU:               FAIL - CFR.LOCK was not asserted after PLL enable!\n");
+        return;
+    }
+
+    /* Step 4: Now switch to PLL1 with LOCK asserted */
+    PRCCU_RCCU_CFR = cfr | (1U << 0);
+    cfr = PRCCU_RCCU_CFR;
+    if (!(cfr & (1U << 0))) {
+        uart0_puts("NC-36 RCCU:               FAIL - Valid clock switch to PLL1 was rejected!\n");
+        return;
+    }
+
+    /* Step 5: Disable PLL1 while active -> verify hardware fallback of CSU_CKSEL to 0 */
+    PRCCU_RCCU_PLL1CR = 0x00000007;
+    cfr = PRCCU_RCCU_CFR;
+    if ((cfr & (1U << 0)) || (cfr & (1U << 1))) {
+        uart0_puts("NC-36 RCCU:               FAIL - Hardware failed to fallback CSU_CKSEL to 0 on PLL kill!\n");
+        return;
+    }
+
+    uart0_puts("NC-36 RCCU Clock Switch:   Glitch-Free Lock Protection Verified [PASS]\n");
 }
 
 /* ========================================================================== */
@@ -1032,6 +1083,9 @@ int main(void)
                     break;
                 case '7':
                     test_str710_rtc_standby_wakeup();
+                    break;
+                case '8':
+                    test_str710_rccu_clock_switch_lock();
                     break;
                 case 's':
                     print_status();

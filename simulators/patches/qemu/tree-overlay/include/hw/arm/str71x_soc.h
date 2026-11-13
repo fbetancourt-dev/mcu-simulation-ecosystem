@@ -76,6 +76,9 @@ struct STR71xSoCState {
     uint32_t bootcr;
     uint32_t rccu_ccr;
     uint32_t rccu_cfr;
+    uint32_t rccu_pll1cr;
+    uint32_t rccu_per;
+    uint32_t rccu_smr;
     uint32_t pcu_pdivr;
     uint32_t pcu_pwrcr;
 

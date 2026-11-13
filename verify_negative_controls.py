@@ -787,6 +787,44 @@ def test_nc35_rx66n_system_mstpcr():
     print("✅ [NC-35 PASS] RX66N SYSTEM.MSTPCR enforced PRCR 0xA5 key protection and clock stabilization.")
     return True
 
+def test_nc36_str710_rccu_clock_switch_lock():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-36] ST STR710: Verifying RCCU Glitch-Free Clock Switch & Lock...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "str710-eval",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="8\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.6)
+
+    require_in_stdout("NC-36 RCCU Clock Switch:   Glitch-Free Lock Protection Verified [PASS]", stdout, "[NC-36 FAILED] STR710 RCCU failed glitch-free clock switch or lock protection!")
+
+    print("✅ [NC-36 PASS] STR710 RCCU enforced PLL1 lock verification and prevented unlocked clock glitch.")
+    return True
+
+def test_nc37_pic32cx_tc0_syncbusy_write_collision():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-37] Microchip PIC32CX: Verifying TC0 SYNCBUSY & Write Collision...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "pic32cx-sg41-cult",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, timeout=3.0)
+
+    require_in_stdout("[NC-PIC32CX-07] TC0 SYNCBUSY & Write Collision Discard: [PASS]", stdout, "[NC-37 FAILED] TC0 failed SYNCBUSY handshake or write collision discard!")
+
+    print("✅ [NC-37 PASS] PIC32CX TC0 enforced SYNCBUSY CDC handshake and discarded write collision.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -829,6 +867,8 @@ def main():
         ("NC-33 (NXP K64F/K66F eDMA Minor Loop Signed MLOFF Stride)", test_nc33_edma_mloff_stride),
         ("NC-34 (ATSAME70 WDT Boot-Enable & Write-Once Lockout)", test_nc34_same70_wdt_write_once),
         ("NC-35 (Renesas RX66N SYSTEM.MSTPCR Boot Stop & PRCR Lock)", test_nc35_rx66n_system_mstpcr),
+        ("NC-36 (ST STR710 RCCU Glitch-Free Clock Switch & Lock)", test_nc36_str710_rccu_clock_switch_lock),
+        ("NC-37 (PIC32CX/SAMD51 TC0 SYNCBUSY & Write Collision Discard)", test_nc37_pic32cx_tc0_syncbusy_write_collision),
     ]
 
     results = {}
