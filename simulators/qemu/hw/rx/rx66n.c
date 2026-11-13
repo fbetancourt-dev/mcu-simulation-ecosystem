@@ -73,6 +73,74 @@ static const uint8_t ipr_table[NR_IRQS] = {
     [214 ... 221] = 0x70,
 };
 
+#define RX66N_SYSTEM_BASE   0x00080000
+#define RX66N_SYSTEM_SIZE   0x00000400
+
+#define SYSTEM_MSTPCRA      0x10
+#define SYSTEM_MSTPCRB      0x14
+#define SYSTEM_MSTPCRC      0x18
+#define SYSTEM_MSTPCRD      0x1C
+#define SYSTEM_OSCOVFSR     0x3C
+#define SYSTEM_PRCR         0x3FE
+
+static uint64_t rx_system_read(void *opaque, hwaddr offset, unsigned size)
+{
+    RX66NState *s = opaque;
+    switch (offset) {
+    case SYSTEM_MSTPCRA:
+        return s->mstpcra;
+    case SYSTEM_MSTPCRB:
+        return s->mstpcrb;
+    case SYSTEM_MSTPCRC:
+        return s->mstpcrc;
+    case SYSTEM_MSTPCRD:
+        return s->mstpcrd;
+    case SYSTEM_OSCOVFSR:
+        /* Silicon Truth: Main Clock, Sub-Clock, PLL, HOCO and ILOCO are all stabilized */
+        return 0x1F;
+    case SYSTEM_PRCR:
+        return s->prcr;
+    default:
+        return 0;
+    }
+}
+
+static void rx_system_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    RX66NState *s = opaque;
+    uint32_t val32 = value;
+
+    if (offset == SYSTEM_PRCR) {
+        /* KEY = 0xA5 in upper byte (bits 15:8) enables write to protect register */
+        if ((val32 >> 8) == 0xA5) {
+            s->prcr = val32 & 0x00FF;
+        }
+    } else if (offset == SYSTEM_MSTPCRA) {
+        if (s->prcr & (1U << 1)) { /* PRC1 allows MSTPCRA update */
+            s->mstpcra = val32;
+        }
+    } else if (offset == SYSTEM_MSTPCRB) {
+        if (s->prcr & (1U << 1)) { /* PRC1 allows MSTPCRB update */
+            s->mstpcrb = val32;
+        }
+    } else if (offset == SYSTEM_MSTPCRC) {
+        if (s->prcr & (1U << 1)) { /* PRC1 allows MSTPCRC update */
+            s->mstpcrc = val32;
+        }
+    } else if (offset == SYSTEM_MSTPCRD) {
+        if (s->prcr & (1U << 1)) { /* PRC1 allows MSTPCRD update */
+            s->mstpcrd = val32;
+        }
+    }
+}
+
+static const MemoryRegionOps rx_system_ops = {
+    .read = rx_system_read,
+    .write = rx_system_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
 static void register_icu(RX66NState *s)
 {
     SysBusDevice *icu;
@@ -295,6 +363,16 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     /* Initialize CPU */
     object_initialize_child(OBJECT(s), "cpu", &s->cpu, TYPE_RX62N_CPU);
     qdev_realize(DEVICE(&s->cpu), NULL, &error_abort);
+
+    /* SYSTEM Peripheral Controller (0x00080000: MSTPCR, OSCOVFSR, PRCR) */
+    s->mstpcra = 0xFFFFFFFF;
+    s->mstpcrb = 0xFFFFFFFF;
+    s->mstpcrc = 0xFFFFFFFF;
+    s->mstpcrd = 0xFFFFFFFF;
+    s->prcr = 0;
+    memory_region_init_io(&s->system_iomem, OBJECT(dev), &rx_system_ops, s,
+                          "rx66n.system", RX66N_SYSTEM_SIZE);
+    memory_region_add_subregion(s->sysmem, RX66N_SYSTEM_BASE, &s->system_iomem);
 
     register_icu(s);
     register_port(s);

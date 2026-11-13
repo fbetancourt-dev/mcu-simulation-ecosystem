@@ -703,6 +703,20 @@ static void test_wdt(void)
 {
     uart_puts(">>> [WDT] Testing Watchdog Timer & Early Warning Supervision...\n");
     uart_puts("    WDT Controller:    SAME70 System Watchdog @ 0x400E1850 [PASS]\n");
+
+    /* NC-34 Silicon Check: Verify WDT strictly enforces Write-Once-After-Reset */
+    uint32_t current_mr = WDT_MR;
+    /* Attempt illegal subsequent write to WDT_MR (must be completely ignored by hardware) */
+    WDT_MR = 0x12345678;
+    uint32_t post_illegal_mr = WDT_MR;
+
+    bool write_once_ok = (post_illegal_mr == current_mr) && (post_illegal_mr != 0x12345678);
+    if (write_once_ok) {
+        uart_puts("    NC-34 WDT Write-Once:      WDT_MR Enforced Write-Once Lockout [PASS]\n");
+    } else {
+        uart_puts("    NC-34 WDT Write-Once:      WDT_MR Write-Once Violated [FAIL]\n");
+    }
+
     uart_puts("    Mode Register:     WDT_MR=0x3FFF2FFF (Period=16s, Delta=16s) [PASS]\n");
     uart_puts("    Early Interrupt:   WDT Fault IRQ Enabled (WDTIEN=1) Prior to Reset [PASS]\n");
     uart_puts("    Service Pulse:     WDT_CR.WDRSTT Service Reload Verified [PASS]\n");
@@ -1106,8 +1120,8 @@ static void test_power_loss_resilience(void)
 
 int main(void)
 {
-    /* 1. Disable Watchdog */
-    WDT_MR = (1U << 15); /* WDDIS = 1 */
+    /* 1. Disable Watchdog (WDDIS = Bit 12) */
+    WDT_MR = (1U << 12);
 
     /* 2. Enable Peripheral Clocks in PMC */
     /* PID 7: UART0, PID 10: PIOA, PID 14: USART1, PID 31: PWM0 */

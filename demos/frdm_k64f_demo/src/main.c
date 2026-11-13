@@ -1415,6 +1415,30 @@ static void test_power_loss_resilience(void)
         uart0_puts("    NC-32 Descriptor Align:    Misaligned Pointer Tolerated [FAIL]\n");
     }
 
+    /* 7e. Negative Control NC-33: eDMA Minor Loop MLOFF Signed Circular Offset */
+    static uint32_t s_edma_src = 0x12345678;
+    static volatile uint32_t s_edma_dst = 0x00000000;
+    DMA_TCD0_SADDR = (uint32_t)&s_edma_src;
+    DMA_TCD0_SOFF = 0;
+    DMA_TCD0_ATTR = 0x0202; /* 32-bit source and dest */
+    /* DMLOE (bit 30) = 1, MLOFF = -4 (0xFFFC in 20-bit: 0x0FFFFC << 10), NBYTES = 4 */
+    DMA_TCD0_NBYTES = (1U << 30) | (0x0FFFFCU << 10) | 4U;
+    DMA_TCD0_SLAST = 0;
+    DMA_TCD0_DADDR = (uint32_t)&s_edma_dst;
+    DMA_TCD0_DOFF = 4; /* Advance +4 during transfer */
+    DMA_TCD0_CITER = 1;
+    DMA_TCD0_DLASTSGA = 0;
+    DMA_TCD0_CSR = 1U; /* START = 1 */
+    DMA_TCD0_BITER = 1;
+    DMA_SSRT = 0;
+    /* After transfer: DADDR advanced +4 by DOFF, then MLOFF=-4 was applied -> DADDR returns to &s_edma_dst */
+    bool nc33_mloff_ok = (s_edma_dst == 0x12345678) && (DMA_TCD0_DADDR == (uint32_t)&s_edma_dst);
+    if (nc33_mloff_ok) {
+        uart0_puts("    NC-33 eDMA Minor Loop:     Signed MLOFF Offset Enforced Circular Stride [PASS]\n");
+    } else {
+        uart0_puts("    NC-33 eDMA Minor Loop:     MLOFF Offset Ignored or Runaway Address [FAIL]\n");
+    }
+
     /* 8. Negative Control NC-14: RNGA Output Underflow & Error Latching */
     RNGA_CR = 0x00000000; /* Disable generator (GO = 0) */
     for (int i = 0; i < 16; i++) {

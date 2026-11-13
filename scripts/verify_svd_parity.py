@@ -243,6 +243,7 @@ def audit_same70_hardware_parity():
         ("QSPI", 0x4007C000, "Quad SPI AHB Controller"),
         ("PWM0", 0x40020000, "Pulse Width Modulation Controller 0"),
         ("RSTC", 0x400E1800, "Reset Controller & Status Register RSTC_SR"),
+        ("WDT", 0x400E1850, "Watchdog Timer with Write-Once Lockout"),
     ]
     
     mismatches = 0

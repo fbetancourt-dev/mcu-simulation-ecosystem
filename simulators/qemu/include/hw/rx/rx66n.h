@@ -64,6 +64,13 @@ struct RX66NState {
     MemoryRegion iram;
     MemoryRegion d_flash;
     MemoryRegion c_flash;
+    MemoryRegion system_iomem;
+
+    uint32_t mstpcra;
+    uint32_t mstpcrb;
+    uint32_t mstpcrc;
+    uint32_t mstpcrd;
+    uint16_t prcr;
 
     uint64_t xtal_freq_hz;
     uint64_t pclk_freq_hz;

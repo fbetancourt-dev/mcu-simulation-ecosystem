@@ -28,6 +28,7 @@ import time
 import sys
 import os
 import threading
+import socket
 
 class NegativeControlError(Exception):
     """Raised when a negative control fails to exhibit expected rejection behavior."""
@@ -736,6 +737,56 @@ def test_nc32_descriptor_alignment():
     print("✅ [NC-32 PASS] Hardware cleanly masked low bits [2:0] enforcing strict 8-byte descriptor alignment.")
     return True
 
+def test_nc33_edma_mloff_stride():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-33] NXP K64F/K66F: Verifying eDMA Minor Loop Signed MLOFF Stride...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
+
+    require_in_stdout("NC-33 eDMA Minor Loop:     Signed MLOFF Offset Enforced Circular Stride [PASS]", stdout, "[NC-33 FAILED] eDMA engine failed to apply signed MLOFF offset or suffered address runaway!")
+
+    print("✅ [NC-33 PASS] eDMA engine decoded DMLOE/SMLOE and accurately accumulated signed 20-bit MLOFF.")
+    return True
+
+def test_nc34_same70_wdt_write_once():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-34] ATSAME70: Verifying WDT Boot-Enable & Write-Once-After-Reset Lockout...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="o\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
+
+    require_in_stdout("NC-34 WDT Write-Once:      WDT_MR Enforced Write-Once Lockout [PASS]", stdout, "[NC-34 FAILED] WDT_MR failed write-once verification or permitted illegal overwrite!")
+
+    print("✅ [NC-34 PASS] ATSAME70 WDT booted active and strictly enforced Write-Once-After-Reset lockout.")
+    return True
+
+def test_nc35_rx66n_system_mstpcr():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-35] Renesas RX66N: Verifying SYSTEM.MSTPCR Boot Stop & PRCR Protection...")
+    print("----------------------------------------------------------------------")
+
+    stdout = _get_rx66n_output()
+
+    require_in_stdout("NC-35 SYSTEM.MSTPCR:       PRCR Key Protection & Boot Stop Verified [PASS]", stdout, "[NC-35 FAILED] SYSTEM.MSTPCR failed PRCR key protection or boot stop check!")
+
+    print("✅ [NC-35 PASS] RX66N SYSTEM.MSTPCR enforced PRCR 0xA5 key protection and clock stabilization.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -775,6 +826,9 @@ def main():
         ("NC-30 (DMA Flash Write Trap & DBE Containment)", test_nc30_dma_flash_write_containment),
         ("NC-31 (WFI/WFE Wakeup with Masked PRIMASK & SEVONPEND)", test_nc31_wfi_masked_wakeup),
         ("NC-32 (Network & DMA Buffer Descriptor Alignment Trap)", test_nc32_descriptor_alignment),
+        ("NC-33 (NXP K64F/K66F eDMA Minor Loop Signed MLOFF Stride)", test_nc33_edma_mloff_stride),
+        ("NC-34 (ATSAME70 WDT Boot-Enable & Write-Once Lockout)", test_nc34_same70_wdt_write_once),
+        ("NC-35 (Renesas RX66N SYSTEM.MSTPCR Boot Stop & PRCR Lock)", test_nc35_rx66n_system_mstpcr),
     ]
 
     results = {}

@@ -93,7 +93,11 @@ qspi_xip: Python.PythonPeripheral @ sysbus 0x80000000
 
 // Reset Controller (RSTC @ 0x400E1800)
 rstc: Memory.MappedMemory @ sysbus 0x400E1800
-    size: 0x100
+    size: 0x50
+
+// Watchdog Timer (WDT @ 0x400E1850)
+wdt: Memory.MappedMemory @ sysbus 0x400E1850
+    size: 0x50
 
 sysbus:
     init:

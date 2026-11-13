@@ -22,6 +22,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/* System Controller Registers */
+#define SYSTEM_MSTPCRA  (*(volatile uint32_t *)0x00080010)
+#define SYSTEM_PRCR     (*(volatile uint16_t *)0x000803FE)
+
 /* GPIO Registers */
 #define PORT3_PDR   (*(volatile uint8_t *)0x0008C003)
 #define PORT3_PODR  (*(volatile uint8_t *)0x0008C023)
@@ -1008,6 +1012,34 @@ static void test_rx66n_power_loss_resilience(void)
     sci0_puts(">>> [POWER-LOSS-RESILIENCE] RX66N Dual-Bank BKSWAP & Data Flash Abort Resilience: PASS\n");
 }
 
+static void test_rx66n_system_mstpcr(void)
+{
+    sci0_puts(">>> [SYSTEM-MSTPCR] Testing Module Stop Control & PRCR Key Protection...\n");
+    /* 1. Verify boot reset value: MSTPCRA=0xFFFFFFFF (all modules stopped) */
+    uint32_t boot_mstpcra = SYSTEM_MSTPCRA;
+    /* 2. Attempt write while PRCR locked (PRC1=0): must be ignored */
+    SYSTEM_MSTPCRA = 0x00000000;
+    uint32_t locked_mstpcra = SYSTEM_MSTPCRA;
+    /* 3. Unlock PRCR with KEY 0xA502 (PRC1=1) */
+    SYSTEM_PRCR = 0xA502;
+    /* 4. Write new value to MSTPCRA */
+    SYSTEM_MSTPCRA = 0x55AA55AA;
+    uint32_t unlocked_mstpcra = SYSTEM_MSTPCRA;
+    /* 5. Re-lock PRCR */
+    SYSTEM_PRCR = 0xA500;
+
+    bool mstpcr_ok = (boot_mstpcra == 0xFFFFFFFF) &&
+                     (locked_mstpcra == 0xFFFFFFFF) &&
+                     (unlocked_mstpcra == 0x55AA55AA);
+    if (mstpcr_ok) {
+        sci0_puts("    NC-35 SYSTEM.MSTPCR:       PRCR Key Protection & Boot Stop Verified [PASS]\n");
+        sci0_puts(">>> [SYSTEM-MSTPCR] RX66N SYSTEM.MSTPCR & PRCR Protection: PASS\n");
+    } else {
+        sci0_puts("    NC-35 SYSTEM.MSTPCR:       PRCR Protection Bypassed or Ignored [FAIL]\n");
+        sci0_puts(">>> [SYSTEM-MSTPCR] RX66N SYSTEM.MSTPCR & PRCR Protection: FAIL\n");
+    }
+}
+
 int main(void)
 {
     /* 1. Configure Port 3 Pins P32 and P33 as output (LED0, LED1) */
@@ -1030,6 +1062,7 @@ int main(void)
     sci0_puts("[INFO] Port 3 Configured: P32 (LED0 Output), P33 (LED1 Output)\n");
 
     /* 4. Execute Full Architecture Diagnostic Suite */
+    test_rx66n_system_mstpcr();
     test_rxv3_banks();
     test_mtu3_poe3();
     test_dmaca_dtc();
