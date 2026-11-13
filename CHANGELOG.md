@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.6] - 2026-11-13
+
+### Added
+- **Multi-Cycle Master Stress Regression Runner (`scripts/run_stress_cycles.py`):**
+  - Integrated dedicated test harness executing 3 back-to-back stress cycles across all 7 target microcontrollers, 30 negative controls, and multi-architecture SVD parity engine with real-time telemetry.
+
+### Fixed
+- **ATSAME70 Renode Telnet Harness Hardening (`verify_full_demo.py`):**
+  - Standardized ATSAME70 socket communication with initial banner draining up to `(monitor)`, dynamic socket receive loops bounded by elapsed time, and explicit prompt matching (`(atsame70-demo)`).
+  - Ensured proper socket shutdown (`s.close()`) and clean process termination (`proc.kill()` + `proc.wait()`), eliminating socket `TIME_WAIT` resource contention during consecutive test cycles.
+
+### Changed
+- **Peer Review Consensus Integration (Round 7 - Claude Sonnet, DeepSeek R1, Google Gemini Pro):**
+  - Consolidated multi-peer architectural roadmaps identifying WFI/WFE wakeup behavior with masked interrupts (`PRIMASK=1`), hardware reset hierarchy distinction (`AIRCR.SYSRESETREQ` vs `WDOG` vs `POR` retaining reset cause registers and `.noinit` SRAM), and SysTick `SYST_CALIB` / descriptor alignment as the next engineering frontiers.
+
+---
+
 ## [1.3.5] - 2026-11-13
 
 ### Added
