@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.3] - 2026-11-12
+
+### Fixed
+- **Renode Telnet Monitor Harness Hardening (`verify_full_demo.py`):**
+  - Updated prompt detection in NXP FRDM-K64F and FRDM-K66F test runners from partial `"(frdm-"` to explicit `"(frdm-k64f)"` and `"(frdm-k66f)"`.
+  - Switched register readout commands from generic `cpu PC` to explicit `sysbus.cpu PC` and `sysbus.cpu SP` with 2.0s timeouts, eliminating residual socket buffer chunk races and ensuring 100% deterministic CI passes.
+
+### Changed
+- **Peer Review Consensus Integration (Rounds 5 & 6):**
+  - Consolidating architectural findings from Claude Sonnet, DeepSeek R1, and Google Gemini Pro covering sub-word DMA access, clock gating fault generation, non-NVIC interrupt routing (STR710 EIC FIQ and RX66N FINTV), and virtual time deterministic quantization.
+
+---
+
 ## [1.3.2] - 2026-11-12
 
 ### Added

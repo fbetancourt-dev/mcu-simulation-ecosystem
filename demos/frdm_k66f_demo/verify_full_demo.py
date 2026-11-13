@@ -118,50 +118,54 @@ def test_renode():
 
         time.sleep(0.5)
 
-        def send_cmd(cmd_str, wait_sec=0.3):
+        def send_cmd(cmd_str, timeout_sec=5.0, expected_prompt="(frdm-"):
             s.sendall((cmd_str + "\n").encode("utf-8"))
-            time.sleep(wait_sec)
             out = ""
-            s.settimeout(1.5)
-            while True:
+            start_t = time.time()
+            s.settimeout(0.5)
+            while time.time() - start_t < timeout_sec:
                 try:
                     data = s.recv(4096).decode("utf-8", errors="ignore")
-                    if not data:
-                        break
-                    out += data
-                    if "(frdm-" in out or "(monitor)" in out:
-                        break
+                    if data:
+                        out += data
+                        if expected_prompt and expected_prompt in out:
+                            break
                 except socket.timeout:
+                    pass
+                except Exception:
                     break
             return out
 
-        # Drain initial prompt cleanly
-        s.settimeout(2.0)
-        try:
-            while True:
+        # Drain initial Telnet negotiation banner until monitor prompt
+        drain_start = time.time()
+        init_banner = ""
+        s.settimeout(0.5)
+        while time.time() - drain_start < 4.0:
+            try:
                 chunk = s.recv(4096).decode("utf-8", errors="ignore")
-                if "(monitor)" in chunk or not chunk:
+                init_banner += chunk
+                if "(monitor)" in init_banner:
                     break
-        except socket.timeout:
-            pass
+            except Exception:
+                time.sleep(0.1)
 
         resc_file = os.path.abspath(os.path.join(os.path.dirname(__file__), "frdm_k66f_demo.resc"))
-        load_out = send_cmd(f"s @{resc_file}", 1.5)
-        assert "Platform loaded successfully" in load_out or "(frdm-" in load_out or "System bus created" in load_out, "Failed to load resc script in Renode"
+        load_out = send_cmd(f"s @{resc_file}", 6.0, expected_prompt="(frdm-k66f)")
+        assert "Platform loaded successfully" in load_out or "(frdm-k66f)" in load_out or "System bus created" in load_out, f"Failed to load resc script in Renode: {load_out}"
 
-        pc = send_cmd("cpu PC", 0.4)
-        sp = send_cmd("cpu SP", 0.4)
+        pc = send_cmd("sysbus.cpu PC", 2.0, expected_prompt="(frdm-k66f)")
+        sp = send_cmd("sysbus.cpu SP", 2.0, expected_prompt="(frdm-k66f)")
         print(f"[*] Initial PC: {pc.strip()}")
         print(f"[*] Initial SP: {sp.strip()}")
 
         assert "0x" in pc or "cpu" in pc, "Invalid PC register readout"
         assert "0x200" in sp or "cpu" in sp, "Invalid Stack Pointer (expected SRAM_U 0x200xxxxx)"
 
-        send_cmd("start", 0.5)
+        send_cmd("start", 2.0, expected_prompt="(frdm-k66f)")
         time.sleep(1.0)
-        send_cmd("pause", 0.2)
+        send_cmd("pause", 2.0, expected_prompt="(frdm-k66f)")
 
-        pc_after = send_cmd("cpu PC", 0.2)
+        pc_after = send_cmd("sysbus.cpu PC", 2.0, expected_prompt="(frdm-k66f)")
         print(f"[*] PC after execution: {pc_after.strip()}")
 
         print("[PASS] Renode v1.17.0 Simulation: SoC, Cortex-M4F, SRAM, Flash, and Peripherals validated successfully!\n")
