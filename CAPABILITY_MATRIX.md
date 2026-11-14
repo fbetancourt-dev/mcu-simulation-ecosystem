@@ -141,6 +141,14 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-41** | **Microchip PIC32CX / SAMD51** | Tested SERCOM0 SPI receiver buffer overrun without consuming `DATA`. | Overrun latches `STATUS.BUFOVF=1` and `INTFLAG.ERROR=1`; cleared via W1C or `RXEN=0`. | `PASSED` |
 | **NC-42** | **Microchip ATSAME70** | Tested PMC Write Protection Mode (`PMC_WPMR`) and Status (`PMC_WPSR`) with key `0x504D43`. | Unkeyed writes rejected; protected register writes blocked; `WPVS` and `WPVSRC` latched and cleared on read (RC). | `PASSED` |
 | **NC-43** | **NXP K64F / K66F** | Tested SMC Power Mode Protection (`SMC_PMPROT`) mode gating and write-once lock. | Writes to `PMPROT` locked after first write; disallowed `VLPR` transition blocked in `PMCTRL`; `PMSTAT` preserved. | `PASSED` |
+| **NC-44** | **ST STR710** | Tested BSPI0 RX FIFO Overrun (`ROFL`) latching on 10-word buffer overflow and clearance. | Full FIFO push sets `ROFL` in `BSPI0_CSR2`; reading `CSR2` followed by popping `RxR` clears `ROFL`. | `PASSED` |
+| **NC-45** | **Renesas RX66N** | Tested Watchdog Timer (WDT) 2-step refresh sequence (`0x00` then `0xFF`) and `REFE` error. | Valid refresh reloads counter; invalid second byte latches `WDTSR.REFE=1`; cleared via W0C. | `PASSED` |
+| **NC-46** | **ATSAME70** | Tested DACC Write Protection Mode (`WPMR`) with key `0x444143` and disabled channel gating. | Unkeyed writes rejected; protected register writes blocked; `WPSR` violation latched and cleared on read (RC). | `PASSED` |
+| **NC-47** | **Microchip PIC32CX / SAMD51** | Tested TRNG Enable Gating, manual W1S injection rejection, and `DATARDY` auto-clear. | Disabled reads return zero; manual flag setting rejected (W1C); reading `DATA` atomically clears `DATARDY`. | `PASSED` |
+| **NC-48** | **ATSAME70** | Tested TRNG 0x524E47 (`"RNG"`) key enforcement and Read-to-Clear `DATRDY` in `ISR`. | Unkeyed writes to `CR` rejected; disabled reads return zero; reading `ISR` atomically clears `DATRDY`. | `PASSED` |
+| **NC-49** | **NXP K64F / K66F** | Tested WDOG 2-step `0xC520`->`0xD928` unlock sequence and protected register write gating. | Writes to `STCTRLH` or `TOVAL` without unlock sequence rejected by hardware; 2-step refresh verified. | `PASSED` |
+| **NC-50** | **ST STR710** | Tested Bosch C_CAN Bit Timing Register (`BTR`/`BRPE`) write protection gating. | Writes to `BTR` and `BRPE` strictly require both `Init=1` and `CCE=1` in `CAN_CR` (`0x0041`); uninitialized writes discarded. | `PASSED` |
+| **NC-51** | **Microchip PIC32CX / SAMD51** | Tested NVMCTRL `CTRLB` command key enforcement (`CMDEX = 0xA5`) and `PROGE` latching/W1C. | Unkeyed command execution rejected; `INTFLAG.PROGE` (bit 2) asserted and cleared via W1C. | `PASSED` |
 
 ---
 

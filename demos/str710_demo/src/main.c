@@ -893,6 +893,7 @@ static void print_menu(void)
     uart0_puts("   [5] Test Power-Loss Resilience (Non-Volatile Flash & BOOTCR Abort)\n");
     uart0_puts("   [7] Test STANDBY Mode & RTC Wake-up Vector (NC-22)\n");
     uart0_puts("   [8] Test RCCU Glitch-Free Clock Switch & Lock Protection (NC-36)\n");
+    uart0_puts("   [9] Test Bosch C_CAN BTR & BRPE Gating (NC-50)\n");
     uart0_puts("   [s] Print Complete Status Telemetry\n");
     uart0_puts("   [h] Help Menu\n");
     uart0_puts("=======================================================\n");
@@ -944,6 +945,56 @@ static void test_str710_rccu_clock_switch_lock(void)
     }
 
     uart0_puts("NC-36 RCCU Clock Switch:   Glitch-Free Lock Protection Verified [PASS]\n");
+}
+
+static void test_str710_ccan_btr_gating(void)
+{
+    uart0_puts("\n[NC-50] Testing Bosch C_CAN BTR & BRPE Gating (Init + CCE Required)...\n");
+
+    /* Step 1: Ensure CAN_CR has Init=0 and CCE=0 */
+    CAN_CR = 0x0000;
+    CAN_BTR = 0x0000;
+    CAN_BRPE = 0x0000;
+
+    /* Step 2: Attempt illegal write to BTR and BRPE while Init=0, CCE=0 */
+    CAN_BTR = 0x1234;
+    CAN_BRPE = 0x000A;
+    if (CAN_BTR != 0x0000 || CAN_BRPE != 0x0000) {
+        uart0_puts("[NC-50] C_CAN: FAIL - BTR/BRPE modified without Init+CCE!\n");
+        return;
+    }
+
+    /* Step 3: Attempt write with only Init=1 (CCE=0) */
+    CAN_CR = 0x0001; /* Init=1, CCE=0 */
+    CAN_BTR = 0x5678;
+    CAN_BRPE = 0x0005;
+    if (CAN_BTR != 0x0000 || CAN_BRPE != 0x0000) {
+        uart0_puts("[NC-50] C_CAN: FAIL - BTR/BRPE modified with Init=1 but CCE=0!\n");
+        return;
+    }
+
+    /* Step 4: Write with both Init=1 and CCE=1 (0x0041) -> must succeed */
+    CAN_CR = 0x0041; /* Init=1, CCE=1 */
+    CAN_BTR = 0x2345;
+    CAN_BRPE = 0x0003;
+    if (CAN_BTR != 0x2345 || CAN_BRPE != 0x0003) {
+        uart0_puts("[NC-50] C_CAN: FAIL - Valid BTR/BRPE write rejected when Init+CCE active!\n");
+        return;
+    }
+
+    /* Step 5: Clear Init and verify CCE is automatically cleared, gating is re-engaged */
+    CAN_CR = 0x0000;
+    if (CAN_CR & 0x0040) {
+        uart0_puts("[NC-50] C_CAN: FAIL - CCE remained set after Init cleared!\n");
+        return;
+    }
+    CAN_BTR = 0x9999;
+    if (CAN_BTR != 0x2345) {
+        uart0_puts("[NC-50] C_CAN: FAIL - BTR modified after Init/CCE cleared!\n");
+        return;
+    }
+
+    uart0_puts("[NC-STR710-CAN-BTR] Bosch C_CAN BTR Gating (Init+CCE Required): [PASS]\n");
 }
 
 /* ========================================================================== */
@@ -1119,6 +1170,9 @@ int main(void)
                     break;
                 case '8':
                     test_str710_rccu_clock_switch_lock();
+                    break;
+                case '9':
+                    test_str710_ccan_btr_gating();
                     break;
                 case 's':
                     print_status();

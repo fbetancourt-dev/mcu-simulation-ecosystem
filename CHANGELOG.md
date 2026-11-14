@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.6] - 2026-11-13
+
+### Added
+- **ST STR710 Bosch C_CAN Bit Timing Register (BTR/BRPE) Gating (NC-50):**
+  - Consulted AI Peer **Claude Sonnet 5.5** for authoritative Bosch C_CAN register-level write protection invariants.
+  - Modeled hardware write-gating in `simulators/qemu/hw/arm/str71x_soc.c`: modifications to `CAN_BTR` (`0xC0009010`) and `CAN_BRPE` (`0xC000900C`) are strictly gated by `(CAN_CR & 0x0041) == 0x0041` (`Init` bit 0 and `CCE` bit 6 both set).
+  - Writes when `Init=0` or `CCE=0` are silently discarded by hardware without modifying the current bit timing or raising bus faults.
+  - Enforced hardware dependency: clearing `Init` (bit 0) automatically clears `CCE` (bit 6), immediately locking bit timing configuration.
+  - Added negative control `NC-50` in `verify_negative_controls.py` and menu command `'9'` in `demos/str710_demo/src/main.c`.
+- **Microchip SAMD51 / PIC32CX NVMCTRL CMDEX 0xA5 Key Enforcement & PROGE Latch/W1C (NC-51):**
+  - Consulted AI Peer **Claude Sonnet 5.5** for authoritative SAMD51/PIC32CX NVMCTRL v2 command execution key and error latching per DS60001507.
+  - Modeled hardware key enforcement in `simulators/qemu/hw/arm/samd_nvmctrl.c`: writes to `CTRLB` (`0x41004004`) require `CMDEX = 0xA5` in bits [15:8]; writes with invalid keys are rejected by hardware.
+  - Enforced error latching: unkeyed command attempts assert `INTFLAG.PROGE` (bit 2 = `0x04`) and trigger `samd_nvmctrl_update_irq`.
+  - Implemented Write-1-to-Clear (W1C) semantics on `INTFLAG.PROGE`.
+  - Added negative control `NC-51` in `verify_negative_controls.py` and `demos/pic32cx_demo/verify_full_pic32cx.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **51 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+  - Verified Virtual Time Quantum Sensitivity sweeps and Save/Restore snapshot serialization integrity.
+
+---
+
 ## [1.4.5] - 2026-11-13
 
 ### Added

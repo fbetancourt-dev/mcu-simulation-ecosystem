@@ -1047,6 +1047,44 @@ def test_nc49_k64f_wdog_unlock_sequence():
     print("✅ [NC-49 PASS] NXP K64F WDOG strictly enforced 0xC520->0xD928 unlock sequence and blocked unauthenticated register writes.")
     return True
 
+def test_nc50_str710_ccan_btr_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-50] ST STR710: Verifying Bosch C_CAN BTR & BRPE Gating (Init+CCE)...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "str710-eval",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="9\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.6)
+
+    require_in_stdout("[NC-STR710-CAN-BTR] Bosch C_CAN BTR Gating (Init+CCE Required): [PASS]", stdout, "[NC-50 FAILED] STR710 Bosch C_CAN allowed BTR/BRPE modification without Init+CCE!")
+
+    print("✅ [NC-50 PASS] ST STR710 strictly gated Bosch C_CAN BTR/BRPE writes behind Init and CCE bits, and cleared CCE on Init deassertion.")
+    return True
+
+def test_nc51_pic32cx_nvmctrl_cmdex():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-51] Microchip PIC32CX: NVMCTRL CMDEX 0xA5 Enforcement & PROGE W1C...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "pic32cx-sg41-cult",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, timeout=3.0)
+
+    require_in_stdout("[NC-PIC32CX-10] NVMCTRL CMDEX 0xA5 Gating & PROGE W1C: [PASS]", stdout, "[NC-51 FAILED] PIC32CX NVMCTRL failed to latch PROGE on unkeyed command or PROGE W1C failed!")
+
+    print("✅ [NC-51 PASS] Microchip PIC32CX NVMCTRL strictly enforced 0xA5 CMDEX key, latched INTFLAG.PROGE on bad key, and cleared PROGE via W1C.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1103,6 +1141,8 @@ def main():
         ("NC-47 (PIC32CX TRNG Enable Gating & DATARDY Auto-Clear)", test_nc47_pic32cx_trng_gating),
         ("NC-48 (ATSAME70 TRNG Key Enforcement & Read-to-Clear DATRDY)", test_nc48_same70_trng_key_gating),
         ("NC-49 (NXP K64F WDOG Unlock Sequence & Protected Write Block)", test_nc49_k64f_wdog_unlock_sequence),
+        ("NC-50 (ST STR710 Bosch C_CAN BTR & BRPE Gating)", test_nc50_str710_ccan_btr_gating),
+        ("NC-51 (PIC32CX NVMCTRL CMDEX 0xA5 Enforcement & PROGE W1C)", test_nc51_pic32cx_nvmctrl_cmdex),
     ]
 
     results = {}
