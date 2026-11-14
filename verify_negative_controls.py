@@ -1192,6 +1192,44 @@ def test_nc57_k64f_llwu_w1c():
     print("✅ [NC-57 PASS] NXP K64F LLWU latched pin/filter detect flags, blocked clearing via write of 0, and cleared via W1C.")
     return True
 
+def test_nc58_str710_uart0_inactive_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-58] ST STR710: Verifying UART0 Inactive Gating & FIFO Reset...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "str710-eval",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="0\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-STR710-UART] STR710 UART0 Inactive Gating & FIFO Reset Latched: [PASS]", stdout, "[NC-58 FAILED] STR710 UART0 failed inactive gating, read-only SR enforcement, or FIFO reset!")
+
+    print("✅ [NC-58 PASS] ST STR710 UART0 discarded transmission when inactive (Run=0), protected read-only SR, and cleared FIFO on reset.")
+    return True
+
+def test_nc59_k64f_rnga_reset_underflow_clri():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-59] NXP K64F: Verifying RNGA Cold Reset State & CLRI W1C Handshake...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="6\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
+
+    require_in_stdout("[NC-K64F-RNGA-RESET] RNGA Cold Reset Empty FIFO, Underflow IRQ & CLRI W1C: [PASS]", stdout, "[NC-59 FAILED] Kinetis RNGA failed empty FIFO underflow latching, read-to-clear ORU, or CLRI W1C clearing!")
+
+    print("✅ [NC-59 PASS] NXP K64F RNGA enforced cold reset empty FIFO, trapped underflow, cleared ORU on read, and cleared ERRI via CR[CLRI].")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1256,6 +1294,8 @@ def main():
         ("NC-55 (Renesas RX66N IWDT Refresh Sequence & REFE Latch)", test_nc55_rx66n_iwdt_refresh),
         ("NC-56 (ATSAME70 PWM Write Protection Key & WPSR Latching)", test_nc56_same70_pwm_wpcr),
         ("NC-57 (NXP K64F LLWU Wakeup & Filter Write-1-to-Clear)", test_nc57_k64f_llwu_w1c),
+        ("NC-58 (ST STR710 UART0 Inactive Gating & FIFO Reset)", test_nc58_str710_uart0_inactive_gating),
+        ("NC-59 (NXP K64F RNGA Cold Reset & CLRI W1C Handshake)", test_nc59_k64f_rnga_reset_underflow_clri),
     ]
 
     results = {}
