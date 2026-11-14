@@ -1,0 +1,47 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build PIC32CX (Debug)",
+      "type": "shell",
+      "command": "make -C demos/pic32cx_demo debug",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Start PIC32CX Simulator (QEMU + Serial)",
+      "type": "shell",
+      "command": "${workspaceFolder}/scripts/launch_pic32cx_debug.sh",
+      "isBackground": true,
+      "dependsOn": ["Build PIC32CX (Debug)"],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true,
+        "focus": false,
+        "showReuseMessage": false
+      },
+      "problemMatcher": {
+        "pattern": {
+          "regexp": "^$"
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": ".*PIC32CX1025SG41128 QEMU GDB SERVER.*",
+          "endsPattern": ".*QEMU.*|.*Waiting for VS Code.*"
+        }
+      }
+    },
+    {
+      "label": "Stop PIC32CX Simulator",
+      "type": "shell",
+      "command": "fuser -k 1234/tcp 2>/dev/null || true; pkill -f 'qemu-system-arm.*pic32cx' 2>/dev/null || true",
+      "presentation": {
+        "reveal": "never"
+      }
+    }
+  ]
+}

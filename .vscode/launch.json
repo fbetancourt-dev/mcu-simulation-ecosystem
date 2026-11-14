@@ -1,0 +1,55 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "🚀 PIC32CX: Debug (Cortex-Debug + SVD + Serial)",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "external",
+      "gdbTarget": "localhost:1234",
+      "cwd": "${workspaceFolder}",
+      "executable": "${workspaceFolder}/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+      "armToolchainPath": "/usr/local/bin",
+      "gdbPath": "/usr/local/bin/arm-none-eabi-gdb",
+      "svdFile": "${workspaceFolder}/references/samd_silicon/ATSAMD51P19A.svd",
+      "runToEntryPoint": "Reset_Handler",
+      "preLaunchTask": "Start PIC32CX Simulator (QEMU + Serial)",
+      "postDebugTask": "Stop PIC32CX Simulator"
+    },
+    {
+      "name": "🔧 PIC32CX: Debug (Native C/C++ GDB cppdbg)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+      "args": [],
+      "stopAtEntry": true,
+      "cwd": "${workspaceFolder}",
+      "environment": [],
+      "externalConsole": false,
+      "MIMode": "gdb",
+      "miDebuggerPath": "/usr/local/bin/arm-none-eabi-gdb",
+      "miDebuggerServerAddress": "localhost:1234",
+      "setupCommands": [
+        {
+          "description": "Enable pretty-printing for gdb",
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        }
+      ],
+      "preLaunchTask": "Start PIC32CX Simulator (QEMU + Serial)",
+      "postDebugTask": "Stop PIC32CX Simulator"
+    },
+    {
+      "name": "🔗 PIC32CX: Attach to Running QEMU (localhost:1234)",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "external",
+      "gdbTarget": "localhost:1234",
+      "cwd": "${workspaceFolder}",
+      "executable": "${workspaceFolder}/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+      "armToolchainPath": "/usr/local/bin",
+      "gdbPath": "/usr/local/bin/arm-none-eabi-gdb",
+      "svdFile": "${workspaceFolder}/references/samd_silicon/ATSAMD51P19A.svd"
+    }
+  ]
+}
