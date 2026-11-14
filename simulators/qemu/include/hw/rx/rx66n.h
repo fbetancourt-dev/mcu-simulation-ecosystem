@@ -35,7 +35,9 @@ OBJECT_DECLARE_TYPE(RX66NState, RX66NClass, RX66N_MCU)
 #define TYPE_R5F566ND_MCU "r5f566nd-mcu"
 
 #define RX66N_WDT_BASE 0x00088020
-#define RX66N_WDT_SIZE 0x20
+#define RX66N_WDT_SIZE 0x10
+#define RX66N_IWDT_BASE 0x00088030
+#define RX66N_IWDT_SIZE 0x10
 
 #define RX66N_NR_TMR 2
 #define RX66N_NR_CMT 2
@@ -69,6 +71,7 @@ struct RX66NState {
     MemoryRegion c_flash;
     MemoryRegion system_iomem;
     MemoryRegion wdt_iomem;
+    MemoryRegion iwdt_iomem;
 
     uint32_t mstpcra;
     uint32_t mstpcrb;
@@ -79,6 +82,12 @@ struct RX66NState {
     uint16_t wdt_wdtcr;
     uint8_t  wdt_wdtrr_step;
     uint16_t wdt_wdtsr;
+
+    uint16_t iwdt_iwdtcr;
+    uint8_t  iwdt_iwdtrr_step;
+    uint16_t iwdt_iwdtsr;
+    uint8_t  iwdt_iwdtrcr;
+    uint16_t iwdt_iwdtdcsr;
 
     uint64_t xtal_freq_hz;
     uint64_t pclk_freq_hz;

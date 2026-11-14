@@ -151,6 +151,8 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-51** | **Microchip PIC32CX / SAMD51** | Tested NVMCTRL `CTRLB` command key enforcement (`CMDEX = 0xA5`) and `PROGE` latching/W1C. | Unkeyed command execution rejected; `INTFLAG.PROGE` (bit 2) asserted and cleared via W1C. | `PASSED` |
 | **NC-52** | **ATSAME70** | Tested AES Unspecified Register Access Detection (`URAD`) and SWRST clearing. | Premature `ODATAR` read asserts `AES_ISR.URAD=1` (`URAT=1`); cleared strictly via `AES_CR.SWRST` (bit 8). | `PASSED` |
 | **NC-53** | **NXP K64F / K66F** | Tested RTC Time Invalid Flag (`TIF`) invariant, counter freeze, and `TSR` initialization. | `TIF=1` freezes `TSR` counter at zero; direct `SR` writes rejected; cleared upon programming `TSR`. | `PASSED` |
+| **NC-54** | **Microchip PIC32CX / SAMD51** | Tested Dual DAC channel gating via `DACCTRLx.ENABLE`, conversion suppression and `STATUS.READY`. | Writes to disabled channel `DATA` discarded; `STATUS.READY` follows `(CTRLA.ENABLE && DACCTRL.ENABLE)`. | `PASSED` |
+| **NC-55** | **Renesas RX66N** | Tested Independent Watchdog (IWDT @ `0x00088030`) 2-step refresh sequence (`0x00` then `0xFF`) and `REFE` latch. | Valid refresh reloads counter; invalid second byte latches `IWDTSR.REFEF=1` (bit 15); cleared via W0C. | `PASSED` |
 
 ---
 

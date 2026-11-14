@@ -184,6 +184,14 @@
 #define WDT_WDTRR        (*(volatile uint8_t  *)(WDT_BASE + 0x04))
 #define WDT_WDTSR        (*(volatile uint16_t *)(WDT_BASE + 0x06))
 
+/* IWDT (Independent Watchdog Timer @ 0x00088030) */
+#define IWDT_BASE        0x00088030
+#define IWDT_IWDTRR      (*(volatile uint8_t  *)(IWDT_BASE + 0x00))
+#define IWDT_IWDTCR      (*(volatile uint16_t *)(IWDT_BASE + 0x02))
+#define IWDT_IWDTSR      (*(volatile uint16_t *)(IWDT_BASE + 0x04))
+#define IWDT_IWDTRCR     (*(volatile uint8_t  *)(IWDT_BASE + 0x06))
+#define IWDT_IWDTCSR     (*(volatile uint16_t *)(IWDT_BASE + 0x08))
+
 
 
 static void delay(volatile uint32_t count)
@@ -1081,6 +1089,40 @@ static void test_rx66n_wdt_refresh_sequence(void)
     }
 }
 
+static void test_rx66n_iwdt_refresh_sequence(void)
+{
+    sci0_puts(">>> [NC-RX66N-IWDT] Testing IWDT Refresh Sequence & REFE Error Latching...\n");
+    /* 1. Initial status: REFE (bit 15) must be 0 */
+    uint16_t initial_sr = IWDT_IWDTSR;
+
+    /* 2. Negative test: Write invalid refresh sequence (0x00 followed by 0xAA instead of 0xFF) */
+    IWDT_IWDTRR = 0x00;
+    IWDT_IWDTRR = 0xAA; /* Invalid second byte -> REFE error latched */
+    uint16_t error_sr = IWDT_IWDTSR;
+
+    /* 3. Recovery test: Clear REFE flag via W0C (write 0 to bit 15) */
+    IWDT_IWDTSR = 0x7FFF;
+    uint16_t cleared_sr = IWDT_IWDTSR;
+
+    /* 4. Positive test: Write valid refresh sequence (0x00 followed by 0xFF) */
+    IWDT_IWDTRR = 0x00;
+    IWDT_IWDTRR = 0xFF;
+    uint16_t refreshed_sr = IWDT_IWDTSR;
+
+    bool pass = (!(initial_sr & 0x8000)) &&
+                ((error_sr & 0x8000) != 0) &&
+                (!(cleared_sr & 0x8000)) &&
+                (!(refreshed_sr & 0x8000));
+
+    if (pass) {
+        sci0_puts("    NC-55 IWDT.IWDTRR/IWDTSR:  Refresh Sequence Enforced & REFE Latched [PASS]\n");
+        sci0_puts(">>> [NC-RX66N-IWDT] RX66N IWDT Refresh Error & Recovery: PASS\n");
+    } else {
+        sci0_puts("    NC-55 IWDT.IWDTRR/IWDTSR:  Refresh Sequence Enforcement FAILED [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-IWDT] RX66N IWDT Refresh Error & Recovery: FAIL\n");
+    }
+}
+
 int main(void)
 {
     /* 1. Configure Port 3 Pins P32 and P33 as output (LED0, LED1) */
@@ -1105,6 +1147,7 @@ int main(void)
     /* 4. Execute Full Architecture Diagnostic Suite */
     test_rx66n_system_mstpcr();
     test_rx66n_wdt_refresh_sequence();
+    test_rx66n_iwdt_refresh_sequence();
     test_rxv3_banks();
     test_mtu3_poe3();
     test_dmaca_dtc();
