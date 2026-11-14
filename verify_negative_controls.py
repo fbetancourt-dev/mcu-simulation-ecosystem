@@ -939,6 +939,37 @@ def test_nc43_k64f_smc_pmprot_mode_gating():
     print("✅ [NC-43 PASS] NXP K64F SMC enforced PMPROT mode gating, blocked disallowed VLPR transitions, and preserved write-once lock.")
     return True
 
+def test_nc44_str710_bspi_rofl():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-44] ST STR710: Verifying BSPI0 RX FIFO Overrun (ROFL) Latch & Clear...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "str710-eval",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="w\n", timeout=5.0, wait_before_write=0.5, wait_after_write=0.8)
+
+    require_in_stdout("[NC-STR710-BSPI-ROFL] BSPI0 RX FIFO Overrun Latched & Cleared: [PASS]", stdout, "[NC-44 FAILED] STR710 BSPI0 failed to latch ROFL on FIFO overflow or failed clearing on pop!")
+
+    print("✅ [NC-44 PASS] ST STR710 BSPI0 latched ROFL on full FIFO push and cleared via CSR2 read + RxR pop.")
+    return True
+
+def test_nc45_rx66n_wdt_refe():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-45] Renesas RX66N: Verifying WDT Refresh Sequence & REFE Latching...")
+    print("----------------------------------------------------------------------")
+
+    stdout = _get_rx66n_output()
+
+    require_in_stdout("NC-45 WDT.WDTRR/WDTSR:     Refresh Sequence Enforced & REFE Latched [PASS]", stdout, "[NC-45 FAILED] RX66N WDT failed 2-step refresh sequence check or REFE latching!")
+
+    print("✅ [NC-45 PASS] Renesas RX66N WDT strictly enforced 0x00->0xFF refresh sequence and latched REFE error.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -989,6 +1020,8 @@ def main():
         ("NC-41 (PIC32CX/SAMD51 SERCOM SPI BUFOVF Latch & W1C)", test_nc41_pic32cx_sercom_bufovf),
         ("NC-42 (ATSAME70 PMC Write Protection Mode & Status Latch)", test_nc42_same70_pmc_write_protection),
         ("NC-43 (NXP K64F SMC PMPROT Mode Gating & Write-Once Lock)", test_nc43_k64f_smc_pmprot_mode_gating),
+        ("NC-44 (ST STR710 BSPI0 RX FIFO Overrun Latch & Clear)", test_nc44_str710_bspi_rofl),
+        ("NC-45 (Renesas RX66N WDT Refresh Sequence & REFE Latch)", test_nc45_rx66n_wdt_refe),
     ]
 
     results = {}

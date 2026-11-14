@@ -135,6 +135,7 @@ struct STR71xSoCState {
     uint16_t bspi0_tx_fifo[10];
     uint8_t  bspi0_tx_count;
     int      bspi0_jedec_idx;
+    bool     bspi0_csr2_read_latched;
 
     /* I2C0 */
     uint16_t i2c0_dr;

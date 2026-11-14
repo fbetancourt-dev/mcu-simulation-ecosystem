@@ -177,6 +177,10 @@ static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
                 s->bspi0_rx_count--;
                 s->bspi0_csr2 &= ~0x04; /* Clear RFF */
                 s->bspi0_csr2 &= ~0x08; /* Clear TFF */
+                if (s->bspi0_csr2_read_latched) {
+                    s->bspi0_csr2 &= ~0x20; /* Clear ROFL */
+                    s->bspi0_csr2_read_latched = false;
+                }
                 if (s->bspi0_rx_count == 0) {
                     s->bspi0_rx_head = 0;
                     s->bspi0_rx_tail = 0;
@@ -187,7 +191,10 @@ static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
             return 0;
         }
         if (boff == 0x08) return s->bspi0_csr1;
-        if (boff == 0x0C) return s->bspi0_csr2;
+        if (boff == 0x0C) {
+            s->bspi0_csr2_read_latched = true;
+            return s->bspi0_csr2;
+        }
         if (boff == 0x10) return s->bspi0_clk;
         return 0;
     }
@@ -460,6 +467,12 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
                         s->bspi0_csr2 |= 0x04; /* RFF (RX FIFO Full) */
                         s->bspi0_csr2 |= 0x08; /* TFF (TX FIFO Full) */
                     }
+                } else {
+                    /* Silicon Truth: BSPI RX FIFO Overrun (ROFL = bit 5 = 0x20) */
+                    s->bspi0_csr2 |= 0x20;
+                    qemu_log_mask(LOG_GUEST_ERROR,
+                                  "STR710 BSPI0: RX FIFO Overrun! Word 0x%04x dropped, ROFL set (CSR2=0x%04x)\n",
+                                  tx, s->bspi0_csr2);
                 }
             }
             return;
@@ -1095,6 +1108,7 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     s->bspi0_rx_tail = 0;
     s->bspi0_tx_count = 0;
     s->bspi0_jedec_idx = 0;
+    s->bspi0_csr2_read_latched = false;
 
     /* Initial PRCCU & APB Clock States */
     s->rccu_ccr = 0x00000000;
