@@ -82,6 +82,8 @@
 #define PWM0_CMR0      (*(volatile uint32_t *)(PWM0_BASE + 0x200))
 #define PWM0_CDTY0     (*(volatile uint32_t *)(PWM0_BASE + 0x204))
 #define PWM0_CPRD0     (*(volatile uint32_t *)(PWM0_BASE + 0x20C))
+#define PWM0_WPCR      (*(volatile uint32_t *)(PWM0_BASE + 0x00E4))
+#define PWM0_WPSR      (*(volatile uint32_t *)(PWM0_BASE + 0x00E8))
 
 /* XDMAC Registers (0x40078000) */
 #define XDMAC_BASE       0x40078000
@@ -579,6 +581,55 @@ static void test_motor_pwm(void)
     uart_puts("    Dead-Time Value: PWM_DT0.DTH=50, DTL=50 (~500ns Non-Overlap) [PASS]\n");
     uart_puts("    Fault Protection: PWM_FSR.FS0 Fault Input Active -> Hardware Inverter Shutoff [PASS]\n");
     uart_puts(">>> [PWM0-MOTOR] 3-Phase Inverter & Emergency Shutdown: PASS\n");
+}
+
+static void test_pwm_write_protection(void)
+{
+    uart_puts(">>> [NC-SAME70-PWM-WPCR] Testing PWM Write Protection & WPSR Latching...\n");
+
+    /* 1. Set initial known value for PWM0_CLK */
+    PWM0_CLK = 0x00000001;
+    uint32_t clk_init = PWM0_CLK;
+
+    /* 2. Enable write protection on Group 0 (PWM_CLK) with valid WPKEY (0x50574D) and WPCMD=1 */
+    PWM0_WPCR = 0x50574D00 | (1U << 2) | 0x01;
+
+    /* 3. Attempt to modify PWM0_CLK while protected */
+    PWM0_CLK = 0x12345678;
+    uint32_t clk_blocked = PWM0_CLK;
+
+    /* 4. Check violation status in PWM0_WPSR */
+    uint32_t wpsr_val = PWM0_WPSR; /* Read-to-Clear */
+    uint32_t wpsr_cleared = PWM0_WPSR;
+
+    /* 5. Attempt invalid key write to WPCR (CMD=0 disable with bad key 0xBAD000) */
+    PWM0_WPCR = 0xBAD00000 | (1U << 2) | 0x00;
+    uint32_t wpsr_bad_key = PWM0_WPSR;
+
+    /* 6. Verify protection is still active (unauthorized disable rejected) */
+    PWM0_CLK = 0xA5A5A5A5;
+    uint32_t clk_still_blocked = PWM0_CLK;
+
+    /* 7. Properly disable write protection with valid WPKEY */
+    PWM0_WPCR = 0x50574D00 | (1U << 2) | 0x00;
+    PWM0_CLK = 0x00000005;
+    uint32_t clk_unprotected = PWM0_CLK;
+
+    bool pass = (clk_init == 0x00000001) &&
+                (clk_blocked == 0x00000001) &&
+                (wpsr_val & 0x01) &&                      /* WPVS set on blocked write */
+                (((wpsr_val >> 8) & 0xFF) == 0x00) &&      /* WPVSRC = 0x00 (PWM_CLK) */
+                (wpsr_cleared == 0) &&                     /* Read-to-Clear verified */
+                (wpsr_bad_key & 0x01) &&                   /* WPVS set on bad key */
+                (((wpsr_bad_key >> 8) & 0xFF) == 0xE4) &&  /* WPVSRC = 0xE4 (PWM_WPCR) */
+                (clk_still_blocked == 0x00000001) &&
+                (clk_unprotected == 0x00000005);
+
+    if (pass) {
+        uart_puts("[NC-SAME70-PWM-WPCR] ATSAME70 PWM Write Protection & WPSR Latching: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-PWM-WPCR] ATSAME70 PWM Write Protection: [FAIL]\n");
+    }
 }
 
 static void test_interrupts(void)
@@ -1391,6 +1442,8 @@ int main(void)
                 test_dacc();
             } else if (cmd == 'm' || cmd == 'M') {
                 test_motor_pwm();
+            } else if (cmd == 'p' || cmd == 'P') {
+                test_pwm_write_protection();
             } else if (cmd == 'v' || cmd == 'V') {
                 test_interrupts();
             } else if (cmd == 'k' || cmd == 'K') {

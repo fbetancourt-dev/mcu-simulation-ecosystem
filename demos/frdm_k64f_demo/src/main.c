@@ -214,6 +214,19 @@
 #define RTC_LR       (*(volatile uint32_t *)(RTC_BASE + 0x18))
 #define RTC_IER      (*(volatile uint32_t *)(RTC_BASE + 0x1C))
 
+/* LLWU Registers (0x4007C000) */
+#define LLWU_BASE    0x4007C000
+#define LLWU_PE1     (*(volatile uint8_t  *)(LLWU_BASE + 0x00))
+#define LLWU_PE2     (*(volatile uint8_t  *)(LLWU_BASE + 0x01))
+#define LLWU_PE3     (*(volatile uint8_t  *)(LLWU_BASE + 0x02))
+#define LLWU_PE4     (*(volatile uint8_t  *)(LLWU_BASE + 0x03))
+#define LLWU_ME      (*(volatile uint8_t  *)(LLWU_BASE + 0x04))
+#define LLWU_F1      (*(volatile uint8_t  *)(LLWU_BASE + 0x05))
+#define LLWU_F2      (*(volatile uint8_t  *)(LLWU_BASE + 0x06))
+#define LLWU_F3      (*(volatile uint8_t  *)(LLWU_BASE + 0x07))
+#define LLWU_FILT1   (*(volatile uint8_t  *)(LLWU_BASE + 0x08))
+#define LLWU_FILT2   (*(volatile uint8_t  *)(LLWU_BASE + 0x09))
+
 
 /* ========================================================================== */
 /* Defensive Polling Helpers (Anti-Hang & Safe Emulation Invariant)           */
@@ -1004,6 +1017,48 @@ static void test_power_rtc(void)
         uart0_puts("[NC-K64F-RTC-TIF] RTC TIF Invariant, Counter Freeze & TSR Clearing: [PASS]\n");
     } else {
         uart0_puts("[NC-K64F-RTC-TIF] RTC TIF Handling: [FAIL]\n");
+    }
+
+    /* NC-K64F-LLWU-W1C: LLWU Wakeup & Filter Write-1-to-Clear Invariant (NC-57) */
+    uart0_puts(">>> [NC-K64F-LLWU-W1C] Testing LLWU Wakeup & Filter W1C Latching...\n");
+
+    /* 1. Arm pin 0 wakeup detector in LLWU_PE1 */
+    LLWU_PE1 = 0x02;
+    uint8_t pe1_val = LLWU_PE1;
+    uint8_t f1_latched = LLWU_F1; /* Bit 0 (WUF1) latched on pin 0 arming */
+
+    /* 2. Attempt writing 0 to LLWU_F1: must NOT clear WUF1 */
+    LLWU_F1 = 0x00;
+    uint8_t f1_after_w0 = LLWU_F1;
+
+    /* 3. Write 1 to bit 0 of LLWU_F1: clears WUF1 via W1C */
+    LLWU_F1 = 0x01;
+    uint8_t f1_after_w1c = LLWU_F1;
+
+    /* 4. Arm Filter 1 with filter mode (FILTE=01, FILTSEL=5) */
+    LLWU_FILT1 = 0x25;
+    uint8_t filt1_latched = LLWU_FILT1; /* Bit 7 (FILTF) latched on filter arming */
+
+    /* 5. Attempt writing 0 to bit 7: must NOT clear FILTF */
+    LLWU_FILT1 = 0x25;
+    uint8_t filt1_after_w0 = LLWU_FILT1;
+
+    /* 6. Write 1 to bit 7 of LLWU_FILT1: clears FILTF via W1C */
+    LLWU_FILT1 = 0xA5;
+    uint8_t filt1_after_w1c = LLWU_FILT1;
+
+    bool llwu_nc_pass = (pe1_val == 0x02) &&
+                        (f1_latched & 0x01) &&
+                        (f1_after_w0 & 0x01) &&
+                        !(f1_after_w1c & 0x01) &&
+                        (filt1_latched & 0x80) &&
+                        (filt1_after_w0 & 0x80) &&
+                        !(filt1_after_w1c & 0x80);
+
+    if (llwu_nc_pass) {
+        uart0_puts("[NC-K64F-LLWU-W1C] Kinetis LLWU Wakeup & Filter W1C Latching: [PASS]\n");
+    } else {
+        uart0_puts("[NC-K64F-LLWU-W1C] Kinetis LLWU W1C Handling: [FAIL]\n");
     }
 
     uart0_puts("    RTC Calendar & Alarm: Seconds TSR=1772410800 | TAR Match Armed [PASS]\n");

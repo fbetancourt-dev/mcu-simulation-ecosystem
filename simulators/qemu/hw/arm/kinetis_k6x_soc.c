@@ -394,6 +394,113 @@ static const MemoryRegionOps kinetis_rtc_ops = {
     },
 };
 
+/* LLWU (Low-Leakage Wakeup Unit) Registers from 0x4007C000 (Ref Manual §17) */
+#define LLWU_PE1_OFF   0x00
+#define LLWU_PE2_OFF   0x01
+#define LLWU_PE3_OFF   0x02
+#define LLWU_PE4_OFF   0x03
+#define LLWU_ME_OFF    0x04
+#define LLWU_F1_OFF    0x05
+#define LLWU_F2_OFF    0x06
+#define LLWU_F3_OFF    0x07
+#define LLWU_FILT1_OFF 0x08
+#define LLWU_FILT2_OFF 0x09
+
+static uint64_t kinetis_llwu_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    switch (offset) {
+    case LLWU_PE1_OFF:   return s->llwu_pe1;
+    case LLWU_PE2_OFF:   return s->llwu_pe2;
+    case LLWU_PE3_OFF:   return s->llwu_pe3;
+    case LLWU_PE4_OFF:   return s->llwu_pe4;
+    case LLWU_ME_OFF:    return s->llwu_me;
+    case LLWU_F1_OFF:    return s->llwu_f1;
+    case LLWU_F2_OFF:    return s->llwu_f2;
+    case LLWU_F3_OFF:    return s->llwu_f3;
+    case LLWU_FILT1_OFF: return s->llwu_filt1;
+    case LLWU_FILT2_OFF: return s->llwu_filt2;
+    default:             return 0;
+    }
+}
+
+static void kinetis_llwu_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    uint8_t val8 = value & 0xFF;
+
+    switch (offset) {
+    case LLWU_PE1_OFF:
+        s->llwu_pe1 = val8;
+        if (val8 & 0x03) {
+            s->llwu_f1 |= 0x01; /* Pin 0 external wakeup latched */
+        }
+        if (val8 & 0x0C) {
+            s->llwu_f1 |= 0x02; /* Pin 1 external wakeup latched */
+        }
+        break;
+    case LLWU_PE2_OFF:
+        s->llwu_pe2 = val8;
+        break;
+    case LLWU_PE3_OFF:
+        s->llwu_pe3 = val8;
+        break;
+    case LLWU_PE4_OFF:
+        s->llwu_pe4 = val8;
+        break;
+    case LLWU_ME_OFF:
+        s->llwu_me = val8;
+        break;
+    case LLWU_F1_OFF:
+        /* Silicon Truth: Write-1-to-Clear (W1C). Writing 0 has no effect */
+        s->llwu_f1 &= ~val8;
+        break;
+    case LLWU_F2_OFF:
+        /* Silicon Truth: Write-1-to-Clear (W1C). Writing 0 has no effect */
+        s->llwu_f2 &= ~val8;
+        break;
+    case LLWU_F3_OFF:
+        /* Read-only module flags per Reference Manual §17.3.8 */
+        break;
+    case LLWU_FILT1_OFF:
+    {
+        /* Bits 6:0 configured normally; Bit 7 (FILTF) is W1C */
+        uint8_t current_filtf = s->llwu_filt1 & 0x80;
+        if (val8 & 0x80) {
+            current_filtf = 0; /* Clear flag via W1C */
+        } else if ((val8 & 0x60) != 0 && (s->llwu_filt1 & 0x60) == 0) {
+            /* Filter arming transition latches filter detect flag */
+            current_filtf = 0x80;
+        }
+        s->llwu_filt1 = (val8 & 0x7F) | current_filtf;
+        break;
+    }
+    case LLWU_FILT2_OFF:
+    {
+        uint8_t current_filtf = s->llwu_filt2 & 0x80;
+        if (val8 & 0x80) {
+            current_filtf = 0; /* Clear flag via W1C */
+        } else if ((val8 & 0x60) != 0 && (s->llwu_filt2 & 0x60) == 0) {
+            current_filtf = 0x80;
+        }
+        s->llwu_filt2 = (val8 & 0x7F) | current_filtf;
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps kinetis_llwu_ops = {
+    .read = kinetis_llwu_read,
+    .write = kinetis_llwu_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
 /* SMC (System Mode Controller) registers from 0x4007E000 */
 #define SMC_PMPROT_OFF   0x00
 #define SMC_PMCTRL_OFF   0x01
@@ -712,6 +819,11 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->rtc_iomem, OBJECT(dev), &kinetis_rtc_ops, s,
                           "kinetis.rtc", 0x1000);
     memory_region_add_subregion(system_memory, KINETIS_RTC_BASE, &s->rtc_iomem);
+
+    /* Configure LLWU (@ 0x4007C000) */
+    memory_region_init_io(&s->llwu_iomem, OBJECT(dev), &kinetis_llwu_ops, s,
+                          "kinetis.llwu", 0x1000);
+    memory_region_add_subregion(system_memory, KINETIS_LLWU_BASE, &s->llwu_iomem);
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)
@@ -735,6 +847,18 @@ static void kinetis_k6x_soc_reset(DeviceState *dev)
     s->smc_vllsctrl = 0x00;
     s->smc_pmstat = 0x01; /* Normal RUN */
     s->smc_pmprot_written = false;
+
+    /* LLWU Reset state per Reference Manual §17.3 */
+    s->llwu_pe1 = 0;
+    s->llwu_pe2 = 0;
+    s->llwu_pe3 = 0;
+    s->llwu_pe4 = 0;
+    s->llwu_me = 0;
+    s->llwu_f1 = 0;
+    s->llwu_f2 = 0;
+    s->llwu_f3 = 0;
+    s->llwu_filt1 = 0;
+    s->llwu_filt2 = 0;
 
     s->wdog_stctrlh = 0x01D3; /* WDOGEN active */
     s->wdog_tovalh = 0x0004;  /* Default 1024 ms window */
