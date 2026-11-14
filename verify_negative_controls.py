@@ -1123,6 +1123,37 @@ def test_nc53_k64f_rtc_tif():
     print("✅ [NC-53 PASS] NXP K64F RTC enforced TIF invariant, froze TSR while TIF=1, blocked direct SR writes, and cleared TIF on TSR initialization.")
     return True
 
+def test_nc54_pic32cx_dac_channel_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-54] Microchip PIC32CX: Dual DAC Channel Enable Gating & Conversion Suppression...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "pic32cx-sg41-cult",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, timeout=3.0)
+
+    require_in_stdout("[NC-PIC32CX-11] Dual DAC Channel Gating & Conversion Suppression: [PASS]", stdout, "[NC-54 FAILED] PIC32CX DAC failed channel gating, conversion suppression or STATUS.READY update!")
+
+    print("✅ [NC-54 PASS] Microchip PIC32CX strictly enforced per-channel DACCTRL.ENABLE gating, suppressed conversion/RESRDY when disabled, and updated STATUS.READY.")
+    return True
+
+def test_nc55_rx66n_iwdt_refresh():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-55] Renesas RX66N: Verifying IWDT 2-Step Refresh & REFE Latching...")
+    print("----------------------------------------------------------------------")
+
+    stdout = _get_rx66n_output()
+
+    require_in_stdout("NC-55 IWDT.IWDTRR/IWDTSR:  Refresh Sequence Enforced & REFE Latched [PASS]", stdout, "[NC-55 FAILED] RX66N IWDT failed 2-step refresh sequence check or REFE latching!")
+
+    print("✅ [NC-55 PASS] Renesas RX66N IWDT strictly enforced 0x00->0xFF refresh sequence and latched REFE error.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1183,6 +1214,8 @@ def main():
         ("NC-51 (PIC32CX NVMCTRL CMDEX 0xA5 Enforcement & PROGE W1C)", test_nc51_pic32cx_nvmctrl_cmdex),
         ("NC-52 (ATSAME70 AES URAD Latching & SWRST Clear)", test_nc52_same70_aes_urad),
         ("NC-53 (NXP K64F RTC TIF Invariant, Counter Freeze & TSR Clearing)", test_nc53_k64f_rtc_tif),
+        ("NC-54 (PIC32CX Dual DAC Channel Gating & Conversion Suppression)", test_nc54_pic32cx_dac_channel_gating),
+        ("NC-55 (Renesas RX66N IWDT Refresh Sequence & REFE Latch)", test_nc55_rx66n_iwdt_refresh),
     ]
 
     results = {}

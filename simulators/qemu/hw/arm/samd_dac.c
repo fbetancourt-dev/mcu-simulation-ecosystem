@@ -218,8 +218,8 @@ static void samd_dac_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         case SAMD51_DAC_DATA0:
         case SAMD51_DAC_DATA1: {
             int ch = (offset == SAMD51_DAC_DATA0) ? 0 : 1;
-            if (!enabled) {
-                qemu_log_mask(LOG_GUEST_ERROR, "samd_dac: DATA write while peripheral disabled\n");
+            /* DS60001507 §45.8.8: Discard write if DAC disabled or channel DACCTRL.ENABLE=0 */
+            if (!enabled || !(s->dacctrl[ch] & 0x02)) {
                 return;
             }
             s->data[ch] = val & 0x0FFF;
@@ -231,8 +231,7 @@ static void samd_dac_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         case SAMD51_DAC_DATABUF0:
         case SAMD51_DAC_DATABUF1: {
             int ch = (offset == SAMD51_DAC_DATABUF0) ? 0 : 1;
-            if (!enabled) {
-                qemu_log_mask(LOG_GUEST_ERROR, "samd_dac: DATABUF write while peripheral disabled\n");
+            if (!enabled || !(s->dacctrl[ch] & 0x02)) {
                 return;
             }
             s->databuf[ch] = val & 0x0FFF;

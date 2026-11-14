@@ -54,7 +54,17 @@
 #define ADC0_CTRLA        (*(volatile uint8_t  *)(0x43001C00))
 
 /* DAC (0x43002400) */
-#define DAC_CTRLA         (*(volatile uint8_t  *)(0x43002400))
+#define DAC_BASE          0x43002400
+#define DAC_CTRLA         (*(volatile uint8_t  *)(DAC_BASE + 0x00))
+#define DAC_CTRLB         (*(volatile uint8_t  *)(DAC_BASE + 0x01))
+#define DAC_INTFLAG       (*(volatile uint8_t  *)(DAC_BASE + 0x06))
+#define DAC_STATUS        (*(volatile uint8_t  *)(DAC_BASE + 0x07))
+#define DAC_DACCTRL0      (*(volatile uint16_t *)(DAC_BASE + 0x0C))
+#define DAC_DACCTRL1      (*(volatile uint16_t *)(DAC_BASE + 0x0E))
+#define DAC_DATA0         (*(volatile uint16_t *)(DAC_BASE + 0x10))
+#define DAC_DATA1         (*(volatile uint16_t *)(DAC_BASE + 0x12))
+#define DAC_DATABUF0      (*(volatile uint16_t *)(DAC_BASE + 0x14))
+#define DAC_DATABUF1      (*(volatile uint16_t *)(DAC_BASE + 0x16))
 
 /* WDT (0x40002000) */
 #define WDT_CTRLA         (*(volatile uint8_t  *)(0x40002000))
@@ -412,6 +422,44 @@ static bool run_negative_controls(void)
         uart_puts("[NC-PIC32CX-10] NVMCTRL CMDEX 0xA5 Gating & PROGE W1C: [PASS]\n");
     } else {
         uart_puts("[NC-PIC32CX-10] NVMCTRL CMDEX 0xA5 Gating & PROGE: [FAIL]\n");
+        all_nc_pass = false;
+    }
+
+    /* NC-PIC32CX-11: Dual DAC Channel Enable Gating & Conversion Suppression (NC-54) */
+    /* Step 1: Disable DAC to allow writing Enable-Protected DACCTRL registers */
+    DAC_CTRLA = 0x00;
+    DAC_DACCTRL0 = 0x0002; /* Enable Channel 0 */
+    DAC_DACCTRL1 = 0x0000; /* Disable Channel 1 */
+
+    /* Step 2: Enable DAC master controller */
+    DAC_CTRLA = 0x02;
+
+    /* Step 3: Clear any pending interrupt flags */
+    DAC_INTFLAG = 0xFF;
+
+    /* Step 4: Write to Channel 1 DATA register while Channel 1 is disabled */
+    DAC_DATA1 = 0x0FFF;
+    uint8_t intflag_ch1_disabled = DAC_INTFLAG;
+
+    /* Step 5: Disable DAC to update Channel 1 configuration */
+    DAC_CTRLA = 0x00;
+    DAC_DACCTRL1 = 0x0002; /* Enable Channel 1 */
+    DAC_CTRLA = 0x02;      /* Re-enable DAC */
+    uint8_t status_both = DAC_STATUS;
+
+    /* Step 6: Clear interrupt flags and write to Channel 1 DATA register while enabled */
+    DAC_INTFLAG = 0xFF;
+    DAC_DATA1 = 0x0AAA;
+    uint8_t intflag_ch1_enabled = DAC_INTFLAG;
+
+    bool nc54_pass = ((status_both & 0x03) == 0x03) &&                /* Startup ready */
+                     ((intflag_ch1_disabled & (1U << 5)) == 0) &&      /* RESRDY1 not asserted when CH1 disabled */
+                     ((intflag_ch1_enabled & (1U << 5)) != 0);         /* RESRDY1 asserted when CH1 enabled */
+
+    if (nc54_pass) {
+        uart_puts("[NC-PIC32CX-11] Dual DAC Channel Gating & Conversion Suppression: [PASS]\n");
+    } else {
+        uart_puts("[NC-PIC32CX-11] Dual DAC Channel Gating: [FAIL]\n");
         all_nc_pass = false;
     }
 

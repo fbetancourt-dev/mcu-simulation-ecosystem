@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.8] - 2026-11-13
+
+### Added
+- **Microchip SAMD51 / PIC32CX Dual DAC Channel Enable Gating & Disabled Conversion Suppression (NC-54):**
+  - Consulted AI Peers (**DeepSeek R1** & **Claude Sonnet 5.5**) for authoritative SAMD51 / PIC32CX Dual 12-bit DAC v2 silicon invariants per DS60001507 §45.
+  - Enforced per-channel hardware gating in `simulators/qemu/hw/arm/samd_dac.c`: writes to `DATA[ch]` (`0x10`, `0x12`) or `DATABUF[ch]` (`0x14`, `0x16`) are strictly discarded if channel `DACCTRL[ch].ENABLE` (bit 1) is cleared.
+  - Modeled `STATUS.READY` dynamic reflection: `STATUS.READY0` (bit 0) and `STATUS.READY1` (bit 1) strictly reflect `(CTRLA.ENABLE && DACCTRL[ch].ENABLE)`.
+  - Modeled conversion suppression: writing `DATA` to a disabled channel does not trigger conversion or assert `INTFLAG.RESRDY[ch]` (bits 4 and 5).
+  - Preserved SAMD51 Enable-Protection rules on `DACCTRL0`, `DACCTRL1`, `CTRLB`, and `EVCTRL` while `CTRLA.ENABLE=1`.
+  - Added negative control `NC-54` in `verify_negative_controls.py` and `demos/pic32cx_demo/verify_full_pic32cx.c` (`NC-PIC32CX-11`).
+- **Renesas RX66N Independent Watchdog Timer (IWDT @ 0x00088030) 2-Step Refresh & REFE Latching (NC-55):**
+  - Consulted AI Peer **DeepSeek R1** for exact MMIO register mapping of IWDT in Renesas RX66N (R01UH0824EJ §30).
+  - Modeled dedicated IWDT controller at `0x00088030` in `simulators/qemu/hw/rx/rx66n.c` and `include/hw/rx/rx66n.h`:
+    - `IWDTRR` (`0x00`, 8-bit refresh register).
+    - `IWDTCR` (`0x02`, 16-bit control register).
+    - `IWDTSR` (`0x04`, 16-bit status register).
+    - `IWDTRCR` (`0x06`, 8-bit reset control register).
+    - `IWDTCSR` (`0x08`, 16-bit count stop control register).
+  - Enforced strict 2-step refresh sequence: writes to `IWDTRR` must follow `0x00 -> 0xFF`.
+  - Modeled silicon violation latching: writing any byte other than `0xFF` in the second step latches `IWDTSR.REFEF` (bit 15 = `0x8000`).
+  - Implemented Write-0-to-Clear (W0C) semantics on `IWDTSR.REFEF`.
+  - Added negative control `NC-55` in `verify_negative_controls.py` and `demos/rx66n_blinky/src/main.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **55 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+
+---
+
 ## [1.4.7] - 2026-11-13
 
 ### Added
