@@ -145,10 +145,18 @@ static uint64_t sam_trng_read(void *opaque, hwaddr offset, unsigned size)
         return s->cr;
     case 0x18:
         return s->imr;
-    case 0x1C:
-        return s->isr;
+    case 0x1C: {
+        /* Silicon Invariant DS60001527: Reading TRNG_ISR atomically clears DATRDY */
+        uint32_t val = s->isr;
+        s->isr &= ~0x01;
+        return val;
+    }
     case 0x50: {
-        /* Advance PRNG entropy */
+        /* Silicon Invariant: When TRNG is disabled (CR.ENABLE=0), ODATA returns 0 */
+        if (!s->cr) {
+            return 0;
+        }
+        /* Advance PRNG entropy and re-assert DATRDY */
         uint32_t val = s->odata;
         uint32_t x = s->rng_state;
         x ^= x << 13;
@@ -157,6 +165,7 @@ static uint64_t sam_trng_read(void *opaque, hwaddr offset, unsigned size)
         if (x == 0) x = 0x5A5AA5A5;
         s->rng_state = x;
         s->odata = x;
+        s->isr |= 0x01; /* Next random word ready */
         return val;
     }
     default:

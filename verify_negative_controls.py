@@ -1009,6 +1009,44 @@ def test_nc47_pic32cx_trng_gating():
     print("✅ [NC-47 PASS] Microchip PIC32CX TRNG enforced enable gating, rejected manual W1S injection, and auto-cleared DATARDY on DATA read.")
     return True
 
+def test_nc48_same70_trng_key_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-48] ATSAME70: Verifying TRNG 0x524E47 Key & Read-to-Clear DATRDY...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="j\n", timeout=5.0, wait_before_write=0.5, wait_after_write=0.8)
+
+    require_in_stdout("[NC-SAME70-TRNG-KEY] ATSAME70 TRNG 0x524E47 Key & Read-to-Clear DATRDY: [PASS]", stdout, "[NC-48 FAILED] ATSAME70 TRNG failed 0x524E47 key gating or DATRDY clear-on-read!")
+
+    print("✅ [NC-48 PASS] ATSAME70 TRNG enforced 0x524E47 key requirement, blocked disabled reads, and cleared DATRDY on ISR read.")
+    return True
+
+def test_nc49_k64f_wdog_unlock_sequence():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-49] NXP K64F: Verifying WDOG Unlock Sequence & Protected Write Block...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="o\n", timeout=6.0, wait_before_write=0.8, wait_after_write=0.8)
+
+    require_in_stdout("[NC-K64F-WDOG-UNLOCK] Kinetis WDOG Unlock Sequence Enforced & Protected Write Blocked: [PASS]", stdout, "[NC-49 FAILED] Kinetis WDOG allowed write without 0xC520/0xD928 unlock sequence!")
+
+    print("✅ [NC-49 PASS] NXP K64F WDOG strictly enforced 0xC520->0xD928 unlock sequence and blocked unauthenticated register writes.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1063,6 +1101,8 @@ def main():
         ("NC-45 (Renesas RX66N WDT Refresh Sequence & REFE Latch)", test_nc45_rx66n_wdt_refe),
         ("NC-46 (ATSAME70 DACC Channel Gating & WPMR Lockout)", test_nc46_same70_dacc_protection),
         ("NC-47 (PIC32CX TRNG Enable Gating & DATARDY Auto-Clear)", test_nc47_pic32cx_trng_gating),
+        ("NC-48 (ATSAME70 TRNG Key Enforcement & Read-to-Clear DATRDY)", test_nc48_same70_trng_key_gating),
+        ("NC-49 (NXP K64F WDOG Unlock Sequence & Protected Write Block)", test_nc49_k64f_wdog_unlock_sequence),
     ]
 
     results = {}

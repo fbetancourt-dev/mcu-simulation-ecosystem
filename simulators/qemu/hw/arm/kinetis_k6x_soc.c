@@ -98,6 +98,12 @@ static const MemoryRegionOps kinetis_sim_ops = {
 
 /* WDOG Register Offsets from 0x40052000 */
 #define WDOG_STCTRLH_OFF 0x00
+#define WDOG_STCTRLL_OFF 0x02
+#define WDOG_TOVALH_OFF  0x04
+#define WDOG_TOVALL_OFF  0x06
+#define WDOG_WINH_OFF    0x08
+#define WDOG_WINL_OFF    0x0A
+#define WDOG_REFRESH_OFF 0x0C
 #define WDOG_UNLOCK_OFF  0x0E
 
 static uint64_t kinetis_wdog_read(void *opaque, hwaddr offset, unsigned size)
@@ -107,8 +113,14 @@ static uint64_t kinetis_wdog_read(void *opaque, hwaddr offset, unsigned size)
     switch (offset) {
     case WDOG_STCTRLH_OFF:
         return s->wdog_stctrlh;
+    case WDOG_TOVALH_OFF:
+        return s->wdog_tovalh;
+    case WDOG_TOVALL_OFF:
+        return s->wdog_tovall;
     case WDOG_UNLOCK_OFF:
         return s->wdog_unlock_seq;
+    case WDOG_REFRESH_OFF:
+        return s->wdog_refresh_seq;
     default:
         return 0;
     }
@@ -128,11 +140,32 @@ static void kinetis_wdog_write(void *opaque, hwaddr offset, uint64_t value, unsi
             s->wdog_unlock_seq = 0;
         } else {
             s->wdog_unlock_seq = 0;
+            s->wdog_unlocked = false;
+        }
+        break;
+    case WDOG_REFRESH_OFF:
+        if (val16 == 0xA602) {
+            s->wdog_refresh_seq = 0xA602;
+        } else if (val16 == 0xB480 && s->wdog_refresh_seq == 0xA602) {
+            s->wdog_refresh_seq = 0;
+        } else {
+            s->wdog_refresh_seq = 0;
         }
         break;
     case WDOG_STCTRLH_OFF:
         if (s->wdog_unlocked) {
             s->wdog_stctrlh = val16;
+            s->wdog_unlocked = false;
+        }
+        break;
+    case WDOG_TOVALH_OFF:
+        if (s->wdog_unlocked) {
+            s->wdog_tovalh = val16;
+        }
+        break;
+    case WDOG_TOVALL_OFF:
+        if (s->wdog_unlocked) {
+            s->wdog_tovall = val16;
             s->wdog_unlocked = false;
         }
         break;
@@ -573,7 +606,10 @@ static void kinetis_k6x_soc_reset(DeviceState *dev)
     s->smc_pmprot_written = false;
 
     s->wdog_stctrlh = 0x01D3; /* WDOGEN active */
+    s->wdog_tovalh = 0x0004;  /* Default 1024 ms window */
+    s->wdog_tovall = 0x0000;
     s->wdog_unlock_seq = 0;
+    s->wdog_refresh_seq = 0;
     s->wdog_unlocked = false;
 
     s->mcg_c1 = 0x00;
