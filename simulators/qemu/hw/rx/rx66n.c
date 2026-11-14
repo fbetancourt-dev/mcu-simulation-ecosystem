@@ -9,6 +9,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qemu/log.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
 #include "qemu/units.h"
@@ -139,6 +140,73 @@ static const MemoryRegionOps rx_system_ops = {
     .write = rx_system_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+/* WDT (Watchdog Timer) Registers from 0x00088020 */
+#define WDT_WDTCR_OFF 0x02
+#define WDT_WDTRR_OFF 0x04
+#define WDT_WDTSR_OFF 0x06
+
+static uint64_t rx_wdt_read(void *opaque, hwaddr offset, unsigned size)
+{
+    RX66NState *s = opaque;
+    switch (offset) {
+    case WDT_WDTCR_OFF:
+        return s->wdt_wdtcr;
+    case WDT_WDTSR_OFF:
+        return s->wdt_wdtsr;
+    default:
+        return 0;
+    }
+}
+
+static void rx_wdt_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    RX66NState *s = opaque;
+    switch (offset) {
+    case WDT_WDTCR_OFF:
+        s->wdt_wdtcr = (uint16_t)value;
+        s->wdt_wdtsr = 0x3FFF; /* Counter armed to maximum 16384 */
+        break;
+    case WDT_WDTRR_OFF:
+    {
+        uint8_t val8 = value & 0xFF;
+        if (s->wdt_wdtrr_step == 0) {
+            if (val8 == 0x00) {
+                s->wdt_wdtrr_step = 1;
+            } else {
+                s->wdt_wdtrr_step = 0;
+            }
+        } else if (s->wdt_wdtrr_step == 1) {
+            if (val8 == 0xFF) {
+                /* Silicon Truth: Valid refresh sequence (0x00 -> 0xFF) */
+                s->wdt_wdtsr = (s->wdt_wdtsr & 0xC000) | 0x3FFF;
+                s->wdt_wdtrr_step = 0;
+            } else {
+                /* Silicon Truth: Invalid second byte -> REFE error latched (bit 15) */
+                s->wdt_wdtsr |= (1U << 15); /* REFE = 1 */
+                s->wdt_wdtrr_step = 0;
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "RX66N WDT: Invalid refresh byte 0x%02x (expected 0xFF after 0x00); REFE latched\n",
+                              val8);
+            }
+        }
+        break;
+    }
+    case WDT_WDTSR_OFF:
+        /* Silicon Truth: Writing 0 clears error flags (W0C) */
+        s->wdt_wdtsr &= (uint16_t)value;
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps rx_wdt_ops = {
+    .read = rx_wdt_read,
+    .write = rx_wdt_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 2 },
 };
 
 static void register_icu(RX66NState *s)
@@ -373,6 +441,14 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->system_iomem, OBJECT(dev), &rx_system_ops, s,
                           "rx66n.system", RX66N_SYSTEM_SIZE);
     memory_region_add_subregion(s->sysmem, RX66N_SYSTEM_BASE, &s->system_iomem);
+
+    /* WDT Watchdog Timer (0x00088020) */
+    s->wdt_wdtcr = 0x3300;
+    s->wdt_wdtrr_step = 0;
+    s->wdt_wdtsr = 0x3FFF;
+    memory_region_init_io(&s->wdt_iomem, OBJECT(dev), &rx_wdt_ops, s,
+                          "rx66n.wdt", RX66N_WDT_SIZE);
+    memory_region_add_subregion(s->sysmem, RX66N_WDT_BASE, &s->wdt_iomem);
 
     register_icu(s);
     register_port(s);

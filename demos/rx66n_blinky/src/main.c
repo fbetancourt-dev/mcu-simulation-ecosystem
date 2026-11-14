@@ -178,6 +178,13 @@
 #define FACI_FPROTR      (*(volatile uint16_t *)(FACI_BASE + 0x0C))
 #define FACI_FBKMON      (*(volatile uint16_t *)(FACI_BASE + 0x10))
 
+/* WDT (Watchdog Timer @ 0x00088020) */
+#define WDT_BASE         0x00088020
+#define WDT_WDTCR        (*(volatile uint16_t *)(WDT_BASE + 0x02))
+#define WDT_WDTRR        (*(volatile uint8_t  *)(WDT_BASE + 0x04))
+#define WDT_WDTSR        (*(volatile uint16_t *)(WDT_BASE + 0x06))
+
+
 
 static void delay(volatile uint32_t count)
 {
@@ -1040,6 +1047,40 @@ static void test_rx66n_system_mstpcr(void)
     }
 }
 
+static void test_rx66n_wdt_refresh_sequence(void)
+{
+    sci0_puts(">>> [NC-RX66N-WDT-REFE] Testing WDT Refresh Sequence & REFE Error Latching...\n");
+    /* 1. Initial status: REFE (bit 15) must be 0 */
+    uint16_t initial_sr = WDT_WDTSR;
+
+    /* 2. Negative test: Write invalid refresh sequence (0x00 followed by 0x55 instead of 0xFF) */
+    WDT_WDTRR = 0x00;
+    WDT_WDTRR = 0x55; /* Invalid second byte -> REFE error latched */
+    uint16_t error_sr = WDT_WDTSR;
+
+    /* 3. Recovery test: Clear REFE flag via W0C (write 0 to bit 15) */
+    WDT_WDTSR = 0x7FFF;
+    uint16_t cleared_sr = WDT_WDTSR;
+
+    /* 4. Positive test: Write valid refresh sequence (0x00 followed by 0xFF) */
+    WDT_WDTRR = 0x00;
+    WDT_WDTRR = 0xFF;
+    uint16_t refreshed_sr = WDT_WDTSR;
+
+    bool pass = (!(initial_sr & 0x8000)) &&
+                ((error_sr & 0x8000) != 0) &&
+                (!(cleared_sr & 0x8000)) &&
+                (!(refreshed_sr & 0x8000));
+
+    if (pass) {
+        sci0_puts("    NC-45 WDT.WDTRR/WDTSR:     Refresh Sequence Enforced & REFE Latched [PASS]\n");
+        sci0_puts(">>> [NC-RX66N-WDT-REFE] RX66N WDT Refresh Error & Recovery: PASS\n");
+    } else {
+        sci0_puts("    NC-45 WDT.WDTRR/WDTSR:     Refresh Sequence Enforcement FAILED [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-WDT-REFE] RX66N WDT Refresh Error & Recovery: FAIL\n");
+    }
+}
+
 int main(void)
 {
     /* 1. Configure Port 3 Pins P32 and P33 as output (LED0, LED1) */
@@ -1063,6 +1104,7 @@ int main(void)
 
     /* 4. Execute Full Architecture Diagnostic Suite */
     test_rx66n_system_mstpcr();
+    test_rx66n_wdt_refresh_sequence();
     test_rxv3_banks();
     test_mtu3_poe3();
     test_dmaca_dtc();

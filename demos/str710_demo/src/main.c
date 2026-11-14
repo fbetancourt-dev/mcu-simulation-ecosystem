@@ -472,9 +472,42 @@ static void test_fifos(void)
 
     if (match) {
         uart0_puts("    Burst Test: 10 Words written and verified without CPU overrun [PASS]\n");
-        uart0_puts("[FIFOs] All Hardware Peripheral Buffers: PASS\n");
     } else {
         uart0_puts("    Burst Test: FIFO overrun or mismatch [FAIL]\n");
+    }
+
+    /* Negative Control NC-44: ST STR710 BSPI0 RX FIFO Overrun (ROFL) Latch & Clear */
+    /* 1. Flush any residual data */
+    while (BSPI0_CSR2 & 0x10) (void)BSPI0_RxR;
+
+    /* 2. Fill FIFO to capacity (10 words) */
+    for (uint16_t i = 0; i < 10; i++) {
+        BSPI0_TxR = (uint16_t)(0x6000 + i);
+    }
+    uint16_t csr2_full = BSPI0_CSR2; /* RFF (bit 2) set, ROFL (bit 5) = 0 */
+
+    /* 3. Ingest 11th word into full FIFO -> must trigger ROFL (bit 5 = 0x20) */
+    BSPI0_TxR = 0x600A;
+    uint16_t csr2_rofl = BSPI0_CSR2; /* ROFL must be 1 */
+
+    /* 4. Pop one word from RxR after reading CSR2 -> ROFL must clear */
+    uint16_t popped_val = BSPI0_RxR;
+    uint16_t csr2_cleared = BSPI0_CSR2; /* ROFL must be 0 */
+
+    /* 5. Drain remaining 9 words */
+    while (BSPI0_CSR2 & 0x10) (void)BSPI0_RxR;
+
+    if (!(csr2_full & 0x20) && (csr2_full & 0x04) &&
+        (csr2_rofl & 0x20) &&
+        (popped_val == 0x6000) && !(csr2_cleared & 0x20)) {
+        uart0_puts("[NC-STR710-BSPI-ROFL] BSPI0 RX FIFO Overrun Latched & Cleared: [PASS]\n");
+    } else {
+        uart0_puts("[NC-STR710-BSPI-ROFL] BSPI0 ROFL Handling: [FAIL]\n");
+    }
+
+    if (match) {
+        uart0_puts("[FIFOs] All Hardware Peripheral Buffers: PASS\n");
+    } else {
         uart0_puts("[FIFOs] All Hardware Peripheral Buffers: FAIL\n");
     }
 }

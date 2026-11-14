@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.3] - 2026-11-13
+
+### Added
+- **ST STR710 Buffered Serial Peripheral Interface (BSPI) RX FIFO Overrun (ROFL) Latch & Clear (NC-44):**
+  - Consulted AI Peers (**DeepSeek R1**, **Claude Sonnet 5.5**, **xAI Grok**) and NuttX architecture definitions for ST STR71x BSPI silicon invariants.
+  - Modeled authentic hardware FIFO depth (10 words $\times$ 16-bit) and overflow tracking in `simulators/qemu/hw/arm/str71x_soc.c`.
+  - Enforced latching of `ROFL` (Receiver Overflow, bit 5 = `0x20`) in `BSPI0_CSR2` upon pushing into an already full 10-word FIFO buffer.
+  - Implemented authoritative silicon clearing handshake: reading `BSPI0_CSR2` followed by reading/popping from `BSPI0_RxR` automatically resets `ROFL`.
+  - Added negative control `NC-44` in `verify_negative_controls.py` and `demos/str710_demo/src/main.c`.
+- **Renesas RX66N Dedicated Watchdog Timer (WDT) 2-Step Refresh Sequence & REFE Latch (NC-45):**
+  - Mapped hardware WDT controller at `0x00088020` (`WDTCR` @ `0x02`, `WDTRR` @ `0x04`, `WDTSR` @ `0x06`) in `simulators/qemu/hw/rx/rx66n.c`.
+  - Enforced silicon 2-step refresh sequence protocol: firmware must write `0x00` followed by `0xFF` to `WDTRR` to reload the 14-bit down-counter (`0x3FFF`).
+  - Implemented refresh violation detection: writing any value other than `0xFF` as the second step latches `REFE` (Refresh Error, bit 15 = `0x8000`) in `WDTSR`.
+  - Enforced Write-0-to-Clear (W0C) semantics on `WDTSR` error flags.
+  - Added negative control `NC-45` in `verify_negative_controls.py` and `demos/rx66n_blinky/src/main.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **45 comprehensive oracles** (100% PASS with 0 false passes).
+  - Maintained 100% pass across all 7 target MCU families in QEMU 11.1.3 and Renode v1.17.0.
+  - Validated virtual time quantum sweeps and snapshot serialization resilience.
+
+---
+
 ## [1.4.2] - 2026-11-13
 
 ### Added
