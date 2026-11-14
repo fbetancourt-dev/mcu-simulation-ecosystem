@@ -30,8 +30,8 @@
         },
         "background": {
           "activeOnStart": true,
-          "beginsPattern": ".*PIC32CX1025SG41128 QEMU GDB SERVER.*",
-          "endsPattern": ".*QEMU.*|.*Waiting for VS Code.*"
+          "beginsPattern": ".*Starting PIC32CX1025SG41128 QEMU Simulator.*",
+          "endsPattern": ".*PIC32CX1025SG41128 QEMU GDB SERVER & SERIAL CONSOLE READY.*"
         }
       }
     },
