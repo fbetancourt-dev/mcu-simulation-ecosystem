@@ -1,8 +1,12 @@
 CC = arm-none-eabi-gcc
-CFLAGS = -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -O2 -g -Wall -Wextra -ffreestanding -nostdlib -fno-delete-null-pointer-checks
+OPT ?= -O2
+CFLAGS = -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 $(OPT) -g3 -Wall -Wextra -ffreestanding -nostdlib -fno-delete-null-pointer-checks
 LDFLAGS = -T pic32cx1025sg.ld
 
 all: build/verify_full_pic32cx.elf
+
+debug:
+	$(MAKE) OPT="-O0" all
 
 build/verify_full_pic32cx.elf: verify_full_pic32cx.c pic32cx1025sg.ld
 	mkdir -p build
@@ -11,4 +15,4 @@ build/verify_full_pic32cx.elf: verify_full_pic32cx.c pic32cx1025sg.ld
 clean:
 	rm -rf build
 
-.PHONY: all clean
+.PHONY: all debug clean

@@ -1,0 +1,9 @@
+{
+  "cortex-debug.gdbPath": "/usr/local/bin/arm-none-eabi-gdb",
+  "cortex-debug.armToolchainPath": "/usr/local/bin",
+  "files.associations": {
+    "*.repl": "yaml",
+    "*.resc": "bash",
+    "*.svd": "xml"
+  }
+}
