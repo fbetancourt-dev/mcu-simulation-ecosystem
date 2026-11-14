@@ -1230,6 +1230,37 @@ def test_nc59_k64f_rnga_reset_underflow_clri():
     print("✅ [NC-59 PASS] NXP K64F RNGA enforced cold reset empty FIFO, trapped underflow, cleared ORU on read, and cleared ERRI via CR[CLRI].")
     return True
 
+def test_nc60_same70_rtt_alarm_rc():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-60] ATSAME70: Verifying RTT Alarm Latching, Read-Only VR & Read-to-Clear SR...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="0\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-SAME70-RTT] ATSAME70 RTT Alarm Latching, Read-Only VR, Read-to-Clear SR & RTTRST: [PASS]", stdout, "[NC-60 FAILED] ATSAME70 RTT failed alarm assertion, read-only VR/SR enforcement, or RTTRST command!")
+
+    print("✅ [NC-60 PASS] ATSAME70 RTT strictly enforced read-only VR/SR, latched ALMS on match, cleared on read, and self-cleared RTTRST.")
+    return True
+
+def test_nc61_rx66n_cmt0_parity_freeze():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-61] Renesas RX66N: Verifying CMT0 CMCR Parity, Frozen Count & STR0 Gating...")
+    print("----------------------------------------------------------------------")
+
+    stdout = _get_rx66n_output()
+
+    require_in_stdout("[NC-RX66N-CMT0] RX66N CMT0 Register Parity & Counter Freeze: PASS", stdout, "[NC-61 FAILED] Renesas RX66N CMT0 failed CMCR read parity, frozen count under STR0=0, or STR0 gating!")
+
+    print("✅ [NC-61 PASS] Renesas RX66N CMT0 verified CMCR register read parity, froze counter when STR0=0, and correctly gated counting.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1296,6 +1327,8 @@ def main():
         ("NC-57 (NXP K64F LLWU Wakeup & Filter Write-1-to-Clear)", test_nc57_k64f_llwu_w1c),
         ("NC-58 (ST STR710 UART0 Inactive Gating & FIFO Reset)", test_nc58_str710_uart0_inactive_gating),
         ("NC-59 (NXP K64F RNGA Cold Reset & CLRI W1C Handshake)", test_nc59_k64f_rnga_reset_underflow_clri),
+        ("NC-60 (ATSAME70 RTT Alarm Latching & Read-to-Clear SR)", test_nc60_same70_rtt_alarm_rc),
+        ("NC-61 (Renesas RX66N CMT0 CMCR Parity & Counter Freeze)", test_nc61_rx66n_cmt0_parity_freeze),
     ]
 
     results = {}

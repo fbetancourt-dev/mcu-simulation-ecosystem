@@ -256,6 +256,73 @@ static const MemoryRegionOps sam_rstc_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+/* RTT (Real-Time Timer @ 0x400E1830) registers: RTT_MR (0x00), RTT_AR (0x04), RTT_VR (0x08), RTT_SR (0x0C) */
+#define RTT_MR 0x00
+#define RTT_AR 0x04
+#define RTT_VR 0x08
+#define RTT_SR 0x0C
+
+static uint64_t sam_rtt_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    switch (offset) {
+    case RTT_MR:
+        return s->rtt_mr;
+    case RTT_AR:
+        return s->rtt_ar;
+    case RTT_VR:
+        return s->rtt_vr;
+    case RTT_SR:
+    {
+        uint32_t val = s->rtt_sr;
+        /* Silicon Truth: Read-to-Clear (RC) on reading RTT_SR */
+        s->rtt_sr = 0;
+        return val;
+    }
+    default:
+        return 0;
+    }
+}
+
+static void sam_rtt_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    uint32_t val32 = value;
+
+    switch (offset) {
+    case RTT_MR:
+        /* Bit 18: RTTRST (Restart/Reset Counter) */
+        if (val32 & (1U << 18)) {
+            s->rtt_vr = 0;
+        }
+        /* RTTRST is self-clearing command bit in hardware */
+        s->rtt_mr = val32 & ~(1U << 18);
+        break;
+    case RTT_AR:
+        s->rtt_ar = val32;
+        /* Check if matching existing VR */
+        if (s->rtt_vr == (s->rtt_ar + 1) || s->rtt_vr == s->rtt_ar) {
+            s->rtt_sr |= (1U << 0); /* ALMS */
+        }
+        break;
+    case RTT_VR:
+        /* Strictly Read-Only in silicon: writes discarded */
+        break;
+    case RTT_SR:
+        /* Strictly Read-Only in silicon: writes discarded */
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps sam_rtt_ops = {
+    .read = sam_rtt_read,
+    .write = sam_rtt_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
 static void atsame70_soc_init(Object *obj)
 {
     ATSAME70SoCState *s = ATSAME70_SOC(obj);
@@ -469,10 +536,15 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     qdev_connect_gpio_out_named(DEVICE(&s->dacc), "dma-req", 0,
                                 qdev_get_gpio_in_named(DEVICE(&s->xdmac), "request", 30));
 
-    /* 24. RSTC Reset Controller (0x400E1800) */
+    /* 24. RSTC Reset Controller (0x400E1800, size 0x30) */
     memory_region_init_io(&s->rstc_iomem, OBJECT(dev), &sam_rstc_ops, s,
-                          "atsame70.rstc", 0x100);
+                          "atsame70.rstc", 0x30);
     memory_region_add_subregion(system_memory, ATSAME70_RSTC_BASE, &s->rstc_iomem);
+
+    /* 25. RTT Real-Time Timer (0x400E1830, size 0x20) */
+    memory_region_init_io(&s->rtt_iomem, OBJECT(dev), &sam_rtt_ops, s,
+                          "atsame70.rtt", 0x20);
+    memory_region_add_subregion(system_memory, ATSAME70_RTT_BASE, &s->rtt_iomem);
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
@@ -488,6 +560,10 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->gpnvm = 0x02;        /* GPNVM1 = 1 (Boot from Flash) */
     s->rstc_sr = (3U << 8); /* RSTTYP = 3 (Software Reset post-boot) */
     s->eefc_fsr = 0x01;     /* FRDY = 1, error flags = 0 */
+    s->rtt_mr = 0x00008000; /* Default RTPRES = 0x8000 */
+    s->rtt_ar = 0xFFFFFFFF;
+    s->rtt_vr = 0x00000000;
+    s->rtt_sr = 0x00000000;
 }
 
 static void atsame70_soc_class_init(ObjectClass *klass, const void *data)

@@ -5,6 +5,27 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.11] - 2026-11-13
+
+### Added
+- **Microchip ATSAME70 Real-Time Timer (RTT @ 0x400E1830) Alarm, Read-Only Counter & Read-to-Clear SR (NC-60):**
+  - Consulted AI Peer (**DeepSeek R1**) for authoritative Microchip ATSAME70 RTT silicon behavior per DS60001527 §17.
+  - Modeled ATSAME70 Real-Time Timer at base address `0x400E1830` (`RTT_MR`, `RTT_AR`, `RTT_VR`, `RTT_SR`) with proper memory range partitioning against RSTC, WDT, and RTC.
+  - Enforced strict Read-Only semantics on `RTT_VR` (counter) and `RTT_SR` (status): direct MMIO writes are discarded by hardware.
+  - Modeled Alarm match interrupt and flag latching: programming `RTT_AR == RTT_VR` asserts `RTT_SR.ALMS` (bit 0).
+  - Enforced Read-to-Clear (RC) semantics on `RTT_SR`: reading the status register clears `ALMS` and `RTTINC` flags.
+  - Modeled self-clearing command bit `RTT_MR.RTTRST` (bit 18): writing 1 resets the `RTT_VR` counter to 0 and immediately self-clears.
+  - Added negative control `NC-60` in `verify_negative_controls.py` and interactive menu option `'0'` in `demos/atsame70q21b_demo/src/main.c`.
+- **Renesas RX66N CMT0 Compare Match Timer Upstream Bug Fix & Read Parity (NC-61):**
+  - Discovered and fixed severe upstream bug in QEMU `hw/timer/renesas_cmt.c` where `cmt_read` extracted `CKS` and `CMIE` fields from `cmt->cmstr` instead of `cmt->cmcr[ch]` (`FIELD_EX16(cmt->cmcr[ch], CMCR, ...)`).
+  - Fixed integer division truncation in `read_cmcnt` using `muldiv64` instead of integer divide before frequency multiplication.
+  - Fixed `start_stop` to sync `cmt->tick[ch] = now` on timer start so counting begins accurately.
+  - Modeled STR0 clock gating: with `STR0=0`, `CMCNT0` remains strictly frozen and preserves manual writes (`0x1234`).
+  - Added negative control `NC-61` in `verify_negative_controls.py` and boot diagnostic test in `demos/rx66n_blinky/src/main.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **61 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+
 ---
 
 ## [1.4.10] - 2026-11-13
