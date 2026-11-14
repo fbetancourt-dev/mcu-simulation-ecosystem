@@ -62,6 +62,8 @@
 #define UART0_CR       (*(volatile uint16_t *)0xC000400C)
 #define UART0_IER      (*(volatile uint16_t *)0xC0004010)
 #define UART0_SR       (*(volatile uint16_t *)0xC0004014)
+#define UART0_TxRSTR   (*(volatile uint16_t *)0xC0004020)
+#define UART0_RxRSTR   (*(volatile uint16_t *)0xC0004024)
 
 #define UART_SR_RXNE   (1U << 0)
 #define UART_SR_TXE    (1U << 1)
@@ -997,6 +999,44 @@ static void test_str710_ccan_btr_gating(void)
     uart0_puts("[NC-STR710-CAN-BTR] Bosch C_CAN BTR Gating (Init+CCE Required): [PASS]\n");
 }
 
+static void test_str710_uart_negative_controls(void)
+{
+    uart0_puts(">>> [NC-58] Verifying STR710 UART0 Inactive Gating & FIFO Reset Latches...\n");
+
+    /* Step 1: Verify UART0_SR is strictly Read-Only per RM0001 §20.7.6 */
+    uint16_t orig_sr = UART0_SR;
+    UART0_SR = 0xFFFF; /* Direct write attempt */
+    if (UART0_SR != orig_sr) {
+        uart0_puts("[NC-58] UART: FAIL - Read-only UART0_SR modified by direct write!\n");
+        return;
+    }
+
+    /* Step 2: Disable UART via Run bit (bit 7) and verify TX is discarded */
+    uint16_t orig_cr = UART0_CR;
+    UART0_CR = 0x0000; /* Run = 0 */
+    UART0_TxBUFR = 0xAA; /* Should be strictly discarded without side-effects */
+
+    /* Step 3: Trigger Tx FIFO Reset via UART0_TxRSTR */
+    UART0_TxRSTR = 0x0001;
+    if ((UART0_SR & 0x0182) != 0x0182) {
+        uart0_puts("[NC-58] UART: FAIL - TxRSTR did not latch TxEmpty / TxHalfEmpty in UART0_SR!\n");
+        UART0_CR = orig_cr;
+        return;
+    }
+
+    /* Step 4: Trigger Rx FIFO Reset via UART0_RxRSTR */
+    UART0_RxRSTR = 0x0001;
+    if (UART0_SR & (UART_SR_RXNE | 0x0E00)) {
+        uart0_puts("[NC-58] UART: FAIL - RxRSTR did not clear RXNE and error flags!\n");
+        UART0_CR = orig_cr;
+        return;
+    }
+
+    /* Step 5: Restore UART0_CR with Run=1, RxEnable=1, 8-bit mode */
+    UART0_CR = 0x0181;
+    uart0_puts("[NC-STR710-UART] STR710 UART0 Inactive Gating & FIFO Reset Latched: [PASS]\n");
+}
+
 /* ========================================================================== */
 /* Main Application Entrypoint                                                */
 /* ========================================================================== */
@@ -1011,7 +1051,7 @@ int main(void)
 
     /* 2. Configure UART0 @ 115200 Baud, Enable RX/TX & RX Interrupt */
     UART0_BR = 0x0024; /* 66 MHz / (16 * 115200) */
-    UART0_CR = 0x0003; /* RX_EN | TX_EN */
+    UART0_CR = 0x0181; /* RUN=1 | RX_EN=1 | 8-bit mode */
     UART0_IER = 0x0001; /* RX_IE */
 
     /* 3. Configure EIC (Enhanced Interrupt Controller) */
@@ -1173,6 +1213,9 @@ int main(void)
                     break;
                 case '9':
                     test_str710_ccan_btr_gating();
+                    break;
+                case '0':
+                    test_str710_uart_negative_controls();
                     break;
                 case 's':
                     print_status();

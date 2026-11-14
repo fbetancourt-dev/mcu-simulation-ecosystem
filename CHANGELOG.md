@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.10] - 2026-11-13
+
+### Added
+- **ST STR710 UART0 Inactive Gating, Read-Only Status & FIFO Reset (NC-58):**
+  - Consulted AI Peer (**DeepSeek R1**) for authoritative STMicroelectronics STR71xF UART silicon register map and flag behavior per RM0001 §20.
+  - Modeled `Run` bit gating (`UART0_CR` bit 7): writes to `UART0_TxBUFR` (@ `0xC0004004`) while `Run=0` are strictly discarded by hardware without side-effects.
+  - Enforced Read-Only semantics on `UART0_SR` (@ `0xC0004014`): direct writes to `UART0_SR` are ignored.
+  - Modeled dedicated FIFO reset registers `UART0_TxRSTR` (@ `0xC0004020`) and `UART0_RxRSTR` (@ `0xC0004024`): writing to `TxRSTR` resets transmit FIFO and restores `TxEmpty` and `TxHalfEmpty` (`0x0182`); writing to `RxRSTR` empties receive FIFO and clears `RXNE` (bit 0) and error flags (`PE` bit 9, `FE` bit 10, `OE` bit 11).
+  - Modeled Read-to-Clear on `UART0_RxBUFR` reading for Overrun Error (`OE` bit 11).
+  - Modeled `RxEnable` gating in chardev receive callbacks.
+  - Added interactive command `'0'` in `demos/str710_demo/src/main.c` and oracle `NC-58` in `verify_negative_controls.py`.
+- **NXP Kinetis K64F/K66F RNGA Cold Reset State, Underflow IRQ & CLRI W1C Handshake (NC-59):**
+  - Consulted AI Peer (**DeepSeek R1**) for authoritative Kinetis RNGA silicon behavior per Reference Manual §34.
+  - Modeled cold reset empty FIFO invariant: at hardware reset, `OREG_LVL = 0` (FIFO starts empty and does not generate data until `CR[GO]=1`).
+  - Modeled Output Register Underflow: reading `RNGA_OR` when FIFO is empty asserts `SR.ORU` (bit 2) and `SR.ERRI` (bit 3), triggering `KINETIS_RNGA_IRQ` if unmasked (`!(CR & RNGA_CR_INTM)`).
+  - Modeled Read-to-Clear semantics on `RNGA_SR`: reading `SR` clears `ORU` while `ERRI` remains latched until cleared by writing `1` to `CR[CLRI]` (bit 3).
+  - Modeled Sleep mode (`CR[SLP]` bit 4 / `SR[SLP]` bit 4) clock gating and auto-refill suppression.
+  - Added interactive command `'6'` in `demos/frdm_k64f_demo/src/main.c` and oracle `NC-59` in `verify_negative_controls.py`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **59 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+
+---
+
 ## [1.4.9] - 2026-11-13
 
 ### Added

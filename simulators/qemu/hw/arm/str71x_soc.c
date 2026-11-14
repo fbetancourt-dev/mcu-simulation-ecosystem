@@ -150,6 +150,8 @@ static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
                 ch = s->uart0_rx_buf[s->uart0_rx_tail];
                 s->uart0_rx_tail = (s->uart0_rx_tail + 1) % sizeof(s->uart0_rx_buf);
             }
+            /* Reading RxBUFR clears Overrun Error (OE bit 11) per STR71x RM0001 */
+            s->uart0_sr &= ~0x0800;
             if (s->uart0_rx_head == s->uart0_rx_tail) {
                 s->uart0_sr &= ~0x0001; /* Clear RXNE */
             }
@@ -158,7 +160,7 @@ static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
         if (uoff == 0x0C) return s->uart0_cr;
         if (uoff == 0x10) return s->uart0_ier;
         if (uoff == 0x14) { /* SR */
-            uint16_t sr = s->uart0_sr | 0x0002; /* TXE always ready */
+            uint16_t sr = s->uart0_sr | 0x0182; /* TxEmpty (bit 7), TxHalfEmpty (bit 8), TXE (bit 1) */
             if (s->uart0_rx_head != s->uart0_rx_tail) {
                 sr |= 0x0001; /* RXNE */
             }
@@ -427,15 +429,30 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
         if (uoff == 0x00) {
             s->uart0_br = val32;
         } else if (uoff == 0x04) { /* TxBUFR */
+            /* Inactive gating: if Run (bit 7) is 0, transmission is strictly discarded */
+            if (!(s->uart0_cr & 0x0080)) {
+                return;
+            }
             uint8_t ch = (uint8_t)(val32 & 0xFF);
             if (qemu_chr_fe_backend_connected(&s->chr_uart0)) {
                 qemu_chr_fe_write_all(&s->chr_uart0, &ch, 1);
             }
-            s->uart0_sr |= 0x0002; /* TXE */
+            s->uart0_sr |= 0x0182; /* TXE (bit 1), TxEmpty (bit 7), TxHalfEmpty (bit 8) */
         } else if (uoff == 0x0C) {
             s->uart0_cr = val32;
         } else if (uoff == 0x10) {
             s->uart0_ier = val32;
+        } else if (uoff == 0x14) {
+            /* UART0_SR is strictly Read-Only per RM0001 §20.7.6 */
+            return;
+        } else if (uoff == 0x20) {
+            /* UART0_TxRSTR: Reset Transmit FIFO */
+            s->uart0_sr |= 0x0182;
+        } else if (uoff == 0x24) {
+            /* UART0_RxRSTR: Reset Receive FIFO and clear error flags */
+            s->uart0_rx_head = 0;
+            s->uart0_rx_tail = 0;
+            s->uart0_sr &= ~(0x0E01); /* Clear RXNE (bit 0), PE (bit 9), FE (bit 10), OE (bit 11) */
         }
         return;
     }
@@ -1021,6 +1038,10 @@ static const MemoryRegionOps str71x_eic_alias_ops = {
 static int str71x_uart_can_receive(void *opaque)
 {
     STR71xSoCState *s = opaque;
+    /* Gated if UART inactive (Run=0) or receiver disabled (RxEnable=0) */
+    if (!(s->uart0_cr & 0x0080) || !(s->uart0_cr & 0x0100)) {
+        return 0;
+    }
     uint8_t next_head = (s->uart0_rx_head + 1) % sizeof(s->uart0_rx_buf);
     return (next_head != s->uart0_rx_tail) ? 1 : 0;
 }
@@ -1028,11 +1049,17 @@ static int str71x_uart_can_receive(void *opaque)
 static void str71x_uart_receive(void *opaque, const uint8_t *buf, int size)
 {
     STR71xSoCState *s = opaque;
+    if (!(s->uart0_cr & 0x0080) || !(s->uart0_cr & 0x0100)) {
+        return;
+    }
     for (int i = 0; i < size; i++) {
         uint8_t next_head = (s->uart0_rx_head + 1) % sizeof(s->uart0_rx_buf);
         if (next_head != s->uart0_rx_tail) {
             s->uart0_rx_buf[s->uart0_rx_head] = buf[i];
             s->uart0_rx_head = next_head;
+        } else {
+            /* RxFIFO Full: Overrun Error OE (bit 11) per RM0001 */
+            s->uart0_sr |= 0x0800;
         }
     }
     s->uart0_sr |= 0x0001; /* RXNE */
@@ -1109,7 +1136,7 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
 
     /* Initial Register States */
     s->ioport0_pd = (1U << 12) | (1U << 13); /* SW0 & SW1 released */
-    s->uart0_sr = 0x0002; /* TXE */
+    s->uart0_sr = 0x0182; /* TXE, TxEmpty, TxHalfEmpty */
     s->i2c0_dr = 0xC7;    /* FXOS8700CQ ID */
     s->bspi0_csr1 = 0;
     s->bspi0_csr2 = 0;
@@ -1183,7 +1210,7 @@ static void str71x_soc_reset(DeviceState *dev)
     /* Preserved across Standby: RTC_PRL, RTC_CNT, RTC_ALR */
     /* Only reset unpreserved peripherals */
     s->ioport0_pd = (1U << 12) | (1U << 13);
-    s->uart0_sr = 0x0002;
+    s->uart0_sr = 0x0182; /* TXE, TxEmpty, TxHalfEmpty */
     s->i2c0_dr = 0xC7;
     s->wdg_vr = 0x00FF;
     s->wdg_cnt = 0x00FF;

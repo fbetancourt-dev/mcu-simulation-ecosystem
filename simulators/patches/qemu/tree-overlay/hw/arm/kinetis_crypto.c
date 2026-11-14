@@ -61,9 +61,11 @@ static uint64_t kinetis_rnga_read(void *opaque, hwaddr offset, unsigned size)
         return s->cr;
     case KINETIS_RNGA_SR: {
         uint32_t sr_val = s->sr;
-        /* Reading SR clears ORU and ERRI status in real hardware */
-        s->sr &= ~(RNGA_SR_ORU | RNGA_SR_ERRI);
-        qemu_set_irq(s->irq, 0);
+        /* Reading SR clears ORU (Output Register Underflow) per RM §34.3.2 */
+        s->sr &= ~RNGA_SR_ORU;
+        if (!(s->sr & RNGA_SR_ERRI)) {
+            qemu_set_irq(s->irq, 0);
+        }
         return sr_val;
     }
     case KINETIS_RNGA_ER:
@@ -77,8 +79,8 @@ static uint64_t kinetis_rnga_read(void *opaque, hwaddr offset, unsigned size)
             s->sr &= ~RNGA_SR_OREG_LVL_MASK;
             s->sr |= (s->fifo_count << RNGA_SR_OREG_LVL_SHIFT);
 
-            /* Auto-refill if generator active */
-            if (s->cr & RNGA_CR_GO) {
+            /* Auto-refill if generator active and not sleeping */
+            if ((s->cr & RNGA_CR_GO) && !(s->cr & RNGA_CR_SLP)) {
                 kinetis_rnga_refill_fifo(s);
             }
             return val;
@@ -110,14 +112,23 @@ static void kinetis_rnga_write(void *opaque, hwaddr offset, uint64_t value, unsi
         if (s->cr & RNGA_CR_GO) {
             val32 |= RNGA_CR_GO;
         }
-        s->cr = val32;
         if (val32 & RNGA_CR_CLRI) {
-            s->sr &= ~(RNGA_SR_ORU | RNGA_SR_ERRI);
-            qemu_set_irq(s->irq, 0);
+            /* Clear Error Interrupt */
+            s->sr &= ~RNGA_SR_ERRI;
+            if (!(s->sr & RNGA_SR_ORU)) {
+                qemu_set_irq(s->irq, 0);
+            }
         }
-        if (val32 & RNGA_CR_GO) {
+        if (val32 & RNGA_CR_SLP) {
+            s->sr |= RNGA_SR_SLP;
+        } else {
+            s->sr &= ~RNGA_SR_SLP;
+        }
+        if ((val32 & RNGA_CR_GO) && !(val32 & RNGA_CR_SLP)) {
             kinetis_rnga_refill_fifo(s);
         }
+        /* CR[CLRI] self-clears */
+        s->cr = (val32 & ~RNGA_CR_CLRI);
         break;
     case KINETIS_RNGA_SR:
         /* Most bits read-only */
@@ -125,7 +136,9 @@ static void kinetis_rnga_write(void *opaque, hwaddr offset, uint64_t value, unsi
     case KINETIS_RNGA_ER:
         /* Entropy inject: write-only */
         s->seed ^= val32;
-        kinetis_rnga_refill_fifo(s);
+        if ((s->cr & RNGA_CR_GO) && !(s->cr & RNGA_CR_SLP)) {
+            kinetis_rnga_refill_fifo(s);
+        }
         break;
     default:
         break;
@@ -147,12 +160,12 @@ static void kinetis_rnga_reset(DeviceState *dev)
     KinetisRngaState *s = KINETIS_RNGA(dev);
 
     s->cr = 0;
-    s->sr = (16 << RNGA_SR_OREG_LVL_SHIFT); /* 16 words available by default */
+    s->sr = (1U << 16); /* OREG_SIZE = 1, OREG_LVL = 0 */
     s->seed = 0xA83F10E2;
     s->fifo_head = 0;
     s->fifo_count = 0;
     s->clock_gated = false;
-    kinetis_rnga_refill_fifo(s);
+    /* FIFO starts empty at reset; only fills when CR[GO]=1 */
     qemu_set_irq(s->irq, 0);
 }
 

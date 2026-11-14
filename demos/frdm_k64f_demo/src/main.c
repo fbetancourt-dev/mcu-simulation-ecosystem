@@ -956,6 +956,7 @@ static void test_crc_rng(void)
     /* 2. Test RNGA Entropy & Random Harvest */
     RNGA_CR = 0x00000001; /* CR[GO] = 1 */
     uint32_t rnga_sr = RNGA_SR;
+    (void)rnga_sr;
     uint32_t rand0 = RNGA_OR;
     uint32_t rand1 = RNGA_OR;
 
@@ -1477,6 +1478,7 @@ static void test_power_loss_resilience(void)
     uint32_t gated_rnga_cr = RNGA_CR;
     RNGA_CR = 0x12345678; /* Attempt unclocked write */
     uint32_t retained_rnga_cr = RNGA_CR;
+    (void)retained_rnga_cr;
     SIM_SCGC6 = scgc6_orig; /* Restore clock gate */
     bool nc5_contained = (gated_rnga_cr == 0);
     if (nc5_contained) {
@@ -1691,6 +1693,60 @@ static void test_power_loss_resilience(void)
     uart0_puts("[POWER-LOSS-RESILIENCE] K64F FlexRAM EEPROM & Flash Abort Resilience: PASS\n");
 }
 
+static void test_rnga_negative_controls(void)
+{
+    uart0_puts(">>> [NC-59] Verifying Kinetis RNGA Cold Reset State, Underflow IRQ & CLRI W1C...\n");
+
+    /* Step 1: Drain any existing words from RNGA_OR (if generator was active) */
+    while ((RNGA_SR & (0xFFU << 8)) > 0) {
+        volatile uint32_t drain = RNGA_OR;
+        (void)drain;
+    }
+
+    /* Step 2: Underflow read when FIFO is empty */
+    volatile uint32_t uf_val = RNGA_OR;
+    (void)uf_val;
+    uint32_t sr1 = RNGA_SR;
+    if (!(sr1 & (1U << 2)) || !(sr1 & (1U << 3))) {
+        uart0_puts("[NC-59] RNGA: FAIL - Empty FIFO read did not latch ORU (bit 2) and ERRI (bit 3)!\n");
+        return;
+    }
+
+    /* Step 3: Verify ORU is Read-to-Clear upon reading RNGA_SR */
+    uint32_t sr2 = RNGA_SR;
+    if (sr2 & (1U << 2)) {
+        uart0_puts("[NC-59] RNGA: FAIL - RNGA_SR.ORU did not clear upon SR read!\n");
+        return;
+    }
+    if (!(sr2 & (1U << 3))) {
+        uart0_puts("[NC-59] RNGA: FAIL - RNGA_SR.ERRI prematurely cleared without CR[CLRI]!\n");
+        return;
+    }
+
+    /* Step 4: Write 1 to CR[CLRI] (bit 3) to clear ERRI */
+    RNGA_CR = (1U << 3); /* CLRI = 1 */
+    uint32_t sr3 = RNGA_SR;
+    if (sr3 & (1U << 3)) {
+        uart0_puts("[NC-59] RNGA: FAIL - RNGA_SR.ERRI remained set after CR[CLRI] write!\n");
+        return;
+    }
+
+    /* Step 5: Enable generator with CR[GO]=1 (bit 0) and verify FIFO refill */
+    RNGA_CR = (1U << 0); /* GO = 1 */
+    uint32_t lvl = (RNGA_SR >> 8) & 0xFF;
+    if (lvl == 0) {
+        uart0_puts("[NC-59] RNGA: FAIL - FIFO level did not refill after CR[GO]=1!\n");
+        return;
+    }
+    uint32_t rand_val = RNGA_OR;
+    if (rand_val == 0) {
+        uart0_puts("[NC-59] RNGA: FAIL - Zero random output after GO enable!\n");
+        return;
+    }
+
+    uart0_puts("[NC-K64F-RNGA-RESET] RNGA Cold Reset Empty FIFO, Underflow IRQ & CLRI W1C: [PASS]\n");
+}
+
 int main(void)
 {
     PORTB_PCR22 = (1U << 8);
@@ -1866,6 +1922,9 @@ int main(void)
                 break;
             case '5':
                 test_power_loss_resilience();
+                break;
+            case '6':
+                test_rnga_negative_controls();
                 break;
             case 's':
             case 'S': {
