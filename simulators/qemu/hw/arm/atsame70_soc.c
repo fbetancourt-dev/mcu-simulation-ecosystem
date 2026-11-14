@@ -101,7 +101,12 @@ static uint64_t sam_eefc_read(void *opaque, hwaddr offset, unsigned size)
     ATSAME70SoCState *s = opaque;
     switch (offset) {
     case EEFC_FSR:
-        return 0x00000001; /* FRDY = 1 (Ready) */
+    {
+        uint32_t val = s->eefc_fsr;
+        /* Silicon Truth: FCMDE (bit 1) and FLERR/FLOCKE are cleared on read (Read-to-Clear) */
+        s->eefc_fsr &= ~((1U << 1) | (1U << 2) | (1U << 3));
+        return val;
+    }
     case EEFC_FRR:
         return s->gpnvm;   /* Return GPNVM bits on GGPB command result */
     default:
@@ -116,21 +121,28 @@ static void sam_eefc_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         uint32_t val32 = value;
         uint8_t fcmd = val32 & 0xFF;
         uint8_t farg = (val32 >> 8) & 0xFF;
+        uint8_t fkey = (val32 >> 24) & 0xFF;
 
-        /* FKEY = 0x5A */
-        if ((val32 >> 24) == 0x5A) {
-            switch (fcmd) {
-            case 0x0B: /* SGPB: Set GPNVM bit */
-                if (farg < 32) s->gpnvm |= (1U << farg);
-                break;
-            case 0x0C: /* CGPB: Clear GPNVM bit */
-                if (farg < 32) s->gpnvm &= ~(1U << farg);
-                break;
-            case 0x0D: /* GGPB: Get GPNVM bits -> result in FRR */
-                break;
-            default:
-                break;
-            }
+        /* Silicon Truth: FKEY MUST be 0x5A. Any other key rejects command and latches FCMDE (bit 1) */
+        if (fkey != 0x5A) {
+            s->eefc_fsr |= (1U << 1); /* FCMDE = 1 (Flash Command Error) */
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "ATSAME70 EEFC: Invalid FKEY 0x%02x (expected 0x5A), FCMDE set\n", fkey);
+            return;
+        }
+
+        switch (fcmd) {
+        case 0x0B: /* SGPB: Set GPNVM bit */
+            if (farg < 32) s->gpnvm |= (1U << farg);
+            break;
+        case 0x0C: /* CGPB: Clear GPNVM bit */
+            if (farg < 32) s->gpnvm &= ~(1U << farg);
+            break;
+        case 0x0D: /* GGPB: Get GPNVM bits -> result in FRR */
+            break;
+        default:
+            s->eefc_fsr |= (1U << 1); /* Invalid command code -> FCMDE */
+            break;
         }
     }
 }
@@ -409,6 +421,7 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->wdt_mr_written = false;
     s->gpnvm = 0x02;        /* GPNVM1 = 1 (Boot from Flash) */
     s->rstc_sr = (3U << 8); /* RSTTYP = 3 (Software Reset post-boot) */
+    s->eefc_fsr = 0x01;     /* FRDY = 1, error flags = 0 */
 }
 
 static void atsame70_soc_class_init(ObjectClass *klass, const void *data)

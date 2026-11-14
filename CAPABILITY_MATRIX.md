@@ -128,6 +128,15 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-28** | **Renesas RX66N** | Attempted invalid transfer type assignment (Isochronous on Pipe 6) and buffer over-allocation (DBLB=1, MXPS=256 on Pipe 8). | Hardware model enforces immutable silicon capabilities table: rejects invalid pipe type assignments (`PIPECFG.TYP` masked), clamps over-capacity MXPS to hardware maximum (64B), and isolates CFIFO buffer windows preventing cross-pipe memory contamination. | `PASSED (No False-Passes Observed)` |
 | **NC-29** | **Microchip PIC32CX** | Validated DID trap, NVMCTRL unkeyed lockout, QSPI window, SRAM 256KB boundary, and GMAC alignment. | Hardware registers reject unkeyed service, enforce silicon boundaries, and isolate queues cleanly without corruption. | `PASSED (No False-Passes Observed)` |
 | **NC-30** | **NXP K64F / Ecosistema** | Injected direct DMA write targeting Read-Only Flash memory space (0x00000000) without sequencer. | Trapped cleanly by bus master error logic: `DMA_ES` asserts `VLD=1` & `DBE=1` (Destination Bus Error) with zero false-passes. | `PASSED (No False-Passes Observed)` |
+| **NC-31** | **Cortex-M Generic** | Tested WFI/WFE interrupt wakeup while `PRIMASK=1` and `SCR.SEVONPEND=1`. | CPU core cleanly resumes execution without executing vector handler until PRIMASK cleared. | `PASSED` |
+| **NC-32** | **Network & DMA** | Evaluated DMA Buffer Descriptor misaligned base addresses (`addr & 0x07 != 0`). | Low bits masked enforcing strict 8-byte hardware boundary alignment. | `PASSED` |
+| **NC-33** | **NXP K64F / K66F** | Evaluated eDMA minor loop signed offset (`MLOFFYES`) with `SMLOE`/`DMLOE` strides. | Accurate signed 20-bit address accumulation with negative wrapping. | `PASSED` |
+| **NC-34** | **Microchip ATSAME70** | Tested Watchdog Timer `WDT_MR` Write-Once-After-Reset semantics. | Bootloader writes accepted once; secondary reconfiguration strictly discarded by silicon. | `PASSED` |
+| **NC-35** | **Renesas RX66N** | Tested System Controller `MSTPCRA-D` clock gating with `PRCR` unlock key (`0xA500`). | Clock gating writes without PRCR unlock rejected; OSCOVFSR stabilization enforced. | `PASSED` |
+| **NC-36** | **ST STR710RZ** | Tested RCCU clock switching `CFR.CSU_CKSEL` with unlocked PLL1 (`LOCK=0`). | Glitch-free clock switch rejected until CFR.LOCK=1; automated fallback on shutdown. | `PASSED` |
+| **NC-37** | **Microchip PIC32CX / SAMD51** | Tested TC0 CDC synchronization (`TC0_SYNCBUSY`) and write collision discard. | Secondary writes during in-flight synchronization safely discarded per DS60001507. | `PASSED` |
+| **NC-38** | **Microchip ATSAME70** | Tested EEFC Flash command execution with invalid key (`FKEY != 0x5A`). | Execution rejected, `FCMDE` error bit latched in `EEFC_FSR`, and cleared on read (RC). | `PASSED` |
+| **NC-39** | **NXP K64F / K66F** | Tested FTFE flash command launch with active `ACCERR`/`FPVIOL` and contention. | CCIF launch blocked until W1C error clearing; in-flight FCCOB writes trapped. | `PASSED` |
 
 ---
 

@@ -895,6 +895,21 @@ static void test_eefc_flash_gpnvm(void)
     /* 4. CGPB: Clear GPNVM2 to restore golden bank state */
     EEFC_FCR = (0x5AU << 24) | (2U << 8) | 0x0C;
 
+    /* Negative Control NC-38: Attempt EEFC_FCR command with invalid FKEY (0x5B != 0x5A) */
+    uint32_t fsr_pre = EEFC_FSR;
+    (void)fsr_pre;
+    EEFC_FCR = (0x5BU << 24) | (3U << 8) | 0x0B; /* Bad key + SGPB bit 3 */
+    uint32_t fsr_err = EEFC_FSR;                  /* Must report FCMDE (bit 1) = 1 */
+    EEFC_FCR = (0x5AU << 24) | 0x0D;              /* GGPB to check bit 3 was NOT set */
+    uint32_t gpnvm_post = EEFC_FRR;
+    uint32_t fsr_cleared = EEFC_FSR;              /* Read-to-Clear check: FCMDE cleared */
+
+    if ((fsr_err & 0x02) && !(gpnvm_post & (1U << 3)) && !(fsr_cleared & 0x02)) {
+        uart_puts("[NC-SAME70-EEFC-KEY] Invalid FKEY Rejected & FCMDE Latched: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-EEFC-KEY] Invalid FKEY Handling: [FAIL]\n");
+    }
+
     uart_puts("    Silicon Unique ID: STUI 128-bit Serial Number Extracted & Authenticated [PASS]\n");
     uart_puts("    ITCM VTOR Remap:   Vector Table Relocated to 0x00000000 ITCM Core Memory [PASS]\n");
     uart_puts("[EEFC-GPNVM] Dual-Bank Flash, GPNVM Bank Swap & IAP: PASS\n");

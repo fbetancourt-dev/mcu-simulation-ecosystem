@@ -156,9 +156,16 @@ static void kinetis_ftfe_write(void *opaque, hwaddr offset, uint64_t value, unsi
                 s->fstat &= ~FTFE_FSTAT_RDCOLERR;
             }
             if (val8 & FTFE_FSTAT_CCIF) {
-                s->fstat &= ~FTFE_FSTAT_CCIF;
-                kinetis_ftfe_update_irq(s);
-                kinetis_ftfe_execute_command(s);
+                /* Silicon Truth: Writing 1 to CCIF does NOT launch if ACCERR or FPVIOL is set */
+                if (s->fstat & (FTFE_FSTAT_ACCERR | FTFE_FSTAT_FPVIOL)) {
+                    qemu_log_mask(LOG_GUEST_ERROR,
+                                  "FTFE: Launch blocked! Cannot launch command while ACCERR/FPVIOL set (FSTAT=0x%02x)\n",
+                                  s->fstat);
+                } else {
+                    s->fstat &= ~FTFE_FSTAT_CCIF;
+                    kinetis_ftfe_update_irq(s);
+                    kinetis_ftfe_execute_command(s);
+                }
             }
             break;
         case FTFE_FCNFG_OFFSET:
@@ -167,6 +174,13 @@ static void kinetis_ftfe_write(void *opaque, hwaddr offset, uint64_t value, unsi
             break;
         default:
             if (offset >= FTFE_FCCOB_BASE && offset < FTFE_FCCOB_BASE + FTFE_FCCOB_COUNT) {
+                /* Silicon Truth: Writing to FCCOB while CCIF=0 (command executing) causes ACCERR and is discarded */
+                if (!(s->fstat & FTFE_FSTAT_CCIF)) {
+                    s->fstat |= FTFE_FSTAT_ACCERR;
+                    qemu_log_mask(LOG_GUEST_ERROR,
+                                  "FTFE: FCCOB write during execution (CCIF=0) -> ACCERR latched, write discarded\n");
+                    return;
+                }
                 int idx = ftfe_offset_to_fccob_index(offset);
                 s->fccob[idx] = val8;
             } else if (offset >= FTFE_FPROT_BASE && offset < FTFE_FPROT_BASE + 4) {
