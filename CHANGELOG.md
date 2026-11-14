@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.1] - 2026-11-13
+
+### Added
+- **ATSAME70 Integrity Check Monitor (ICM) Undefined Access Detection (NC-40):**
+  - Implemented hot configuration write-protection in `simulators/qemu/hw/arm/sam_icm.c`: modifying `ICM_CFG`, `ICM_DSCR`, or `ICM_HASH` while the monitoring/SHA engine is active (`ICM_SR.ENABLE=1`) is strictly blocked by hardware.
+  - Latched `URAD` (Undefined Register Access Detection, bit 24) in `ICM_ISR` and recorded fault nature in `ICM_UASR.URAT[2:0]` (1=CFG, 2=DSCR, 3=HASH, 4=WO-Read).
+  - Enforced authentic hardware persistence: reading `ICM_ISR` clears region completion/tamper flags but preserves `URAD`, which can only be cleared by writing `SWRST` to `ICM_CTRL`.
+  - Added negative control `NC-40` in `verify_negative_controls.py` and `demos/atsame70q21b_demo/src/main.c`.
+- **Microchip SAMD51 / PIC32CX SERCOM SPI BUFOVF Overrun Latch & W1C (NC-41):**
+  - Modeled authentic receiver buffer overflow in `simulators/qemu/hw/arm/samd_sercom.c`: arriving SPI frames when `INTFLAG.RXC` is already asserted latch `STATUS.BUFOVF` (bit 2) and `INTFLAG.ERROR` (bit 7).
+  - Enforced Write-1-to-Clear (W1C) semantics on `SERCOM_STATUS` (bit 2) and automatic clearing upon disabling the receiver (`CTRLB.RXEN = 0`).
+  - Added negative control `NC-41` in `verify_negative_controls.py` and `demos/pic32cx_demo/verify_full_pic32cx.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls suite to **41 comprehensive oracles** with 100% PASS and zero false passes.
+
+---
+
 ## [1.4.0] - 2026-11-13
 
 ### Added

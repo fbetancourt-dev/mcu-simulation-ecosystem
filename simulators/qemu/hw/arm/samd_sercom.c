@@ -228,6 +228,12 @@ static void samd_sercom_write(void *opaque, hwaddr offset, uint64_t val64, unsig
         s->ctrla = val;
         break;
     case SERCOM_CTRLB:
+        if (mode == SERCOM_MODE_SPI_MASTER || mode == SERCOM_MODE_SPI_SLAVE) {
+            /* Silicon Truth: Disabling receiver (RXEN=0) clears BUFOVF */
+            if (!(val & SERCOM_CTRLB_RXEN)) {
+                s->status &= ~(1U << 2);
+            }
+        }
         s->ctrlb = val;
         break;
     case SERCOM_CTRLC:
@@ -268,6 +274,11 @@ static void samd_sercom_write(void *opaque, hwaddr offset, uint64_t val64, unsig
                 s->status &= ~(0x03 << 4);
                 s->status |= (busstate << 4);
             }
+        } else {
+            /* Silicon Truth: BUFOVF (bit 2) is Write-1-to-Clear (W1C) in SPI/USART */
+            if (val & (1U << 2)) {
+                s->status &= ~(1U << 2);
+            }
         }
         break;
     case SERCOM_ADDR:
@@ -294,10 +305,18 @@ static void samd_sercom_write(void *opaque, hwaddr offset, uint64_t val64, unsig
                 rx_val = tx_val; /* Internal loopback */
             }
 
-            s->data = rx_val;
             s->intflag |= SERCOM_INT_TXC | SERCOM_INT_DRE;
             if (s->ctrlb & SERCOM_CTRLB_RXEN) {
-                s->intflag |= SERCOM_INT_RXC;
+                if (s->intflag & SERCOM_INT_RXC) {
+                    /* Silicon Truth: Second RX before reading DATA causes BUFOVF and ERROR */
+                    s->status |= (1U << 2); /* STATUS.BUFOVF = 1 */
+                    s->intflag |= SERCOM_INT_ERROR;
+                    qemu_log_mask(LOG_GUEST_ERROR,
+                                  "SERCOM SPI: Receive buffer overrun! BUFOVF and ERROR asserted\n");
+                } else {
+                    s->data = rx_val;
+                    s->intflag |= SERCOM_INT_RXC;
+                }
             }
             samd_sercom_update_irq(s);
         } else if (mode == SERCOM_MODE_I2C_MASTER) {

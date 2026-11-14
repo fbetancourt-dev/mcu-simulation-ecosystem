@@ -863,6 +863,44 @@ def test_nc39_k64f_ftfe_accerr_launch_gating():
     print("✅ [NC-39 PASS] NXP K64F FTFE blocked CCIF launch on uncleared ACCERR and verified W1C clearing.")
     return True
 
+def test_nc40_same70_icm_urad_detection():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-40] ATSAME70: Verifying ICM Undefined Register Access Detection (URAD)...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="g\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-SAME70-ICM-URAD] Active Modification Blocked & URAD/UASR Latched: [PASS]", stdout, "[NC-40 FAILED] ATSAME70 ICM allowed modification while active or failed URAD latch!")
+
+    print("✅ [NC-40 PASS] ATSAME70 ICM blocked active modification, latched URAD/UASR, and verified SWRST reset.")
+    return True
+
+def test_nc41_pic32cx_sercom_bufovf():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-41] Microchip PIC32CX: Verifying SERCOM SPI BUFOVF Latch & W1C...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "pic32cx-sg41-cult",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, timeout=3.0)
+
+    require_in_stdout("[NC-PIC32CX-08] SERCOM0 SPI BUFOVF Overrun Latch & W1C: [PASS]", stdout, "[NC-41 FAILED] PIC32CX SERCOM0 failed BUFOVF latching or W1C clearing!")
+
+    print("✅ [NC-41 PASS] PIC32CX SERCOM0 enforced SPI BUFOVF overrun detection and W1C status clearing.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -909,6 +947,8 @@ def main():
         ("NC-37 (PIC32CX/SAMD51 TC0 SYNCBUSY & Write Collision Discard)", test_nc37_pic32cx_tc0_syncbusy_write_collision),
         ("NC-38 (ATSAME70 EEFC FKEY Validation & FCMDE Latch)", test_nc38_same70_eefc_fkey_violation),
         ("NC-39 (NXP K64F FTFE CCIF Launch Gating on ACCERR & W1C)", test_nc39_k64f_ftfe_accerr_launch_gating),
+        ("NC-40 (ATSAME70 ICM Undefined Register Access Detection)", test_nc40_same70_icm_urad_detection),
+        ("NC-41 (PIC32CX/SAMD51 SERCOM SPI BUFOVF Latch & W1C)", test_nc41_pic32cx_sercom_bufovf),
     ]
 
     results = {}
