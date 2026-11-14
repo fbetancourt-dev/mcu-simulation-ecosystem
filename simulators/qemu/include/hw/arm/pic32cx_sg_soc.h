@@ -115,8 +115,16 @@ struct PIC32CXSGState {
     MemoryRegion flash;
     MemoryRegion sram;
     MemoryRegion dsu_mem;
+    MemoryRegion pac_mem;
     MemoryRegion qspi_ctrl_mem;
     MemoryRegion qspi_xip_mem;
+
+    /* PAC (Peripheral Access Controller @ 0x40000000) */
+    uint32_t pac_wrctrl;
+    uint32_t pac_evctrl;
+    uint32_t pac_intflagahb;
+    uint32_t pac_status[4];
+    uint32_t pac_locked[4];
 
     SAMD51GCLKState gclk;
     SAMD51TCState tc0;

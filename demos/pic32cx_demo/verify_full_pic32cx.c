@@ -90,7 +90,15 @@
 #define TRNG_INTFLAG      (*(volatile uint8_t  *)(TRNG_BASE + 0x0A))
 #define TRNG_DATA         (*(volatile uint32_t *)(TRNG_BASE + 0x20))
 
-
+/* PAC (Peripheral Access Controller at 0x40000000) per DS60001507 §27 */
+#define PAC_BASE          0x40000000
+#define PAC_WRCTRL        (*(volatile uint32_t *)(PAC_BASE + 0x00))
+#define PAC_EVCTRL        (*(volatile uint32_t *)(PAC_BASE + 0x04))
+#define PAC_INTFLAGAHB    (*(volatile uint32_t *)(PAC_BASE + 0x10))
+#define PAC_STATUSA       (*(volatile uint32_t *)(PAC_BASE + 0x34))
+#define PAC_STATUSB       (*(volatile uint32_t *)(PAC_BASE + 0x38))
+#define PAC_STATUSC       (*(volatile uint32_t *)(PAC_BASE + 0x3C))
+#define PAC_STATUSD       (*(volatile uint32_t *)(PAC_BASE + 0x40))
 
 static void uart_putc(char c)
 {
@@ -460,6 +468,47 @@ static bool run_negative_controls(void)
         uart_puts("[NC-PIC32CX-11] Dual DAC Channel Gating & Conversion Suppression: [PASS]\n");
     } else {
         uart_puts("[NC-PIC32CX-11] Dual DAC Channel Gating: [FAIL]\n");
+        all_nc_pass = false;
+    }
+
+    /* NC-PIC32CX-12: PAC WRCTRL KEY Gating, Read-Only STATUS & Permanent LOCK (NC-63) */
+    bool nc12_pass = true;
+    uint32_t init_statusa = PAC_STATUSA;
+
+    /* Step 1: Direct write to STATUSA should be ignored by hardware per DS60001507 §27 */
+    PAC_STATUSA = 0xFFFFFFFF;
+    if (PAC_STATUSA != init_statusa) {
+        nc12_pass = false;
+    }
+
+    /* Step 2: Write to WRCTRL with KEY=0x02 (SET) and PERID=1 (Bridge A, peripheral 1) */
+    PAC_WRCTRL = (0x02U << 16) | 1U;
+    if (!(PAC_STATUSA & (1U << 1))) {
+        nc12_pass = false;
+    }
+
+    /* Step 3: Write to WRCTRL with KEY=0x01 (CLEAR) and PERID=1 */
+    PAC_WRCTRL = (0x01U << 16) | 1U;
+    if (PAC_STATUSA & (1U << 1)) {
+        nc12_pass = false;
+    }
+
+    /* Step 4: Write to WRCTRL with KEY=0x03 (LOCK) and PERID=1 */
+    PAC_WRCTRL = (0x03U << 16) | 1U;
+    if (!(PAC_STATUSA & (1U << 1))) {
+        nc12_pass = false;
+    }
+
+    /* Step 5: Negative control: Attempt CLEAR on a permanently LOCKED peripheral - must fail */
+    PAC_WRCTRL = (0x01U << 16) | 1U;
+    if (!(PAC_STATUSA & (1U << 1))) {
+        nc12_pass = false;
+    }
+
+    if (nc12_pass) {
+        uart_puts("[NC-PIC32CX-12] PAC WRCTRL KEY Gating, Read-Only STATUS & Permanent LOCK: [PASS]\n");
+    } else {
+        uart_puts("[NC-PIC32CX-12] PAC WRCTRL KEY Gating, Read-Only STATUS & Permanent LOCK: [FAIL]\n");
         all_nc_pass = false;
     }
 

@@ -1261,6 +1261,44 @@ def test_nc61_rx66n_cmt0_parity_freeze():
     print("✅ [NC-61 PASS] Renesas RX66N CMT0 verified CMCR register read parity, froze counter when STR0=0, and correctly gated counting.")
     return True
 
+def test_nc62_str710_bspi_bspe_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-62] ST STR710: Verifying BSPI0 BSPE Gating & Read-Only CSR2 Status...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "str710-eval",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="6\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-STR710-BSPI-BSPE] STR710 BSPI0 BSPE Gating & Read-Only CSR2: [PASS]", stdout, "[NC-62 FAILED] STR710 BSPI failed BSPE transmission gating, read-only CSR2 enforcement, or auto-flush!")
+
+    print("✅ [NC-62 PASS] ST STR710 BSPI0 strictly enforced BSPE gating (discarding TX while disabled), preserved read-only CSR2, and flushed FIFO on BSPE=0.")
+    return True
+
+def test_nc63_pic32cx_pac_wrctrl_lock():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-63] Microchip PIC32CX: Verifying PAC WRCTRL KEY Gating & Permanent LOCK...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "pic32cx-sg41-cult",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, timeout=5.0)
+
+    require_in_stdout("[NC-PIC32CX-12] PAC WRCTRL KEY Gating, Read-Only STATUS & Permanent LOCK: [PASS]", stdout, "[NC-63 FAILED] PIC32CX PAC failed WRCTRL KEY enforcement, read-only STATUS, or permanent LOCK semantics!")
+
+    print("✅ [NC-63 PASS] Microchip PIC32CX PAC verified WRCTRL KEY=0x01/0x02 gating, strictly protected read-only STATUS registers, and enforced permanent KEY=0x03 LOCK.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1329,6 +1367,8 @@ def main():
         ("NC-59 (NXP K64F RNGA Cold Reset & CLRI W1C Handshake)", test_nc59_k64f_rnga_reset_underflow_clri),
         ("NC-60 (ATSAME70 RTT Alarm Latching & Read-to-Clear SR)", test_nc60_same70_rtt_alarm_rc),
         ("NC-61 (Renesas RX66N CMT0 CMCR Parity & Counter Freeze)", test_nc61_rx66n_cmt0_parity_freeze),
+        ("NC-62 (ST STR710 BSPI0 BSPE Gating & Read-Only CSR2)", test_nc62_str710_bspi_bspe_gating),
+        ("NC-63 (Microchip PIC32CX PAC WRCTRL Gating & Permanent LOCK)", test_nc63_pic32cx_pac_wrctrl_lock),
     ]
 
     results = {}
