@@ -94,7 +94,21 @@ def main():
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     nc_elapsed = time.time() - nc_start
     nc_passed = (nc_res.returncode == 0)
-    print(nc_res.stdout)
+
+    try:
+        import fcntl
+        flags = fcntl.fcntl(sys.stdout.fileno(), fcntl.F_GETFL)
+        fcntl.fcntl(sys.stdout.fileno(), fcntl.F_SETFL, flags & ~os.O_NONBLOCK)
+    except Exception:
+        pass
+
+    for line in nc_res.stdout.splitlines():
+        try:
+            print(line)
+        except BlockingIOError:
+            time.sleep(0.01)
+            print(line)
+
     if not nc_passed:
         all_passed = False
 
@@ -107,7 +121,14 @@ def main():
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     qs_elapsed = time.time() - qs_start
     qs_passed = (qs_res.returncode == 0)
-    print(qs_res.stdout)
+
+    for line in qs_res.stdout.splitlines():
+        try:
+            print(line)
+        except BlockingIOError:
+            time.sleep(0.01)
+            print(line)
+
     if not qs_passed:
         all_passed = False
 

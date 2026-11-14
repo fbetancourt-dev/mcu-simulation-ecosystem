@@ -268,6 +268,132 @@ static const MemoryRegionOps kinetis_rcm_ops = {
     },
 };
 
+/* Kinetis RTC Registers (0x4003D000) */
+#define RTC_TSR_OFF 0x00
+#define RTC_TPR_OFF 0x04
+#define RTC_TAR_OFF 0x08
+#define RTC_TCR_OFF 0x0C
+#define RTC_CR_OFF  0x10
+#define RTC_SR_OFF  0x14
+#define RTC_LR_OFF  0x18
+#define RTC_IER_OFF 0x1C
+
+static uint64_t kinetis_rtc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+
+    switch (offset) {
+    case RTC_TSR_OFF:
+        /* While TIF=1, TSR reads as 0 per Reference Manual §44.4.1 */
+        if (s->rtc_sr & 0x01) {
+            return 0;
+        }
+        return s->rtc_tsr;
+    case RTC_TPR_OFF:
+        if (s->rtc_sr & 0x01) {
+            return 0;
+        }
+        return s->rtc_tpr;
+    case RTC_TAR_OFF:
+        return s->rtc_tar;
+    case RTC_TCR_OFF:
+        return s->rtc_tcr;
+    case RTC_CR_OFF:
+        return s->rtc_cr;
+    case RTC_SR_OFF:
+        return s->rtc_sr;
+    case RTC_LR_OFF:
+        return s->rtc_lr;
+    case RTC_IER_OFF:
+        return s->rtc_ier;
+    default:
+        return 0;
+    }
+}
+
+static void kinetis_rtc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    uint32_t val = (uint32_t)value;
+
+    switch (offset) {
+    case RTC_TSR_OFF:
+        /*
+         * Reference Manual §44.4.1 / §44.4.6:
+         * Writing to TSR while TCE=0 programs the second counter and
+         * automatically clears TIF (Time Invalid Flag) in RTC_SR.
+         */
+        if (!(s->rtc_sr & (1U << 4))) { /* TCE == 0 */
+            s->rtc_tsr = val;
+            s->rtc_sr &= ~0x01; /* Clear TIF */
+        }
+        break;
+    case RTC_TPR_OFF:
+        if (!(s->rtc_sr & (1U << 4))) {
+            s->rtc_tpr = val;
+        }
+        break;
+    case RTC_TAR_OFF:
+        if (s->rtc_lr & (1U << 5)) { /* CRL unlocked */
+            s->rtc_tar = val;
+        }
+        break;
+    case RTC_TCR_OFF:
+        if (s->rtc_lr & (1U << 6)) { /* TCL unlocked */
+            s->rtc_tcr = val;
+        }
+        break;
+    case RTC_CR_OFF:
+        if (s->rtc_lr & (1U << 5)) {
+            if (val & 0x01) { /* SWR: Software Reset */
+                s->rtc_cr = 0;
+                s->rtc_sr = 0x01; /* TIF reasserted, TCE=0 */
+                s->rtc_tsr = 0;
+                s->rtc_tpr = 0;
+            } else {
+                s->rtc_cr = val;
+            }
+        }
+        break;
+    case RTC_SR_OFF:
+        /*
+         * Reference Manual §44.4.6:
+         * TIF (bit 0) is read-only in SR; writes to bit 0 are ignored.
+         * TCE (bit 4) can only be set if TIF=0 and SRL (bit 4 of LR) is 1.
+         */
+        if (s->rtc_lr & (1U << 4)) { /* SRL unlocked */
+            bool want_tce = (val & (1U << 4)) != 0;
+            if (want_tce && !(s->rtc_sr & 0x01)) {
+                s->rtc_sr |= (1U << 4); /* Set TCE */
+            } else if (!want_tce) {
+                s->rtc_sr &= ~(1U << 4); /* Clear TCE */
+            }
+        }
+        break;
+    case RTC_LR_OFF:
+        /* Lock bits can only be cleared (write 0 locks), writes of 1 are ignored once locked */
+        if (s->rtc_lr & (1U << 3)) { /* LRL unlocked */
+            s->rtc_lr &= (val & 0xFF);
+        }
+        break;
+    case RTC_IER_OFF:
+        s->rtc_ier = val;
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps kinetis_rtc_ops = {
+    .read = kinetis_rtc_read,
+    .write = kinetis_rtc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
 /* SMC (System Mode Controller) registers from 0x4007E000 */
 #define SMC_PMPROT_OFF   0x00
 #define SMC_PMCTRL_OFF   0x01
@@ -581,6 +707,11 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->smc_iomem, OBJECT(dev), &kinetis_smc_ops, s,
                           "kinetis.smc", 0x1000);
     memory_region_add_subregion(system_memory, KINETIS_SMC_BASE, &s->smc_iomem);
+
+    /* Configure RTC (@ 0x4003D000) */
+    memory_region_init_io(&s->rtc_iomem, OBJECT(dev), &kinetis_rtc_ops, s,
+                          "kinetis.rtc", 0x1000);
+    memory_region_add_subregion(system_memory, KINETIS_RTC_BASE, &s->rtc_iomem);
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)
@@ -615,6 +746,16 @@ static void kinetis_k6x_soc_reset(DeviceState *dev)
     s->mcg_c1 = 0x00;
     s->mcg_c2 = 0x00;
     s->mcg_s = 0x06; /* FEI Mode */
+
+    /* RTC Reset state per Reference Manual §44.4.6 */
+    s->rtc_tsr = 0;
+    s->rtc_tpr = 0;
+    s->rtc_tar = 0;
+    s->rtc_tcr = 0;
+    s->rtc_cr = 0;
+    s->rtc_sr = 0x00000001; /* TIF = 1 */
+    s->rtc_lr = 0x000000FF; /* All locks disarmed by default */
+    s->rtc_ier = 0x07;
 }
 
 static const Property kinetis_k6x_soc_properties[] = {
