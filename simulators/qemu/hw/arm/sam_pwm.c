@@ -23,6 +23,10 @@
 #define PWM_IDR1  0x14
 #define PWM_IMR1  0x18
 #define PWM_ISR1  0x1C
+#define PWM_WPCR  0xE4
+#define PWM_WPSR  0xE8
+
+#define PWM_WPKEY 0x50574D00U /* "PWM" in bits [31:8] */
 
 /* Channel Offsets */
 #define PWM_CH_BASE 0x200
@@ -71,6 +75,10 @@ static uint64_t sam_pwm_read(void *opaque, hwaddr offset, unsigned size)
         case PWM_ISR1:
             val = s->isr1;
             break;
+        case PWM_WPSR:
+            val = s->wpsr;
+            s->wpsr = 0; /* Silicon Truth: Read-to-Clear (RC) */
+            break;
         default:
             break;
         }
@@ -112,6 +120,11 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
     if (offset < PWM_CH_BASE) {
         switch (offset) {
         case PWM_CLK:
+            if (s->wpcr & 0x01) { /* Group 0 (PWM_CLK) protected */
+                s->wpsr = 0x01 | (PWM_CLK << 8);
+                qemu_log_mask(LOG_GUEST_ERROR, "sam_pwm: write to PWM_CLK blocked by WP\n");
+                return;
+            }
             s->clk = val32;
             break;
         case PWM_ENA:
@@ -130,6 +143,22 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             break;
         case PWM_IDR1:
             s->imr1 &= ~val32;
+            break;
+        case PWM_WPCR:
+            if ((val32 & 0xFFFFFF00U) == PWM_WPKEY) {
+                uint8_t cmd = val32 & 0x03;
+                uint8_t groups = (val32 >> 2) & 0x3F;
+                if (cmd == 1) {
+                    s->wpcr |= groups;
+                } else if (cmd == 0) {
+                    s->wpcr &= ~groups;
+                }
+            } else {
+                /* Silicon Truth: Invalid WPKEY generates violation in WPSR */
+                s->wpsr = 0x01 | (PWM_WPCR << 8);
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "sam_pwm: invalid WPKEY in WPCR write: 0x%08x\n", val32);
+            }
             break;
         default:
             break;
@@ -194,6 +223,8 @@ static void sam_pwm_reset(DeviceState *dev)
     s->sr = 0;
     s->imr1 = 0;
     s->isr1 = 0;
+    s->wpcr = 0;
+    s->wpsr = 0;
     memset(s->channels, 0, sizeof(s->channels));
     qemu_set_irq(s->irq, 0);
 }

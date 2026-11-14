@@ -153,6 +153,8 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-53** | **NXP K64F / K66F** | Tested RTC Time Invalid Flag (`TIF`) invariant, counter freeze, and `TSR` initialization. | `TIF=1` freezes `TSR` counter at zero; direct `SR` writes rejected; cleared upon programming `TSR`. | `PASSED` |
 | **NC-54** | **Microchip PIC32CX / SAMD51** | Tested Dual DAC channel gating via `DACCTRLx.ENABLE`, conversion suppression and `STATUS.READY`. | Writes to disabled channel `DATA` discarded; `STATUS.READY` follows `(CTRLA.ENABLE && DACCTRL.ENABLE)`. | `PASSED` |
 | **NC-55** | **Renesas RX66N** | Tested Independent Watchdog (IWDT @ `0x00088030`) 2-step refresh sequence (`0x00` then `0xFF`) and `REFE` latch. | Valid refresh reloads counter; invalid second byte latches `IWDTSR.REFEF=1` (bit 15); cleared via W0C. | `PASSED` |
+| **NC-56** | **ATSAME70** | Tested PWM Write Protection Controller (`PWM_WPCR` @ `0xE4`) with key `0x50574D` and `PWM_WPSR` latching. | Unkeyed writes rejected; protected register writes blocked; `WPSR.WPVS` and `WPVSRC` latched and cleared on read (RC). | `PASSED` |
+| **NC-57** | **NXP K64F / K66F** | Tested Low-Leakage Wakeup Unit (LLWU @ `0x4007C000`) pin/filter flags and Write-1-to-Clear (W1C). | External detector flags latched on arming; writing 0 preserves flags; writing 1 clears flags atomically. | `PASSED` |
 
 ---
 

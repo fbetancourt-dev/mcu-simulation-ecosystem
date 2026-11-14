@@ -1154,6 +1154,44 @@ def test_nc55_rx66n_iwdt_refresh():
     print("✅ [NC-55 PASS] Renesas RX66N IWDT strictly enforced 0x00->0xFF refresh sequence and latched REFE error.")
     return True
 
+def test_nc56_same70_pwm_wpcr():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-56] ATSAME70: Verifying PWM Write Protection Key & WPSR Latching...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="p\n", timeout=5.0, wait_before_write=0.5, wait_after_write=0.8)
+
+    require_in_stdout("[NC-SAME70-PWM-WPCR] ATSAME70 PWM Write Protection & WPSR Latching: [PASS]", stdout, "[NC-56 FAILED] ATSAME70 PWM failed write protection gating, invalid key rejection, or WPSR latching!")
+
+    print("✅ [NC-56 PASS] ATSAME70 PWM strictly enforced 0x50574D WPKEY, blocked protected writes, latched WPSR.WPVS/WPVSRC, and cleared on read.")
+    return True
+
+def test_nc57_k64f_llwu_w1c():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-57] NXP K64F: Verifying LLWU Wakeup & Filter Write-1-to-Clear (W1C)...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="e\n", timeout=6.0, wait_before_write=1.0, wait_after_write=0.8)
+
+    require_in_stdout("[NC-K64F-LLWU-W1C] Kinetis LLWU Wakeup & Filter W1C Latching: [PASS]", stdout, "[NC-57 FAILED] Kinetis LLWU failed W1C flag clearing or allowed zero to clear flags!")
+
+    print("✅ [NC-57 PASS] NXP K64F LLWU latched pin/filter detect flags, blocked clearing via write of 0, and cleared via W1C.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1216,6 +1254,8 @@ def main():
         ("NC-53 (NXP K64F RTC TIF Invariant, Counter Freeze & TSR Clearing)", test_nc53_k64f_rtc_tif),
         ("NC-54 (PIC32CX Dual DAC Channel Gating & Conversion Suppression)", test_nc54_pic32cx_dac_channel_gating),
         ("NC-55 (Renesas RX66N IWDT Refresh Sequence & REFE Latch)", test_nc55_rx66n_iwdt_refresh),
+        ("NC-56 (ATSAME70 PWM Write Protection Key & WPSR Latching)", test_nc56_same70_pwm_wpcr),
+        ("NC-57 (NXP K64F LLWU Wakeup & Filter Write-1-to-Clear)", test_nc57_k64f_llwu_w1c),
     ]
 
     results = {}
