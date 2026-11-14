@@ -38,6 +38,7 @@
 /* NVMCTRL (0x41004000) */
 #define NVMCTRL_CTRLA     (*(volatile uint16_t *)(0x41004000))
 #define NVMCTRL_CTRLB     (*(volatile uint16_t *)(0x41004004))
+#define NVMCTRL_INTFLAG   (*(volatile uint16_t *)(0x41004010))
 #define NVMCTRL_STATUS    (*(volatile uint16_t *)(0x41004018))
 
 /* DMAC (0x4100A000) */
@@ -387,6 +388,30 @@ static bool run_negative_controls(void)
         uart_puts("[NC-PIC32CX-09] TRNG Enable Gating & DATARDY Auto-Clear: [PASS]\n");
     } else {
         uart_puts("[NC-PIC32CX-09] TRNG Enable Gating & DATARDY Handling: [FAIL]\n");
+        all_nc_pass = false;
+    }
+
+    /* NC-PIC32CX-10: NVMCTRL CMDEX 0xA5 Key Enforcement & PROGE Latch/W1C (NC-51) */
+    /* Step 1: Ensure INTFLAG.PROGE is clear */
+    NVMCTRL_INTFLAG = (1U << 2);
+    uint16_t intflag_init = NVMCTRL_INTFLAG;
+
+    /* Step 2: Attempt illegal command write without 0xA5 key in CTRLB (CMD=0x01 Erase, CMDEX=0x00) */
+    NVMCTRL_CTRLB = 0x0001;
+    uint16_t intflag_post_bad = NVMCTRL_INTFLAG;
+
+    /* Step 3: Clear PROGE using W1C (write 1 to bit 2 of INTFLAG) */
+    NVMCTRL_INTFLAG = (1U << 2);
+    uint16_t intflag_post_w1c = NVMCTRL_INTFLAG;
+
+    bool nc51_pass = ((intflag_init & (1U << 2)) == 0) &&
+                     ((intflag_post_bad & (1U << 2)) != 0) &&
+                     ((intflag_post_w1c & (1U << 2)) == 0);
+
+    if (nc51_pass) {
+        uart_puts("[NC-PIC32CX-10] NVMCTRL CMDEX 0xA5 Gating & PROGE W1C: [PASS]\n");
+    } else {
+        uart_puts("[NC-PIC32CX-10] NVMCTRL CMDEX 0xA5 Gating & PROGE: [FAIL]\n");
         all_nc_pass = false;
     }
 

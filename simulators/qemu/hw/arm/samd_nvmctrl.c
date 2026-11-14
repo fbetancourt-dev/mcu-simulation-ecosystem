@@ -352,8 +352,14 @@ static void samd_nvmctrl_write(void *opaque, hwaddr addr, uint64_t val, unsigned
             uint8_t cmd = val & 0x7F;
             if (cmdex == 0xA5) {
                 samd_nvmctrl_execute_cmd(s, cmd);
+            } else {
+                /*
+                 * DS60001507 §25.8.2: If CMDEX != 0xA5, command is rejected
+                 * and INTFLAG.PROGE (bit 2) is latched.
+                 */
+                s->intflag |= (1U << 2); /* PROGE */
+                samd_nvmctrl_update_irq(s);
             }
-            /* If CMDEX != 0xA5: silent no-op */
             break;
         }
         case 0x0C: /* INTENCLR */

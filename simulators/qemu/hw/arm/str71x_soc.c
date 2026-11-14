@@ -503,7 +503,12 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
     if (offset >= 0x9000 && offset < 0xA000) {
         hwaddr coff = offset - 0x9000;
         if (coff == 0x00) {
-            s->can_cr = (uint16_t)val32;
+            uint16_t cr = (uint16_t)val32;
+            if (!(cr & 0x0001)) {
+                /* CCE can only be set while Init = 1 */
+                cr &= ~0x0040;
+            }
+            s->can_cr = cr;
             return;
         }
         if (coff == 0x08) {
@@ -514,11 +519,17 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
             return;
         }
         if (coff == 0x0C) {
-            s->can_brpe = (uint16_t)val32;
+            /* BRPE writable only when Init=1 and CCE=1 */
+            if ((s->can_cr & 0x0041) == 0x0041) {
+                s->can_brpe = (uint16_t)val32;
+            }
             return;
         }
         if (coff == 0x10) {
-            s->can_btr = (uint16_t)val32;
+            /* BTR writable only when Init=1 and CCE=1 */
+            if ((s->can_cr & 0x0041) == 0x0041) {
+                s->can_btr = (uint16_t)val32;
+            }
             return;
         }
 
