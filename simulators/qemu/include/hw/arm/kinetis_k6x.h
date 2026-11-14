@@ -57,6 +57,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_MCG_BASE       0x40064000
 #define KINETIS_I2C0_BASE      0x40066000
 #define KINETIS_UART0_BASE     0x4006A000
+#define KINETIS_SMC_BASE       0x4007E000
 #define KINETIS_RCM_BASE       0x4007F000
 #define KINETIS_ENET_BASE      0x400C0000
 
@@ -135,6 +136,13 @@ struct KinetisK6xSoCState {
     MemoryRegion rcm_iomem;
     uint8_t rcm_srs0;
     uint8_t rcm_srs1;
+
+    MemoryRegion smc_iomem;
+    uint8_t smc_pmprot;
+    uint8_t smc_pmctrl;
+    uint8_t smc_vllsctrl;
+    uint8_t smc_pmstat;
+    bool smc_pmprot_written;
 
     Clock *sysclk;
 

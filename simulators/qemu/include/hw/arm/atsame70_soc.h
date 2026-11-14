@@ -95,6 +95,10 @@ struct ATSAME70SoCState {
     Clock *sysclk;
 
     uint32_t pmc_pcsr0;
+    uint32_t pmc_pcsr1;
+    uint32_t pmc_mckr;
+    uint32_t pmc_wpmr;
+    uint32_t pmc_wpsr;
     uint32_t wdt_mr;
     bool wdt_mr_written;
     uint32_t gpnvm;
