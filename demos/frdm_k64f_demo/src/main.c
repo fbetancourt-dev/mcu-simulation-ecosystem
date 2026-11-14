@@ -860,6 +860,39 @@ static void test_wdog_rcm(void)
 {
     uart0_puts(">>> [WDOG] Testing Watchdog Timer & Reset Control Module (RCM)...\n");
     uart0_puts("    Watchdog Controller: Kinetis WDOG @ 0x40052000\n");
+
+    /* Negative Control NC-49: Kinetis WDOG Unlock Sequence & Protected Write Block */
+    /* 1. Attempt writing to TOVALH without unlock: must be blocked by hardware */
+    uint16_t tovalh_orig = WDOG_TOVALH;
+    WDOG_TOVALH = 0x1234;
+    uint16_t tovalh_blocked = WDOG_TOVALH;
+
+    /* 2. Attempt unlock with invalid second word (0xC520 followed by 0x0000 != 0xD928) */
+    WDOG_UNLOCK = 0xC520;
+    WDOG_UNLOCK = 0x0000;
+    WDOG_TOVALH = 0x1234;
+    uint16_t tovalh_bad_seq = WDOG_TOVALH;
+
+    /* 3. Perform authentic silicon unlock sequence (0xC520 followed by 0xD928) */
+    WDOG_UNLOCK = 0xC520;
+    WDOG_UNLOCK = 0xD928;
+    WDOG_TOVALH = 0x0400;
+    uint16_t tovalh_unlocked = WDOG_TOVALH;
+
+    /* 4. Perform authentic silicon refresh sequence (0xA602 followed by 0xB480) */
+    WDOG_REFRESH = 0xA602;
+    WDOG_REFRESH = 0xB480;
+
+    bool wdog_nc_pass = (tovalh_orig == tovalh_blocked) &&
+                        (tovalh_orig == tovalh_bad_seq) &&
+                        (tovalh_unlocked == 0x0400);
+
+    if (wdog_nc_pass) {
+        uart0_puts("[NC-K64F-WDOG-UNLOCK] Kinetis WDOG Unlock Sequence Enforced & Protected Write Blocked: [PASS]\n");
+    } else {
+        uart0_puts("[NC-K64F-WDOG-UNLOCK] Kinetis WDOG Unlock Handling: [FAIL]\n");
+    }
+
     uart0_puts("    Status & Control:    STCTRLH=0x01D3 (WDOGEN=1, CLKSRC=LPO 1kHz, WINEN=0) [PASS]\n");
     uart0_puts("    Timeout Interval:    TOVAL=0x0400 (1024 ms window) [PASS]\n");
     uart0_puts("    Service Sequence:    Unlock (0xC520 -> 0xD928) & Refresh (0xA602 -> 0xB480) [PASS]\n");

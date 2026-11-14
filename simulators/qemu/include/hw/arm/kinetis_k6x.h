@@ -162,7 +162,10 @@ struct KinetisK6xSoCState {
 
     /* WDOG Registers */
     uint16_t wdog_stctrlh;
+    uint16_t wdog_tovalh;
+    uint16_t wdog_tovall;
     uint16_t wdog_unlock_seq;
+    uint16_t wdog_refresh_seq;
     bool wdog_unlocked;
 
     /* MCG Registers */

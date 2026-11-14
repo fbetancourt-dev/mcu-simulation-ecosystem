@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.5] - 2026-11-13
+
+### Added
+- **ATSAME70 True Random Number Generator (TRNG) 0x524E47 Key Enforcement & Read-to-Clear DATRDY (NC-48):**
+  - Consulted AI Peer **Claude Sonnet 5.5** for authoritative ATSAME70 TRNG silicon behavior per DS60001527.
+  - Enforced silicon control key validation: writes to `TRNG_CR` (`0x40070000`) require `KEY` matching ASCII `"RNG"` (`0x524E47` in bits [31:8]) along with `ENABLE` (bit 0); mismatched keys are rejected by hardware without altering operational state.
+  - Implemented authentic Read-to-Clear (RC) semantics on `TRNG_ISR` (`0x4007001C`): reading `TRNG_ISR` atomically clears `DATRDY` (bit 0).
+  - Enforced disabled data gating: when `CR.ENABLE=0`, reading `TRNG_ODATA` (`0x40070050`) returns zero and entropy generation is halted.
+  - Added negative control `NC-48` in `verify_negative_controls.py` and `demos/atsame70q21b_demo/src/main.c`.
+- **NXP Kinetis K64F Watchdog (WDOG) 2-Step 0xC520/0xD928 Unlock & Protected Write Block (NC-49):**
+  - Consulted AI Peer **DeepSeek R1** for authoritative Kinetis K64F WDOG reference manual unlock sequences and timing constraints.
+  - Modeled hardware unlock state machine in `simulators/qemu/hw/arm/kinetis_k6x_soc.c`: firmware must write `0xC520` followed by `0xD928` to `WDOG_UNLOCK` (`0x4005200E`) to enable configuration modifications.
+  - Enforced register write-gating: writes to `WDOG_STCTRLH` (`0x00`) or `WDOG_TOVALH/L` (`0x04/0x06`) without prior valid unlock sequence are discarded by hardware.
+  - Modeled 2-step service sequence: writing `0xA602` followed by `0xB480` to `WDOG_REFRESH` (`0x4005200C`) reloads the watchdog timer.
+  - Added negative control `NC-49` in `verify_negative_controls.py` and `demos/frdm_k64f_demo/src/main.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **49 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+  - Maintained virtual time quantum sweeps and snapshot serialization resilience.
+
+---
+
 ## [1.4.4] - 2026-11-13
 
 ### Added

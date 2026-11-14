@@ -24,6 +24,16 @@
 #define PMC_WPMR       (*(volatile uint32_t *)(PMC_BASE + 0xE4))
 #define PMC_WPSR       (*(volatile uint32_t *)(PMC_BASE + 0xE8))
 
+/* TRNG Registers (0x40070000) */
+#define TRNG_BASE      0x40070000
+#define TRNG_CR        (*(volatile uint32_t *)(TRNG_BASE + 0x00))
+#define TRNG_IER       (*(volatile uint32_t *)(TRNG_BASE + 0x10))
+#define TRNG_IDR       (*(volatile uint32_t *)(TRNG_BASE + 0x14))
+#define TRNG_IMR       (*(volatile uint32_t *)(TRNG_BASE + 0x18))
+#define TRNG_ISR       (*(volatile uint32_t *)(TRNG_BASE + 0x1C))
+#define TRNG_ODATA     (*(volatile uint32_t *)(TRNG_BASE + 0x50))
+
+
 #define WDT_BASE       0x400E1850
 #define WDT_MR         (*(volatile uint32_t *)(WDT_BASE + 0x04))
 
@@ -963,6 +973,38 @@ static void test_eefc_flash_gpnvm(void)
         uart_puts("[NC-SAME70-PMC-WPMR] PMC Write Protection Enforced & WPSR Latched: [PASS]\n");
     } else {
         uart_puts("[NC-SAME70-PMC-WPMR] PMC Write Protection: [FAIL]\n");
+    }
+
+    /* Negative Control NC-48: ATSAME70 TRNG 0x524E47 Key Enforcement & Read-to-Clear DATRDY */
+    /* 1. When disabled (CR=0), reading ODATA returns 0 and ISR.DATRDY is 0 */
+    TRNG_CR = (0x524E47U << 8) | 0x00; /* Ensure disabled with valid key */
+    uint32_t odata_dis = TRNG_ODATA;
+    uint32_t isr_dis = TRNG_ISR;
+
+    /* 2. Attempt enable with invalid key (0x12345601 != 0x524E4701) */
+    TRNG_CR = 0x12345601;
+    uint32_t isr_bad_key = TRNG_ISR;
+
+    /* 3. Enable TRNG with valid key "RNG" (0x524E47) */
+    TRNG_CR = (0x524E47U << 8) | 0x01;
+    uint32_t isr_enabled = TRNG_ISR; /* DATRDY (bit 0) should be 1 */
+    uint32_t isr_cleared = TRNG_ISR; /* Reading ISR atomically clears DATRDY per DS60001527 */
+
+    /* 4. Read ODATA to verify random entropy generation */
+    uint32_t odata_sample = TRNG_ODATA;
+
+    /* 5. Cleanly disable TRNG */
+    TRNG_CR = (0x524E47U << 8) | 0x00;
+
+    bool trng_ok = (odata_dis == 0) && !(isr_dis & 0x01) &&
+                   !(isr_bad_key & 0x01) &&
+                   (isr_enabled & 0x01) && !(isr_cleared & 0x01) &&
+                   (odata_sample != 0);
+
+    if (trng_ok) {
+        uart_puts("[NC-SAME70-TRNG-KEY] ATSAME70 TRNG 0x524E47 Key & Read-to-Clear DATRDY: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-TRNG-KEY] ATSAME70 TRNG Key Enforcement: [FAIL]\n");
     }
 
     uart_puts("    Silicon Unique ID: STUI 128-bit Serial Number Extracted & Authenticated [PASS]\n");
