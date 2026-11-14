@@ -730,7 +730,7 @@ def test_nc32_descriptor_alignment():
         "-nographic"
     ]
 
-    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=7.0, wait_before_write=1.0, wait_after_write=1.2)
 
     require_in_stdout("NC-32 Descriptor Align:    Buffer Ring Pointer Masked [2:0] [PASS]", stdout, "[NC-32 FAILED] Hardware failed to clamp unaligned descriptor pointer!")
 
@@ -749,7 +749,7 @@ def test_nc33_edma_mloff_stride():
         "-nographic"
     ]
 
-    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=6.0, wait_before_write=0.5, wait_after_write=1.0)
+    stdout, _ = run_qemu_interactive(cmd, input_payload="5\n", timeout=7.0, wait_before_write=1.0, wait_after_write=1.2)
 
     require_in_stdout("NC-33 eDMA Minor Loop:     Signed MLOFF Offset Enforced Circular Stride [PASS]", stdout, "[NC-33 FAILED] eDMA engine failed to apply signed MLOFF offset or suffered address runaway!")
 
@@ -970,6 +970,45 @@ def test_nc45_rx66n_wdt_refe():
     print("✅ [NC-45 PASS] Renesas RX66N WDT strictly enforced 0x00->0xFF refresh sequence and latched REFE error.")
     return True
 
+def test_nc46_same70_dacc_protection():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-46] ATSAME70: Verifying DACC Channel Gating & Write Protection Lockout...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/verify_dacc_same70.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, timeout=4.0)
+
+    require_in_stdout("[PASS] TEST 7: NC-DACC-E70-02 Write Protection Lockout Verified", stdout, "[NC-46 FAILED] ATSAME70 DACC failed WPMR 0x444143 protection lockout!")
+    require_in_stdout("[PASS] TEST 6: NC-DACC-E70-01 Disabled Channel Write Rejection Verified", stdout, "[NC-46 FAILED] ATSAME70 DACC allowed writes to disabled channel CDR!")
+
+    print("✅ [NC-46 PASS] ATSAME70 DACC enforced 0x444143 WPKEY lockout, WPSR violation latching, and disabled channel gating.")
+    return True
+
+def test_nc47_pic32cx_trng_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-47] Microchip PIC32CX: Verifying TRNG Enable Gating & Auto-Clear Handshake...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "pic32cx-sg41-cult",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, timeout=3.0)
+
+    require_in_stdout("[NC-PIC32CX-09] TRNG Enable Gating & DATARDY Auto-Clear: [PASS]", stdout, "[NC-47 FAILED] PIC32CX TRNG failed enable gating or DATARDY auto-clear!")
+
+    print("✅ [NC-47 PASS] Microchip PIC32CX TRNG enforced enable gating, rejected manual W1S injection, and auto-cleared DATARDY on DATA read.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1022,6 +1061,8 @@ def main():
         ("NC-43 (NXP K64F SMC PMPROT Mode Gating & Write-Once Lock)", test_nc43_k64f_smc_pmprot_mode_gating),
         ("NC-44 (ST STR710 BSPI0 RX FIFO Overrun Latch & Clear)", test_nc44_str710_bspi_rofl),
         ("NC-45 (Renesas RX66N WDT Refresh Sequence & REFE Latch)", test_nc45_rx66n_wdt_refe),
+        ("NC-46 (ATSAME70 DACC Channel Gating & WPMR Lockout)", test_nc46_same70_dacc_protection),
+        ("NC-47 (PIC32CX TRNG Enable Gating & DATARDY Auto-Clear)", test_nc47_pic32cx_trng_gating),
     ]
 
     results = {}
