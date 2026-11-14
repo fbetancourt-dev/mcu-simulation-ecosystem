@@ -38,6 +38,86 @@ static const MemoryRegionOps atsamd51_dsu_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4 },
 };
 
+/* PAC (Peripheral Access Controller @ 0x40000000) per DS60001507 §27 */
+static uint64_t atsamd51_pac_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAMD51SoCState *s = opaque;
+    switch (offset) {
+    case 0x00: /* WRCTRL */
+        return s->pac_wrctrl;
+    case 0x04: /* EVCTRL */
+        return s->pac_evctrl;
+    case 0x10: /* INTFLAGAHB */
+        return s->pac_intflagahb;
+    case 0x34: /* STATUSA (Bridge A) */
+        return s->pac_status[0];
+    case 0x38: /* STATUSB (Bridge B) */
+        return s->pac_status[1];
+    case 0x3C: /* STATUSC (Bridge C) */
+        return s->pac_status[2];
+    case 0x40: /* STATUSD (Bridge D) */
+        return s->pac_status[3];
+    default:
+        return 0;
+    }
+}
+
+static void atsamd51_pac_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAMD51SoCState *s = opaque;
+    uint32_t val32 = (uint32_t)value;
+
+    switch (offset) {
+    case 0x00: { /* WRCTRL */
+        s->pac_wrctrl = val32;
+        uint16_t perid = val32 & 0xFFFF;
+        uint8_t key = (val32 >> 16) & 0xFF;
+        int bank = perid / 32;
+        int bit = perid % 32;
+
+        if (bank >= 0 && bank < 4) {
+            if (key == 0x01) { /* CLEAR: Unlock write protection if not permanently locked */
+                if (!(s->pac_locked[bank] & (1U << bit))) {
+                    s->pac_status[bank] &= ~(1U << bit);
+                } else {
+                    qemu_log_mask(LOG_GUEST_ERROR,
+                                  "ATSAMD51 PAC: Peripheral %u is PERMANENTLY LOCKED, cannot CLEAR\n", perid);
+                }
+            } else if (key == 0x02) { /* SET: Enable write protection */
+                s->pac_status[bank] |= (1U << bit);
+            } else if (key == 0x03) { /* LOCK: Enable and lock permanently until reset */
+                s->pac_status[bank] |= (1U << bit);
+                s->pac_locked[bank] |= (1U << bit);
+            }
+        }
+        break;
+    }
+    case 0x04: /* EVCTRL */
+        s->pac_evctrl = val32;
+        break;
+    case 0x10: /* INTFLAGAHB: W1C */
+        s->pac_intflagahb &= ~val32;
+        break;
+    case 0x34: /* STATUSA */
+    case 0x38: /* STATUSB */
+    case 0x3C: /* STATUSC */
+    case 0x40: /* STATUSD */
+        /* Silicon Truth: STATUS registers are strictly Read-Only */
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "ATSAMD51 PAC: Direct write to read-only STATUS at offset 0x%" HWADDR_PRIX " ignored\n", offset);
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps atsamd51_pac_ops = {
+    .read = atsamd51_pac_read,
+    .write = atsamd51_pac_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
 /* MCLK Registers */
 static uint64_t atsamd51_mclk_read(void *opaque, hwaddr offset, unsigned size)
 {
@@ -190,21 +270,6 @@ static const MemoryRegionOps atsamd51_port_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4 },
 };
 
-static uint64_t atsamd51_stub_read(void *opaque, hwaddr offset, unsigned size)
-{
-    return 0;
-}
-
-static void atsamd51_stub_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-{
-}
-
-static const MemoryRegionOps atsamd51_stub_ops = {
-    .read = atsamd51_stub_read,
-    .write = atsamd51_stub_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 1, .max_access_size = 4 },
-};
 
 static void atsamd51_soc_init(Object *obj)
 {
@@ -261,7 +326,7 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
     }
 
     /* 4. Peripheral Controllers */
-    memory_region_init_io(&s->pac_iomem, OBJECT(dev), &atsamd51_stub_ops,
+    memory_region_init_io(&s->pac_iomem, OBJECT(dev), &atsamd51_pac_ops,
                           s, "atsamd51.pac", 0x4000);
     memory_region_add_subregion(system_memory, ATSAMD51_PAC_BASE, &s->pac_iomem);
 
@@ -494,7 +559,12 @@ static void atsamd51_soc_reset(DeviceState *dev)
     for (int i = 0; i < 4; i++) {
         s->port_dir[i] = 0;
         s->port_out[i] = 0;
+        s->pac_status[i] = 0;
+        s->pac_locked[i] = 0;
     }
+    s->pac_wrctrl = 0;
+    s->pac_evctrl = 0;
+    s->pac_intflagahb = 0;
 }
 
 static void atsamd51_soc_class_init(ObjectClass *klass, const void *data)

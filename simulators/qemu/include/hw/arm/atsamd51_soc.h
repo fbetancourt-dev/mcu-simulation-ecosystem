@@ -147,6 +147,13 @@ struct ATSAMD51SoCState {
 
     SAMD5UARTState sercom3;
     SAMDSercomState sercom0;
+
+    /* PAC (Peripheral Access Controller @ 0x40000000) */
+    uint32_t pac_wrctrl;
+    uint32_t pac_evctrl;
+    uint32_t pac_intflagahb;
+    uint32_t pac_status[4]; /* STATUSA, B, C, D */
+    uint32_t pac_locked[4]; /* Permanent lock mask until hardware reset */
 };
 
 #endif /* HW_ARM_ATSAMD51_SOC_H */

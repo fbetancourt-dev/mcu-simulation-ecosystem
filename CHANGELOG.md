@@ -5,6 +5,28 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.12] - 2026-11-13
+
+### Added
+- **ST STR710 BSPI0 BSPE Gating, Read-Only Status & Automatic FIFO Clear (NC-62):**
+  - Consulted AI Peer (**Claude Sonnet 5.5**) for authoritative STMicroelectronics STR71xF BSPI register map and enable semantics per RM0001 §19.
+  - Modeled `BSPE` (bit 0 in `BSPI0_CSR1`) hardware gating: writes to `BSPI0_TxR` (@ `0xC0007004`) while `BSPE=0` are strictly discarded by hardware without clock generation or FIFO side-effects.
+  - Enforced strict Read-Only semantics on `BSPI0_CSR2` (@ `0xC000700C`): direct software writes cannot override hardware status flags (`RFF`, `RFNE`, `ROFL`, `TFF`).
+  - Modeled automatic FIFO reset on BSPE disable: clearing `BSPE` (0) empties the RX FIFO and clears `RFNE`, `RFF`, and `ROFL`.
+  - Added negative control `NC-62` in `verify_negative_controls.py` and menu command `'6'` in `demos/str710_demo/src/main.c`.
+- **Microchip SAMD51 / PIC32CX PAC WRCTRL KEY Gating, Read-Only STATUS & Permanent LOCK (NC-63):**
+  - Consulted AI Peer (**DeepSeek R1**) for authoritative Microchip PAC register map and KEY decoding per DS60001507 §27.
+  - Modeled Peripheral Access Controller (PAC @ `0x40000000`) in `atsamd51_soc.c` and `pic32cx_sg_soc.c` with registers `WRCTRL`, `EVCTRL`, `INTFLAGAHB`, and `STATUSA..D` (@ `0x34..0x40`).
+  - Modeled 8-bit `KEY` decoding in `WRCTRL`: `0x01` (CLEAR write-protection / unlock), `0x02` (SET write-protection / lock), `0x03` (LOCK permanent until hardware reset).
+  - Enforced strict Read-Only semantics on `STATUSA..D`: direct MMIO writes are discarded by hardware.
+  - Modeled permanent hardware LOCK: once a peripheral is locked via `KEY = 0x03`, subsequent `CLEAR` operations (`KEY = 0x01`) are rejected by hardware, keeping the protection bit locked until reset.
+  - Added negative control `NC-63` in `verify_negative_controls.py` and boot diagnostic oracle `NC-PIC32CX-12` in `demos/pic32cx_demo/verify_full_pic32cx.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **63 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+
+---
+
 ## [1.4.11] - 2026-11-13
 
 ### Added

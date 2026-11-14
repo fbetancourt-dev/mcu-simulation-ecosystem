@@ -461,6 +461,16 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
     if (offset >= 0x7000 && offset < 0x8000) {
         hwaddr boff = offset - 0x7000;
         if (boff == 0x04) { /* TxR: Push into BSPI0 FIFO */
+            /* Silicon Truth: RM0001 §19.4.1 - When BSPE=0, the SPI interface and
+             * baudrate generator are disabled. Transmissions cannot be triggered.
+             * Writes to TxR while BSPE=0 are discarded by hardware without side effects. */
+            if (!(s->bspi0_csr1 & 0x0001)) {
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "STR710 BSPI0: TxR write discarded while BSPE=0 (CSR1=0x%04x)\n",
+                              s->bspi0_csr1);
+                return;
+            }
+
             uint16_t tx = (uint16_t)(val32 & 0xFFFF);
             if (tx == 0x9F) {
                 /* JEDEC ID check: load 3 response bytes into RX FIFO */
@@ -496,10 +506,21 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
         }
         if (boff == 0x08) {
             s->bspi0_csr1 = (uint16_t)val32;
+            /* When BSPE transitions to 0, FIFO state is reset per RM0001 §19.4 */
+            if (!(s->bspi0_csr1 & 0x0001)) {
+                s->bspi0_rx_count = 0;
+                s->bspi0_rx_head = 0;
+                s->bspi0_rx_tail = 0;
+                s->bspi0_csr2 &= ~0x34; /* Clear RFF, RFNE, ROFL */
+            }
             return;
         }
         if (boff == 0x0C) {
-            s->bspi0_csr2 = (uint16_t)val32;
+            /* Silicon Truth: BSPI_CSR2 is a hardware status register.
+             * Direct software writes cannot override hardware status flags. */
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "STR710 BSPI0: Direct write to read-only CSR2 ignored (val=0x%04x)\n",
+                          (uint16_t)val32);
             return;
         }
         if (boff == 0x10) {

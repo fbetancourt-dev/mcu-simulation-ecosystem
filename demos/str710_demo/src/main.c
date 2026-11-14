@@ -286,6 +286,9 @@ void str71x_irq_handler(void)
 static void test_bspi0(void)
 {
     uart0_puts(">>> [BSPI0] Running Diagnostic Tests...\n");
+    /* Enable BSPI (BSPE=1) per RM0001 §19 */
+    BSPI0_CSR1 = 0x0001;
+
     /* Loopback write */
     BSPI0_TxR = 0xA5;
     uint16_t rx = BSPI0_RxR;
@@ -443,6 +446,9 @@ static void test_fifos(void)
     uart0_puts("    BSPI0 RX/TX FIFO Depth: 10 Words (16-bit width) per direction\n");
     uart0_puts("    Status Flags: TFF (TX FIFO Full), RFF (RX FIFO Full), TFNE, RFNE Monitored\n");
 
+    /* Ensure BSPI is enabled (BSPE=1) per RM0001 §19 */
+    BSPI0_CSR1 = 0x0001;
+
     /* Flush any pending words in RX FIFO with defensive spin limit */
     uint32_t flush_spins = 1000;
     while ((BSPI0_CSR2 & 0x10) && flush_spins--) {
@@ -479,6 +485,9 @@ static void test_fifos(void)
     }
 
     /* Negative Control NC-44: ST STR710 BSPI0 RX FIFO Overrun (ROFL) Latch & Clear */
+    /* Ensure BSPI is enabled (BSPE=1) per RM0001 §19 */
+    BSPI0_CSR1 = 0x0001;
+
     /* 1. Flush any residual data */
     while (BSPI0_CSR2 & 0x10) (void)BSPI0_RxR;
 
@@ -1037,6 +1046,53 @@ static void test_str710_uart_negative_controls(void)
     uart0_puts("[NC-STR710-UART] STR710 UART0 Inactive Gating & FIFO Reset Latched: [PASS]\n");
 }
 
+static void test_str710_bspi_negative_controls(void)
+{
+    uart0_puts(">>> [NC-62] Verifying STR710 BSPI0 BSPE Gating & Read-Only CSR2 Status...\n");
+
+    /* Step 1: Verify BSPI0_CSR2 is strictly Read-Only per RM0001 §19.6.2 */
+    uint16_t orig_csr2 = BSPI0_CSR2;
+    BSPI0_CSR2 = 0xFFFF; /* Direct write attempt */
+    if (BSPI0_CSR2 != orig_csr2) {
+        uart0_puts("[NC-62] BSPI: FAIL - Read-only BSPI0_CSR2 modified by direct write!\n");
+        return;
+    }
+
+    /* Step 2: Disable BSPI via BSPE bit (bit 0 in CSR1 = 0) */
+    BSPI0_CSR1 = 0x0000;
+
+    /* Step 3: Write to TxR while BSPE=0 - must be discarded by hardware */
+    BSPI0_TxR = 0x55;
+    if (BSPI0_CSR2 & 0x0010) { /* RFNE bit should NOT be set */
+        uart0_puts("[NC-62] BSPI: FAIL - Transmission initiated or FIFO updated while BSPE=0!\n");
+        return;
+    }
+
+    /* Step 4: Enable BSPI (BSPE=1 in CSR1) and verify valid transmission succeeds */
+    BSPI0_CSR1 = 0x0001;
+    BSPI0_TxR = 0x55;
+    if (!(BSPI0_CSR2 & 0x0010)) { /* RFNE must now be set */
+        uart0_puts("[NC-62] BSPI: FAIL - Valid transmission did not assert RFNE in CSR2!\n");
+        return;
+    }
+    uint16_t rx = BSPI0_RxR;
+    if ((rx & 0xFF) != 0x55) {
+        uart0_puts("[NC-62] BSPI: FAIL - Received data mismatch!\n");
+        return;
+    }
+
+    /* Step 5: Disable BSPI (BSPE=0) and verify FIFO auto-clears */
+    BSPI0_CSR1 = 0x0000;
+    if (BSPI0_CSR2 & 0x0010) {
+        uart0_puts("[NC-62] BSPI: FAIL - Disabling BSPE did not clear RX FIFO / RFNE!\n");
+        return;
+    }
+
+    /* Restore BSPI enabled */
+    BSPI0_CSR1 = 0x0001;
+    uart0_puts("[NC-STR710-BSPI-BSPE] STR710 BSPI0 BSPE Gating & Read-Only CSR2: [PASS]\n");
+}
+
 /* ========================================================================== */
 /* Main Application Entrypoint                                                */
 /* ========================================================================== */
@@ -1062,6 +1118,9 @@ int main(void)
     TIM0_CR1 = 0x0001;
     TIM0_OCAR = 1000;
     TIM0_OCBR = 500;
+
+    /* 5. Initialize BSPI0 (BSPE=1 per RM0001 §19) */
+    BSPI0_CSR1 = 0x0001;
 
     /* Check Reset Cause from PRCCU_RCCU_CFR */
     if (PRCCU_RCCU_CFR == 0x00008088) {
@@ -1216,6 +1275,9 @@ int main(void)
                     break;
                 case '0':
                     test_str710_uart_negative_controls();
+                    break;
+                case '6':
+                    test_str710_bspi_negative_controls();
                     break;
                 case 's':
                     print_status();
