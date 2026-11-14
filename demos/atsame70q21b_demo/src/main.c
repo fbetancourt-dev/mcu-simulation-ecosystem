@@ -18,6 +18,11 @@
  * ========================================================================= */
 #define PMC_BASE       0x400E0600
 #define PMC_PCER0      (*(volatile uint32_t *)(PMC_BASE + 0x10))
+#define PMC_PCDR0      (*(volatile uint32_t *)(PMC_BASE + 0x14))
+#define PMC_PCSR0      (*(volatile uint32_t *)(PMC_BASE + 0x18))
+#define PMC_MCKR       (*(volatile uint32_t *)(PMC_BASE + 0x30))
+#define PMC_WPMR       (*(volatile uint32_t *)(PMC_BASE + 0xE4))
+#define PMC_WPSR       (*(volatile uint32_t *)(PMC_BASE + 0xE8))
 
 #define WDT_BASE       0x400E1850
 #define WDT_MR         (*(volatile uint32_t *)(WDT_BASE + 0x04))
@@ -932,6 +937,32 @@ static void test_eefc_flash_gpnvm(void)
         uart_puts("[NC-SAME70-EEFC-KEY] Invalid FKEY Rejected & FCMDE Latched: [PASS]\n");
     } else {
         uart_puts("[NC-SAME70-EEFC-KEY] Invalid FKEY Handling: [FAIL]\n");
+    }
+
+    /* Negative Control NC-42: ATSAME70 PMC Write Protection Mode (WPMR) & Status (WPSR) */
+    /* 1. Attempt write to WPMR with bad key (0x12345601 != 0x504D4301) */
+    PMC_WPMR = 0x12345601;
+    uint32_t wpmr_bad = PMC_WPMR; /* WPEN must remain 0 */
+
+    /* 2. Enable Write Protection with valid WPKEY ("PMC" = 0x504D43) */
+    PMC_WPMR = 0x504D4301;
+    uint32_t wpmr_en = PMC_WPMR;  /* WPEN must be 1 */
+
+    /* 3. Attempt modification of protected register (PMC_MCKR @ 0x30) */
+    uint32_t mckr_orig = PMC_MCKR;
+    PMC_MCKR = 0xDEADBEEF;        /* Must be blocked */
+    uint32_t mckr_blocked = PMC_MCKR;
+    uint32_t wpsr_err = PMC_WPSR; /* Must report WPVS=1 and WPVSRC=0x0030 */
+    uint32_t wpsr_cleared = PMC_WPSR; /* Read-to-Clear check: WPVS must clear */
+
+    /* 4. Disable Write Protection */
+    PMC_WPMR = 0x504D4300;
+
+    if (!(wpmr_bad & 0x01) && (wpmr_en & 0x01) && (mckr_orig == mckr_blocked) &&
+        (wpsr_err & 0x01) && (((wpsr_err >> 8) & 0xFFFF) == 0x0030) && !(wpsr_cleared & 0x01)) {
+        uart_puts("[NC-SAME70-PMC-WPMR] PMC Write Protection Enforced & WPSR Latched: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-PMC-WPMR] PMC Write Protection: [FAIL]\n");
     }
 
     uart_puts("    Silicon Unique ID: STUI 128-bit Serial Number Extracted & Authenticated [PASS]\n");

@@ -14,6 +14,7 @@
 #include "hw/core/sysbus.h"
 #include "migration/vmstate.h"
 #include "system/system.h"
+#include "qemu/log.h"
 
 /* SIM Register Offsets from 0x40047000 */
 #define SIM_SOPT1_OFF    0x0000
@@ -227,6 +228,95 @@ static void kinetis_rcm_write(void *opaque, hwaddr offset, uint64_t value, unsig
 static const MemoryRegionOps kinetis_rcm_ops = {
     .read = kinetis_rcm_read,
     .write = kinetis_rcm_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
+/* SMC (System Mode Controller) registers from 0x4007E000 */
+#define SMC_PMPROT_OFF   0x00
+#define SMC_PMCTRL_OFF   0x01
+#define SMC_VLLSCTRL_OFF 0x02
+#define SMC_PMSTAT_OFF   0x03
+
+static uint64_t kinetis_smc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    switch (offset) {
+    case SMC_PMPROT_OFF:
+        return s->smc_pmprot;
+    case SMC_PMCTRL_OFF:
+        return s->smc_pmctrl;
+    case SMC_VLLSCTRL_OFF:
+        return s->smc_vllsctrl;
+    case SMC_PMSTAT_OFF:
+        return s->smc_pmstat;
+    default:
+        return 0;
+    }
+}
+
+static void kinetis_smc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    uint8_t val8 = value & 0xFF;
+
+    switch (offset) {
+    case SMC_PMPROT_OFF:
+        /* Silicon Truth: PMPROT is Write-Once after system reset */
+        if (!s->smc_pmprot_written) {
+            s->smc_pmprot = val8;
+            s->smc_pmprot_written = true;
+        }
+        break;
+    case SMC_PMCTRL_OFF:
+    {
+        uint8_t runm = (val8 >> 5) & 0x03;
+        uint8_t stopm = val8 & 0x07;
+
+        /* Silicon Truth: RUNM=2 (VLPR) requires PMPROT.AVLP (bit 5) to be set */
+        if (runm == 2) {
+            if (!(s->smc_pmprot & (1U << 5))) {
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "Kinetis SMC: Attempted VLPR entry with AVLP=0 in PMPROT; transition rejected\n");
+                runm = 0; /* Keep Normal RUN */
+            } else {
+                s->smc_pmstat = 0x04; /* VLPR active */
+            }
+        } else if (runm == 0) {
+            s->smc_pmstat = 0x01; /* Normal RUN */
+        }
+
+        /* Silicon Truth: STOPM=2 (VLPS) requires AVLP; STOPM=4 (VLLS) requires AVLLS */
+        if (stopm == 2 && !(s->smc_pmprot & (1U << 5))) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "Kinetis SMC: Attempted VLPS entry with AVLP=0 in PMPROT; transition rejected\n");
+            stopm = 0;
+        } else if (stopm == 4 && !(s->smc_pmprot & (1U << 1))) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "Kinetis SMC: Attempted VLLS entry with AVLLS=0 in PMPROT; transition rejected\n");
+            stopm = 0;
+        }
+
+        s->smc_pmctrl = (val8 & ~0x67) | (runm << 5) | stopm;
+        break;
+    }
+    case SMC_VLLSCTRL_OFF:
+        s->smc_vllsctrl = val8;
+        break;
+    case SMC_PMSTAT_OFF:
+        /* Read-only status */
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps kinetis_smc_ops = {
+    .read = kinetis_smc_read,
+    .write = kinetis_smc_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = {
         .min_access_size = 1,
@@ -453,6 +543,11 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->rcm_iomem, OBJECT(dev), &kinetis_rcm_ops, s,
                           "kinetis.rcm", 0x1000);
     memory_region_add_subregion(system_memory, KINETIS_RCM_BASE, &s->rcm_iomem);
+
+    /* Configure System Mode Controller (SMC @ 0x4007E000) */
+    memory_region_init_io(&s->smc_iomem, OBJECT(dev), &kinetis_smc_ops, s,
+                          "kinetis.smc", 0x1000);
+    memory_region_add_subregion(system_memory, KINETIS_SMC_BASE, &s->smc_iomem);
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)
@@ -470,6 +565,12 @@ static void kinetis_k6x_soc_reset(DeviceState *dev)
 
     s->rcm_srs0 = 0x80; /* Power-On Reset (POR) */
     s->rcm_srs1 = 0x04; /* Software Reset (SW / SYSRESETREQ) */
+
+    s->smc_pmprot = 0x00;
+    s->smc_pmctrl = 0x00;
+    s->smc_vllsctrl = 0x00;
+    s->smc_pmstat = 0x01; /* Normal RUN */
+    s->smc_pmprot_written = false;
 
     s->wdog_stctrlh = 0x01D3; /* WDOGEN active */
     s->wdog_unlock_seq = 0;

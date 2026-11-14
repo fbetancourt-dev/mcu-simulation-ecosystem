@@ -110,6 +110,12 @@
 #define NVIC_ISPR0   (*(volatile uint32_t *)0xE000E200)
 #define NVIC_ICPR0   (*(volatile uint32_t *)0xE000E280)
 
+/* SMC (System Mode Controller) Registers */
+#define SMC_PMPROT   (*(volatile uint8_t *)0x4007E000)
+#define SMC_PMCTRL   (*(volatile uint8_t *)0x4007E001)
+#define SMC_VLLSCTRL (*(volatile uint8_t *)0x4007E002)
+#define SMC_PMSTAT   (*(volatile uint8_t *)0x4007E003)
+
 /* ADC0 & PDB0 Registers */
 #define ADC0_SC1A    (*(volatile uint32_t *)0x4003B000)
 #define ADC0_CFG1    (*(volatile uint32_t *)0x4003B040)
@@ -983,6 +989,43 @@ static void test_flash_eeprom_vtor(void)
         uart0_puts("[NC-K64F-FTFE-ACCERR] CCIF Launch Blocked by Active ACCERR & W1C: [PASS]\n");
     } else {
         uart0_puts("[NC-K64F-FTFE-ACCERR] FTFE ACCERR Handling: [FAIL]\n");
+    }
+
+    /* Negative Control NC-43: NXP Kinetis SMC PMPROT Mode Gating & Write-Once Latch */
+    /* 1. Initial state: PMPROT=0x00 (AVLP=0), PMSTAT=0x01 (RUN) */
+    uint8_t pmprot_init = SMC_PMPROT;
+    uint8_t pmstat_init = SMC_PMSTAT;
+
+    /* 2. Attempt disallowed transition to VLPR (RUNM=0x02, bits 6:5) with AVLP=0 */
+    SMC_PMCTRL = (2U << 5);
+    uint8_t pmctrl_blocked = SMC_PMCTRL; /* Must reject RUNM=2 -> remain RUNM=0 */
+    uint8_t pmstat_blocked = SMC_PMSTAT; /* Must remain 0x01 (RUN) */
+
+    /* 3. Program PMPROT to allow VLPR (AVLP = bit 5 = 0x20) */
+    SMC_PMPROT = 0x20;
+    uint8_t pmprot_allowed = SMC_PMPROT;
+
+    /* 4. Verify Write-Once protection: attempt to rewrite PMPROT to 0x00 */
+    SMC_PMPROT = 0x00;
+    uint8_t pmprot_locked = SMC_PMPROT; /* Must remain 0x20 */
+
+    /* 5. With AVLP=1, enter VLPR */
+    SMC_PMCTRL = (2U << 5);
+    uint8_t pmctrl_vlpr = SMC_PMCTRL;
+    uint8_t pmstat_vlpr = SMC_PMSTAT;   /* Must report 0x04 (VLPR) */
+
+    /* 6. Restore normal RUN mode */
+    SMC_PMCTRL = 0x00;
+    uint8_t pmstat_run = SMC_PMSTAT;    /* Must return to 0x01 */
+
+    if ((pmprot_init == 0x00) && (pmstat_init == 0x01) &&
+        ((pmctrl_blocked & 0x60) == 0x00) && (pmstat_blocked == 0x01) &&
+        (pmprot_allowed == 0x20) && (pmprot_locked == 0x20) &&
+        ((pmctrl_vlpr & 0x60) == 0x40) && (pmstat_vlpr == 0x04) &&
+        (pmstat_run == 0x01)) {
+        uart0_puts("[NC-K64F-SMC-PMPROT] SMC PMPROT Write-Once & Disallowed Mode Blocked: [PASS]\n");
+    } else {
+        uart0_puts("[NC-K64F-SMC-PMPROT] SMC PMPROT Mode Gating: [FAIL]\n");
     }
 
     uart0_puts("    FlexRAM Acceleration: 4 KB Acceleration RAM & Flash Sector Emulation [PASS]\n");

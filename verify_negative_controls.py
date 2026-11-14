@@ -901,6 +901,44 @@ def test_nc41_pic32cx_sercom_bufovf():
     print("✅ [NC-41 PASS] PIC32CX SERCOM0 enforced SPI BUFOVF overrun detection and W1C status clearing.")
     return True
 
+def test_nc42_same70_pmc_write_protection():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-42] ATSAME70: Verifying PMC Write Protection Mode (WPMR) & Status (WPSR)...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="j\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-SAME70-PMC-WPMR] PMC Write Protection Enforced & WPSR Latched: [PASS]", stdout, "[NC-42 FAILED] ATSAME70 PMC failed WPKEY rejection or protected register write gating!")
+
+    print("✅ [NC-42 PASS] ATSAME70 PMC enforced 0x504D43 WPKEY requirement, blocked protected writes, and latched WPSR.")
+    return True
+
+def test_nc43_k64f_smc_pmprot_mode_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-43] NXP K64F: Verifying SMC PMPROT Mode Gating & Write-Once Lock...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="j\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-K64F-SMC-PMPROT] SMC PMPROT Write-Once & Disallowed Mode Blocked: [PASS]", stdout, "[NC-43 FAILED] K64F SMC allowed disallowed power mode transition or failed write-once lock!")
+
+    print("✅ [NC-43 PASS] NXP K64F SMC enforced PMPROT mode gating, blocked disallowed VLPR transitions, and preserved write-once lock.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -949,6 +987,8 @@ def main():
         ("NC-39 (NXP K64F FTFE CCIF Launch Gating on ACCERR & W1C)", test_nc39_k64f_ftfe_accerr_launch_gating),
         ("NC-40 (ATSAME70 ICM Undefined Register Access Detection)", test_nc40_same70_icm_urad_detection),
         ("NC-41 (PIC32CX/SAMD51 SERCOM SPI BUFOVF Latch & W1C)", test_nc41_pic32cx_sercom_bufovf),
+        ("NC-42 (ATSAME70 PMC Write Protection Mode & Status Latch)", test_nc42_same70_pmc_write_protection),
+        ("NC-43 (NXP K64F SMC PMPROT Mode Gating & Write-Once Lock)", test_nc43_k64f_smc_pmprot_mode_gating),
     ]
 
     results = {}

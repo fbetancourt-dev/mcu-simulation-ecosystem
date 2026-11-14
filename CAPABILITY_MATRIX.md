@@ -139,6 +139,8 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-39** | **NXP K64F / K66F** | Tested FTFE flash command launch with active `ACCERR`/`FPVIOL` and contention. | CCIF launch blocked until W1C error clearing; in-flight FCCOB writes trapped. | `PASSED` |
 | **NC-40** | **Microchip ATSAME70** | Tested ICM configuration modification while active (`ICM_SR.ENABLE=1`). | Modification blocked; `URAD` (bit 24) latched in `ICM_ISR`, `UASR.URAT=1`, and reset via `SWRST`. | `PASSED` |
 | **NC-41** | **Microchip PIC32CX / SAMD51** | Tested SERCOM0 SPI receiver buffer overrun without consuming `DATA`. | Overrun latches `STATUS.BUFOVF=1` and `INTFLAG.ERROR=1`; cleared via W1C or `RXEN=0`. | `PASSED` |
+| **NC-42** | **Microchip ATSAME70** | Tested PMC Write Protection Mode (`PMC_WPMR`) and Status (`PMC_WPSR`) with key `0x504D43`. | Unkeyed writes rejected; protected register writes blocked; `WPVS` and `WPVSRC` latched and cleared on read (RC). | `PASSED` |
+| **NC-43** | **NXP K64F / K66F** | Tested SMC Power Mode Protection (`SMC_PMPROT`) mode gating and write-once lock. | Writes to `PMPROT` locked after first write; disallowed `VLPR` transition blocked in `PMCTRL`; `PMSTAT` preserved. | `PASSED` |
 
 ---
 
@@ -147,5 +149,5 @@ To prove that the test suite does not produce false-passes under broken conditio
 | Validation Test | Emulation Engine | Test Methodology & Range | Qualification Assertion | Status |
 | :--- | :--- | :--- | :--- | :---: |
 | **Time Quantum Sensitivity** | **Renode v1.17.0** | Sweeps global time quanta across `0.0001s` (Fine), `0.001s` (Standard), and `0.01s` (Coarse) on STR710. | Verified native instruction progress (`delta_inst > 0` via `sysbus.cpu ExecutedInstructions`, executing 300,000+ instructions per quantum). | `PASSED` |
-| **Deterministic Clocking** | **QEMU 11.1.3** | Repeated independent executions under `-icount shift=auto,align=off` instruction-counting virtual clock. | 100% exact match across all 64 events in manifest (`len(diag1) == 64` and `diag1 == diag2`), with zero FAIL tolerance. | `PASSED` |
+| **Deterministic Clocking** | **QEMU 11.1.3** | Repeated independent executions under `-icount shift=auto,align=off` instruction-counting virtual clock. | 100% exact match across all 66 events in manifest (`len(diag1) == 66` and `diag1 == diag2`), with zero FAIL tolerance. | `PASSED` |
 | **State Snapshot & Restore** | **Renode v1.17.0** | Saves complete VM state via `Save`, resets simulator, reloads via `Load`, and resumes normal execution. | Pre-snapshot and post-restore `PC`, `SP`, `ExecutedInstructions`, and nonzero RAM canary (`0xDEADBEEF` @ `0x20008000`) match 100%; CPU resumes normal execution post-restore (`inst_resumed > inst_after`). | `PASSED` |
