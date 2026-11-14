@@ -45,6 +45,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_FTM0_BASE      0x40038000
 #define KINETIS_PDB0_BASE      0x40036000
 #define KINETIS_ADC0_BASE      0x4003B000
+#define KINETIS_RTC_BASE       0x4003D000
 #define KINETIS_ADC1_BASE      0x400BB000
 #define KINETIS_SIM_BASE       0x40047000
 #define KINETIS_PORTA_BASE     0x40049000
@@ -172,6 +173,17 @@ struct KinetisK6xSoCState {
     uint8_t mcg_c1;
     uint8_t mcg_c2;
     uint8_t mcg_s;
+
+    /* RTC Registers (0x4003D000) */
+    MemoryRegion rtc_iomem;
+    uint32_t rtc_tsr;
+    uint32_t rtc_tpr;
+    uint32_t rtc_tar;
+    uint32_t rtc_tcr;
+    uint32_t rtc_cr;
+    uint32_t rtc_sr;
+    uint32_t rtc_lr;
+    uint32_t rtc_ier;
 };
 
 #endif

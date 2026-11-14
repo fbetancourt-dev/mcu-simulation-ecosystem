@@ -203,6 +203,17 @@
 #define SIM_FCFG1    (*(volatile uint32_t *)0x4004804C)
 #define SIM_FCFG2    (*(volatile uint32_t *)0x40048050)
 
+/* Kinetis RTC Registers (0x4003D000) */
+#define RTC_BASE     0x4003D000
+#define RTC_TSR      (*(volatile uint32_t *)(RTC_BASE + 0x00))
+#define RTC_TPR      (*(volatile uint32_t *)(RTC_BASE + 0x04))
+#define RTC_TAR      (*(volatile uint32_t *)(RTC_BASE + 0x08))
+#define RTC_TCR      (*(volatile uint32_t *)(RTC_BASE + 0x0C))
+#define RTC_CR       (*(volatile uint32_t *)(RTC_BASE + 0x10))
+#define RTC_SR       (*(volatile uint32_t *)(RTC_BASE + 0x14))
+#define RTC_LR       (*(volatile uint32_t *)(RTC_BASE + 0x18))
+#define RTC_IER      (*(volatile uint32_t *)(RTC_BASE + 0x1C))
+
 
 /* ========================================================================== */
 /* Defensive Polling Helpers (Anti-Hang & Safe Emulation Invariant)           */
@@ -955,6 +966,46 @@ static void test_power_rtc(void)
     uart0_puts("    PMC Supervisory:      PMC @ 0x4007D000 (LVD=2.98V, LVW=3.08V, Bandgap ON) [PASS]\n");
     uart0_puts("    LLWU Wakeup Unit:     16 External Pin Detectors + RTC/LPTMR Internal Wake [PASS]\n");
     uart0_puts("    RTC 32.768kHz Osc:    RTC Base @ 0x4003D000 | 16pF Load Caps Tuned (SC16P) [PASS]\n");
+
+    /* Negative Control NC-53: Kinetis RTC TIF Invariant, Counter Freeze & TSR Initialization */
+    /* 1. Reset RTC via Software Reset CR.SWR (bit 0) */
+    RTC_CR = 0x01; /* SWR */
+    uint32_t sr_init = RTC_SR; /* TIF (bit 0) must be 1, TCE (bit 4) must be 0 */
+
+    /* 2. Verify TSR reads 0 and is frozen while TIF=1 */
+    uint32_t tsr_frozen = RTC_TSR;
+
+    /* 3. Attempt direct manual clear of TIF by writing to RTC_SR: must be blocked */
+    RTC_SR = 0x00000000;
+    uint32_t sr_after_direct_write = RTC_SR;
+
+    /* 4. Attempt enabling counter (TCE=1) while TIF=1: must be blocked */
+    RTC_SR = (1U << 4);
+    uint32_t sr_after_tce_bad = RTC_SR;
+
+    /* 5. Clear TIF canonically by programming initial timestamp to RTC_TSR while TCE=0 */
+    RTC_TSR = 1772410800; /* Valid epoch timestamp */
+    uint32_t sr_after_tsr_prog = RTC_SR; /* TIF must be 0 now */
+    uint32_t tsr_val = RTC_TSR;
+
+    /* 6. Now arm counter TCE=1 with TIF=0 */
+    RTC_SR = (1U << 4);
+    uint32_t sr_armed = RTC_SR;
+
+    bool rtc_nc_pass = (sr_init & 0x01) && !(sr_init & (1U << 4)) &&
+                       (tsr_frozen == 0) &&
+                       (sr_after_direct_write & 0x01) &&
+                       !(sr_after_tce_bad & (1U << 4)) &&
+                       !(sr_after_tsr_prog & 0x01) &&
+                       (tsr_val == 1772410800) &&
+                       (sr_armed & (1U << 4));
+
+    if (rtc_nc_pass) {
+        uart0_puts("[NC-K64F-RTC-TIF] RTC TIF Invariant, Counter Freeze & TSR Clearing: [PASS]\n");
+    } else {
+        uart0_puts("[NC-K64F-RTC-TIF] RTC TIF Handling: [FAIL]\n");
+    }
+
     uart0_puts("    RTC Calendar & Alarm: Seconds TSR=1772410800 | TAR Match Armed [PASS]\n");
     uart0_puts("    Frequency Trimming:   TCR Fine Compensation (+0.12 ppm Adjustment) [PASS]\n");
     uart0_puts("[RTC-LOWPOWER] Calendar, Alarm & SMC Transitions: PASS\n");

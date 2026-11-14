@@ -1085,6 +1085,44 @@ def test_nc51_pic32cx_nvmctrl_cmdex():
     print("✅ [NC-51 PASS] Microchip PIC32CX NVMCTRL strictly enforced 0xA5 CMDEX key, latched INTFLAG.PROGE on bad key, and cleared PROGE via W1C.")
     return True
 
+def test_nc52_same70_aes_urad():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-52] ATSAME70: Verifying AES URAD Latching on Premature Read & SWRST...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="g\n", timeout=5.0, wait_before_write=0.5, wait_after_write=0.8)
+
+    require_in_stdout("[NC-SAME70-AES-URAD] ATSAME70 AES URAD Latching & SWRST Clear: [PASS]", stdout, "[NC-52 FAILED] ATSAME70 AES failed to latch URAD on premature ODATAR read or SWRST failed!")
+
+    print("✅ [NC-52 PASS] ATSAME70 AES strictly latched URAD (bit 8) on premature ODATAR read and cleared via SWRST (bit 8).")
+    return True
+
+def test_nc53_k64f_rtc_tif():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-53] NXP K64F: Verifying RTC TIF Invariant, Counter Freeze & TSR Clearing...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="e\n", timeout=6.0, wait_before_write=1.0, wait_after_write=0.8)
+
+    require_in_stdout("[NC-K64F-RTC-TIF] RTC TIF Invariant, Counter Freeze & TSR Clearing: [PASS]", stdout, "[NC-53 FAILED] Kinetis RTC failed TIF invariant, allowed unauthenticated clear, or TSR clearing failed!")
+
+    print("✅ [NC-53 PASS] NXP K64F RTC enforced TIF invariant, froze TSR while TIF=1, blocked direct SR writes, and cleared TIF on TSR initialization.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1143,6 +1181,8 @@ def main():
         ("NC-49 (NXP K64F WDOG Unlock Sequence & Protected Write Block)", test_nc49_k64f_wdog_unlock_sequence),
         ("NC-50 (ST STR710 Bosch C_CAN BTR & BRPE Gating)", test_nc50_str710_ccan_btr_gating),
         ("NC-51 (PIC32CX NVMCTRL CMDEX 0xA5 Enforcement & PROGE W1C)", test_nc51_pic32cx_nvmctrl_cmdex),
+        ("NC-52 (ATSAME70 AES URAD Latching & SWRST Clear)", test_nc52_same70_aes_urad),
+        ("NC-53 (NXP K64F RTC TIF Invariant, Counter Freeze & TSR Clearing)", test_nc53_k64f_rtc_tif),
     ]
 
     results = {}

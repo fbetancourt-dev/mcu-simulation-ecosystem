@@ -758,7 +758,7 @@ static void test_crypto_qdec(void)
 
     /* 2. Test Hardware AES-128 NIST SP800-38A Known Answer Vector */
     uart_puts("    AES Engine:        Hardware 128/192/256-bit Advanced Encryption @ 0x4006C000\n");
-    AES_CR = 0x01; /* SWRST */
+    AES_CR = (1U << 8); /* SWRST (Bit 8 per DS60001527 §42.7.1) */
     AES_MR = 0x00000001; /* CIPHER=1 (Encrypt), ECB mode, 128-bit key */
 
     /* NIST AES-128 Key: 2b7e1516 28aed2a6 abf71588 09cf4f3c */
@@ -786,6 +786,35 @@ static void test_crypto_qdec(void)
         uart_puts("    Vector Test:       AES-128 ECB Encrypt Known NIST Vector Verified [PASS]\n");
     } else {
         uart_puts("    Vector Test:       AES-128 ECB Encrypt Known NIST Vector FAILED [FAIL]\n");
+    }
+
+    /* Negative Control NC-52: ATSAME70 AES Unspecified Register Access Detection (URAD) & SWRST */
+    /* 1. Perform Software Reset */
+    AES_CR = (1U << 8); /* SWRST */
+    uint32_t isr_post_reset = AES_ISR;
+
+    /* 2. Premature read of ODATAR before encryption has started / DATRDY=0 */
+    uint32_t odata_bad = AES_ODATAR(0);
+    uint32_t isr_post_bad = AES_ISR; /* URAD (bit 8) and URAT (bits 15:12) latched */
+
+    /* 3. Verify manual write to AES_ISR does NOT clear URAD (it is read-only) */
+    AES_ISR = 0x00000000;
+    uint32_t isr_post_write = AES_ISR;
+
+    /* 4. Perform SWRST (bit 8) to clear URAD */
+    AES_CR = (1U << 8);
+    uint32_t isr_cleared = AES_ISR;
+
+    bool nc52_pass = !(isr_post_reset & (1U << 8)) &&
+                     (odata_bad == 0) &&
+                     (isr_post_bad & (1U << 8)) &&
+                     (isr_post_write & (1U << 8)) &&
+                     !(isr_cleared & (1U << 8));
+
+    if (nc52_pass) {
+        uart_puts("[NC-SAME70-AES-URAD] ATSAME70 AES URAD Latching & SWRST Clear: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-AES-URAD] ATSAME70 AES URAD Latching: [FAIL]\n");
     }
 
     /* 3. Test ICM (Integrity Check Monitor) Autonomous DMA SHA-256 Engine */
