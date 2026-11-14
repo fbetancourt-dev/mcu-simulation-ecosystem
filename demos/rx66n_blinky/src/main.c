@@ -150,6 +150,13 @@
 #define DAC_DACR         (*(volatile uint8_t  *)(DAC_BASE + 0x04))
 #define DAC_DADPR        (*(volatile uint8_t  *)(DAC_BASE + 0x05))
 
+/* CMT0 Compare Match Timer (Base 0x00088000) */
+#define CMT0_BASE        0x00088000
+#define CMT0_CMSTR0      (*(volatile uint16_t *)(CMT0_BASE + 0x00))
+#define CMT0_CMCR0       (*(volatile uint16_t *)(CMT0_BASE + 0x02))
+#define CMT0_CMCNT0      (*(volatile uint16_t *)(CMT0_BASE + 0x04))
+#define CMT0_CMCOR0      (*(volatile uint16_t *)(CMT0_BASE + 0x06))
+
 /* 12-bit SAR A/D Converter S12ADFA (Base 0x00089000) */
 #define S12AD_BASE       0x00089000
 #define S12AD_ADCSR      (*(volatile uint16_t *)(S12AD_BASE + 0x00))
@@ -1123,6 +1130,58 @@ static void test_rx66n_iwdt_refresh_sequence(void)
     }
 }
 
+static void test_rx66n_cmt0_parity_freeze(void)
+{
+    sci0_puts(">>> [NC-RX66N-CMT0] Testing CMT0 Register Parity, Frozen Count & Compare Match...\n");
+
+    /* 1. Ensure CMT0 is stopped (STR0 = 0) */
+    CMT0_CMSTR0 &= ~0x0001;
+
+    /* 2. Configure CMCR0: Set CMIE=1 (bit 6) and CKS=01b (PCLK/32) -> 0x0041 */
+    CMT0_CMCR0 = 0x0041;
+    uint16_t cmcr_read = CMT0_CMCR0;
+
+    /* Verify CMCR0 read parity (must be 0x0041, NOT 0x0000 from cmstr) */
+    if (cmcr_read != 0x0041) {
+        sci0_puts("    NC-61 CMT0.CMCR0:          Read Parity Failed [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-CMT0] RX66N CMT0 Register Parity & Counter Freeze: FAIL\n");
+        return;
+    }
+
+    /* 3. Negative control: With STR0=0, write to CMCNT0 and verify it remains frozen */
+    CMT0_CMCNT0 = 0x1234;
+    delay(10000UL);
+    uint16_t cnt_frozen = CMT0_CMCNT0;
+    if (cnt_frozen != 0x1234) {
+        sci0_puts("    NC-61 CMT0.CMCNT0:         Count Advanced While STR0=0 [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-CMT0] RX66N CMT0 Register Parity & Counter Freeze: FAIL\n");
+        return;
+    }
+
+    /* 4. Configure CMCOR0 compare match value and reset CMCNT0 */
+    CMT0_CMCOR0 = 0x0050;
+    CMT0_CMCNT0 = 0x0000;
+
+    /* 5. Start timer (STR0 = 1) */
+    CMT0_CMSTR0 |= 0x0001;
+    delay(20000UL);
+
+    /* 6. Stop timer (STR0 = 0) and verify it freezes */
+    CMT0_CMSTR0 &= ~0x0001;
+    uint16_t cnt_stopped1 = CMT0_CMCNT0;
+    delay(10000UL);
+    uint16_t cnt_stopped2 = CMT0_CMCNT0;
+
+    if (cnt_stopped1 != cnt_stopped2) {
+        sci0_puts("    NC-61 CMT0.CMCNT0:         Counter Did Not Freeze on STR0=0 [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-CMT0] RX66N CMT0 Register Parity & Counter Freeze: FAIL\n");
+        return;
+    }
+
+    sci0_puts("    NC-61 CMT0.CMCR0/CMCNT0:   CMCR Parity, STR0 Gating & Frozen Count [PASS]\n");
+    sci0_puts(">>> [NC-RX66N-CMT0] RX66N CMT0 Register Parity & Counter Freeze: PASS\n");
+}
+
 int main(void)
 {
     /* 1. Configure Port 3 Pins P32 and P33 as output (LED0, LED1) */
@@ -1148,6 +1207,7 @@ int main(void)
     test_rx66n_system_mstpcr();
     test_rx66n_wdt_refresh_sequence();
     test_rx66n_iwdt_refresh_sequence();
+    test_rx66n_cmt0_parity_freeze();
     test_rxv3_banks();
     test_mtu3_poe3();
     test_dmaca_dtc();

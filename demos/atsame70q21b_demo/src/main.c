@@ -236,6 +236,13 @@ static inline void scb_clean_dcache(uint32_t addr) {
 #define QSPI_VERSION     (*(volatile uint32_t *)(QSPI_BASE + 0xFC))
 #define QSPI_AHB_BASE    (0x80000000)
 
+/* Real-Time Timer (RTT @ 0x400E1830) */
+#define RTT_BASE         0x400E1830
+#define RTT_MR           (*(volatile uint32_t *)(RTT_BASE + 0x00))
+#define RTT_AR           (*(volatile uint32_t *)(RTT_BASE + 0x04))
+#define RTT_VR           (*(volatile uint32_t *)(RTT_BASE + 0x08))
+#define RTT_SR           (*(volatile uint32_t *)(RTT_BASE + 0x0C))
+
 /* ARMv7E-M PMSAv7 Memory Protection Unit (MPU @ 0xE000ED90) */
 #define MPU_BASE         0xE000ED90
 #define MPU_TYPE         (*(volatile uint32_t *)(MPU_BASE + 0x00))
@@ -1310,6 +1317,49 @@ static void test_power_loss_resilience(void)
     uart_puts("[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS\n");
 }
 
+static void test_same70_rtt_negative_controls(void)
+{
+    uart_puts(">>> [NC-60] Verifying ATSAME70 Real-Time Timer (RTT @ 0x400E1830)...\n");
+
+    /* Step 1: Verify RTT_VR and RTT_SR are strictly Read-Only in silicon */
+    uint32_t orig_vr = RTT_VR;
+    uint32_t orig_sr = RTT_SR;
+    RTT_VR = 0x12345678; /* Discarded by hardware */
+    RTT_SR = 0xFFFFFFFF; /* Discarded by hardware */
+    if (RTT_VR != orig_vr || RTT_SR != orig_sr) {
+        uart_puts("[NC-60] RTT: FAIL - Read-only VR or SR modified by direct write!\n");
+        return;
+    }
+
+    /* Step 2: Set alarm to match current counter, triggering ALMS */
+    RTT_AR = RTT_VR;
+    uint32_t sr1 = RTT_SR;
+    if (!(sr1 & (1U << 0))) {
+        uart_puts("[NC-60] RTT: FAIL - Alarm match did not assert RTT_SR.ALMS!\n");
+        return;
+    }
+
+    /* Step 3: Verify Read-to-Clear (RC) on RTT_SR */
+    uint32_t sr2 = RTT_SR;
+    if (sr2 & (1U << 0)) {
+        uart_puts("[NC-60] RTT: FAIL - RTT_SR.ALMS did not clear on read!\n");
+        return;
+    }
+
+    /* Step 4: Verify RTTRST (bit 18 in RTT_MR) resets counter VR and self-clears */
+    RTT_MR = (1U << 18) | 0x8000;
+    if (RTT_VR != 0) {
+        uart_puts("[NC-60] RTT: FAIL - RTTRST command did not reset VR counter to 0!\n");
+        return;
+    }
+    if (RTT_MR & (1U << 18)) {
+        uart_puts("[NC-60] RTT: FAIL - RTTRST bit did not self-clear in RTT_MR!\n");
+        return;
+    }
+
+    uart_puts("[NC-SAME70-RTT] ATSAME70 RTT Alarm Latching, Read-Only VR, Read-to-Clear SR & RTTRST: [PASS]\n");
+}
+
 int main(void)
 {
     /* 1. Disable Watchdog (WDDIS = Bit 12) */
@@ -1466,6 +1516,8 @@ int main(void)
                 test_packet_fuzzing();
             } else if (cmd == '5') {
                 test_power_loss_resilience();
+            } else if (cmd == '0') {
+                test_same70_rtt_negative_controls();
             } else if (cmd == '-') {
                 if (current_duty > 250) {
                     current_duty -= duty_step;

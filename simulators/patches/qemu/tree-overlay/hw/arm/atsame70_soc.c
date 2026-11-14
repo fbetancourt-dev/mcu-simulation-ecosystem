@@ -15,17 +15,44 @@
 #include "qemu/module.h"
 
 /* PMC (Power Management Controller) registers */
-#define PMC_PCER0 0x10 /* Peripheral Clock Enable Register 0 */
-#define PMC_PCDR0 0x14 /* Peripheral Clock Disable Register 0 */
-#define PMC_PCSR0 0x18 /* Peripheral Clock Status Register 0 */
+#define PMC_SCER   0x0000 /* System Clock Enable Register */
+#define PMC_SCDR   0x0004 /* System Clock Disable Register */
+#define PMC_SCSR   0x0008 /* System Clock Status Register */
+#define PMC_PCER0  0x0010 /* Peripheral Clock Enable Register 0 */
+#define PMC_PCDR0  0x0014 /* Peripheral Clock Disable Register 0 */
+#define PMC_PCSR0  0x0018 /* Peripheral Clock Status Register 0 */
+#define PMC_MCKR   0x0030 /* Master Clock Register */
+#define PMC_WPMR   0x00E4 /* Write Protection Mode Register */
+#define PMC_WPSR   0x00E8 /* Write Protection Status Register */
+#define PMC_PCER1  0x0100 /* Peripheral Clock Enable Register 1 */
+#define PMC_PCDR1  0x0104 /* Peripheral Clock Disable Register 1 */
+#define PMC_PCSR1  0x0108 /* Peripheral Clock Status Register 1 */
+
+#define PMC_WPMR_WPKEY 0x504D4300 /* "PMC" in bits [31:8] */
+#define PMC_WPMR_WPEN  (1U << 0)
 
 static uint64_t sam_pmc_read(void *opaque, hwaddr offset, unsigned size)
 {
     ATSAME70SoCState *s = opaque;
-    if (offset == PMC_PCSR0) {
+    switch (offset) {
+    case PMC_PCSR0:
         return s->pmc_pcsr0;
+    case PMC_PCSR1:
+        return s->pmc_pcsr1;
+    case PMC_MCKR:
+        return s->pmc_mckr;
+    case PMC_WPMR:
+        return s->pmc_wpmr & PMC_WPMR_WPEN; /* WPKEY reads as 0 */
+    case PMC_WPSR:
+    {
+        uint32_t val = s->pmc_wpsr;
+        /* Silicon Truth: Read-to-Clear (RC) */
+        s->pmc_wpsr = 0;
+        return val;
     }
-    return 0;
+    default:
+        return 0;
+    }
 }
 
 static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
@@ -33,10 +60,45 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
     ATSAME70SoCState *s = opaque;
     uint32_t val32 = value;
 
-    if (offset == PMC_PCER0) {
+    if (offset == PMC_WPMR) {
+        /* Silicon Truth: KEY = 0x504D43 ("PMC") required to update WPEN */
+        if ((val32 & 0xFFFFFF00) == PMC_WPMR_WPKEY) {
+            s->pmc_wpmr = val32 & PMC_WPMR_WPEN;
+        }
+        return;
+    }
+
+    /* Check Write-Protection */
+    if (s->pmc_wpmr & PMC_WPMR_WPEN) {
+        /* Protected registers: PCER0, PCDR0, PCER1, PCDR1, MCKR, SCER, SCDR */
+        if (offset == PMC_PCER0 || offset == PMC_PCDR0 ||
+            offset == PMC_PCER1 || offset == PMC_PCDR1 ||
+            offset == PMC_MCKR  || offset == PMC_SCER  || offset == PMC_SCDR) {
+            s->pmc_wpsr = (1U << 0) | (((uint32_t)offset & 0xFFFF) << 8);
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "ATSAME70 PMC: Write Protect violation at offset 0x%04x\n", (uint32_t)offset);
+            return;
+        }
+    }
+
+    switch (offset) {
+    case PMC_PCER0:
         s->pmc_pcsr0 |= val32;
-    } else if (offset == PMC_PCDR0) {
+        break;
+    case PMC_PCDR0:
         s->pmc_pcsr0 &= ~val32;
+        break;
+    case PMC_PCER1:
+        s->pmc_pcsr1 |= val32;
+        break;
+    case PMC_PCDR1:
+        s->pmc_pcsr1 &= ~val32;
+        break;
+    case PMC_MCKR:
+        s->pmc_mckr = val32;
+        break;
+    default:
+        break;
     }
 }
 
@@ -101,7 +163,12 @@ static uint64_t sam_eefc_read(void *opaque, hwaddr offset, unsigned size)
     ATSAME70SoCState *s = opaque;
     switch (offset) {
     case EEFC_FSR:
-        return 0x00000001; /* FRDY = 1 (Ready) */
+    {
+        uint32_t val = s->eefc_fsr;
+        /* Silicon Truth: FCMDE (bit 1) and FLERR/FLOCKE are cleared on read (Read-to-Clear) */
+        s->eefc_fsr &= ~((1U << 1) | (1U << 2) | (1U << 3));
+        return val;
+    }
     case EEFC_FRR:
         return s->gpnvm;   /* Return GPNVM bits on GGPB command result */
     default:
@@ -116,21 +183,28 @@ static void sam_eefc_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         uint32_t val32 = value;
         uint8_t fcmd = val32 & 0xFF;
         uint8_t farg = (val32 >> 8) & 0xFF;
+        uint8_t fkey = (val32 >> 24) & 0xFF;
 
-        /* FKEY = 0x5A */
-        if ((val32 >> 24) == 0x5A) {
-            switch (fcmd) {
-            case 0x0B: /* SGPB: Set GPNVM bit */
-                if (farg < 32) s->gpnvm |= (1U << farg);
-                break;
-            case 0x0C: /* CGPB: Clear GPNVM bit */
-                if (farg < 32) s->gpnvm &= ~(1U << farg);
-                break;
-            case 0x0D: /* GGPB: Get GPNVM bits -> result in FRR */
-                break;
-            default:
-                break;
-            }
+        /* Silicon Truth: FKEY MUST be 0x5A. Any other key rejects command and latches FCMDE (bit 1) */
+        if (fkey != 0x5A) {
+            s->eefc_fsr |= (1U << 1); /* FCMDE = 1 (Flash Command Error) */
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "ATSAME70 EEFC: Invalid FKEY 0x%02x (expected 0x5A), FCMDE set\n", fkey);
+            return;
+        }
+
+        switch (fcmd) {
+        case 0x0B: /* SGPB: Set GPNVM bit */
+            if (farg < 32) s->gpnvm |= (1U << farg);
+            break;
+        case 0x0C: /* CGPB: Clear GPNVM bit */
+            if (farg < 32) s->gpnvm &= ~(1U << farg);
+            break;
+        case 0x0D: /* GGPB: Get GPNVM bits -> result in FRR */
+            break;
+        default:
+            s->eefc_fsr |= (1U << 1); /* Invalid command code -> FCMDE */
+            break;
         }
     }
 }
@@ -178,6 +252,73 @@ static void sam_rstc_write(void *opaque, hwaddr offset, uint64_t value, unsigned
 static const MemoryRegionOps sam_rstc_ops = {
     .read = sam_rstc_read,
     .write = sam_rstc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
+/* RTT (Real-Time Timer @ 0x400E1830) registers: RTT_MR (0x00), RTT_AR (0x04), RTT_VR (0x08), RTT_SR (0x0C) */
+#define RTT_MR 0x00
+#define RTT_AR 0x04
+#define RTT_VR 0x08
+#define RTT_SR 0x0C
+
+static uint64_t sam_rtt_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    switch (offset) {
+    case RTT_MR:
+        return s->rtt_mr;
+    case RTT_AR:
+        return s->rtt_ar;
+    case RTT_VR:
+        return s->rtt_vr;
+    case RTT_SR:
+    {
+        uint32_t val = s->rtt_sr;
+        /* Silicon Truth: Read-to-Clear (RC) on reading RTT_SR */
+        s->rtt_sr = 0;
+        return val;
+    }
+    default:
+        return 0;
+    }
+}
+
+static void sam_rtt_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    uint32_t val32 = value;
+
+    switch (offset) {
+    case RTT_MR:
+        /* Bit 18: RTTRST (Restart/Reset Counter) */
+        if (val32 & (1U << 18)) {
+            s->rtt_vr = 0;
+        }
+        /* RTTRST is self-clearing command bit in hardware */
+        s->rtt_mr = val32 & ~(1U << 18);
+        break;
+    case RTT_AR:
+        s->rtt_ar = val32;
+        /* Check if matching existing VR */
+        if (s->rtt_vr == (s->rtt_ar + 1) || s->rtt_vr == s->rtt_ar) {
+            s->rtt_sr |= (1U << 0); /* ALMS */
+        }
+        break;
+    case RTT_VR:
+        /* Strictly Read-Only in silicon: writes discarded */
+        break;
+    case RTT_SR:
+        /* Strictly Read-Only in silicon: writes discarded */
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps sam_rtt_ops = {
+    .read = sam_rtt_read,
+    .write = sam_rtt_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
@@ -395,20 +536,34 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     qdev_connect_gpio_out_named(DEVICE(&s->dacc), "dma-req", 0,
                                 qdev_get_gpio_in_named(DEVICE(&s->xdmac), "request", 30));
 
-    /* 24. RSTC Reset Controller (0x400E1800) */
+    /* 24. RSTC Reset Controller (0x400E1800, size 0x30) */
     memory_region_init_io(&s->rstc_iomem, OBJECT(dev), &sam_rstc_ops, s,
-                          "atsame70.rstc", 0x100);
+                          "atsame70.rstc", 0x30);
     memory_region_add_subregion(system_memory, ATSAME70_RSTC_BASE, &s->rstc_iomem);
+
+    /* 25. RTT Real-Time Timer (0x400E1830, size 0x20) */
+    memory_region_init_io(&s->rtt_iomem, OBJECT(dev), &sam_rtt_ops, s,
+                          "atsame70.rtt", 0x20);
+    memory_region_add_subregion(system_memory, ATSAME70_RTT_BASE, &s->rtt_iomem);
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
 {
     ATSAME70SoCState *s = ATSAME70_SOC(dev);
     s->pmc_pcsr0 = 0;
+    s->pmc_pcsr1 = 0;
+    s->pmc_mckr = 0x01;     /* Main clock selected */
+    s->pmc_wpmr = 0;        /* Write protection disabled */
+    s->pmc_wpsr = 0;
     s->wdt_mr = 0x3FFF2FFF; /* Default reset value with WDDIS=0 */
     s->wdt_mr_written = false;
     s->gpnvm = 0x02;        /* GPNVM1 = 1 (Boot from Flash) */
     s->rstc_sr = (3U << 8); /* RSTTYP = 3 (Software Reset post-boot) */
+    s->eefc_fsr = 0x01;     /* FRDY = 1, error flags = 0 */
+    s->rtt_mr = 0x00008000; /* Default RTPRES = 0x8000 */
+    s->rtt_ar = 0xFFFFFFFF;
+    s->rtt_vr = 0x00000000;
+    s->rtt_sr = 0x00000000;
 }
 
 static void atsame70_soc_class_init(ObjectClass *klass, const void *data)

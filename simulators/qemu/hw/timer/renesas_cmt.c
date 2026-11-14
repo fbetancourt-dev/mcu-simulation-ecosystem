@@ -76,15 +76,14 @@ static void update_events(RCMTState *cmt, int ch)
 
 static int64_t read_cmcnt(RCMTState *cmt, int ch)
 {
-    int64_t delta, now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 
     if (cmt->cmstr & (1 << ch)) {
-        delta = (now - cmt->tick[ch]);
-        delta /= NANOSECONDS_PER_SECOND;
-        delta /= cmt->input_freq;
-        delta /= 1 << (3 + FIELD_EX16(cmt->cmcr[ch], CMCR, CKS) * 2);
+        int64_t div = (int64_t)NANOSECONDS_PER_SECOND * (1 << (3 + FIELD_EX16(cmt->cmcr[ch], CMCR, CKS) * 2));
+        int64_t delta = muldiv64(now - cmt->tick[ch], cmt->input_freq, div);
         cmt->tick[ch] = now;
-        return cmt->cmcnt[ch] + delta;
+        cmt->cmcnt[ch] = (cmt->cmcnt[ch] + delta) % ((int64_t)cmt->cmcor[ch] + 1);
+        return cmt->cmcnt[ch];
     } else {
         return cmt->cmcnt[ch];
     }
@@ -110,9 +109,9 @@ static uint64_t cmt_read(void *opaque, hwaddr offset, unsigned size)
         case A_CMCR:
             ret = 0;
             ret = FIELD_DP16(ret, CMCR, CKS,
-                             FIELD_EX16(cmt->cmstr, CMCR, CKS));
+                             FIELD_EX16(cmt->cmcr[ch], CMCR, CKS));
             ret = FIELD_DP16(ret, CMCR, CMIE,
-                             FIELD_EX16(cmt->cmstr, CMCR, CMIE));
+                             FIELD_EX16(cmt->cmcr[ch], CMCR, CMIE));
             return ret;
         case A_CMCNT:
             return read_cmcnt(cmt, ch);
@@ -129,6 +128,7 @@ static uint64_t cmt_read(void *opaque, hwaddr offset, unsigned size)
 static void start_stop(RCMTState *cmt, int ch, int st)
 {
     if (st) {
+        cmt->tick[ch] = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         update_events(cmt, ch);
     } else {
         timer_del(&cmt->timer[ch]);
@@ -158,6 +158,7 @@ static void cmt_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
             break;
         case 2:
             cmt->cmcnt[ch] = val;
+            cmt->tick[ch] = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             break;
         case 4:
             cmt->cmcor[ch] = val;
