@@ -99,6 +99,7 @@ struct ATSAME70SoCState {
     bool wdt_mr_written;
     uint32_t gpnvm;
     uint32_t rstc_sr;
+    uint32_t eefc_fsr;
 };
 
 #endif

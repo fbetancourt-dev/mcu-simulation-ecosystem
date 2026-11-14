@@ -825,6 +825,44 @@ def test_nc37_pic32cx_tc0_syncbusy_write_collision():
     print("✅ [NC-37 PASS] PIC32CX TC0 enforced SYNCBUSY CDC handshake and discarded write collision.")
     return True
 
+def test_nc38_same70_eefc_fkey_violation():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-38] ATSAME70: Verifying EEFC FKEY (0x5A) Validation & FCMDE Latch...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="j\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-SAME70-EEFC-KEY] Invalid FKEY Rejected & FCMDE Latched: [PASS]", stdout, "[NC-38 FAILED] ATSAME70 EEFC failed FKEY rejection or FCMDE flag latching!")
+
+    print("✅ [NC-38 PASS] ATSAME70 EEFC enforced 0x5A FKEY requirement and latched FCMDE.")
+    return True
+
+def test_nc39_k64f_ftfe_accerr_launch_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-39] NXP K64F: Verifying FTFE CCIF Launch Gating on ACCERR & W1C...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="j\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-K64F-FTFE-ACCERR] CCIF Launch Blocked by Active ACCERR & W1C: [PASS]", stdout, "[NC-39 FAILED] K64F FTFE allowed command launch with active ACCERR or failed W1C!")
+
+    print("✅ [NC-39 PASS] NXP K64F FTFE blocked CCIF launch on uncleared ACCERR and verified W1C clearing.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -869,6 +907,8 @@ def main():
         ("NC-35 (Renesas RX66N SYSTEM.MSTPCR Boot Stop & PRCR Lock)", test_nc35_rx66n_system_mstpcr),
         ("NC-36 (ST STR710 RCCU Glitch-Free Clock Switch & Lock)", test_nc36_str710_rccu_clock_switch_lock),
         ("NC-37 (PIC32CX/SAMD51 TC0 SYNCBUSY & Write Collision Discard)", test_nc37_pic32cx_tc0_syncbusy_write_collision),
+        ("NC-38 (ATSAME70 EEFC FKEY Validation & FCMDE Latch)", test_nc38_same70_eefc_fkey_violation),
+        ("NC-39 (NXP K64F FTFE CCIF Launch Gating on ACCERR & W1C)", test_nc39_k64f_ftfe_accerr_launch_gating),
     ]
 
     results = {}

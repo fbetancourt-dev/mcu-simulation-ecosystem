@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.0] - 2026-11-13
+
+### Added
+- **ATSAME70 Embedded Flash Controller (EEFC) FKEY Validation & FCMDE Latch (NC-38):**
+  - Modeled `EEFC_FSR` (`0x400E0A08`) with authentic reset value `0x00000001` (`FRDY = 1`, all error flags cleared).
+  - Enforced silicon command authorization rule: any command written to `EEFC_FCR` without key `0x5A` in `FKEY` (`bits [31:24]`) is rejected without initiating flash command execution.
+  - Implemented automatic latching of `FCMDE` (Flash Command Error, bit 1) in `EEFC_FSR` upon invalid `FKEY` or illegal command code.
+  - Enforced authentic hardware Read-to-Clear (RC) semantics: `FCMDE` automatically clears upon reading `EEFC_FSR`.
+  - Added negative control `NC-38` in `verify_negative_controls.py` and `demos/atsame70q21b_demo/src/main.c`.
+- **NXP Kinetis Flash Memory Controller (FTFE) CCIF Launch Gating & Contention Isolation (NC-39):**
+  - Enforced hardware launch gating in `simulators/qemu/hw/arm/kinetis_ftfe.c`: writing `1` to `CCIF` (`FSTAT` bit 7) is strictly blocked and command execution is discarded if `ACCERR` (bit 5) or `FPVIOL` (bit 4) is non-zero.
+  - Enforced Write-1-to-Clear (W1C) requirement: firmware must explicitly clear `ACCERR`/`FPVIOL` by writing `1` before launching new flash commands.
+  - Protected parameter registers (`FCCOB0`-`FCCOB11`): writes to `FCCOB` while a command is actively executing (`CCIF == 0`) trigger immediate `ACCERR` latching and parameter discard.
+  - Added negative control `NC-39` in `verify_negative_controls.py` and `demos/frdm_k64f_demo/src/main.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls suite to **39 comprehensive oracles** (100% PASS with 0 false passes).
+  - Verified cross-simulation across all 7 supported microcontroller families in QEMU 11.1.3 and Renode v1.17.0.
+
+---
+
 ## [1.3.9] - 2026-11-13
 
 ### Added

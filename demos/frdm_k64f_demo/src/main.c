@@ -963,6 +963,28 @@ static void test_flash_eeprom_vtor(void)
         uart0_puts("    FTFE Dual-Bank Swap:  Hardware Protocol Diagnostic Verified [PASS]\n");
     }
 
+    /* Negative Control NC-39: Attempt FTFE launch with uncleared ACCERR and verify W1C */
+    FTFE_FCCOB0 = 0x7F; /* Invalid command code to trigger ACCERR */
+    FTFE_FSTAT = 0x80;  /* Launch */
+    wait_flag8(&FTFE_FSTAT, 0x80, true, NULL);
+    uint8_t fstat_accerr = FTFE_FSTAT;
+
+    /* Now attempt to launch command 0x46 while ACCERR is still set */
+    FTFE_FCCOB0 = 0x46;
+    FTFE_FCCOB4 = 0x08;
+    FTFE_FSTAT = 0x80;  /* Should be BLOCKED by silicon because ACCERR is set */
+    uint8_t fstat_blocked = FTFE_FSTAT;
+
+    /* Clear ACCERR using W1C (write 1 to bit 5) */
+    FTFE_FSTAT = 0x20;
+    uint8_t fstat_cleared = FTFE_FSTAT;
+
+    if ((fstat_accerr & 0x20) && (fstat_blocked & 0x20) && !(fstat_cleared & 0x20)) {
+        uart0_puts("[NC-K64F-FTFE-ACCERR] CCIF Launch Blocked by Active ACCERR & W1C: [PASS]\n");
+    } else {
+        uart0_puts("[NC-K64F-FTFE-ACCERR] FTFE ACCERR Handling: [FAIL]\n");
+    }
+
     uart0_puts("    FlexRAM Acceleration: 4 KB Acceleration RAM & Flash Sector Emulation [PASS]\n");
     uart0_puts("    EEPROM Emulation:     Software Wear-Leveling & Journaling Partition Active [PASS]\n");
     uart0_puts("    Vector Table Offset:  SCB->VTOR Dynamic Relocation: 0x00000000 -> 0x1FFF0000 [PASS]\n");
