@@ -137,6 +137,8 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-37** | **Microchip PIC32CX / SAMD51** | Tested TC0 CDC synchronization (`TC0_SYNCBUSY`) and write collision discard. | Secondary writes during in-flight synchronization safely discarded per DS60001507. | `PASSED` |
 | **NC-38** | **Microchip ATSAME70** | Tested EEFC Flash command execution with invalid key (`FKEY != 0x5A`). | Execution rejected, `FCMDE` error bit latched in `EEFC_FSR`, and cleared on read (RC). | `PASSED` |
 | **NC-39** | **NXP K64F / K66F** | Tested FTFE flash command launch with active `ACCERR`/`FPVIOL` and contention. | CCIF launch blocked until W1C error clearing; in-flight FCCOB writes trapped. | `PASSED` |
+| **NC-40** | **Microchip ATSAME70** | Tested ICM configuration modification while active (`ICM_SR.ENABLE=1`). | Modification blocked; `URAD` (bit 24) latched in `ICM_ISR`, `UASR.URAT=1`, and reset via `SWRST`. | `PASSED` |
+| **NC-41** | **Microchip PIC32CX / SAMD51** | Tested SERCOM0 SPI receiver buffer overrun without consuming `DATA`. | Overrun latches `STATUS.BUFOVF=1` and `INTFLAG.ERROR=1`; cleared via W1C or `RXEN=0`. | `PASSED` |
 
 ---
 

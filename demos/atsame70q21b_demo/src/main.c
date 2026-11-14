@@ -194,6 +194,7 @@ static inline void scb_clean_dcache(uint32_t addr) {
 #define ICM_IDR          (*(volatile uint32_t *)(ICM_BASE + 0x14))
 #define ICM_IMR          (*(volatile uint32_t *)(ICM_BASE + 0x18))
 #define ICM_ISR          (*(volatile uint32_t *)(ICM_BASE + 0x1C))
+#define ICM_UASR         (*(volatile uint32_t *)(ICM_BASE + 0x20))
 #define ICM_DSCR         (*(volatile uint32_t *)(ICM_BASE + 0x30))
 #define ICM_HASH         (*(volatile uint32_t *)(ICM_BASE + 0x34))
 
@@ -834,6 +835,29 @@ static void test_crypto_qdec(void)
     if (icm_ok) {
         uart_puts("    ICM Hash Monitor:  Integrity Check Monitor Autonomous SHA-256 Engine [PASS]\n");
         uart_puts("    Digest Signature:  Memory Region SHA-256 Validated (Digest Match) [PASS]\n");
+
+        /* Negative Control NC-40: Attempt to modify ICM_CFG during active monitoring */
+        icm_desc.rcfg = (1U << 12) | (1U << 2) | (1U << 1); /* ALGO=SHA-256, EOM=1, WRAP=1 (Continuous) */
+        ICM_CTRL = 0x01; /* Enable continuous monitoring -> ICM_SR.ENABLE stays 1 */
+
+        uint32_t cfg_orig = ICM_CFG;
+        ICM_CFG = 0xDEADBEEF; /* Illegal modification while ICM_SR.ENABLE=1 */
+        uint32_t cfg_blocked = ICM_CFG;
+        uint32_t isr_urad = ICM_ISR;   /* Must report URAD (bit 24) */
+        uint32_t uasr_val = ICM_UASR;  /* Must report URAT = 1 (ICM_CFG_MODIFIED) */
+        uint32_t isr_urad2 = ICM_ISR;  /* URAD persists across ISR reads */
+
+        /* Clear via SWRST per silicon specification */
+        ICM_CTRL = 0x04; /* SWRST */
+        uint32_t isr_cleared = ICM_ISR;
+        uint32_t uasr_cleared = ICM_UASR;
+
+        if (cfg_blocked == cfg_orig && (isr_urad & (1U << 24)) && (uasr_val == 1) &&
+            (isr_urad2 & (1U << 24)) && !(isr_cleared & (1U << 24)) && (uasr_cleared == 0)) {
+            uart_puts("[NC-SAME70-ICM-URAD] Active Modification Blocked & URAD/UASR Latched: [PASS]\n");
+        } else {
+            uart_puts("[NC-SAME70-ICM-URAD] ICM URAD Handling: [FAIL]\n");
+        }
     } else {
         uart_puts("    ICM Hash Monitor:  Integrity Check Monitor Autonomous Engine [FAIL]\n");
     }

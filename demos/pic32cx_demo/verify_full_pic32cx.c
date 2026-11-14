@@ -22,6 +22,13 @@
 #define SERCOM3_CTRLB     (*(volatile uint32_t *)(0x41014004))
 #define SERCOM3_DATA      (*(volatile uint8_t  *)(0x41014028))
 
+/* SERCOM0 SPI Controller (0x40003000) */
+#define SERCOM0_CTRLA     (*(volatile uint32_t *)(0x40003000))
+#define SERCOM0_CTRLB     (*(volatile uint32_t *)(0x40003004))
+#define SERCOM0_INTFLAG   (*(volatile uint8_t  *)(0x40003018))
+#define SERCOM0_STATUS    (*(volatile uint16_t *)(0x4000301A))
+#define SERCOM0_DATA      (*(volatile uint32_t *)(0x40003028))
+
 /* DSU (0x41002000) */
 #define DSU_DID           (*(volatile uint32_t *)(0x41002018))
 #define PIC32CX_DID_EXPECTED  0x61870005U
@@ -306,6 +313,35 @@ static bool run_negative_controls(void)
         uart_puts("[NC-PIC32CX-07] TC0 SYNCBUSY & Write Collision Discard: [PASS]\n");
     } else {
         uart_puts("[NC-PIC32CX-07] TC0 SYNCBUSY & Write Collision Discard: [FAIL]\n");
+        all_nc_pass = false;
+    }
+
+    /* NC-PIC32CX-08: SERCOM0 SPI Overrun BUFOVF Latching & W1C (NC-41) */
+    SERCOM0_CTRLA = (3U << 2) | (1U << 1); /* Mode = SPI Master (3), ENABLE = 1 */
+    SERCOM0_CTRLB = (1U << 17);            /* RXEN = 1 */
+
+    /* First transfer: fills RX buffer with data -> RXC becomes 1 */
+    SERCOM0_DATA = 0xAA;
+    uint8_t intflag_first = SERCOM0_INTFLAG;
+    uint16_t status_first = SERCOM0_STATUS;
+
+    /* Second transfer WITHOUT reading DATA -> causes overrun (BUFOVF=1 & ERROR=1) */
+    SERCOM0_DATA = 0x55;
+    uint8_t intflag_ovf = SERCOM0_INTFLAG;
+    uint16_t status_ovf = SERCOM0_STATUS;
+
+    /* Clear BUFOVF using W1C (write 1 to bit 2) */
+    SERCOM0_STATUS = (1U << 2);
+    uint16_t status_cleared = SERCOM0_STATUS;
+
+    bool nc41_pass = (intflag_first & (1U << 2)) && !(status_first & (1U << 2)) &&
+                     (status_ovf & (1U << 2)) && (intflag_ovf & (1U << 7)) &&
+                     !(status_cleared & (1U << 2));
+
+    if (nc41_pass) {
+        uart_puts("[NC-PIC32CX-08] SERCOM0 SPI BUFOVF Overrun Latch & W1C: [PASS]\n");
+    } else {
+        uart_puts("[NC-PIC32CX-08] SERCOM0 SPI BUFOVF Handling: [FAIL]\n");
         all_nc_pass = false;
     }
 
