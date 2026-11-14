@@ -70,6 +70,16 @@
 #define GMAC_RBQB         (*(volatile uint32_t *)(0x42000818))
 #define GMAC_TBQB         (*(volatile uint32_t *)(0x4200081C))
 
+/* TRNG (True Random Number Generator at 0x42002800) */
+#define TRNG_BASE         0x42002800
+#define TRNG_CTRLA        (*(volatile uint8_t  *)(TRNG_BASE + 0x00))
+#define TRNG_EVCTRL       (*(volatile uint8_t  *)(TRNG_BASE + 0x04))
+#define TRNG_INTENCLR     (*(volatile uint8_t  *)(TRNG_BASE + 0x08))
+#define TRNG_INTENSET     (*(volatile uint8_t  *)(TRNG_BASE + 0x09))
+#define TRNG_INTFLAG      (*(volatile uint8_t  *)(TRNG_BASE + 0x0A))
+#define TRNG_DATA         (*(volatile uint32_t *)(TRNG_BASE + 0x20))
+
+
 
 static void uart_putc(char c)
 {
@@ -342,6 +352,41 @@ static bool run_negative_controls(void)
         uart_puts("[NC-PIC32CX-08] SERCOM0 SPI BUFOVF Overrun Latch & W1C: [PASS]\n");
     } else {
         uart_puts("[NC-PIC32CX-08] SERCOM0 SPI BUFOVF Handling: [FAIL]\n");
+        all_nc_pass = false;
+    }
+
+    /* NC-PIC32CX-09: TRNG Enable Gating, Auto-Clear & Read-Only Handshake (NC-47) */
+    /* Step 1: When CTRLA.ENABLE = 0, reading DATA must yield 0 and INTFLAG.DATARDY must remain 0 */
+    TRNG_CTRLA = 0x00;
+    uint32_t data_disabled = TRNG_DATA;
+    uint8_t intflag_disabled = TRNG_INTFLAG;
+
+    /* Step 2: Attempt illegal manual flag injection (write 1 to INTFLAG.DATARDY): must be W1C, not W1S */
+    TRNG_INTFLAG = 0x01;
+    uint8_t intflag_post_inj = TRNG_INTFLAG;
+
+    /* Step 3: Enable TRNG -> hardware activates and asserts DATARDY (bit 0) */
+    TRNG_CTRLA = 0x02; /* ENABLE */
+    uint8_t intflag_enabled = TRNG_INTFLAG;
+
+    /* Step 4: Reading DATA consumes sample, returns non-zero entropy, and auto-clears DATARDY */
+    uint32_t data_enabled = TRNG_DATA;
+    uint8_t intflag_cleared = TRNG_INTFLAG;
+
+    /* Step 5: Disable TRNG cleanly */
+    TRNG_CTRLA = 0x00;
+
+    bool nc47_pass = (data_disabled == 0) &&
+                     ((intflag_disabled & 0x01) == 0) &&
+                     ((intflag_post_inj & 0x01) == 0) &&
+                     ((intflag_enabled & 0x01) != 0) &&
+                     (data_enabled != 0) &&
+                     ((intflag_cleared & 0x01) == 0);
+
+    if (nc47_pass) {
+        uart_puts("[NC-PIC32CX-09] TRNG Enable Gating & DATARDY Auto-Clear: [PASS]\n");
+    } else {
+        uart_puts("[NC-PIC32CX-09] TRNG Enable Gating & DATARDY Handling: [FAIL]\n");
         all_nc_pass = false;
     }
 

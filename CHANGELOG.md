@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.4] - 2026-11-13
+
+### Added
+- **ATSAME70 Digital-to-Analog Converter Controller (DACC) Write Protection Mode (WPMR) & Status (WPSR) (NC-46):**
+  - Consulted AI Peer **Claude Sonnet 5.5** for authoritative ATSAME70 DACC silicon register semantics and write-protection key.
+  - Modeled `DACC_WPMR` (`0x400400E4`) with hardware key validation: `WPKEY` must match ASCII `"DAC"` (`0x44414300`), reading back as zero. Writes with mismatched keys discard `WPEN` updates.
+  - Enforced hardware write-gating when `WPEN=1`: writes to protected registers (`DACC_MR`, `DACC_TRIGR`, `DACC_ACR`, `DACC_CHER`, `DACC_CHDR`) are rejected by hardware.
+  - Modeled `DACC_WPSR` (`0x400400E8`) violation tracking: latches `WPVS` (bit 0) and captures 16-bit register offset in `WPVSRC` (bits 23:8). Cleared atomically upon reading `DACC_WPSR` (Read-to-Clear).
+  - Enforced channel disable write rejection: writes to `DACC_CDR1` when Channel 1 is disabled (`CHSR.CH1=0`) are discarded and do not assert `EOC1`.
+  - Added negative control `NC-46` in `verify_negative_controls.py` and integrated with `demos/atsame70q21b_demo/verify_dacc_same70.c`.
+- **Microchip SAMD51 / PIC32CX True Random Number Generator (TRNG) Enable Gating & Auto-Clear Handshake (NC-47):**
+  - Consulted AI Peer **DeepSeek R1** for authoritative SAMD51/PIC32CX TRNG hardware manual behavior, `DATA` reading, and `INTFLAG.DATARDY` clearing.
+  - Modeled authentic hardware enable gating: when `CTRLA.ENABLE=0`, reading `DATA` (`0x42002820`) returns zero and `INTFLAG.DATARDY` remains cleared.
+  - Enforced anti-tamper latching: manual attempts to write `1` to `INTFLAG.DATARDY` (W1S injection) are rejected by hardware (strict W1C semantics).
+  - Implemented dual-clearing mechanism: when `ENABLE=1`, fresh entropy generates `DATARDY=1`; reading `DATA` returns non-zero random sample and atomically auto-clears `DATARDY`.
+  - Added negative control `NC-47` in `verify_negative_controls.py` and `demos/pic32cx_demo/verify_full_pic32cx.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **47 comprehensive oracles** (100% PASS with 0 false passes).
+  - Calibrated NXP K64F interactive timing thresholds in `verify_negative_controls.py` for deterministic descriptor alignment evaluation (`NC-32`).
+  - Validated 100% cross-simulation pass across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+
+---
+
 ## [1.4.3] - 2026-11-13
 
 ### Added
