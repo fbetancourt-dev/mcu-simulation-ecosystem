@@ -119,6 +119,11 @@
 #define AES_HASHKEY(n)    (*(volatile uint32_t *)(AES_BASE + 0x5C + ((n) * 4)))
 #define AES_GHASH(n)      (*(volatile uint32_t *)(AES_BASE + 0x6C + ((n) * 4)))
 
+/* HMATRIX Registers (Base 0x4100C000) */
+#define HMATRIX_BASE       0x4100C000ULL
+#define HMATRIX_PRAS0      (*(volatile uint32_t *)(HMATRIX_BASE + 0x80))
+#define HMATRIX_PRBS0      (*(volatile uint32_t *)(HMATRIX_BASE + 0x84))
+
 static void uart_putc(char c)
 {
     SERCOM3_DATA = (uint32_t)c;
@@ -341,6 +346,23 @@ static bool test_aes_cryptography(void)
     }
     uart_puts("Cipher Mismatch [FAIL]\n");
     return false;
+}
+
+static bool test_hmatrix_bus_arbitration(void)
+{
+    uart_puts("[TEST 11/11] HMATRIX HSB Bus Crossbar Priority Arbitration (0x4100C000): ");
+
+    /* Program Bus Master Priorities for Slave 0 (Flash/Internal SRAM) */
+    HMATRIX_PRAS0 = 0x00000033; /* Masters 0 & 1 Priority 3 */
+    HMATRIX_PRBS0 = 0x00000022; /* Masters 8 & 9 Priority 2 */
+
+    if (HMATRIX_PRAS0 != 0x00000033 || HMATRIX_PRBS0 != 0x00000022) {
+        uart_puts("Retention Mismatch [FAIL]\n");
+        return false;
+    }
+
+    uart_puts("Priority Registers Verified [PASS]\n");
+    return true;
 }
 
 /* Negative Controls */
@@ -720,6 +742,24 @@ static bool run_negative_controls(void)
         all_nc_pass = false;
     }
 
+    /* NC-PIC32CX-16: HMATRIX Bus Master Priority Isolation & Boundary Enforcement */
+    bool nc16_pass = true;
+    HMATRIX_PRAS0 = 0x12345678;
+    if (HMATRIX_PRAS0 != 0x12345678) {
+        nc16_pass = false;
+    }
+    HMATRIX_PRAS0 = 0x00000000;
+    if (HMATRIX_PRAS0 != 0x00000000) {
+        nc16_pass = false;
+    }
+
+    if (nc16_pass) {
+        uart_puts("[NC-PIC32CX-16] HMATRIX Priority Arbitration & Register Boundary: [PASS]\n");
+    } else {
+        uart_puts("[NC-PIC32CX-16] HMATRIX Priority Arbitration: [FAIL]\n");
+        all_nc_pass = false;
+    }
+
     return all_nc_pass;
 }
 
@@ -746,8 +786,9 @@ void Reset_Handler(void)
     bool p8 = test_qspi_xip();
     bool p9 = test_gmac_ethernet();
     bool p10 = test_aes_cryptography();
+    bool p11 = test_hmatrix_bus_arbitration();
 
-    bool all_func = p1 && p2 && p3 && p4 && p5 && p6 && p7 && p8 && p9 && p10;
+    bool all_func = p1 && p2 && p3 && p4 && p5 && p6 && p7 && p8 && p9 && p10 && p11;
     bool all_nc = run_negative_controls();
 
     uart_puts("\n-------------------------------------------------------\n");

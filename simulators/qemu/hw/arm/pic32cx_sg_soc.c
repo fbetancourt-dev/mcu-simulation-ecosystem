@@ -177,6 +177,8 @@ static void pic32cx_sg_soc_init(Object *obj)
     object_initialize_child(obj, "eic", &s->eic, TYPE_SAMD_EIC);
     object_initialize_child(obj, "qspi", &s->qspi, TYPE_SAMD_QSPI);
     object_initialize_child(obj, "aes", &s->aes, TYPE_SAMD_AES);
+    object_initialize_child(obj, "hmatrix", &s->hmatrix, TYPE_SAM_MATRIX);
+    qdev_prop_set_bit(DEVICE(&s->hmatrix), "is-hmatrix", true);
     object_initialize_child(obj, "gmac", &s->gmac, TYPE_CADENCE_GEM);
 
     s->dsu_did = PIC32CX1025SG41128_DID;
@@ -409,6 +411,13 @@ static void pic32cx_sg_soc_realize(DeviceState *dev, Error **errp)
     }
     sysbus_mmio_map(sbd, 0, PIC32CX_AES_BASE);
     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, PIC32CX_IRQ_AES));
+
+    /* 20c. HMATRIX HSB Matrix at 0x4100C000 */
+    sbd = SYS_BUS_DEVICE(&s->hmatrix);
+    if (!sysbus_realize(sbd, errp)) {
+        return;
+    }
+    sysbus_mmio_map(sbd, 0, PIC32CX_HMATRIX_BASE);
 
     /* 21. Benign / unimplemented peripherals */
     create_unimplemented_device("pic32cx.mclk", PIC32CX_MCLK_BASE, 0x400);

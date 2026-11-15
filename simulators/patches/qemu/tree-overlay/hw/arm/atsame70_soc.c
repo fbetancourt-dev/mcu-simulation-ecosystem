@@ -323,6 +323,141 @@ static const MemoryRegionOps sam_rtt_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+/* RTC Registers from 0x400E1860 (Datasheet DS60001527 §28) */
+#define RTC_CR      0x00
+#define RTC_MR      0x04
+#define RTC_TIMR    0x08
+#define RTC_CALR    0x0C
+#define RTC_TIMALR  0x10
+#define RTC_CALALR  0x14
+#define RTC_SR      0x18
+#define RTC_SCCR    0x1C
+#define RTC_IER     0x20
+#define RTC_IDR     0x24
+#define RTC_IMR     0x28
+#define RTC_VER     0x2C
+
+static bool sam_rtc_is_valid_bcd_time(uint32_t val)
+{
+    uint32_t sec_u = val & 0xF;
+    uint32_t sec_t = (val >> 4) & 0x7;
+    uint32_t min_u = (val >> 8) & 0xF;
+    uint32_t min_t = (val >> 12) & 0x7;
+    uint32_t hr_u  = (val >> 16) & 0xF;
+    uint32_t hr_t  = (val >> 20) & 0x3;
+
+    if (sec_u > 9 || sec_t > 5) return false;
+    if (min_u > 9 || min_t > 5) return false;
+    if (hr_u > 9 || hr_t > 2) return false;
+    if (hr_t == 2 && hr_u > 3) return false;
+    return true;
+}
+
+static bool sam_rtc_is_valid_bcd_calendar(uint32_t val)
+{
+    uint32_t cent_u = val & 0xF;
+    uint32_t cent_t = (val >> 4) & 0x7;
+    uint32_t yr_u   = (val >> 8) & 0xF;
+    uint32_t yr_t   = (val >> 12) & 0xF;
+    uint32_t mo_u   = (val >> 16) & 0xF;
+    uint32_t mo_t   = (val >> 20) & 0x1;
+    uint32_t dt_u   = (val >> 24) & 0xF;
+    uint32_t dt_t   = (val >> 28) & 0x3;
+
+    if (cent_u > 9 || cent_t > 9) return false;
+    if (yr_u > 9 || yr_t > 9) return false;
+    if (mo_u > 9 || mo_t > 1) return false;
+    if (dt_u > 9 || dt_t > 3) return false;
+    return true;
+}
+
+static uint64_t sam_rtc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+
+    switch (offset) {
+    case RTC_CR:     return s->rtc_cr;
+    case RTC_MR:     return s->rtc_mr;
+    case RTC_TIMR:   return s->rtc_timr;
+    case RTC_CALR:   return s->rtc_calr;
+    case RTC_TIMALR: return s->rtc_timalr;
+    case RTC_CALALR: return s->rtc_calalr;
+    case RTC_SR:     return s->rtc_sr;
+    case RTC_SCCR:   return 0; /* Write-only in silicon */
+    case RTC_IER:    return 0; /* Write-only in silicon */
+    case RTC_IDR:    return 0; /* Write-only in silicon */
+    case RTC_IMR:    return s->rtc_imr;
+    case RTC_VER:    return s->rtc_ver;
+    default:         return 0;
+    }
+}
+
+static void sam_rtc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    uint32_t val32 = value;
+
+    switch (offset) {
+    case RTC_CR:
+        s->rtc_cr = val32;
+        /* Silicon Truth: UPDTIM (bit 0) or UPDCAL (bit 1) asserts ACKUPD in RTC_SR */
+        if (val32 & 0x03) {
+            s->rtc_sr |= (1U << 0); /* ACKUPD = 1 */
+        }
+        break;
+    case RTC_MR:
+        s->rtc_mr = val32;
+        break;
+    case RTC_TIMR:
+        s->rtc_timr = val32;
+        if (!sam_rtc_is_valid_bcd_time(val32)) {
+            s->rtc_ver |= (1U << 0); /* NVTIM */
+        } else {
+            s->rtc_ver &= ~(1U << 0);
+        }
+        break;
+    case RTC_CALR:
+        s->rtc_calr = val32;
+        if (!sam_rtc_is_valid_bcd_calendar(val32)) {
+            s->rtc_ver |= (1U << 1); /* NVCAL */
+        } else {
+            s->rtc_ver &= ~(1U << 1);
+        }
+        break;
+    case RTC_TIMALR:
+        s->rtc_timalr = val32;
+        break;
+    case RTC_CALALR:
+        s->rtc_calalr = val32;
+        break;
+    case RTC_SR:
+        /* Strictly Read-Only in silicon: writes discarded */
+        break;
+    case RTC_SCCR:
+        /* Status Clear Command Register clears RTC_SR flags */
+        s->rtc_sr &= ~(val32 & 0x3F);
+        break;
+    case RTC_IER:
+        s->rtc_imr |= (val32 & 0x3F);
+        break;
+    case RTC_IDR:
+        s->rtc_imr &= ~(val32 & 0x3F);
+        break;
+    case RTC_VER:
+        /* Strictly Read-Only in silicon: writes discarded */
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps sam_rtc_ops = {
+    .read = sam_rtc_read,
+    .write = sam_rtc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
 static void atsame70_soc_init(Object *obj)
 {
     ATSAME70SoCState *s = ATSAME70_SOC(obj);
@@ -343,6 +478,7 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "cache", &s->cache, TYPE_SAM_CACHE);
     object_initialize_child(obj, "qspi", &s->qspi, TYPE_SAM_QSPI);
     object_initialize_child(obj, "dacc", &s->dacc, TYPE_SAM_DACC);
+    object_initialize_child(obj, "matrix", &s->matrix, TYPE_SAM_MATRIX);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -545,6 +681,17 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->rtt_iomem, OBJECT(dev), &sam_rtt_ops, s,
                           "atsame70.rtt", 0x20);
     memory_region_add_subregion(system_memory, ATSAME70_RTT_BASE, &s->rtt_iomem);
+
+    /* 26. RTC Real-Time Clock (0x400E1860, size 0x30) */
+    memory_region_init_io(&s->rtc_iomem, OBJECT(dev), &sam_rtc_ops, s,
+                          "atsame70.rtc", 0x30);
+    memory_region_add_subregion(system_memory, ATSAME70_RTC_BASE, &s->rtc_iomem);
+
+    /* 27. MATRIX AHB Bus Matrix (0x40088000) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->matrix), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->matrix), 0, ATSAME70_MATRIX_BASE);
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
@@ -564,6 +711,15 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->rtt_ar = 0xFFFFFFFF;
     s->rtt_vr = 0x00000000;
     s->rtt_sr = 0x00000000;
+    s->rtc_cr = 0x00000000;
+    s->rtc_mr = 0x00000000;
+    s->rtc_timr = 0x00000000;
+    s->rtc_calr = 0x01E11220;
+    s->rtc_timalr = 0x00000000;
+    s->rtc_calalr = 0x01010000;
+    s->rtc_sr = 0x00000000;
+    s->rtc_imr = 0x00000000;
+    s->rtc_ver = 0x00000000;
 }
 
 static void atsame70_soc_class_init(ObjectClass *klass, const void *data)

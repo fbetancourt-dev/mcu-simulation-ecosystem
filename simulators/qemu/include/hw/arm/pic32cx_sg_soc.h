@@ -33,6 +33,7 @@
 #include "hw/arm/samd_eic.h"
 #include "hw/arm/samd_qspi.h"
 #include "hw/arm/samd_aes.h"
+#include "hw/arm/sam_matrix.h"
 #include "hw/net/cadence_gem.h"
 #include "qom/object.h"
 
@@ -65,6 +66,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(PIC32CXSGState, PIC32CX_SG_SOC)
 #define PIC32CX_NVMCTRL_BASE        0x41004000ULL
 #define PIC32CX_PORT_BASE           0x41008000ULL
 #define PIC32CX_DMAC_BASE           0x4100A000ULL
+#define PIC32CX_HMATRIX_BASE        0x4100C000ULL
 #define PIC32CX_EVSYS_BASE          0x4100E000ULL
 #define PIC32CX_SERCOM3_BASE        0x41014000ULL
 #define PIC32CX_TCC0_BASE           0x41016000ULL
@@ -145,6 +147,7 @@ struct PIC32CXSGState {
     SAMDEICState eic;
     SAMDQspiState qspi;
     SamdAESState aes;
+    SamMatrixState hmatrix;
     SAMDSercomState sercom0;
     SAMD5UARTState sercom3;
     CadenceGEMState gmac;

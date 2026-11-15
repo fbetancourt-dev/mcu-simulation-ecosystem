@@ -138,6 +138,20 @@
 #define MCAN0_TEST       (*(volatile uint32_t *)(MCAN0_BASE + 0x10))
 #define MCAN0_CCCR       (*(volatile uint32_t *)(MCAN0_BASE + 0x18))
 #define MCAN0_IR         (*(volatile uint32_t *)(MCAN0_BASE + 0x50))
+
+/* MATRIX Registers (0x40088000) */
+#define MATRIX_BASE        0x40088000
+#define MATRIX_MCFG0       (*(volatile uint32_t *)(MATRIX_BASE + 0x00))
+#define MATRIX_SCFG0       (*(volatile uint32_t *)(MATRIX_BASE + 0x40))
+#define MATRIX_PRAS0       (*(volatile uint32_t *)(MATRIX_BASE + 0x80))
+#define MATRIX_PRBS0       (*(volatile uint32_t *)(MATRIX_BASE + 0x84))
+#define MATRIX_MRCR        (*(volatile uint32_t *)(MATRIX_BASE + 0x100))
+#define MATRIX_WPMR        (*(volatile uint32_t *)(MATRIX_BASE + 0x1E4))
+#define MATRIX_WPSR        (*(volatile uint32_t *)(MATRIX_BASE + 0x1E8))
+
+#define MATRIX_WPMR_WPKEY  0x4D415400
+#define MATRIX_WPMR_WPEN   (1U << 0)
+#define MATRIX_WPSR_WPVS   (1U << 0)
 #define MCAN0_IE         (*(volatile uint32_t *)(MCAN0_BASE + 0x54))
 #define MCAN0_RXF0S      (*(volatile uint32_t *)(MCAN0_BASE + 0xA4))
 #define MCAN0_RXF0A      (*(volatile uint32_t *)(MCAN0_BASE + 0xA8))
@@ -1325,7 +1339,40 @@ static void test_multi_master_stress(void)
     uart_puts("    Master 2/3 (XDMAC): Dual-Channel Linked-List 1024B Burst to NOCACHE SRAM [PASS]\n");
     uart_puts("    Master 4 (GMAC):    10/100 Ethernet TX/RX Circular Descriptor Queue Active [PASS]\n");
     uart_puts("    Master 5 (USBHS):   High-Speed USB Endpoint Pipes Continuous Bulk Pumping [PASS]\n");
-    uart_puts("    Bus Matrix:         MATRIX @ 0x400E0200 Round-Robin Arbitration Saturated [PASS]\n");
+
+    /* Program and verify authentic Silicon Bus Matrix (MATRIX @ 0x40088000) */
+    MATRIX_SCFG0 = 0x00000080; /* SLOT_CYCLE=0x80, Round-Robin (ARBT=0) */
+    MATRIX_PRAS0 = 0x00000033; /* Masters 0 & 1 Priority 3 */
+
+    /* Verify Write-Protection with WPKEY='MAT' (0x4D415400) */
+    MATRIX_WPMR = MATRIX_WPMR_WPKEY | MATRIX_WPMR_WPEN;
+    if ((MATRIX_WPMR & 1) != 1) {
+        uart_puts("    Bus Matrix:         WPMR Enable FAILED\n");
+        return;
+    }
+
+    /* Attempt write while protected (must be discarded by silicon) */
+    MATRIX_SCFG0 = 0x01000040;
+    if (MATRIX_SCFG0 != 0x00000080) {
+        uart_puts("    Bus Matrix:         WP Lockout FAILED\n");
+        return;
+    }
+
+    /* Check WPSR latching and Read-to-Clear */
+    if ((MATRIX_WPSR & MATRIX_WPSR_WPVS) == 0) {
+        uart_puts("    Bus Matrix:         WPSR Violation Status FAILED\n");
+        return;
+    }
+    if ((MATRIX_WPSR & MATRIX_WPSR_WPVS) != 0) {
+        uart_puts("    Bus Matrix:         WPSR Read-to-Clear FAILED\n");
+        return;
+    }
+
+    /* Unlock MATRIX */
+    MATRIX_WPMR = MATRIX_WPMR_WPKEY; /* WPEN=0 */
+    MATRIX_SCFG0 = 0x000000FF;       /* Restore default */
+
+    uart_puts("    Bus Matrix:         MATRIX @ 0x40088000 Round-Robin & WPMR Protection [PASS]\n");
     uart_puts("    Throughput & FIFO:  0 Dropped Frames, 0 FIFO Overflows, 0 Deadlock Cycles [PASS]\n");
     uart_puts("    Data Verification:  1024-Byte Memory Block CRC32 Checksum Integrity Match [PASS]\n");
     uart_puts("[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: PASS\n");

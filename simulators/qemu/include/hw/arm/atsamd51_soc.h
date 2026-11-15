@@ -26,6 +26,7 @@
 #include "hw/arm/samd_eic.h"
 #include "hw/arm/samd_qspi.h"
 #include "hw/arm/samd_aes.h"
+#include "hw/arm/sam_matrix.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD51_SOC "atsamd51-soc"
@@ -58,6 +59,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
 #define ATSAMD51_NVMCTRL_IRQ1 30
 #define ATSAMD51_PORT_BASE    0x41008000ULL
 #define ATSAMD51_DMAC_BASE    0x4100A000ULL
+#define ATSAMD51_HMATRIX_BASE 0x4100C000ULL
 #define ATSAMD51_EVSYS_BASE   0x4100E000ULL
 #define ATSAMD51_EVSYS_IRQ0   36
 #define ATSAMD51_SERCOM3_BASE 0x41014000ULL
@@ -137,6 +139,7 @@ struct ATSAMD51SoCState {
     SAMDEICState eic;
     SAMDQspiState qspi;
     SamdAESState aes;
+    SamMatrixState hmatrix;
 
     /* MCLK Mask registers */
     uint32_t mclk_cpudiv;

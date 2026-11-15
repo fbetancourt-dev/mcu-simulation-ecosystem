@@ -760,6 +760,9 @@ config SAM_QSPI
 config SAM_DACC
     bool
 
+config SAM_MATRIX
+    bool
+
 config ATSAME70_SOC
     bool
     select ARM_V7M
@@ -774,6 +777,7 @@ config ATSAME70_SOC
     select SAM_CACHE
     select SAM_QSPI
     select SAM_DACC
+    select SAM_MATRIX
     select CADENCE
     select UNIMP
 
@@ -895,6 +899,7 @@ config ATSAMD51_SOC
     select SAMD_TRNG
     select SAMD_QSPI
     select SAMD_AES
+    select SAM_MATRIX
 
 config SAMD_MACHINES
     bool
@@ -918,6 +923,7 @@ config PIC32CX_SG_SOC
     select SAMD_WDT
     select SAMD_TRNG
     select SAMD_AES
+    select SAM_MATRIX
     select CADENCE
     select UNIMP
 
