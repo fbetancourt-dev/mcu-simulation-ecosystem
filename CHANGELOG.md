@@ -5,6 +5,21 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.25] - 2026-11-15
+
+### Added
+- **External GPIO Stimulus Injection via Linux Named Pipe (`/tmp/qemu_gpio_in`):**
+  - Integrated persistent, non-blocking asynchronous FIFO handler into `sam_pio.c`/`.h` (`qemu_set_fd_handler`, `O_RDWR | O_NONBLOCK`).
+  - Supports flexible pin assignment syntax: `PA<pin>=<level>` or `<pin>=<level>` (e.g., `echo "PA6=0" > /tmp/qemu_gpio_in`).
+  - Real-time QEMU console telemetry for pin transitions (LED `PA5`, Card Detect `PA6`, Button `PA11`).
+- **SD Card Hot-Plug & Eject Detection in ATSAME70 Firmware:**
+  - Configured `PA6` (Active-Low Card Detect with internal pull-up) in `demos/atsame70q21b_demo/src/main.c`.
+  - Added edge-triggered event listener in main event loop:
+    * `PA6=0` (Card Inserted) -> Automatically triggers `test_fatfs()` and mounts FAT32 filesystem.
+    * `PA6=1` (Card Ejected) -> Unmounts volume and notifies user via UART console.
+- **Negative Controls & Ecosystem Stability:**
+  - Full suite verified: **83/83 PASS (NC-1 to NC-83)** with zero regressions.
+
 ## [1.4.24] - 2026-11-15
 
 ### Added

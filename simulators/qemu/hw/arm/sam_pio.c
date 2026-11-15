@@ -11,6 +11,7 @@
 #include "migration/vmstate.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
+#include "qemu/main-loop.h"
 
 /* Register Offsets */
 #define PIO_PER   0x00 /* PIO Enable Register */
@@ -65,6 +66,15 @@ static void sam_pio_set_input_pin(void *opaque, int pin, int level)
             s->pdsr &= ~(1U << pin);
         }
 
+        /* Telemetry for PA6 SD Card Detect (Active Low: 0=Card Inserted, 1=Card Ejected) */
+        if (pin == 6 && ((old_pdsr ^ s->pdsr) & (1U << 6))) {
+            bool card_inserted = !(s->pdsr & (1U << 6));
+            printf("\n>>> [QEMU %s] SD Card Detect (Pin 6) -> %s (level=%d)\n",
+                   s->port_name, card_inserted ? "CARD INSERTED (Active Low)" : "CARD EJECTED",
+                   (s->pdsr >> 6) & 1);
+            fflush(stdout);
+        }
+
         /* Telemetry for PA11 Button (Active Low) */
         if (pin == 11 && ((old_pdsr ^ s->pdsr) & (1U << 11))) {
             bool btn_pressed = !(s->pdsr & (1U << 11));
@@ -73,6 +83,34 @@ static void sam_pio_set_input_pin(void *opaque, int pin, int level)
                    (s->pdsr >> 11) & 1);
             fflush(stdout);
         }
+    }
+}
+
+static void sam_pio_fifo_read(void *opaque)
+{
+    SamPioState *s = opaque;
+    char buf[128];
+    ssize_t n = read(s->fifo_fd, buf, sizeof(buf) - 1);
+    if (n <= 0) {
+        return;
+    }
+    buf[n] = '\0';
+
+    char *saveptr = NULL;
+    char *line = strtok_r(buf, "\r\n;", &saveptr);
+    while (line != NULL) {
+        while (*line == ' ' || *line == '\t') {
+            line++;
+        }
+        int pin = -1, level = -1;
+        if (strncmp(line, "PA", 2) == 0 || strncmp(line, "pa", 2) == 0) {
+            if (sscanf(line + 2, "%d=%d", &pin, &level) == 2) {
+                sam_pio_set_input_pin(s, pin, level);
+            }
+        } else if (sscanf(line, "%d=%d", &pin, &level) == 2) {
+            sam_pio_set_input_pin(s, pin, level);
+        }
+        line = strtok_r(NULL, "\r\n;", &saveptr);
     }
 }
 
@@ -172,6 +210,26 @@ static void sam_pio_init(Object *obj)
     qdev_init_gpio_out(DEVICE(obj), s->pin_out, 32);
     qdev_init_gpio_in(DEVICE(obj), sam_pio_set_input_pin, 32);
     s->port_name = g_strdup("PIOA");
+    s->fifo_fd = -1;
+}
+
+static void sam_pio_realize(DeviceState *dev, Error **errp)
+{
+    SamPioState *s = SAM_PIO(dev);
+
+    /* Open Named Pipe /tmp/qemu_gpio_in for external stimulus injection */
+    const char *fifo_path = "/tmp/qemu_gpio_in";
+    unlink(fifo_path);
+    if (mkfifo(fifo_path, 0666) == 0 || errno == EEXIST) {
+        /* Open O_RDWR | O_NONBLOCK so FIFO does not close when external writers exit */
+        s->fifo_fd = open(fifo_path, O_RDWR | O_NONBLOCK);
+        if (s->fifo_fd >= 0) {
+            qemu_set_fd_handler(s->fifo_fd, sam_pio_fifo_read, NULL, s);
+            printf(">>> [QEMU %s] External GPIO Stimulus FIFO ready at %s\n",
+                   s->port_name ? s->port_name : "PIOA", fifo_path);
+            fflush(stdout);
+        }
+    }
 }
 
 static void sam_pio_reset(DeviceState *dev)
@@ -192,6 +250,7 @@ static void sam_pio_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
+    dc->realize = sam_pio_realize;
     device_class_set_legacy_reset(dc, sam_pio_reset);
     device_class_set_props(dc, sam_pio_properties);
 }

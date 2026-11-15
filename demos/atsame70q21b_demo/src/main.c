@@ -48,6 +48,7 @@
 #define PIOA_PUER      (*(volatile uint32_t *)(PIOA_BASE + 0x64))
 
 #define LED_PIN        (1U << 5)   /* PA5: Active Low User LED */
+#define SD_CD_PIN      (1U << 6)   /* PA6: Active Low SD Card Detect */
 #define BUTTON_PIN     (1U << 11)  /* PA11: Active Low User Button SW0 */
 
 /* UART0 Registers (0x400E0800) */
@@ -1642,12 +1643,12 @@ int main(void)
     USART1_MR = 0x0800;
     USART1_BRGR = 162;
 
-    /* 4. Initialize PIOA: PA5 (LED) Out, PA11 (SW0 Button) In with Pull-Up */
-    PIOA_PER  = LED_PIN | BUTTON_PIN;
-    PIOA_OER  = LED_PIN;     /* PA5 Output */
-    PIOA_ODR  = BUTTON_PIN;  /* PA11 Input */
-    PIOA_PUER = BUTTON_PIN;  /* Enable internal pull-up on button */
-    PIOA_SODR = LED_PIN;     /* Turn LED OFF initially (Active Low) */
+    /* 4. Initialize PIOA: PA5 (LED) Out, PA11 (SW0 Button) In with Pull-Up, PA6 (SD Card Detect) In with Pull-Up */
+    PIOA_PER  = LED_PIN | BUTTON_PIN | SD_CD_PIN;
+    PIOA_OER  = LED_PIN;                    /* PA5 Output */
+    PIOA_ODR  = BUTTON_PIN | SD_CD_PIN;     /* PA11 & PA6 Inputs */
+    PIOA_PUER = BUTTON_PIN | SD_CD_PIN;     /* Enable internal pull-ups */
+    PIOA_SODR = LED_PIN;                    /* Turn LED OFF initially (Active Low) */
 
     /* 5. Initialize PWM0 Channel 0 */
     PWM0_CLK   = 0x00000001; /* Prescaler DIVA = 1 */
@@ -1663,7 +1664,8 @@ int main(void)
     uart_puts("   Simulators: QEMU & Renode Supported              \n");
     uart_puts("===================================================\n");
     uart_puts("[INFO] System initialized successfully.\n");
-    uart_puts("[INFO] PIOA Configured: PA5 (LED Output), PA11 (Button Input)\n");
+    uart_puts("[INFO] PIOA Configured: PA5 (LED), PA11 (SW0 Button), PA6 (SD Card Detect)\n");
+    uart_puts("[INFO] External Stimulus FIFO: write PA6=0 or PA6=1 to /tmp/qemu_gpio_in\n");
     uart_puts("[INFO] PWM0 Channel 0 Active: Period=1000, Duty=250 (25%)\n");
     uart_puts("[INFO] Commands available via UART:\n");
     uart_puts("       'h' -> Print Help Menu\n");
@@ -1699,6 +1701,7 @@ int main(void)
     uint32_t duty_step = 250;
     uint32_t current_duty = 250;
     bool last_btn_pressed = false;
+    bool last_sd_card_present = ((PIOA_PDSR & SD_CD_PIN) == 0);
     uint32_t loop_counter = 0;
     bool led_state = false;
 
@@ -1815,6 +1818,16 @@ int main(void)
             uart_puts("[BUTTON] SW0 (PA11) RELEASED.\n");
         }
         last_btn_pressed = btn_pressed;
+
+        /* Check SD Card Detect (PA6 is active-low: 0 = Card Inserted, 1 = Card Ejected) */
+        bool sd_card_present = ((PIOA_PDSR & SD_CD_PIN) == 0);
+        if (sd_card_present && !last_sd_card_present) {
+            uart_puts("\n>>> [SD-HOTPLUG] SD Card INSERTED on PA6! Auto-mounting FAT32 volume...\n");
+            test_fatfs();
+        } else if (!sd_card_present && last_sd_card_present) {
+            uart_puts("\n>>> [SD-HOTPLUG] SD Card EJECTED on PA6! Volume unmounted.\n");
+        }
+        last_sd_card_present = sd_card_present;
 
         /* Periodic LED toggle based on loop count */
         loop_counter++;

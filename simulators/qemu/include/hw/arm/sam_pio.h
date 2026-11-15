@@ -29,6 +29,7 @@ struct SamPioState {
     uint32_t puer; /* Pull-up Enable Register */
 
     char *port_name;
+    int fifo_fd;
 };
 
 #endif
