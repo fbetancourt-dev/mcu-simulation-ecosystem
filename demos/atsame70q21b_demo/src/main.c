@@ -243,6 +243,21 @@ static inline void scb_clean_dcache(uint32_t addr) {
 #define RTT_VR           (*(volatile uint32_t *)(RTT_BASE + 0x08))
 #define RTT_SR           (*(volatile uint32_t *)(RTT_BASE + 0x0C))
 
+/* Real-Time Clock (RTC @ 0x400E1860) */
+#define RTC_BASE         0x400E1860
+#define RTC_CR           (*(volatile uint32_t *)(RTC_BASE + 0x00))
+#define RTC_MR           (*(volatile uint32_t *)(RTC_BASE + 0x04))
+#define RTC_TIMR         (*(volatile uint32_t *)(RTC_BASE + 0x08))
+#define RTC_CALR         (*(volatile uint32_t *)(RTC_BASE + 0x0C))
+#define RTC_TIMALR       (*(volatile uint32_t *)(RTC_BASE + 0x10))
+#define RTC_CALALR       (*(volatile uint32_t *)(RTC_BASE + 0x14))
+#define RTC_SR           (*(volatile uint32_t *)(RTC_BASE + 0x18))
+#define RTC_SCCR         (*(volatile uint32_t *)(RTC_BASE + 0x1C))
+#define RTC_IER          (*(volatile uint32_t *)(RTC_BASE + 0x20))
+#define RTC_IDR          (*(volatile uint32_t *)(RTC_BASE + 0x24))
+#define RTC_IMR          (*(volatile uint32_t *)(RTC_BASE + 0x28))
+#define RTC_VER          (*(volatile uint32_t *)(RTC_BASE + 0x2C))
+
 /* ARMv7E-M PMSAv7 Memory Protection Unit (MPU @ 0xE000ED90) */
 #define MPU_BASE         0xE000ED90
 #define MPU_TYPE         (*(volatile uint32_t *)(MPU_BASE + 0x00))
@@ -1360,6 +1375,68 @@ static void test_same70_rtt_negative_controls(void)
     uart_puts("[NC-SAME70-RTT] ATSAME70 RTT Alarm Latching, Read-Only VR, Read-to-Clear SR & RTTRST: [PASS]\n");
 }
 
+static void test_same70_rtc_negative_controls(void)
+{
+    uart_puts("\n>>> [NC-65] Testing ATSAME70 RTC Silicon Invariants, SCCR W1C & VER BCD Validation...\n");
+
+    /* Step 1: Initial reset state check */
+    if (RTC_SR != 0) {
+        uart_puts("[NC-65] RTC: FAIL - Initial RTC_SR is not 0!\n");
+        return;
+    }
+    if (RTC_VER != 0) {
+        uart_puts("[NC-65] RTC: FAIL - Initial RTC_VER is not 0!\n");
+        return;
+    }
+
+    /* Step 2: Strict Read-Only Semantics on RTC_SR */
+    RTC_SR = 0xFFFFFFFF;
+    if (RTC_SR != 0) {
+        uart_puts("[NC-65] RTC: FAIL - RTC_SR accepted direct software write!\n");
+        return;
+    }
+
+    /* Step 3: Trigger ACKUPD via RTC_CR.UPDTIM (bit 0) */
+    RTC_CR = (1U << 0); /* UPDTIM = 1 */
+    if (!(RTC_SR & (1U << 0))) {
+        uart_puts("[NC-65] RTC: FAIL - RTC_SR.ACKUPD was not asserted after UPDTIM=1!\n");
+        return;
+    }
+
+    /* Step 4: Verify writing 0 to RTC_SR does NOT clear ACKUPD */
+    RTC_SR = 0;
+    if (!(RTC_SR & (1U << 0))) {
+        uart_puts("[NC-65] RTC: FAIL - RTC_SR.ACKUPD unexpectedly cleared by write to SR!\n");
+        return;
+    }
+
+    /* Step 5: Clear ACKUPD via RTC_SCCR (bit 0 = ACKCLR) */
+    RTC_SCCR = (1U << 0); /* ACKCLR = 1 */
+    if (RTC_SR & (1U << 0)) {
+        uart_puts("[NC-65] RTC: FAIL - RTC_SR.ACKUPD remained set after SCCR.ACKCLR write!\n");
+        return;
+    }
+
+    /* Step 6: Verify BCD invalid detection in RTC_TIMR -> RTC_VER.NVTIM (bit 0) */
+    RTC_TIMR = 0x00123F45; /* Invalid second units/tens (0x3F > 59) */
+    if (!(RTC_VER & (1U << 0))) {
+        uart_puts("[NC-65] RTC: FAIL - RTC_VER.NVTIM was not asserted for invalid BCD time!\n");
+        return;
+    }
+
+    /* Step 7: Writing valid BCD time clears RTC_VER.NVTIM */
+    RTC_TIMR = 0x00123045; /* Valid 12:30:45 */
+    if (RTC_VER & (1U << 0)) {
+        uart_puts("[NC-65] RTC: FAIL - RTC_VER.NVTIM remained set after writing valid BCD time!\n");
+        return;
+    }
+
+    /* Clear update mode */
+    RTC_CR = 0;
+
+    uart_puts("[NC-SAME70-RTC] ATSAME70 RTC Read-Only SR, SCCR Flag Clear & VER BCD Validation: [PASS]\n");
+}
+
 int main(void)
 {
     /* 1. Disable Watchdog (WDDIS = Bit 12) */
@@ -1518,6 +1595,8 @@ int main(void)
                 test_power_loss_resilience();
             } else if (cmd == '0') {
                 test_same70_rtt_negative_controls();
+            } else if (cmd == '9') {
+                test_same70_rtc_negative_controls();
             } else if (cmd == '-') {
                 if (current_duty > 250) {
                     current_duty -= duty_step;
