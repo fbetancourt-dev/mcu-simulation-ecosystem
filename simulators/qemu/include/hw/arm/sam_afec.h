@@ -36,6 +36,8 @@ struct SamAFECState {
     uint32_t cgr;
     uint32_t cdor;
     uint32_t cdr[SAM_AFEC_NUM_CHANNELS];
+    uint32_t wpen;
+    uint32_t wpsr;
 };
 
 #endif /* HW_ARM_SAM_AFEC_H */

@@ -128,6 +128,8 @@
 #define AFEC0_CDOR       (*(volatile uint32_t *)(AFEC0_BASE + 0x50))
 #define AFEC0_CDR0       (*(volatile uint32_t *)(AFEC0_BASE + 0x54))
 #define AFEC0_CDR1       (*(volatile uint32_t *)(AFEC0_BASE + 0x58))
+#define AFEC0_WPMR       (*(volatile uint32_t *)(AFEC0_BASE + 0xE4))
+#define AFEC0_WPSR       (*(volatile uint32_t *)(AFEC0_BASE + 0xE8))
 
 /* Bosch M_CAN0 Registers (0x40034000) */
 #define MCAN0_BASE       0x40034000
@@ -775,12 +777,37 @@ static void test_afec(void)
     bool drdy_cleared = !(AFEC0_ISR & (1U << 24));
     bool sample_match = (ch0_sample == 0x07F8) && (ch1_sample == 0x0BF0);
 
-    if (drdy && drdy_cleared && sample_match) {
+    /* NC-68 Oracle: Test Read-Only Data Registers */
+    AFEC0_CDR0 = 0xDEADBEEF;
+    bool cdr0_ro = (AFEC0_CDR0 & 0xFFF) == 0x07F8;
+
+    /* NC-68 Oracle: Test Write Protection Key & Violation Latch */
+    AFEC0_WPMR = (0x123456 << 8) | 1U; /* Invalid key: must not enable WPEN */
+    bool wp_invalid_key_rejected = (AFEC0_WPMR & 1U) == 0;
+
+    AFEC0_WPMR = (0x414443 << 8) | 1U; /* Valid key "ADC": enable WPEN */
+    bool wp_enabled = (AFEC0_WPMR & 1U) == 1;
+
+    /* Write to protected register AFEC_CGR (offset 0x4C) */
+    AFEC0_CGR = 0xA5A5;
+    bool cgr_preserved = (AFEC0_CGR == 0x0);
+    uint32_t wpsr = AFEC0_WPSR;
+    bool wpvs_latched = (wpsr & 1U) && (((wpsr >> 8) & 0xFFFF) == 0x4C);
+    bool wpsr_cleared = (AFEC0_WPSR == 0); /* Read-to-clear */
+
+    /* Restore normal mode */
+    AFEC0_WPMR = (0x414443 << 8) | 0U;
+
+    if (drdy && drdy_cleared && sample_match && cdr0_ro &&
+        wp_invalid_key_rejected && wp_enabled && cgr_preserved && wpvs_latched && wpsr_cleared) {
         uart_puts("    Gain Trimming:     Programmed in CGR/CDOR registers [PASS]\n");
         uart_puts("    CR.START Trigger:  Software Conversion Initiated [PASS]\n");
         uart_puts("    DRDY Hardware IRQ: Converted Data Ready Latched in ISR [PASS]\n");
         uart_puts("    Side-Effect Clear: DRDY Hardware Interlock Cleared on LCDR Read [PASS]\n");
         uart_puts("    Converted Samples: CH0=0x07F8 (1.64V) | CH1=0x0BF0 (2.46V) [PASS]\n");
+        uart_puts("    CDR0 Read-Only:    Direct Write Discarded by Silicon [PASS]\n");
+        uart_puts("    WPKEY 0x414443:    Invalid Key Aborted & Valid Key Enabled WPEN [PASS]\n");
+        uart_puts("    WPSR Violation:    WPVS=1 Latched with WPVSRC=0x4C & Auto-Cleared on Read [PASS]\n");
         uart_puts("[AFEC0] PGA Gain Trimming & DRDY Hardware Interlock: PASS\n");
     } else {
         uart_puts("    Conversion or DRDY Interlock Verification FAILED [FAIL]\n");

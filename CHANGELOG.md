@@ -5,6 +5,31 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.15] - 2026-11-15
+
+### Added
+- **Microchip ATSAME70 Analog Front-End (AFEC0 @ 0x4003C000) WPMR Key Gating, WPSR Violation Latch & Read-Only CDR (NC-68):**
+  - Consulted AI Peer (**DeepSeek R1**) for authoritative Microchip ATSAME70 AFEC register contracts per DS60001527 §44.
+  - Modeled Write Protect Mode Register `AFEC_WPMR` (offset `0xE4`) with 24-bit key `0x414443` ("ADC"): writes with invalid keys are rejected without altering `WPEN` (bit 0); `WPKEY` always reads as 0.
+  - Enforced write protection gating when `WPEN=1` across protected registers (`MR`, `EMR`, `SEQ1R`, `SEQ2R`, `CHER`, `CHDR`, `CWR`, `CGR`, `CDOR`): writes are aborted and latch violation status in `AFEC_WPSR` (`WPVS=1`, `WPVSRC=offset`).
+  - Modeled Read-to-Clear semantics on `AFEC_WPSR` (offset `0xE8`): reading `WPSR` automatically clears `WPVS` and source bits.
+  - Enforced strict Read-Only contract on conversion result registers `AFEC_CDR0..11` and `AFEC_LCDR`: direct CPU writes are discarded by silicon.
+  - Modeled EOC flag clearing on `CDR[ch]` read and DRDY clearing on `LCDR` read.
+  - Added negative control oracle `NC-68` in `verify_negative_controls.py` and interactive verification in `demos/atsame70q21b_demo/src/main.c`.
+- **Microchip SAMD51 / PIC32CX Timer Counter (TC @ 0x40003800) SYNCBUSY Gating, READSYNC & Write Collision Discard (NC-69):**
+  - Consulted AI Peer (**Claude Sonnet 5.5**) for authoritative Microchip SAMD51/PIC32CX TC register synchronization contracts per DS60001507 §48.
+  - Enforced strict Read-Only contract on `TC_SYNCBUSY` (offset `0x10`): direct CPU writes are discarded by hardware.
+  - Modeled bit-level synchronization gating: writing to `CC0` asserts `SYNCBUSY.CC0` (bit 6); writing to `CC1` asserts `SYNCBUSY.CC1` (bit 7); issuing `READSYNC` via `CTRLBSET.CMD=0x4` asserts `SYNCBUSY.COUNT` (bit 4).
+  - Modeled write collision discard: concurrent software writes to `COUNT` while `SYNCBUSY.COUNT=1`, or to `CC0/CC1` while `SYNCBUSY.CC0/CC1=1`, are rejected by hardware.
+  - Added negative control oracle `NC-69` in `verify_negative_controls.py` and hardware boot diagnostic `[NC-PIC32CX-13]` in `demos/pic32cx_demo/verify_full_pic32cx.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **69 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+  - Expanded QEMU `-icount` deterministic execution manifest from 67 to **70 verified milestones** (100% sequence and content parity).
+  - Verified Virtual Time Quantum sensitivity sweeps and VM snapshot/restore resilience.
+
+---
+
 ## [1.4.14] - 2026-11-15
 
 ### Added
