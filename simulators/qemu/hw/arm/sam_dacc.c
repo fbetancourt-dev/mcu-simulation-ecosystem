@@ -114,6 +114,19 @@ static uint64_t sam_dacc_read(void *opaque, hwaddr offset, unsigned size)
     return ret;
 }
 
+static void sam_dacc_emit_sample(SamDaccState *s, int ch, uint16_t raw)
+{
+    if (s->fifo_fd >= 0) {
+        float volts = (raw * 3.3f) / 4095.0f;
+        char buf[64];
+        int len = snprintf(buf, sizeof(buf), "CH%d:%u,%.3fV\n", ch, (unsigned)raw, volts);
+        if (len > 0) {
+            ssize_t ret = write(s->fifo_fd, buf, len);
+            (void)ret;
+        }
+    }
+}
+
 static void sam_dacc_write(void *opaque, hwaddr offset, uint64_t val64, unsigned size)
 {
     SamDaccState *s = SAM_DACC(opaque);
@@ -186,10 +199,12 @@ static void sam_dacc_write(void *opaque, hwaddr offset, uint64_t val64, unsigned
             if (s->chsr & DACC_CH_CH0) {
                 s->ch_output[0] = d0;
                 s->isr |= DACC_INT_EOC0 | DACC_INT_TXRDY0;
+                sam_dacc_emit_sample(s, 0, d0);
             }
             if (s->chsr & DACC_CH_CH1) {
                 s->ch_output[1] = d1;
                 s->isr |= DACC_INT_EOC1 | DACC_INT_TXRDY1;
+                sam_dacc_emit_sample(s, 1, d1);
             }
         } else {
             /* Single Half-Word Conversion */
@@ -199,10 +214,13 @@ static void sam_dacc_write(void *opaque, hwaddr offset, uint64_t val64, unsigned
                 s->ch_output[0] = data;
                 s->ch_output[1] = 0x0FFF - data;
                 s->isr |= DACC_INT_EOC0 | DACC_INT_TXRDY0;
+                sam_dacc_emit_sample(s, 0, s->ch_output[0]);
+                sam_dacc_emit_sample(s, 1, s->ch_output[1]);
             } else {
                 s->ch_output[ch] = data;
                 s->isr |= (ch == 0) ? (DACC_INT_EOC0 | DACC_INT_TXRDY0) :
                                       (DACC_INT_EOC1 | DACC_INT_TXRDY1);
+                sam_dacc_emit_sample(s, ch, data);
             }
         }
 
@@ -269,6 +287,23 @@ static void sam_dacc_init(Object *obj)
     sysbus_init_irq(sbd, &s->irq);
 
     qdev_init_gpio_out_named(DEVICE(obj), &s->dma_req, "dma-req", 1);
+    s->fifo_fd = -1;
+}
+
+static void sam_dacc_realize(DeviceState *dev, Error **errp)
+{
+    SamDaccState *s = SAM_DACC(dev);
+    const char *fifo_path = "/tmp/qemu_dac_out";
+
+    unlink(fifo_path);
+    if (mkfifo(fifo_path, 0666) == 0 || errno == EEXIST) {
+        /* Open O_RDWR | O_NONBLOCK so FIFO does not block or close without readers */
+        s->fifo_fd = open(fifo_path, O_RDWR | O_NONBLOCK);
+        if (s->fifo_fd >= 0) {
+            printf(">>> [QEMU DACC] Analog Output FIFO ready at %s\n", fifo_path);
+            fflush(stdout);
+        }
+    }
 }
 
 static const VMStateDescription vmstate_sam_dacc = {
@@ -294,6 +329,7 @@ static void sam_dacc_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
+    dc->realize = sam_dacc_realize;
     device_class_set_legacy_reset(dc, sam_dacc_reset);
     dc->vmsd = &vmstate_sam_dacc;
     dc->desc = "Microchip SAM E70 Dual 12-bit DACC";

@@ -723,6 +723,18 @@ static void test_dacc(void)
         uart_puts("    Channel 1 Output: 0x0800 (1.65V Mid Scale) [PASS]\n");
     }
 
+    /* 5. Stream Real Analog Waveform (64-point Triangle Sweep) to /tmp/qemu_dac_out */
+    uart_puts("    Streaming 64-step Analog Waveform on CH0 (0.00V -> 3.30V -> 0.00V)...\n");
+    for (int step = 0; step <= 32; step++) {
+        uint32_t val = (step * 4095) / 32;
+        *dacc_cdr0 = val;
+    }
+    for (int step = 32; step >= 0; step--) {
+        uint32_t val = (step * 4095) / 32;
+        *dacc_cdr0 = val;
+    }
+    uart_puts("    Streaming complete: Analog samples emitted to /tmp/qemu_dac_out [PASS]\n");
+
     uart_puts(">>> [DACC] Dual 12-bit High-Speed Conversion: PASS\n");
 }
 

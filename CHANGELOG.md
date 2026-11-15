@@ -5,6 +5,17 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.26] - 2026-11-15
+
+### Added
+- **ATSAME70 DACC Real-Time Analog Output FIFO Streaming (`/tmp/qemu_dac_out`):**
+  - Integrated persistent, non-blocking asynchronous FIFO handler into `sam_dacc.c`/`.h` (`O_RDWR | O_NONBLOCK`).
+  - Added real-time analog sample emissions on DAC register conversions (`DACC_CDR0` and `DACC_CDR1`), streaming channel ID, raw 12-bit code (0..4095), and calculated voltage (0.00V..3.30V).
+  - Enhanced ATSAME70 demo firmware (`test_dacc()`) with a 64-step real-time analog triangle waveform sweep (0.00V -> 3.30V -> 0.00V).
+  - Created standalone real-time terminal oscilloscope tool in Python (`tools/dac_live_scope.py`) for live Ubuntu desktop inspection.
+- **Negative Controls & Stability:**
+  - Verified 100% PASS on `NC-46` (ATSAME70 DACC channel gating & WPMR lockout) and full suite baseline.
+
 ## [1.4.25] - 2026-11-15
 
 ### Added
