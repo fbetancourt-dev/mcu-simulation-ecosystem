@@ -296,6 +296,8 @@ static void atsamd51_soc_init(Object *obj)
     object_initialize_child(obj, "eic", &s->eic, TYPE_SAMD_EIC);
     object_initialize_child(obj, "qspi", &s->qspi, TYPE_SAMD_QSPI);
     object_initialize_child(obj, "aes", &s->aes, TYPE_SAMD_AES);
+    object_initialize_child(obj, "hmatrix", &s->hmatrix, TYPE_SAM_MATRIX);
+    qdev_prop_set_bit(DEVICE(&s->hmatrix), "is-hmatrix", true);
 }
 
 static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
@@ -554,6 +556,12 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->aes), 0, ATSAMD51_AES_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->aes), 0,
                        qdev_get_gpio_in(armv7m, ATSAMD51_AES_IRQ));
+
+    /* 16. HMATRIX HSB Matrix (Base 0x4100C000) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->hmatrix), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->hmatrix), 0, ATSAMD51_HMATRIX_BASE);
 }
 
 static void atsamd51_soc_reset(DeviceState *dev)

@@ -1552,6 +1552,50 @@ def test_nc77_pic32cx_aes_gating():
     print("✅ [NC-77 PASS] Microchip PIC32CX/SAMD51 AES strictly enforced CTRLA Enable-Protection (blocking hot mode changes), prevented key leakage on read, discarded writes while disabled, and validated FIPS-197 NIST AES-128 vectors.")
     return True
 
+def test_nc78_bus_matrix_protection():
+    """
+    NC-78: ATSAME70 & PIC32CX: Verifying AHB Bus Matrix (MATRIX / HMATRIX) Arbitration, WPMR Lockout & Read-to-Clear WPSR.
+    Asserts:
+    1. Microchip ATSAME70 MATRIX @ 0x40088000:
+       - Configures Round-Robin vs Fixed Priority (SCFG.ARBT) and SLOT_CYCLE.
+       - Enforces WPMR Key Protection (WPKEY=0x4D4154 'MAT' required).
+       - When WPEN=1, direct MMIO writes to SCFG/PRAS/MCFG are discarded by hardware.
+       - Hardware latches WPSR.WPVS=1 and logs violation source.
+       - WPSR is Read-to-Clear (returns 0 on second read).
+    2. Microchip PIC32CX HMATRIX @ 0x4100C000:
+       - Configures and verifies PRAS0/PRBS0 priority arbitration registers for crossbar masters.
+       - Validates register boundary containment.
+    """
+    print("-" * 70)
+    print(">>> [NC-78] ATSAME70 & PIC32CX: Verifying AHB Bus Matrix (MATRIX / HMATRIX) Arbitration, WPMR Lockout & WPSR...")
+    print("-" * 70)
+
+    # 1. Verify ATSAME70 MATRIX
+    qemu_bin = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/simulators/qemu/build/qemu-system-arm"
+    same70_elf = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf"
+
+    cmd_same70 = [qemu_bin, "-M", "sam-e70-xplained", "-kernel", same70_elf, "-nographic"]
+    p_same70 = subprocess.Popen(cmd_same70, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(0.8)
+    p_same70.stdin.write("z\n") # Multi-Master Stress
+    p_same70.stdin.flush()
+    time.sleep(0.3)
+    p_same70.kill()
+    stdout_same70, _ = p_same70.communicate()
+
+    require_in_stdout("MATRIX @ 0x40088000 Round-Robin & WPMR Protection [PASS]", stdout_same70, "[NC-78 FAILED] ATSAME70 MATRIX failed WPMR protection or arbitration verification!")
+
+    # 2. Verify PIC32CX HMATRIX
+    pic32cx_elf = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/build/verify_full_pic32cx.elf"
+    cmd_pic32cx = [QEMU_ARM, "-M", "pic32cx1025sg", "-kernel", pic32cx_elf, "-nographic"]
+    stdout_pic32cx, _ = run_qemu_interactive(cmd_pic32cx, timeout=4.0)
+
+    require_in_stdout("[TEST 11/11] HMATRIX HSB Bus Crossbar Priority Arbitration (0x4100C000): Priority Registers Verified [PASS]", stdout_pic32cx, "[NC-78 FAILED] PIC32CX HMATRIX priority arbitration failed!")
+    require_in_stdout("[NC-PIC32CX-16] HMATRIX Priority Arbitration & Register Boundary: [PASS]", stdout_pic32cx, "[NC-78 FAILED] PIC32CX NC-16 HMATRIX priority isolation failed!")
+
+    print("✅ [NC-78 PASS] ATSAME70 & PIC32CX Bus Matrix (MATRIX / HMATRIX) strictly enforced write-protection (WPKEY='MAT'), discarded illegal configuration writes during lockout, cleared WPSR on read, and verified crossbar priority arbitration.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1636,6 +1680,7 @@ def main():
         ("NC-75 (NXP K64F SDHC Clock Gating & Command Rejection)", test_nc75_k64f_sdhc_clock_gating),
         ("NC-76 (NXP K64F USB0 Enable Gating & W1C Reset)", test_nc76_k64f_usb0_enable_gating),
         ("NC-77 (PIC32CX/SAMD51 AES Enable-Protection, Key Lockdown & NIST Vector)", test_nc77_pic32cx_aes_gating),
+        ("NC-78 (ATSAME70 & PIC32CX Bus Matrix Protection & Arbitration)", test_nc78_bus_matrix_protection),
     ]
 
     results = {}

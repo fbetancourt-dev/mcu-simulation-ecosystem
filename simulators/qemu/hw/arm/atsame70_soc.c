@@ -478,6 +478,7 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "cache", &s->cache, TYPE_SAM_CACHE);
     object_initialize_child(obj, "qspi", &s->qspi, TYPE_SAM_QSPI);
     object_initialize_child(obj, "dacc", &s->dacc, TYPE_SAM_DACC);
+    object_initialize_child(obj, "matrix", &s->matrix, TYPE_SAM_MATRIX);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -685,6 +686,12 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->rtc_iomem, OBJECT(dev), &sam_rtc_ops, s,
                           "atsame70.rtc", 0x30);
     memory_region_add_subregion(system_memory, ATSAME70_RTC_BASE, &s->rtc_iomem);
+
+    /* 27. MATRIX AHB Bus Matrix (0x40088000) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->matrix), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->matrix), 0, ATSAME70_MATRIX_BASE);
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
