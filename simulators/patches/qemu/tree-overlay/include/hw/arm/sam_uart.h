@@ -14,6 +14,20 @@
 #define TYPE_SAM_UART "sam-uart"
 OBJECT_DECLARE_SIMPLE_TYPE(SamUartState, SAM_UART)
 
+/* USART Mode Register (US_MR) Mode Definitions */
+#define US_MR_MODE_MASK      0x0F
+#define US_MR_MODE_NORMAL    0x00
+#define US_MR_MODE_RS485     0x01
+#define US_MR_MODE_LIN_MSTR  0x09
+#define US_MR_MODE_LIN_SLV   0x0A
+
+/* Control Register (US_CR) RTS Control */
+#define US_CR_RTSEN          (1U << 18)
+#define US_CR_RTSDIS         (1U << 19)
+
+/* Channel Status Register (US_CSR) RTS Status Image */
+#define US_CSR_RTS_IMAGE     (1U << 22)
+
 struct SamUartState {
     /*< private >*/
     SysBusDevice parent_obj;
@@ -34,7 +48,9 @@ struct SamUartState {
     uint32_t brgr; /* Baud Rate Generator Register */
 
     bool rx_data_valid;
+    bool rts_level; /* RS-485 Driver Enable (DE) / RTS physical pin level */
     char *name;
 };
 
 #endif
+

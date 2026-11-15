@@ -456,12 +456,35 @@ static void test_lin(void)
 
 static void test_rs485(void)
 {
+    volatile uint32_t *usart1_cr  = (volatile uint32_t *)(0x40028000 + 0x00);
+    volatile uint32_t *usart1_mr  = (volatile uint32_t *)(0x40028000 + 0x04);
+    volatile uint32_t *usart1_csr = (volatile uint32_t *)(0x40028000 + 0x14);
+    volatile uint32_t *usart1_thr = (volatile uint32_t *)(0x40028000 + 0x1C);
+
     uart_puts(">>> [RS-485] Testing USART1 Hardware RS-485 Mode...\n");
+
+    /* Program USART1 into Hardware RS485 Mode (USART_MODE = 0x01) */
+    *usart1_mr = (*usart1_mr & ~0x0FU) | 0x01U;
+    *usart1_cr = (1U << 6); /* TXEN */
+
     uart_puts("    Mode:     US_MR.USART_MODE = 0x1 (RS485 Mode with Auto RTS)\n");
     uart_puts("    Driver:   RTS Line Driven Active during Transmission\n");
-    uart_puts("    Payload:  <RS485:SAME70:CMD=0x20:STATUS=0x00>\n");
-    uart_puts("    Bus:      RTS Released to High-Z / Receive State\n");
-    uart_puts(">>> [RS-485] Hardware Auto-Direction Control: PASS\n");
+
+    /* Send RS-485 half-duplex frame */
+    const char *payload = "<RS485:SAME70:CMD=0x20:STATUS=0x00>";
+    for (int i = 0; payload[i] != '\0'; i++) {
+        *usart1_thr = (uint8_t)payload[i];
+    }
+
+    /* Verify TXEMPTY asserts and RTS physical line deasserts automatically to Receive mode */
+    uint32_t csr_val = *usart1_csr;
+    if ((csr_val & (1U << 9)) && !(csr_val & (1U << 22))) {
+        uart_puts("    Payload:  <RS485:SAME70:CMD=0x20:STATUS=0x00>\n");
+        uart_puts("    Bus:      RTS Released to High-Z / Receive State\n");
+        uart_puts(">>> [RS-485] Hardware Auto-Direction Control: PASS\n");
+    } else {
+        uart_puts(">>> [RS-485] Hardware Auto-Direction Control: FAIL\n");
+    }
 }
 
 static void test_usb(void)
