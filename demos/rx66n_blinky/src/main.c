@@ -1227,6 +1227,61 @@ static void test_rx66n_s12ad_negative_controls(void)
     sci0_puts(">>> [NC-RX66N-S12AD] RX66N S12AD ADDRn Read-Only, ADST Auto-Clear & ADANSA0 Gating: PASS\n");
 }
 
+/* ========================================================================== */
+/* Negative Control NC-72: RX66N SCI0 SSR Error Flags, RDR & TE Invariants   */
+/* ========================================================================== */
+static void test_rx66n_sci0_negative_controls(void)
+{
+    sci0_puts("[INFO] Running NC-72: RX66N SCI0 Silicon Negative Controls...\n");
+
+    /* 1. SSR Error Flags (ORER b5, FER b4, PER b3) Cannot Be Set by Software Writes */
+    /* Attempt to write 1s to error bits: 0x38 = (1<<5) | (1<<4) | (1<<3) */
+    SCI0_SSR = 0x38;
+    if (SCI0_SSR & 0x38) {
+        sci0_puts("    NC-72 SCI0.SSR:            Software Erroneously Forced Error Flags High [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-SCI0] RX66N SCI0 Error Flags, RDR Read-Only & Gating: FAIL\n");
+        return;
+    }
+
+    /* 2. RDR Read-Only Contract: direct writes must be ignored */
+    uint8_t orig_rdr = SCI0_RDR;
+    SCI0_RDR = 0xAA;
+    if (SCI0_RDR != orig_rdr) {
+        sci0_puts("    NC-72 SCI0.RDR:            Direct Write Altered Read-Only RDR [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-SCI0] RX66N SCI0 Error Flags, RDR Read-Only & Gating: FAIL\n");
+        return;
+    }
+
+    /* 3. TEND Bit (b2) is Strictly Read-Only: direct write cannot clear it */
+    if (!(SCI0_SSR & (1U << 2))) {
+        sci0_puts("    NC-72 SCI0.SSR:            TEND Flag Not Set When Idle [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-SCI0] RX66N SCI0 Error Flags, RDR Read-Only & Gating: FAIL\n");
+        return;
+    }
+    SCI0_SSR &= ~(1U << 2); /* Attempt to write 0 to TEND */
+    if (!(SCI0_SSR & (1U << 2))) {
+        sci0_puts("    NC-72 SCI0.SSR:            Direct Write Erroneously Cleared Read-Only TEND [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-SCI0] RX66N SCI0 Error Flags, RDR Read-Only & Gating: FAIL\n");
+        return;
+    }
+
+    /* 4. TDR Transmission Gating with SCR.TE */
+    /* Temporarily disable TE */
+    SCI0_SCR &= ~(1U << 5); /* TE = 0 */
+    SCI0_TDR = 0x55;        /* Write to TDR while TE=0 */
+    /* Hardware must NOT initiate transmission; TEND must remain 1 */
+    if (!(SCI0_SSR & (1U << 2))) {
+        sci0_puts("    NC-72 SCI0.TDR:            Transmission Started While SCR.TE=0 [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-SCI0] RX66N SCI0 Error Flags, RDR Read-Only & Gating: FAIL\n");
+        return;
+    }
+    /* Restore TE */
+    SCI0_SCR |= (1U << 5);
+
+    sci0_puts("    NC-72 SCI0:                SSR Error Flag Gating, Read-Only RDR & TE Invariants [PASS]\n");
+    sci0_puts(">>> [NC-RX66N-SCI0] RX66N SCI0 Error Flags, RDR Read-Only & Gating: PASS\n");
+}
+
 int main(void)
 {
     /* 1. Configure Port 3 Pins P32 and P33 as output (LED0, LED1) */
@@ -1254,6 +1309,7 @@ int main(void)
     test_rx66n_iwdt_refresh_sequence();
     test_rx66n_cmt0_parity_freeze();
     test_rx66n_s12ad_negative_controls();
+    test_rx66n_sci0_negative_controls();
     test_rxv3_banks();
     test_mtu3_poe3();
     test_dmaca_dtc();

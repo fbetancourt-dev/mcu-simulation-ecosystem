@@ -1447,6 +1447,35 @@ def test_nc71_str710_i2c0_pe_gating():
     print("✅ [NC-71 PASS] ST STR710 I2C0 strictly enforced PE gating (discarding DR writes while disabled), verified read-only SR1/SR2, and cleared SB on DR address write.")
     return True
 
+def test_nc72_rx66n_sci0_error_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-72] Renesas RX66N: Verifying SCI0 Error Flag Gating, Read-Only RDR & TE...")
+    print("----------------------------------------------------------------------")
+
+    stdout = _get_rx66n_output()
+    require_in_stdout("[NC-RX66N-SCI0] RX66N SCI0 Error Flags, RDR Read-Only & Gating: PASS", stdout, "[NC-72 FAILED] RX66N SCI0 failed error flag read-1-write-0 gating, RDR read-only, or TE transmission gating!")
+
+    print("✅ [NC-72 PASS] Renesas RX66N SCI0 strictly enforced SSR error flag gating (rejecting software 1s), protected read-only RDR, and gated TDR transmissions with SCR.TE.")
+    return True
+
+def test_nc73_pic32cx_sercom_i2c_busstate_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-73] Microchip PIC32CX / SAMD51: Verifying SERCOM I2C BUSSTATE Gating, SYNCBUSY & Stop...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "pic32cx1025sg",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, timeout=4.0)
+    require_in_stdout("[NC-PIC32CX-14] SERCOM I2C BUSSTATE Gating, SYNCBUSY & Stop Release: [PASS]", stdout, "[NC-73 FAILED] PIC32CX SERCOM I2C failed BUSSTATE gating, SYNCBUSY read-only, or Stop condition release!")
+
+    print("✅ [NC-73 PASS] Microchip PIC32CX/SAMD51 SERCOM strictly enforced read-only SYNCBUSY, BUSSTATE=UNKNOWN error termination on ADDR write, forced IDLE, OWNER ownership on valid ADDR, and CTRLB Stop condition bus release.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1525,6 +1554,8 @@ def main():
         ("NC-69 (Microchip PIC32CX TC SYNCBUSY Gating & Write Collision)", test_nc69_pic32cx_tc_syncbusy_gating),
         ("NC-70 (NXP K64F PDB0 SC w0c Clearing, LDOK Gating & CNT Read-Only)", test_nc70_k64f_pdb_w0c_gating),
         ("NC-71 (ST STR710 I2C0 PE Gating, Read-Only Status & SB Clear)", test_nc71_str710_i2c0_pe_gating),
+        ("NC-72 (Renesas RX66N SCI0 Error Flags, Read-Only RDR & TE Invariants)", test_nc72_rx66n_sci0_error_gating),
+        ("NC-73 (Microchip PIC32CX SERCOM I2C BUSSTATE Gating, SYNCBUSY & Stop Release)", test_nc73_pic32cx_sercom_i2c_busstate_gating),
     ]
 
     results = {}

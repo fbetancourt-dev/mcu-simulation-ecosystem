@@ -177,24 +177,50 @@ static void sci_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
         break;
     case A_TDR:
         sci->tdr = val;
-        if (FIELD_EX8(sci->ssr, SSR, TEND)) {
-            send_byte(sci);
-        } else {
-            sci->ssr = FIELD_DP8(sci->ssr, SSR, TDRE, 0);
+        /* Silicon Truth: Transmission only triggers if transmitter is enabled (SCR.TE=1) */
+        if (FIELD_EX8(sci->scr, SCR, TE)) {
+            if (FIELD_EX8(sci->ssr, SSR, TEND)) {
+                send_byte(sci);
+            } else {
+                sci->ssr = FIELD_DP8(sci->ssr, SSR, TDRE, 0);
+            }
         }
         break;
     case A_SSR:
+        /* Bit 0 (MPBT) is R/W */
         sci->ssr = FIELD_DP8(sci->ssr, SSR, MPBT,
                              FIELD_EX8(val, SSR, MPBT));
-        sci->ssr = FIELD_DP8(sci->ssr, SSR, ERR,
-                             FIELD_EX8(val, SSR, ERR) & 0x07);
-        if (FIELD_EX8(sci->read_ssr, SSR, ERR) &&
-            FIELD_EX8(sci->ssr, SSR, ERR) == 0) {
-            qemu_set_irq(sci->irq[ERI], 0);
+        /* Error flags ORER (b5), FER (b4), PER (b3) are R/(W0)*:
+         * Writing 1 leaves flag intact.
+         * Writing 0 clears flag ONLY if software previously read 1.
+         * Software cannot set error flags. */
+        {
+            uint8_t read_err = FIELD_EX8(sci->read_ssr, SSR, ERR);
+            uint8_t cur_err = FIELD_EX8(sci->ssr, SSR, ERR);
+            uint8_t write_err = FIELD_EX8(val, SSR, ERR);
+            uint8_t new_err = cur_err;
+
+            for (int bit = 0; bit < 3; bit++) {
+                uint8_t mask = (1U << bit);
+                if (!(write_err & mask)) {
+                    /* Write 0: accepted only if read as 1 */
+                    if (read_err & mask) {
+                        new_err &= ~mask;
+                    }
+                }
+                /* If write_err has 1, cur_err remains untouched */
+            }
+            sci->ssr = FIELD_DP8(sci->ssr, SSR, ERR, new_err);
+            if (read_err && new_err == 0) {
+                qemu_set_irq(sci->irq[ERI], 0);
+            }
+            /* Latch updated error state */
+            sci->read_ssr = FIELD_DP8(sci->read_ssr, SSR, ERR, new_err);
         }
+        /* Bits 7 (TDRE), 6 (RDRF), 2 (TEND), 1 (MPB) are Read-Only to SSR writes */
         break;
     case A_RDR:
-        qemu_log_mask(LOG_GUEST_ERROR, "reneas_sci: RDR is read only.\n");
+        qemu_log_mask(LOG_GUEST_ERROR, "renesas_sci: RDR is read only.\n");
         break;
     case A_SCMR:
         sci->scmr = val; break;

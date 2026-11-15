@@ -233,6 +233,15 @@ static void samd_sercom_write(void *opaque, hwaddr offset, uint64_t val64, unsig
             if (!(val & SERCOM_CTRLB_RXEN)) {
                 s->status &= ~(1U << 2);
             }
+        } else if (mode == SERCOM_MODE_I2C_MASTER) {
+            /* Silicon Truth: CTRLB.CMD = 0x03 (Stop condition) releases bus ownership to IDLE */
+            uint8_t cmd = (val >> 16) & 0x03;
+            if (cmd == 0x03 || (val & (1U << 17))) {
+                if (((s->status >> 4) & 0x03) == I2C_BUSSTATE_OWNER) {
+                    s->status &= ~(0x03 << 4);
+                    s->status |= (I2C_BUSSTATE_IDLE << 4);
+                }
+            }
         }
         s->ctrlb = val;
         break;
@@ -281,14 +290,37 @@ static void samd_sercom_write(void *opaque, hwaddr offset, uint64_t val64, unsig
             }
         }
         break;
+    case SERCOM_SYNCBUSY:
+        /* Silicon Truth: SYNCBUSY is strictly Read-Only */
+        qemu_log_mask(LOG_GUEST_ERROR, "samd_sercom: SYNCBUSY is read only\n");
+        return;
     case SERCOM_ADDR:
-        s->addr = val;
+        if (!(s->ctrla & SERCOM_CTRLA_ENABLE)) {
+            return;
+        }
         if (mode == SERCOM_MODE_I2C_MASTER) {
+            uint16_t busstate = (s->status >> 4) & 0x03;
+            /* Silicon Truth: Writing ADDR when BUSSTATE is UNKNOWN sets BUSERR and MB without taking ownership */
+            if (busstate == I2C_BUSSTATE_UNKNOWN) {
+                s->status |= (1U << 0); /* STATUS.BUSERR = 1 */
+                s->intflag |= SERCOM_I2C_INT_MB;
+                samd_sercom_update_irq(s);
+                return;
+            }
+            /* Silicon Truth: Address transmission rejected if bus is not IDLE or OWNER */
+            if (busstate != I2C_BUSSTATE_IDLE && busstate != I2C_BUSSTATE_OWNER) {
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "SERCOM I2C: ADDR write rejected: BUSSTATE is neither IDLE nor OWNER\n");
+                return;
+            }
+            s->addr = val;
             /* Address sent: master takes bus ownership and triggers MB */
             s->status &= ~(0x03 << 4);
             s->status |= (I2C_BUSSTATE_OWNER << 4);
             s->intflag |= SERCOM_I2C_INT_MB;
             samd_sercom_update_irq(s);
+        } else {
+            s->addr = val;
         }
         break;
     case SERCOM_DATA:
