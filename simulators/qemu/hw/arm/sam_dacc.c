@@ -295,14 +295,22 @@ static void sam_dacc_realize(DeviceState *dev, Error **errp)
     SamDaccState *s = SAM_DACC(dev);
     const char *fifo_path = "/tmp/qemu_dac_out";
 
-    unlink(fifo_path);
-    if (mkfifo(fifo_path, 0666) == 0 || errno == EEXIST) {
-        /* Open O_RDWR | O_NONBLOCK so FIFO does not block or close without readers */
-        s->fifo_fd = open(fifo_path, O_RDWR | O_NONBLOCK);
-        if (s->fifo_fd >= 0) {
-            printf(">>> [QEMU DACC] Analog Output FIFO ready at %s\n", fifo_path);
-            fflush(stdout);
+    /*
+     * Preserve existing FIFO across QEMU reboots so external listeners
+     * (such as OpenHantek or live visualizers) do not get disconnected
+     * from an unlinked inode. Only create the FIFO node if it doesn't exist yet.
+     */
+    if (access(fifo_path, F_OK) != 0) {
+        if (mkfifo(fifo_path, 0666) != 0 && errno != EEXIST) {
+            /* If mkfifo fails, fallback silently */
         }
+    }
+
+    /* Open O_RDWR | O_NONBLOCK so FIFO does not block or close when readers disconnect */
+    s->fifo_fd = open(fifo_path, O_RDWR | O_NONBLOCK);
+    if (s->fifo_fd >= 0) {
+        printf(">>> [QEMU DACC] Analog Output FIFO ready at %s\n", fifo_path);
+        fflush(stdout);
     }
 }
 
