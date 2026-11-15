@@ -113,6 +113,8 @@ struct SamDaccState {
 
     /* Internal DAC channel converted output values (12-bit) */
     uint16_t ch_output[2];
+
+    int fifo_fd;
 };
 
 #endif /* HW_ARM_SAM_DACC_H */
