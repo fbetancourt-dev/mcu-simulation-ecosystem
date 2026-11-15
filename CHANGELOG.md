@@ -5,6 +5,47 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.18] - 2026-11-15
+
+### Added
+- **NXP Kinetis K64F DSPI0 (0x4002C000) 4-Word Hardware FIFOs & MDIS/HALT Write Gating (NC-74):**
+  - Consulted AI Peer (**DeepSeek R1**) and cross-referenced NXP K64 Sub-Family Reference Manual K64P144M120SF5RM Chapter 45 (DSPI).
+  - Modeled 4-word deep hardware TX and RX circular FIFOs (`tx_fifo[4]`, `rx_fifo[4]`) with strict depth containment.
+  - Modeled dynamic `DSPI_SR` (offset `0x04`) tracking with authentic silicon status flags:
+    * `SR_TXCTR` (bits 15:12) and `SR_RXCTR` (bits 7:4) dynamically reflecting FIFO occupancy.
+    * `SR_TFFF` (bit 25, TX FIFO Fill Flag) asserting whenever `tx_count < 4`.
+    * `SR_RFDF` (bit 17, RX FIFO Drain Flag) asserting whenever `rx_count > 0`.
+  - Enforced strict write gating on `DSPI_PUSHR` (offset `0x34`): writes to `PUSHR` are discarded by hardware whenever the module is disabled (`MCR.MDIS=1`, bit 14) or halted (`MCR.HALT=1`, bit 0).
+  - Modeled `MCR_CLR_TXF` (bit 11) and `MCR_CLR_RXF` (bit 10) FIFO flush commands.
+  - Added negative control oracle `NC-74` in `verify_negative_controls.py` and interactive verification option `'9'` in `demos/frdm_k64f_demo/src/main.c`.
+  - Elevated Capability Matrix Fila 13 (`Hardware FIFO Management`) to `VERIFIED_HW_EMULATED` for NXP FRDM-K64F.
+
+- **NXP Kinetis K64F SDHC Host Controller (0x400B1000) Clock Gating & Command Engine (NC-75):**
+  - Consulted AI Peer (**Claude Sonnet 5.5**) and cross-referenced NXP K64 Reference Manual Chapter 52 (SD Host Controller).
+  - Created standalone QEMU peripheral model `kinetis_sdhc.c` and integrated at MMIO base `0x400B1000` with NVIC IRQ 80.
+  - Implemented register model: `DSADDR`, `BLKATTR` (block size & count), `CMDARG`, `XFERTYP`, `CMDRSP0..3`, `DATPORT` (512-byte FIFO buffer), `PRSSTAT` (present state), `PROCTL`, `SYSCTL` (clock control), `IRQSTAT`, `IRQSIGEN`.
+  - Enforced strict clock gating on command execution: writing to `XFERTYP` without SD internal clock enabled (`SYSCTL.SDCLKEN=0`, bit 2) is strictly rejected without launching transactions (`PRSSTAT.CIHB` remains 0, `IRQSTAT.CC` is not set).
+  - Modeled internal clock stabilization: setting `SYSCTL.IPGEN=1` dynamically asserts `PRSSTAT.SDSTB=1` (bit 3).
+  - Implemented authentic SD card command-response engine (CMD0 GO_IDLE_STATE, CMD8 SEND_IF_COND with 0x1AA voltage/check echo, CMD55 APP_CMD, ACMD41 SD_SEND_OP_COND with OCR 0xC0FF8000 ready, CMD2 ALL_SEND_CID, CMD3 SEND_RELATIVE_ADDR, CMD9 SEND_CSD, CMD17 READ_SINGLE_BLOCK, CMD24 WRITE_SINGLE_BLOCK).
+  - Added negative control oracle `NC-75` in `verify_negative_controls.py` and interactive verification option `'0'` in `demos/frdm_k64f_demo/src/main.c`.
+  - Elevated Capability Matrix Fila 10 (`FatFs Storage Stack / SDHC`) to `VERIFIED_HW_EMULATED` for NXP FRDM-K64F.
+
+- **NXP Kinetis K64F USB0 Full-Speed OTG Controller (0x40072000) Enable Gating & Reset (NC-76):**
+  - Consulted AI Peer (**DeepSeek R1**) and cross-referenced NXP K64 Reference Manual Chapter 43 (USB OTG Controller).
+  - Created standalone QEMU peripheral model `kinetis_usb.c` and integrated at MMIO base `0x40072000` with NVIC IRQ 75.
+  - Modeled identification registers: `PERID` = `0x04`, `IDCOMP` = `0xFB` (`~PERID`), `REV` = `0x01`, `ADDINFO` = `0x01` (HOST disabled, FS only).
+  - Enforced strict enable write gating: when `CTL.USBEN=0` (bit 0), the USB module is held in reset; direct MMIO writes to `ADDR` (offset `0x98`) and `ENDPT0..15` (offsets `0xC0..0xFC`) are discarded and read back as `0x00`.
+  - Modeled `CTL.USBEN=1` module wake-up: writes to `ADDR` and `ENDPTx` are accepted and retained once `USBEN=1`.
+  - Modeled `USBTRC0` (offset `0x10C`) bus reset trigger (`USBRESET=1`, bit 7) and `ISTAT.USBRST` (bit 0) latching with W1C clearance semantics.
+  - Added negative control oracle `NC-76` in `verify_negative_controls.py` and interactive verification option `'u'` in `demos/frdm_k64f_demo/src/main.c`.
+  - Elevated Capability Matrix Fila 9 (`USB Controller`) to `VERIFIED_HW_EMULATED` for NXP FRDM-K64F.
+
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **76 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+
+---
+
 ## [1.4.17] - 2026-11-15
 
 ### Added

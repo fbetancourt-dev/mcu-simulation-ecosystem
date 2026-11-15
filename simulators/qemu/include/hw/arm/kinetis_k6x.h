@@ -22,6 +22,8 @@
 #include "hw/arm/kinetis_ewm.h"
 #include "hw/arm/kinetis_axbs.h"
 #include "hw/arm/kinetis_ftfe.h"
+#include "hw/arm/kinetis_sdhc.h"
+#include "hw/arm/kinetis_usb.h"
 #include "hw/net/imx_fec.h"
 #include "qom/object.h"
 
@@ -62,6 +64,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_LLWU_BASE      0x4007C000
 #define KINETIS_SMC_BASE       0x4007E000
 #define KINETIS_RCM_BASE       0x4007F000
+#define KINETIS_USB0_BASE      0x40072000
+#define KINETIS_SDHC_BASE      0x400B1000
 #define KINETIS_ENET_BASE      0x400C0000
 
 #define KINETIS_GPIOA_BASE     0x400FF000
@@ -90,6 +94,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_PORTE_IRQ      63
 #define KINETIS_PDB0_IRQ       72
 #define KINETIS_ADC1_IRQ       73
+#define KINETIS_USB0_IRQ       75
+#define KINETIS_SDHC_IRQ       80
 #define KINETIS_ENET_TX_IRQ    83
 #define KINETIS_ENET_RX_IRQ    84
 #define KINETIS_ENET_ERR_IRQ   85
@@ -136,6 +142,8 @@ struct KinetisK6xSoCState {
     KinetisEwmState ewm;
     KinetisAXBSState axbs;
     KinetisFTFEState ftfe;
+    KinetisSDHCState sdhc;
+    KinetisUSBState usb0;
 
     MemoryRegion rcm_iomem;
     uint8_t rcm_srs0;

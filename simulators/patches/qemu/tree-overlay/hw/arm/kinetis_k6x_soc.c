@@ -14,6 +14,7 @@
 #include "hw/core/sysbus.h"
 #include "migration/vmstate.h"
 #include "system/system.h"
+#include "qemu/log.h"
 
 /* SIM Register Offsets from 0x40047000 */
 #define SIM_SOPT1_OFF    0x0000
@@ -97,6 +98,12 @@ static const MemoryRegionOps kinetis_sim_ops = {
 
 /* WDOG Register Offsets from 0x40052000 */
 #define WDOG_STCTRLH_OFF 0x00
+#define WDOG_STCTRLL_OFF 0x02
+#define WDOG_TOVALH_OFF  0x04
+#define WDOG_TOVALL_OFF  0x06
+#define WDOG_WINH_OFF    0x08
+#define WDOG_WINL_OFF    0x0A
+#define WDOG_REFRESH_OFF 0x0C
 #define WDOG_UNLOCK_OFF  0x0E
 
 static uint64_t kinetis_wdog_read(void *opaque, hwaddr offset, unsigned size)
@@ -106,8 +113,14 @@ static uint64_t kinetis_wdog_read(void *opaque, hwaddr offset, unsigned size)
     switch (offset) {
     case WDOG_STCTRLH_OFF:
         return s->wdog_stctrlh;
+    case WDOG_TOVALH_OFF:
+        return s->wdog_tovalh;
+    case WDOG_TOVALL_OFF:
+        return s->wdog_tovall;
     case WDOG_UNLOCK_OFF:
         return s->wdog_unlock_seq;
+    case WDOG_REFRESH_OFF:
+        return s->wdog_refresh_seq;
     default:
         return 0;
     }
@@ -127,11 +140,32 @@ static void kinetis_wdog_write(void *opaque, hwaddr offset, uint64_t value, unsi
             s->wdog_unlock_seq = 0;
         } else {
             s->wdog_unlock_seq = 0;
+            s->wdog_unlocked = false;
+        }
+        break;
+    case WDOG_REFRESH_OFF:
+        if (val16 == 0xA602) {
+            s->wdog_refresh_seq = 0xA602;
+        } else if (val16 == 0xB480 && s->wdog_refresh_seq == 0xA602) {
+            s->wdog_refresh_seq = 0;
+        } else {
+            s->wdog_refresh_seq = 0;
         }
         break;
     case WDOG_STCTRLH_OFF:
         if (s->wdog_unlocked) {
             s->wdog_stctrlh = val16;
+            s->wdog_unlocked = false;
+        }
+        break;
+    case WDOG_TOVALH_OFF:
+        if (s->wdog_unlocked) {
+            s->wdog_tovalh = val16;
+        }
+        break;
+    case WDOG_TOVALL_OFF:
+        if (s->wdog_unlocked) {
+            s->wdog_tovall = val16;
             s->wdog_unlocked = false;
         }
         break;
@@ -234,6 +268,443 @@ static const MemoryRegionOps kinetis_rcm_ops = {
     },
 };
 
+/* Kinetis RTC Registers (0x4003D000) */
+#define RTC_TSR_OFF 0x00
+#define RTC_TPR_OFF 0x04
+#define RTC_TAR_OFF 0x08
+#define RTC_TCR_OFF 0x0C
+#define RTC_CR_OFF  0x10
+#define RTC_SR_OFF  0x14
+#define RTC_LR_OFF  0x18
+#define RTC_IER_OFF 0x1C
+
+static uint64_t kinetis_rtc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+
+    switch (offset) {
+    case RTC_TSR_OFF:
+        /* While TIF=1, TSR reads as 0 per Reference Manual §44.4.1 */
+        if (s->rtc_sr & 0x01) {
+            return 0;
+        }
+        return s->rtc_tsr;
+    case RTC_TPR_OFF:
+        if (s->rtc_sr & 0x01) {
+            return 0;
+        }
+        return s->rtc_tpr;
+    case RTC_TAR_OFF:
+        return s->rtc_tar;
+    case RTC_TCR_OFF:
+        return s->rtc_tcr;
+    case RTC_CR_OFF:
+        return s->rtc_cr;
+    case RTC_SR_OFF:
+        return s->rtc_sr;
+    case RTC_LR_OFF:
+        return s->rtc_lr;
+    case RTC_IER_OFF:
+        return s->rtc_ier;
+    default:
+        return 0;
+    }
+}
+
+static void kinetis_rtc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    uint32_t val = (uint32_t)value;
+
+    switch (offset) {
+    case RTC_TSR_OFF:
+        /*
+         * Reference Manual §44.4.1 / §44.4.6:
+         * Writing to TSR while TCE=0 programs the second counter and
+         * automatically clears TIF (Time Invalid Flag) in RTC_SR.
+         */
+        if (!(s->rtc_sr & (1U << 4))) { /* TCE == 0 */
+            s->rtc_tsr = val;
+            s->rtc_sr &= ~0x01; /* Clear TIF */
+        }
+        break;
+    case RTC_TPR_OFF:
+        if (!(s->rtc_sr & (1U << 4))) {
+            s->rtc_tpr = val;
+        }
+        break;
+    case RTC_TAR_OFF:
+        if (s->rtc_lr & (1U << 5)) { /* CRL unlocked */
+            s->rtc_tar = val;
+        }
+        break;
+    case RTC_TCR_OFF:
+        if (s->rtc_lr & (1U << 6)) { /* TCL unlocked */
+            s->rtc_tcr = val;
+        }
+        break;
+    case RTC_CR_OFF:
+        if (s->rtc_lr & (1U << 5)) {
+            if (val & 0x01) { /* SWR: Software Reset */
+                s->rtc_cr = 0;
+                s->rtc_sr = 0x01; /* TIF reasserted, TCE=0 */
+                s->rtc_tsr = 0;
+                s->rtc_tpr = 0;
+            } else {
+                s->rtc_cr = val;
+            }
+        }
+        break;
+    case RTC_SR_OFF:
+        /*
+         * Reference Manual §44.4.6:
+         * TIF (bit 0) is read-only in SR; writes to bit 0 are ignored.
+         * TCE (bit 4) can only be set if TIF=0 and SRL (bit 4 of LR) is 1.
+         */
+        if (s->rtc_lr & (1U << 4)) { /* SRL unlocked */
+            bool want_tce = (val & (1U << 4)) != 0;
+            if (want_tce && !(s->rtc_sr & 0x01)) {
+                s->rtc_sr |= (1U << 4); /* Set TCE */
+            } else if (!want_tce) {
+                s->rtc_sr &= ~(1U << 4); /* Clear TCE */
+            }
+        }
+        break;
+    case RTC_LR_OFF:
+        /* Lock bits can only be cleared (write 0 locks), writes of 1 are ignored once locked */
+        if (s->rtc_lr & (1U << 3)) { /* LRL unlocked */
+            s->rtc_lr &= (val & 0xFF);
+        }
+        break;
+    case RTC_IER_OFF:
+        s->rtc_ier = val;
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps kinetis_rtc_ops = {
+    .read = kinetis_rtc_read,
+    .write = kinetis_rtc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
+/* LLWU (Low-Leakage Wakeup Unit) Registers from 0x4007C000 (Ref Manual §17) */
+#define LLWU_PE1_OFF   0x00
+#define LLWU_PE2_OFF   0x01
+#define LLWU_PE3_OFF   0x02
+#define LLWU_PE4_OFF   0x03
+#define LLWU_ME_OFF    0x04
+#define LLWU_F1_OFF    0x05
+#define LLWU_F2_OFF    0x06
+#define LLWU_F3_OFF    0x07
+#define LLWU_FILT1_OFF 0x08
+#define LLWU_FILT2_OFF 0x09
+
+static uint64_t kinetis_llwu_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    switch (offset) {
+    case LLWU_PE1_OFF:   return s->llwu_pe1;
+    case LLWU_PE2_OFF:   return s->llwu_pe2;
+    case LLWU_PE3_OFF:   return s->llwu_pe3;
+    case LLWU_PE4_OFF:   return s->llwu_pe4;
+    case LLWU_ME_OFF:    return s->llwu_me;
+    case LLWU_F1_OFF:    return s->llwu_f1;
+    case LLWU_F2_OFF:    return s->llwu_f2;
+    case LLWU_F3_OFF:    return s->llwu_f3;
+    case LLWU_FILT1_OFF: return s->llwu_filt1;
+    case LLWU_FILT2_OFF: return s->llwu_filt2;
+    default:             return 0;
+    }
+}
+
+static void kinetis_llwu_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    uint8_t val8 = value & 0xFF;
+
+    switch (offset) {
+    case LLWU_PE1_OFF:
+        s->llwu_pe1 = val8;
+        if (val8 & 0x03) {
+            s->llwu_f1 |= 0x01; /* Pin 0 external wakeup latched */
+        }
+        if (val8 & 0x0C) {
+            s->llwu_f1 |= 0x02; /* Pin 1 external wakeup latched */
+        }
+        break;
+    case LLWU_PE2_OFF:
+        s->llwu_pe2 = val8;
+        break;
+    case LLWU_PE3_OFF:
+        s->llwu_pe3 = val8;
+        break;
+    case LLWU_PE4_OFF:
+        s->llwu_pe4 = val8;
+        break;
+    case LLWU_ME_OFF:
+        s->llwu_me = val8;
+        break;
+    case LLWU_F1_OFF:
+        /* Silicon Truth: Write-1-to-Clear (W1C). Writing 0 has no effect */
+        s->llwu_f1 &= ~val8;
+        break;
+    case LLWU_F2_OFF:
+        /* Silicon Truth: Write-1-to-Clear (W1C). Writing 0 has no effect */
+        s->llwu_f2 &= ~val8;
+        break;
+    case LLWU_F3_OFF:
+        /* Read-only module flags per Reference Manual §17.3.8 */
+        break;
+    case LLWU_FILT1_OFF:
+    {
+        /* Bits 6:0 configured normally; Bit 7 (FILTF) is W1C */
+        uint8_t current_filtf = s->llwu_filt1 & 0x80;
+        if (val8 & 0x80) {
+            current_filtf = 0; /* Clear flag via W1C */
+        } else if ((val8 & 0x60) != 0 && (s->llwu_filt1 & 0x60) == 0) {
+            /* Filter arming transition latches filter detect flag */
+            current_filtf = 0x80;
+        }
+        s->llwu_filt1 = (val8 & 0x7F) | current_filtf;
+        break;
+    }
+    case LLWU_FILT2_OFF:
+    {
+        uint8_t current_filtf = s->llwu_filt2 & 0x80;
+        if (val8 & 0x80) {
+            current_filtf = 0; /* Clear flag via W1C */
+        } else if ((val8 & 0x60) != 0 && (s->llwu_filt2 & 0x60) == 0) {
+            current_filtf = 0x80;
+        }
+        s->llwu_filt2 = (val8 & 0x7F) | current_filtf;
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps kinetis_llwu_ops = {
+    .read = kinetis_llwu_read,
+    .write = kinetis_llwu_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
+/* SMC (System Mode Controller) registers from 0x4007E000 */
+#define SMC_PMPROT_OFF   0x00
+#define SMC_PMCTRL_OFF   0x01
+#define SMC_VLLSCTRL_OFF 0x02
+#define SMC_PMSTAT_OFF   0x03
+
+static uint64_t kinetis_smc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    switch (offset) {
+    case SMC_PMPROT_OFF:
+        return s->smc_pmprot;
+    case SMC_PMCTRL_OFF:
+        return s->smc_pmctrl;
+    case SMC_VLLSCTRL_OFF:
+        return s->smc_vllsctrl;
+    case SMC_PMSTAT_OFF:
+        return s->smc_pmstat;
+    default:
+        return 0;
+    }
+}
+
+static void kinetis_smc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    uint8_t val8 = value & 0xFF;
+
+    switch (offset) {
+    case SMC_PMPROT_OFF:
+        /* Silicon Truth: PMPROT is Write-Once after system reset */
+        if (!s->smc_pmprot_written) {
+            s->smc_pmprot = val8;
+            s->smc_pmprot_written = true;
+        }
+        break;
+    case SMC_PMCTRL_OFF:
+    {
+        uint8_t runm = (val8 >> 5) & 0x03;
+        uint8_t stopm = val8 & 0x07;
+
+        /* Silicon Truth: RUNM=2 (VLPR) requires PMPROT.AVLP (bit 5) to be set */
+        if (runm == 2) {
+            if (!(s->smc_pmprot & (1U << 5))) {
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "Kinetis SMC: Attempted VLPR entry with AVLP=0 in PMPROT; transition rejected\n");
+                runm = 0; /* Keep Normal RUN */
+            } else {
+                s->smc_pmstat = 0x04; /* VLPR active */
+            }
+        } else if (runm == 0) {
+            s->smc_pmstat = 0x01; /* Normal RUN */
+        }
+
+        /* Silicon Truth: STOPM=2 (VLPS) requires AVLP; STOPM=4 (VLLS) requires AVLLS */
+        if (stopm == 2 && !(s->smc_pmprot & (1U << 5))) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "Kinetis SMC: Attempted VLPS entry with AVLP=0 in PMPROT; transition rejected\n");
+            stopm = 0;
+        } else if (stopm == 4 && !(s->smc_pmprot & (1U << 1))) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "Kinetis SMC: Attempted VLLS entry with AVLLS=0 in PMPROT; transition rejected\n");
+            stopm = 0;
+        }
+
+        s->smc_pmctrl = (val8 & ~0x67) | (runm << 5) | stopm;
+        break;
+    }
+    case SMC_VLLSCTRL_OFF:
+        s->smc_vllsctrl = val8;
+        break;
+    case SMC_PMSTAT_OFF:
+        /* Read-only status */
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps kinetis_smc_ops = {
+    .read = kinetis_smc_read,
+    .write = kinetis_smc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
+/* LPTMR (Low-Power Timer) Registers from 0x40040000 (Ref Manual §42) */
+#define LPTMR_CSR_OFF 0x00
+#define LPTMR_PSR_OFF 0x04
+#define LPTMR_CMR_OFF 0x08
+#define LPTMR_CNR_OFF 0x0C
+
+static void kinetis_lptmr_update_irq(KinetisK6xSoCState *s)
+{
+    bool level = (s->lptmr_csr & (1U << 6)) && (s->lptmr_csr & (1U << 7));
+    qemu_set_irq(s->lptmr_irq, level);
+}
+
+static uint64_t kinetis_lptmr_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+
+    switch (offset) {
+    case LPTMR_CSR_OFF:
+        return s->lptmr_csr;
+    case LPTMR_PSR_OFF:
+        return s->lptmr_psr;
+    case LPTMR_CMR_OFF:
+        return s->lptmr_cmr;
+    case LPTMR_CNR_OFF:
+        /*
+         * Reference Manual §42.3.4:
+         * When TEN is 0, counter is held at 0.
+         */
+        if (!(s->lptmr_csr & 0x01)) {
+            return 0;
+        }
+        return s->lptmr_cnr;
+    default:
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "kinetis_lptmr_read: bad offset 0x%" HWADDR_PRIx "\n", offset);
+        return 0;
+    }
+}
+
+static void kinetis_lptmr_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    uint32_t val = (uint32_t)value;
+
+    switch (offset) {
+    case LPTMR_CSR_OFF: {
+        /*
+         * Bit 7 (TCF): W1C. Writing 1 clears TCF. Writing 0 has no effect.
+         * Bit 0 (TEN): Timer Enable.
+         * When TEN is disabled (0), counter logic is reset, prescaler is reset,
+         * and TCF is cleared automatically.
+         */
+        bool now_enabled = (val & 0x01) != 0;
+
+        if (val & (1U << 7)) {
+            s->lptmr_csr &= ~(1U << 7); /* W1C */
+        }
+
+        if (!now_enabled) {
+            /* Disabling LPTMR resets counter and clears TCF */
+            s->lptmr_csr &= ~(1U << 7);
+            s->lptmr_cnr = 0;
+        }
+
+        /* Update control bits (bits 6..0) preserving current TCF state */
+        s->lptmr_csr = (s->lptmr_csr & (1U << 7)) | (val & 0x7F);
+
+        kinetis_lptmr_update_irq(s);
+        break;
+    }
+    case LPTMR_PSR_OFF:
+        /*
+         * Reference Manual §42.3.2:
+         * PSR can only be written when the LPTMR is disabled (CSR[TEN]=0).
+         * Writes to this register when the LPTMR is enabled are ignored.
+         */
+        if (!(s->lptmr_csr & 0x01)) {
+            s->lptmr_psr = val & 0x7F;
+        } else {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "kinetis_lptmr_write: PSR write ignored while TEN=1\n");
+        }
+        break;
+    case LPTMR_CMR_OFF:
+        /*
+         * Reference Manual §42.3.3:
+         * CMR can be written at any time. Lowest 16 bits.
+         */
+        s->lptmr_cmr = val & 0xFFFF;
+        break;
+    case LPTMR_CNR_OFF:
+        /*
+         * Reference Manual §42.3.4:
+         * The CNR cannot be initialized; writing to it has no effect on counter.
+         */
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "kinetis_lptmr_write: CNR is Read-Only, write ignored\n");
+        break;
+    default:
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "kinetis_lptmr_write: bad offset 0x%" HWADDR_PRIx "\n", offset);
+        break;
+    }
+}
+
+static const MemoryRegionOps kinetis_lptmr_ops = {
+    .read = kinetis_lptmr_read,
+    .write = kinetis_lptmr_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
 static void kinetis_k6x_soc_init(Object *obj)
 {
     KinetisK6xSoCState *s = KINETIS_K6X_SOC(obj);
@@ -267,6 +738,8 @@ static void kinetis_k6x_soc_init(Object *obj)
     object_initialize_child(obj, "ewm", &s->ewm, TYPE_KINETIS_EWM);
     object_initialize_child(obj, "axbs", &s->axbs, TYPE_KINETIS_AXBS);
     object_initialize_child(obj, "ftfe", &s->ftfe, TYPE_KINETIS_FTFE);
+    object_initialize_child(obj, "sdhc", &s->sdhc, TYPE_KINETIS_SDHC);
+    object_initialize_child(obj, "usb0", &s->usb0, TYPE_KINETIS_USB);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 
@@ -453,6 +926,41 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->rcm_iomem, OBJECT(dev), &kinetis_rcm_ops, s,
                           "kinetis.rcm", 0x1000);
     memory_region_add_subregion(system_memory, KINETIS_RCM_BASE, &s->rcm_iomem);
+
+    /* Configure System Mode Controller (SMC @ 0x4007E000) */
+    memory_region_init_io(&s->smc_iomem, OBJECT(dev), &kinetis_smc_ops, s,
+                          "kinetis.smc", 0x1000);
+    memory_region_add_subregion(system_memory, KINETIS_SMC_BASE, &s->smc_iomem);
+
+    /* Configure RTC (@ 0x4003D000) */
+    memory_region_init_io(&s->rtc_iomem, OBJECT(dev), &kinetis_rtc_ops, s,
+                          "kinetis.rtc", 0x1000);
+    memory_region_add_subregion(system_memory, KINETIS_RTC_BASE, &s->rtc_iomem);
+
+    /* Configure LLWU (@ 0x4007C000) */
+    memory_region_init_io(&s->llwu_iomem, OBJECT(dev), &kinetis_llwu_ops, s,
+                          "kinetis.llwu", 0x1000);
+    memory_region_add_subregion(system_memory, KINETIS_LLWU_BASE, &s->llwu_iomem);
+
+    /* Configure SDHC (@ 0x400B1000) */
+    qdev_prop_set_string(DEVICE(&s->sdhc), "name", "SDHC");
+    sbd = SYS_BUS_DEVICE(&s->sdhc);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_SDHC_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_SDHC_IRQ));
+
+    /* Configure USB0 (@ 0x40072000) */
+    qdev_prop_set_string(DEVICE(&s->usb0), "name", "USB0");
+    sbd = SYS_BUS_DEVICE(&s->usb0);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_USB0_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_USB0_IRQ));
+
+    /* Configure LPTMR0 (@ 0x40040000) */
+    memory_region_init_io(&s->lptmr_iomem, OBJECT(dev), &kinetis_lptmr_ops, s,
+                          "kinetis.lptmr", 0x1000);
+    memory_region_add_subregion(system_memory, KINETIS_LPTMR0_BASE, &s->lptmr_iomem);
+    s->lptmr_irq = qdev_get_gpio_in(armv7m, KINETIS_LPTMR0_IRQ);
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)
@@ -471,13 +979,50 @@ static void kinetis_k6x_soc_reset(DeviceState *dev)
     s->rcm_srs0 = 0x80; /* Power-On Reset (POR) */
     s->rcm_srs1 = 0x04; /* Software Reset (SW / SYSRESETREQ) */
 
+    s->smc_pmprot = 0x00;
+    s->smc_pmctrl = 0x00;
+    s->smc_vllsctrl = 0x00;
+    s->smc_pmstat = 0x01; /* Normal RUN */
+    s->smc_pmprot_written = false;
+
+    /* LLWU Reset state per Reference Manual §17.3 */
+    s->llwu_pe1 = 0;
+    s->llwu_pe2 = 0;
+    s->llwu_pe3 = 0;
+    s->llwu_pe4 = 0;
+    s->llwu_me = 0;
+    s->llwu_f1 = 0;
+    s->llwu_f2 = 0;
+    s->llwu_f3 = 0;
+    s->llwu_filt1 = 0;
+    s->llwu_filt2 = 0;
+
     s->wdog_stctrlh = 0x01D3; /* WDOGEN active */
+    s->wdog_tovalh = 0x0004;  /* Default 1024 ms window */
+    s->wdog_tovall = 0x0000;
     s->wdog_unlock_seq = 0;
+    s->wdog_refresh_seq = 0;
     s->wdog_unlocked = false;
 
     s->mcg_c1 = 0x00;
     s->mcg_c2 = 0x00;
     s->mcg_s = 0x06; /* FEI Mode */
+
+    /* RTC Reset state per Reference Manual §44.4.6 */
+    s->rtc_tsr = 0;
+    s->rtc_tpr = 0;
+    s->rtc_tar = 0;
+    s->rtc_tcr = 0;
+    s->rtc_cr = 0;
+    s->rtc_sr = 0x00000001; /* TIF = 1 */
+    s->rtc_lr = 0x000000FF; /* All locks disarmed by default */
+    s->rtc_ier = 0x07;
+
+    /* LPTMR0 Reset state per Reference Manual §42.3 */
+    s->lptmr_csr = 0x00;
+    s->lptmr_psr = 0x00;
+    s->lptmr_cmr = 0x00;
+    s->lptmr_cnr = 0x00;
 }
 
 static const Property kinetis_k6x_soc_properties[] = {
