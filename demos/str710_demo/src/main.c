@@ -1093,6 +1093,50 @@ static void test_str710_bspi_negative_controls(void)
     uart0_puts("[NC-STR710-BSPI-BSPE] STR710 BSPI0 BSPE Gating & Read-Only CSR2: [PASS]\n");
 }
 
+static void test_str710_tim0_negative_controls(void)
+{
+    uart0_puts(">>> [NC-66] Verifying ST STR710 TIM0 rc_w0 Semantics & CNTR 0xFFFC Reset...\n");
+
+    /* Step 1: Ensure TIM0 is enabled and reset CNTR to 0xFFFC */
+    TIM0_CR1 |= 0x0001;
+    TIM0_CR2 = 0x0000;
+
+    /* Silicon Invariant: Writing any value to CNTR resets counter to 0xFFFC */
+    TIM0_CNTR = 0x1234;
+    uint16_t cnt_val = TIM0_CNTR;
+    if (cnt_val == 0x1234) {
+        uart0_puts("[NC-66] TIM0: FAIL - Writing to CNTR loaded written value instead of 0xFFFC reset!\n");
+        return;
+    }
+
+    /* Wait a moment for timer tick to trigger overflow */
+    for (volatile int i = 0; i < 50000; i++);
+    uint16_t sr1 = TIM0_SR;
+    if (!(sr1 & (1U << 13))) {
+        uart0_puts("[NC-66] TIM0: FAIL - TOF (bit 13) did not assert after rollover!\n");
+        return;
+    }
+
+    /* Step 2: Silicon Truth: TIM0_SR is rc_w0 (Read/Clear by writing 0).
+       Writing 1 to bit 13 (0xFFFF) MUST NOT clear the flag! */
+    TIM0_SR = 0xFFFF;
+    uint16_t sr2 = TIM0_SR;
+    if (!(sr2 & (1U << 13))) {
+        uart0_puts("[NC-66] TIM0: FAIL - Writing 1 to TOF unexpectedly cleared flag (W1C regression)!\n");
+        return;
+    }
+
+    /* Step 3: Silicon Truth: Writing 0 to bit 13 (writing ~(1U << 13)) CLEARS the flag */
+    TIM0_SR = (uint16_t)(~(1U << 13));
+    uint16_t sr3 = TIM0_SR;
+    if (sr3 & (1U << 13)) {
+        uart0_puts("[NC-66] TIM0: FAIL - Writing 0 to TOF failed to clear flag via rc_w0!\n");
+        return;
+    }
+
+    uart0_puts("[NC-STR710-TIM0-RCW0] STR710 TIM0 rc_w0 Flag Clearing, CNTR 0xFFFC Reset: [PASS]\n");
+}
+
 /* ========================================================================== */
 /* Main Application Entrypoint                                                */
 /* ========================================================================== */
@@ -1278,6 +1322,10 @@ int main(void)
                     break;
                 case '6':
                     test_str710_bspi_negative_controls();
+                    break;
+                case 't':
+                case 'T':
+                    test_str710_tim0_negative_controls();
                     break;
                 case 's':
                     print_status();

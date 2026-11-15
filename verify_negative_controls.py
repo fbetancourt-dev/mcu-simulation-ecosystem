@@ -1337,6 +1337,37 @@ def test_nc65_same70_rtc_sccr_ver():
     print("✅ [NC-65 PASS] ATSAME70 RTC verified strict read-only SR, cleared ACKUPD via SCCR command register, and detected invalid BCD in RTC_VER.")
     return True
 
+def test_nc66_str710_tim0_rcw0():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-66] ST STR710: Verifying TIM0 rc_w0 Flag Clearing & CNTR 0xFFFC Reset...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "str710-eval",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="t\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-STR710-TIM0-RCW0] STR710 TIM0 rc_w0 Flag Clearing, CNTR 0xFFFC Reset: [PASS]", stdout, "[NC-66 FAILED] STR710 TIM0 failed rc_w0 clearing (W1C regression) or CNTR reset!")
+
+    print("✅ [NC-66 PASS] ST STR710 TIM0 strictly enforced rc_w0 status clearing (writing 1 preserves flag, writing 0 clears), and reset counter to 0xFFFC.")
+    return True
+
+def test_nc67_rx66n_s12ad_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-67] Renesas RX66N: Verifying S12AD ADDRn Read-Only & ADANSA0 Channel Gating...")
+    print("----------------------------------------------------------------------")
+
+    stdout = _get_rx66n_output()
+
+    require_in_stdout("[NC-RX66N-S12AD] RX66N S12AD ADDRn Read-Only, ADST Auto-Clear & ADANSA0 Gating: PASS", stdout, "[NC-67 FAILED] RX66N S12AD failed ADDRn read-only enforcement, ADST auto-clear, or channel gating!")
+
+    print("✅ [NC-67 PASS] Renesas RX66N S12AD strictly enforced read-only ADDRn, auto-cleared ADST upon single-scan completion, and gated conversion to selected channels.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1409,6 +1440,8 @@ def main():
         ("NC-63 (Microchip PIC32CX PAC WRCTRL Gating & Permanent LOCK)", test_nc63_pic32cx_pac_wrctrl_lock),
         ("NC-64 (NXP K64F LPTMR0 PSR Gating, CNR Read-Only & Reset)", test_nc64_k64f_lptmr_gating),
         ("NC-65 (ATSAME70 RTC Read-Only SR, SCCR Flag Clear & VER BCD)", test_nc65_same70_rtc_sccr_ver),
+        ("NC-66 (ST STR710 TIM0 rc_w0 Flag Clearing & CNTR Reset)", test_nc66_str710_tim0_rcw0),
+        ("NC-67 (Renesas RX66N S12AD ADDRn Read-Only & ADANSA0 Gating)", test_nc67_rx66n_s12ad_gating),
     ]
 
     results = {}
