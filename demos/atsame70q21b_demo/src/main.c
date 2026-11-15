@@ -738,6 +738,71 @@ static void test_dacc(void)
     uart_puts(">>> [DACC] Dual 12-bit High-Speed Conversion: PASS\n");
 }
 
+/*
+ * Continuous Dual-Channel DACC Waveform Generator (Live Oscilloscope Mode)
+ * =======================================================================
+ * Generates continuous, non-flattening periodic waveforms directed to
+ * /tmp/qemu_dac_out FIFO so OpenHantek can display a dynamic real-time trace
+ * without timing out or decaying into a flat DC line:
+ *   - Channel 0: 64-step continuous triangle wave (0.00V -> 3.30V -> 0.00V)
+ *   - Channel 1: Two-level reference square wave (0.80V <-> 2.50V)
+ *
+ * Runs indefinitely in a loop until the user types any key in the UART console.
+ */
+static void test_dacc_continuous(void)
+{
+    uart_puts("\n>>> [DACC] Starting Continuous Waveform Generator for OpenHantek...\n");
+    uart_puts("    Channel 0: 64-step Continuous Triangle Wave (0.0V - 3.3V)\n");
+    uart_puts("    Channel 1: Two-level Reference Wave (0.8V / 2.5V)\n");
+    uart_puts("    Emitting samples to /tmp/qemu_dac_out FIFO in real-time.\n");
+    uart_puts("    >>> Press ANY key in console to STOP and return to menu <<<\n\n");
+
+    volatile uint32_t *dacc_cr   = (volatile uint32_t *)0x40040000;
+    volatile uint32_t *dacc_cher = (volatile uint32_t *)0x40040010;
+    volatile uint32_t *dacc_cdr0 = (volatile uint32_t *)0x4004001C;
+    volatile uint32_t *dacc_cdr1 = (volatile uint32_t *)0x40040020;
+
+    /* Initialize DACC and enable both analog channels */
+    *dacc_cr = 1;       /* SWRST: Software reset controller */
+    *dacc_cher = 0x03;  /* Enable CH0 and CH1 */
+
+    int step = 0;
+    int dir = 1;
+    uint32_t cycle_count = 0;
+
+    while (!uart_has_rx()) {
+        /* Update Channel 0 (Triangle Wave: full 12-bit dynamic range 0..4095) */
+        uint32_t val0 = (step * 4095) / 32;
+        *dacc_cdr0 = val0;
+
+        /* Update Channel 1 (Synchronized square wave reference) */
+        uint32_t val1 = (dir > 0) ? 3100 : 1000;
+        *dacc_cdr1 = val1;
+
+        /* Advance waveform phase */
+        step += dir;
+        if (step >= 32) {
+            dir = -1;
+        } else if (step <= 0) {
+            dir = 1;
+            cycle_count++;
+            if ((cycle_count % 500) == 0) {
+                uart_puts(".");
+            }
+        }
+
+        /* Micro-delay (~30us) for realistic sample pacing and low host CPU usage */
+        for (volatile int d = 0; d < 150; d++) {
+            asm volatile("nop");
+        }
+    }
+
+    /* Consume the stop key from UART buffer */
+    char stop_key = uart_getc();
+    (void)stop_key;
+    uart_puts("\n>>> [DACC] Continuous Generator stopped. Returning to menu.\n");
+}
+
 static void test_motor_pwm(void)
 {
     uart_puts(">>> [PWM0-MOTOR] Testing High-Performance Motor Control PWM...\n");
@@ -1696,6 +1761,7 @@ int main(void)
     uart_puts("       'd' -> Test XDMAC (24-Channel DMA Linked Lists)\n");
     uart_puts("       'w' -> Test FIFOs (USART, MCAN0 Message RAM & QSPI FIFOs)\n");
     uart_puts("       'a' -> Test DACC (Dual 12-bit Analog Waveform Generator)\n");
+    uart_puts("       '~' -> Live Continuous DACC Waveform Stream (Oscilloscope Mode)\n");
     uart_puts("       'm' -> Test Motor Control (PWM0 Complementary & Fault)\n");
     uart_puts("       'v' -> Test Cache & Faults (Cortex-M7 I/D-Cache & NVIC)\n");
     uart_puts("       'k' -> Test MPU (Cortex-M7 16-Region MPU & Bus Matrix)\n");
@@ -1769,6 +1835,8 @@ int main(void)
                 test_fifos();
             } else if (cmd == 'a' || cmd == 'A') {
                 test_dacc();
+            } else if (cmd == '~' || cmd == '`') {
+                test_dacc_continuous();
             } else if (cmd == 'm' || cmd == 'M') {
                 test_motor_pwm();
             } else if (cmd == 'p' || cmd == 'P') {
