@@ -47,8 +47,10 @@
 
 /* TC0 (0x40003800) */
 #define TC0_CTRLA         (*(volatile uint32_t *)(0x40003800))
+#define TC0_CTRLBSET      (*(volatile uint8_t  *)(0x40003805))
 #define TC0_SYNCBUSY      (*(volatile uint32_t *)(0x40003810))
 #define TC0_COUNT16       (*(volatile uint16_t *)(0x40003814))
+#define TC0_CC0           (*(volatile uint16_t *)(0x4000381C))
 
 /* ADC0 (0x43001C00) */
 #define ADC0_CTRLA        (*(volatile uint8_t  *)(0x43001C00))
@@ -509,6 +511,42 @@ static bool run_negative_controls(void)
         uart_puts("[NC-PIC32CX-12] PAC WRCTRL KEY Gating, Read-Only STATUS & Permanent LOCK: [PASS]\n");
     } else {
         uart_puts("[NC-PIC32CX-12] PAC WRCTRL KEY Gating, Read-Only STATUS & Permanent LOCK: [FAIL]\n");
+        all_nc_pass = false;
+    }
+
+    /* NC-PIC32CX-13: TC SYNCBUSY Gating, READSYNC & Write Collision Discard */
+    bool nc13_pass = true;
+
+    /* Step 1: SYNCBUSY must be strictly Read-Only */
+    TC0_SYNCBUSY = 0xFFFFFFFF;
+    if (TC0_SYNCBUSY == 0xFFFFFFFF) {
+        nc13_pass = false;
+    }
+
+    /* Step 2: Write to CC0 asserts SYNCBUSY.CC0 (bit 6) */
+    TC0_CC0 = 0x1234;
+    /* Step 3: Immediate write to CC0 during in-flight sync must be discarded */
+    TC0_CC0 = 0x9999;
+    if (TC0_CC0 != 0x1234) {
+        nc13_pass = false;
+    }
+    /* Clear sync status via read */
+    uint32_t sb_cc = TC0_SYNCBUSY;
+    (void)sb_cc;
+
+    /* Step 4: Issue READSYNC (CMD=0x4, bit 7:5 = 0x80) */
+    TC0_CTRLBSET = (0x04U << 5);
+    /* Immediate write to COUNT during in-flight sync must be discarded */
+    uint16_t prev_cnt = TC0_COUNT16;
+    TC0_COUNT16 = 0xAAAA;
+    if (TC0_COUNT16 == 0xAAAA && prev_cnt != 0xAAAA) {
+        nc13_pass = false;
+    }
+
+    if (nc13_pass) {
+        uart_puts("[NC-PIC32CX-13] TC SYNCBUSY Gating, READSYNC & Write Collision Discard: [PASS]\n");
+    } else {
+        uart_puts("[NC-PIC32CX-13] TC SYNCBUSY Gating, READSYNC & Write Collision Discard: [FAIL]\n");
         all_nc_pass = false;
     }
 

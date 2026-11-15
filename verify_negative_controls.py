@@ -1368,6 +1368,47 @@ def test_nc67_rx66n_s12ad_gating():
     print("✅ [NC-67 PASS] Renesas RX66N S12AD strictly enforced read-only ADDRn, auto-cleared ADST upon single-scan completion, and gated conversion to selected channels.")
     return True
 
+def test_nc68_same70_afec_wpmr_ro():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-68] ATSAME70: Verifying AFEC Write Protection Key 0x414443 & Read-Only CDR...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="y\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[AFEC0] PGA Gain Trimming & DRDY Hardware Interlock: PASS", stdout, "[NC-68 FAILED] ATSAME70 AFEC test did not report PASS!")
+    require_in_stdout("CDR0 Read-Only:    Direct Write Discarded by Silicon [PASS]", stdout, "[NC-68 FAILED] ATSAME70 AFEC CDR0 failed read-only enforcement!")
+    require_in_stdout("WPKEY 0x414443:    Invalid Key Aborted & Valid Key Enabled WPEN [PASS]", stdout, "[NC-68 FAILED] ATSAME70 AFEC WPKEY validation failed!")
+    require_in_stdout("WPSR Violation:    WPVS=1 Latched with WPVSRC=0x4C & Auto-Cleared on Read [PASS]", stdout, "[NC-68 FAILED] ATSAME70 AFEC WPSR violation latch or clear failed!")
+
+    print("✅ [NC-68 PASS] ATSAME70 AFEC verified WPKEY 0x414443 ('ADC') gating, latched WPSR violation on write-protected CGR, cleared on read, and enforced read-only CDR.")
+    return True
+
+def test_nc69_pic32cx_tc_syncbusy_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-69] Microchip PIC32CX: Verifying TC SYNCBUSY Gating, READSYNC & Write Collision...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "pic32cx1025sg",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, timeout=4.0)
+
+    require_in_stdout("[NC-PIC32CX-13] TC SYNCBUSY Gating, READSYNC & Write Collision Discard: [PASS]", stdout, "[NC-69 FAILED] PIC32CX failed TC SYNCBUSY gating, READSYNC, or write collision discard!")
+
+    print("✅ [NC-69 PASS] Microchip PIC32CX TC verified read-only SYNCBUSY, asserted bit 6 on CC0 write, asserted bit 4 on READSYNC, and discarded concurrent write collisions.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1442,6 +1483,8 @@ def main():
         ("NC-65 (ATSAME70 RTC Read-Only SR, SCCR Flag Clear & VER BCD)", test_nc65_same70_rtc_sccr_ver),
         ("NC-66 (ST STR710 TIM0 rc_w0 Flag Clearing & CNTR Reset)", test_nc66_str710_tim0_rcw0),
         ("NC-67 (Renesas RX66N S12AD ADDRn Read-Only & ADANSA0 Gating)", test_nc67_rx66n_s12ad_gating),
+        ("NC-68 (ATSAME70 AFEC WPMR Key 0x414443 & Read-Only CDR)", test_nc68_same70_afec_wpmr_ro),
+        ("NC-69 (Microchip PIC32CX TC SYNCBUSY Gating & Write Collision)", test_nc69_pic32cx_tc_syncbusy_gating),
     ]
 
     results = {}

@@ -392,7 +392,7 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
             }
             samd51_tc_rearm(s);
         } else if (cmd == 4) { /* CMD = READSYNC */
-            s->syncbusy &= ~(1 << 3);
+            s->syncbusy |= (1 << 4); /* Assert SYNCBUSY.COUNT per DS60001507 */
         }
         break;
     }
@@ -428,11 +428,20 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
         s->dbgctrl = val;
         break;
 
+    case 0x10: /* SYNCBUSY */
+        /* Silicon Rule: SYNCBUSY is strictly Read-Only. Direct software writes are discarded. */
+        return;
+
     case 0x14: /* COUNT */
     case 0x15:
     case 0x16:
     case 0x17:
+        /* Silicon Rule: Discard write collision while SYNCBUSY.COUNT (bit 4) is asserted */
+        if (s->syncbusy & (1 << 4)) {
+            return;
+        }
         s->count = val;
+        s->syncbusy |= (1 << 4);
         s->timing.last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         samd51_tc_rearm(s);
         break;
@@ -444,15 +453,28 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
 
     case 0x1C: /* CC0 */
     case 0x1D:
+        /* Silicon Rule: Discard write collision while SYNCBUSY.CC0 (bit 6) is asserted */
+        if (s->syncbusy & (1 << 6)) {
+            return;
+        }
         s->cc[0] = (s->cc[0] & ~0xFFFF) | (val & 0xFFFF);
+        s->syncbusy |= (1 << 6);
         samd51_tc_rearm(s);
         break;
     case 0x1E: /* CC1 in 16-bit, upper CC0 in 32-bit */
     case 0x1F:
         if (((s->ctrla >> 2) & 0x03) == 0) { /* COUNT16 */
+            if (s->syncbusy & (1 << 7)) {
+                return;
+            }
             s->cc[1] = val & 0xFFFF;
+            s->syncbusy |= (1 << 7);
         } else {
+            if (s->syncbusy & (1 << 6)) {
+                return;
+            }
             s->cc[0] = (s->cc[0] & 0xFFFF) | ((uint32_t)val << 16);
+            s->syncbusy |= (1 << 6);
         }
         samd51_tc_rearm(s);
         break;
@@ -461,7 +483,11 @@ static void samd51_tc_write(void *opaque, hwaddr offset, uint64_t val, unsigned 
     case 0x21:
     case 0x22:
     case 0x23:
+        if (s->syncbusy & (1 << 7)) {
+            return;
+        }
         s->cc[1] = val;
+        s->syncbusy |= (1 << 7);
         samd51_tc_rearm(s);
         break;
 

@@ -297,10 +297,10 @@ def test_qemu_icount_determinism():
         assert m in out1, f"Run 1 missing required verified milestone: {m}"
         assert m in out2, f"Run 2 missing required verified milestone: {m}"
 
-    # 3. Extract and enforce exact 67-event manifest match between runs (including NC-18, NC-19, NC-20, NC-40, NC-52 and DACC Handshake)
+    # 3. Extract and enforce exact 70-event manifest match between runs (including NC-18, NC-19, NC-20, NC-40, NC-52, NC-68, and DACC Handshake)
     diag1 = [l.strip() for l in out1.splitlines() if "[PASS]" in l or ": PASS" in l]
     diag2 = [l.strip() for l in out2.splitlines() if "[PASS]" in l or ": PASS" in l]
-    assert len(diag1) == 67, f"Manifest count mismatch: expected 67 events, got {len(diag1)}"
+    assert len(diag1) == 70, f"Manifest count mismatch: expected 70 events, got {len(diag1)}"
     assert diag1 == diag2, f"Non-deterministic execution sequence between runs!\nDiff: {set(diag1) ^ set(diag2)}"
 
     # 4. Enforce fixed expected subsystem manifest coverage across both runs
@@ -312,7 +312,7 @@ def test_qemu_icount_determinism():
         assert any(sub in line for line in diag1), f"Run 1 missing subsystem in manifest: {sub}"
         assert any(sub in line for line in diag2), f"Run 2 missing subsystem in manifest: {sub}"
 
-    print(f"   Run 1 Verified Milestones: {len(diag1)} | Run 2 Verified Milestones: {len(diag2)} (100% Sequence & Content Match across 67 Events)")
+    print(f"   Run 1 Verified Milestones: {len(diag1)} | Run 2 Verified Milestones: {len(diag2)} (100% Sequence & Content Match across 70 Events)")
     print("   QEMU -icount Deterministic Clock Progression & Output Repeatability: [PASSED]")
     return True
 
