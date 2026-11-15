@@ -45,7 +45,7 @@ make -j"$NPROC"
 make install
 
 # 3. Build PulseView (Qt GUI frontend)
-echo ">>> [3/3] Building PulseView..."
+echo ">>> [3/4] Building PulseView..."
 cd "$SCRIPT_DIR/pulseview"
 cmake -B build -S . \
     -DCMAKE_BUILD_TYPE=Release \
@@ -54,7 +54,18 @@ cmake -B build -S . \
 cmake --build build -j"$NPROC"
 cmake --install build
 
+# 4. Build sigrok-cli (Command line acquisition & decoder interface)
+echo ">>> [4/4] Building sigrok-cli..."
+cd "$SCRIPT_DIR/sigrok-cli"
+if [ ! -f "configure" ]; then
+    ./autogen.sh
+fi
+./configure --prefix="$INSTALL_PREFIX"
+make -j"$NPROC"
+make install
+
 echo "===================================================================="
 echo ">>> Sandbox Build Completed Successfully!"
 echo ">>> Local PulseView Binary: $INSTALL_PREFIX/bin/pulseview"
+echo ">>> Local sigrok-cli Binary: $INSTALL_PREFIX/bin/sigrok-cli"
 echo "===================================================================="

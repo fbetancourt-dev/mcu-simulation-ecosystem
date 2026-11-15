@@ -14,3 +14,7 @@
 	path = tools/sigrok/pulseview
 	url = https://github.com/fbetancourt-dev/pulseview.git
 	branch = feature/qemu-stream-source
+[submodule "tools/sigrok/sigrok-cli"]
+	path = tools/sigrok/sigrok-cli
+	url = https://github.com/fbetancourt-dev/sigrok-cli.git
+	branch = feature/qemu-stream-source
