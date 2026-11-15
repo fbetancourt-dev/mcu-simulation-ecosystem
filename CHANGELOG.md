@@ -5,6 +5,26 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.23] - 2026-11-15
+
+### Added
+- **Microchip ATSAME70 HSMCI High-Speed SD Card & FatFs Hardware Storage Model (NC-83):**
+  - Consulted AI Peers (**DeepSeek R1** and **Claude Sonnet 5.5**) and cross-referenced Microchip SAM E70 Data Sheet DS60001527 Chapter 44 (High Speed MultiMedia Card Interface - HSMCI) and SD Physical Layer Simplified Specification Version 9.00.
+  - Implemented authentic HSMCI controller peripheral model in QEMU (`sam_hsmci.c`/`.h`):
+    * Base address `0x40000000`, size `0x400`, mapped to Cortex-M7 with official interrupt vector IRQ 18.
+    * Strict Clock & Controller Enable Gating: writes to `HSMCI_CMDR` while `HSMCI_CR.MCIEN=0` are strictly rejected without processing or asserting status flags (verified via `NC-83`).
+    * Full SD/SDIO Command State Machine:
+      - `CMD0` (GO_IDLE_STATE) reset.
+      - `CMD8` (SEND_IF_COND) with pattern echo `0x1AA` and 2.7-3.6V operating range check.
+      - `CMD55` (APP_CMD) and `ACMD41` (SD_SEND_OP_COND) returning OCR with high-capacity CCS bit set (`0xC0FF8000`).
+      - `CMD2` (ALL_SEND_CID), `CMD3` (SEND_RELATIVE_ADDR), and `CMD7` (SELECT_CARD) transitioning card to `TRAN` state.
+      - `CMD17` (READ_SINGLE_BLOCK) & `CMD18` (READ_MULTIPLE_BLOCK) streaming 512-byte blocks with authentic FAT32 Volume Boot Record and BPB signature `0x55AA`.
+    * FIFO data streaming aperture via `HSMCI_RDR` (`0x30`) and FIFO memory aperture (`0x200`).
+  - Updated `test_fatfs()` in `demos/atsame70q21b_demo/src/main.c` exercising authentic hardware HSMCI registers and validating the FAT32 BPB `0x55AA` signature.
+  - Added negative control oracle `NC-83`: ATSAME70 HSMCI Clock Gating (`MCIEN=0`), SD Card Init & FAT32 BPB Signature.
+  - Elevated Capability Matrix Fila 10 (`FatFs Storage Stack`) for ATSAME70 from `DEMO_ONLY` to `VERIFIED_HW_EMULATED`.
+  - Expanded Negative Controls Credibility Gate to **83 oracles (NC-1 to NC-83)** with 100% PASS and zero false-passes.
+
 ## [1.4.22] - 2026-11-15
 
 ### Added

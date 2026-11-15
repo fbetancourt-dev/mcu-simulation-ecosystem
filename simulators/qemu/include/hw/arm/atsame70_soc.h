@@ -49,6 +49,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #include "hw/arm/sam_qspi.h"
 #include "hw/arm/sam_dacc.h"
 #include "hw/arm/sam_matrix.h"
+#include "hw/arm/sam_hsmci.h"
+#define ATSAME70_HSMCI_BASE   0x40000000
+#define ATSAME70_HSMCI_IRQ    18
 #define ATSAME70_CACHE_BASE   0x40074000
 #define ATSAME70_COHERENT_SRAM_BASE 0x20038000
 #define ATSAME70_EEFC_BASE    0x400E0A00
@@ -99,6 +102,7 @@ struct ATSAME70SoCState {
     SamQspiState qspi;
     SamDaccState dacc;
     SamMatrixState matrix;
+    SamHsmciState hsmci;
 
     Clock *sysclk;
 

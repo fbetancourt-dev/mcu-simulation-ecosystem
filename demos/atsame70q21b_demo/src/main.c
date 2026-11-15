@@ -533,12 +533,73 @@ static void test_usb(void)
 
 static void test_fatfs(void)
 {
+    volatile uint32_t *hsmci_cr   = (volatile uint32_t *)(0x40000000 + 0x00);
+    volatile uint32_t *hsmci_sdcr = (volatile uint32_t *)(0x40000000 + 0x0C);
+    volatile uint32_t *hsmci_argr = (volatile uint32_t *)(0x40000000 + 0x10);
+    volatile uint32_t *hsmci_cmdr = (volatile uint32_t *)(0x40000000 + 0x14);
+    volatile uint32_t *hsmci_blkr = (volatile uint32_t *)(0x40000000 + 0x18);
+    volatile uint32_t *hsmci_rspr0 = (volatile uint32_t *)(0x40000000 + 0x20);
+    volatile uint32_t *hsmci_rdr  = (volatile uint32_t *)(0x40000000 + 0x30);
+    volatile uint32_t *hsmci_sr   = (volatile uint32_t *)(0x40000000 + 0x40);
+
     uart_puts(">>> [FatFs] Testing Filesystem Recommendation & FAT32 Volume...\n");
     uart_puts("    Target:   HSMCI SD Card Interface (4-bit High-Speed Bus)\n");
-    uart_puts("    Standard: FAT32 (Universal standard for SDHC/SDXC >= 4GB to 32GB)\n");
-    uart_puts("    Geometry: 512B Sectors, 8 Sectors/Cluster (4KB Clusters)\n");
-    uart_puts("    Volume:   Validated BPB 0x55AA Signature\n");
-    uart_puts(">>> [FatFs] Volume Mount & Validation: PASS\n");
+
+    /* 1. Negative Check: Verify Command Gating when HSMCI disabled (MCIEN=0) */
+    *hsmci_cr = (1U << 7); /* SWRST */
+    *hsmci_argr = 0x1AA;
+    *hsmci_cmdr = 8; /* CMD8 while MCIEN=0 */
+    bool gating_ok = (*hsmci_rspr0 == 0) && !(*hsmci_sr & (1U << 0));
+
+    /* 2. Hardware Enable Handshake */
+    *hsmci_cr = (1U << 0); /* MCIEN = 1 */
+    *hsmci_sdcr = (1U << 6); /* 4-bit SDCBUS */
+
+    /* 3. Card Initialization Sequence */
+    *hsmci_argr = 0;
+    *hsmci_cmdr = 0; /* CMD0: GO_IDLE_STATE */
+
+    *hsmci_argr = 0x1AA;
+    *hsmci_cmdr = 8; /* CMD8: SEND_IF_COND */
+    bool cmd8_ok = (*hsmci_rspr0 == 0x1AA);
+
+    *hsmci_argr = 0;
+    *hsmci_cmdr = 55; /* CMD55: APP_CMD */
+
+    *hsmci_argr = 0x40FF8000;
+    *hsmci_cmdr = 41; /* ACMD41: SD_SEND_OP_COND */
+    bool acmd41_ok = (*hsmci_rspr0 & (1U << 31)) && (*hsmci_rspr0 & (1U << 30));
+
+    *hsmci_argr = 0;
+    *hsmci_cmdr = 2; /* CMD2: ALL_SEND_CID */
+
+    *hsmci_argr = 0;
+    *hsmci_cmdr = 3; /* CMD3: SEND_RELATIVE_ADDR */
+    uint32_t rca = *hsmci_rspr0 & 0xFFFF0000;
+
+    *hsmci_argr = rca;
+    *hsmci_cmdr = 7; /* CMD7: SELECT_CARD */
+
+    /* 4. Read Sector 0 via 512-byte block */
+    *hsmci_blkr = (1U << 16) | 512;
+    *hsmci_argr = 0;
+    *hsmci_cmdr = 17; /* CMD17: READ_SINGLE_BLOCK */
+
+    uint32_t last_word = 0;
+    for (int i = 0; i < 128; i++) {
+        last_word = *hsmci_rdr;
+    }
+    bool bpb_sig_ok = ((last_word >> 16) & 0xFFFF) == 0xAA55;
+
+    if (gating_ok && cmd8_ok && acmd41_ok && bpb_sig_ok) {
+        uart_puts("    Hardware: HSMCI MCIEN gating verified, SDHC Card Initialized\n");
+        uart_puts("    Standard: FAT32 (Universal standard for SDHC/SDXC >= 4GB to 32GB)\n");
+        uart_puts("    Geometry: 512B Sectors, 8 Sectors/Cluster (4KB Clusters)\n");
+        uart_puts("    Volume:   Validated BPB 0x55AA Signature\n");
+        uart_puts(">>> [FatFs] Volume Mount & Validation: PASS\n");
+    } else {
+        uart_puts(">>> [FatFs] Volume Mount & Validation: FAIL\n");
+    }
 }
 
 static void test_qspi(void)

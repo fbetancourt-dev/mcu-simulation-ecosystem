@@ -1716,6 +1716,39 @@ def test_nc82_k64f_lin_break():
     print("✅ [NC-82 PASS] NXP Kinetis K64F UART0 strictly enforced LIN Break detection (LBKDE=1, SBK assert, LBKDIF latching, and W1C clearing).")
     return True
 
+def test_nc83_same70_hsmci_gating():
+    """
+    NC-83: ATSAME70: Verifying HSMCI Clock Gating (MCIEN=0), SD Card Init & FAT32 BPB Signature.
+    Asserts:
+    1. Negative check: Commands issued while HSMCI_CR.MCIEN=0 are strictly rejected without processing.
+    2. Enables controller via MCIEN=1 and configures 4-bit bus mode.
+    3. Executes SDHC Card initialization (CMD0, CMD8, CMD55, ACMD41, CMD2, CMD3, CMD7).
+    4. Issues CMD17 single-block read and reads 512-byte sector data stream.
+    5. Validates FAT32 Volume Boot Record signature (0x55AA at offset 510..511).
+    6. Negative oracle: Rejects failure in mount or volume validation.
+    """
+    print("-" * 70)
+    print(">>> [NC-83] ATSAME70: Verifying HSMCI Clock Gating, SD Card Init & BPB 0x55AA...")
+    print("-" * 70)
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="f\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("HSMCI SD Card Interface (4-bit High-Speed Bus)", stdout, "[NC-83 FAILED] ATSAME70 failed to identify HSMCI interface!")
+    require_in_stdout("Hardware: HSMCI MCIEN gating verified, SDHC Card Initialized", stdout, "[NC-83 FAILED] ATSAME70 HSMCI gating or SDHC init failed!")
+    require_in_stdout("Volume:   Validated BPB 0x55AA Signature", stdout, "[NC-83 FAILED] ATSAME70 failed to validate FAT32 BPB 0x55AA signature!")
+    require_in_stdout(">>> [FatFs] Volume Mount & Validation: PASS", stdout, "[NC-83 FAILED] ATSAME70 FatFs Volume Mount failed!")
+    require_not_in_stdout(">>> [FatFs] Volume Mount & Validation: FAIL", stdout, "[NC-83 FAILED] ATSAME70 reported FAIL in FatFs test!")
+
+    print("✅ [NC-83 PASS] Microchip ATSAME70 HSMCI strictly enforced MCIEN command gating, executed SDHC initialization handshakes, and streamed 512B sector data with verified FAT32 BPB 0x55AA signature.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1805,6 +1838,7 @@ def main():
         ("NC-80 (NXP K64F UART0 MODEM TXRTSE Hardware Direction & TC Gating)", test_nc80_k64f_rs485_direction),
         ("NC-81 (ATSAME70 USART1 Hardware LIN Master Mode Framing & Flag Clear)", test_nc81_same70_lin_framing),
         ("NC-82 (NXP K64F UART0 LIN Break Detect & W1C Interrupt Flag)", test_nc82_k64f_lin_break),
+        ("NC-83 (ATSAME70 HSMCI Clock Gating, SD Card Init & FAT32 BPB Signature)", test_nc83_same70_hsmci_gating),
     ]
 
     results = {}
