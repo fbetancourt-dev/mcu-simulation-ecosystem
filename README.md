@@ -11,12 +11,12 @@ This repository centralizes simulator source code, architecture port patches, pe
 | Target MCU | Core Architecture | QEMU 11.1.3 Support | Renode v1.17.0 Support | Key Demos & Dashboards |
 | :--- | :--- | :--- | :--- | :--- |
 | **Renesas RX66N** (`RTK5RX66N0C00000BJ`) | Renesas RXv3 CISC (120 MHz) | ✅ Native Machine & SoC (`target-board-rx66n`), RXv3 MPU, FACI Dual-Bank Flash, MTU3, POE3, DMACA, DTC, SCI, S12AD, ELC | ✅ Native TLIB RXv3 support & REPL (`rx66n_blinky.repl`) | Blinky (LED0/1), ST7565 LCD + Keypad GUI, Desktop GUI Dashboard |
-| **Microchip ATSAME70Q21B** (SAM E70 Xplained) | ARM Cortex-M7 (300 MHz) with FPU/MPU | ✅ Native Machine & SoC (`sam-e70-xplained`), PMSAv7 MPU, EEFC GPNVM Flash Swap, QSPI XIP (0x80000000), DACC, PIO, UART, PWM0 | ✅ Platform (`atsame70q21b.repl`), Gated QSPI XIP controller, PIOA, UART0, USART1, PWM0 | Comprehensive Hardware Demo (LED, Button SW0, UART, PWM0 Scope, SPI, TWIHS, MCAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
-| **NXP Kinetis K64** (`FRDM-K64F`) | ARM Cortex-M4F (120 MHz) | ✅ Native Machine (`frdm-k64f`, `mk64f12`), AXBS Crossbar Switch, FTFE Dual-Bank Swap, PORT, GPIO, UART0+IRQ, FTM0, DSPI0, FlexCAN0 | ✅ Autonomous Platform (`frdm_k64f.repl`), Native K6xF UART, SIM, MCG, Python GPIO/WDOG/FTM0/DSPI0/I2C0/FlexCAN0 | Interactive Testbench (RGB LED Blending, SW2/SW3 Buttons, UART0, FTM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
-| **NXP Kinetis K65 / K66** (`FRDM-K66F`, `MK66FN2M0`) | ARM Cortex-M4F (180 MHz) | ✅ Native Machines (`mk65`, `mk66fn2m0`), AXBS, FTFE Swap, PORT, GPIO, UART0+IRQ, FTM0, DSPI0, FlexCAN0, ENET IEEE 1588 PTP | ✅ Autonomous Platform (`frdm_k66f.repl`), 256KB aligned SRAM, Native K6xF UART, SIM, MCG, GPIO/WDOG/FTM0/DSPI0 | Interactive Testbench (RGB LED Blending, SW2/SW3 Buttons, UART0, FTM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
+| **Microchip ATSAME70Q21B** (SAM E70 Xplained) | ARM Cortex-M7 (300 MHz) with FPU/MPU | ✅ Native Machine & SoC (`sam-e70-xplained`), PMSAv7 MPU, MATRIX AHB Bus Matrix (`0x40088000`) with Round-Robin/Fixed Priority & WPMR key lockout, EEFC GPNVM Flash Swap, QSPI XIP (0x80000000), DACC, PIO, UART, PWM0 | ✅ Platform (`atsame70q21b.repl`), Gated QSPI XIP controller, PIOA, UART0, USART1, PWM0 | Comprehensive Hardware Demo (LED, Button SW0, UART, PWM0 Scope, SPI, TWIHS, MCAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
+| **NXP Kinetis K64** (`FRDM-K64F`) | ARM Cortex-M4F (120 MHz) | ✅ Native Machine (`frdm-k64f`, `mk64f12`), AXBS Crossbar Switch, FTFE Dual-Bank Swap, PORT, GPIO, UART0+IRQ, FTM0, DSPI0 4-word circular FIFOs, FlexCAN0, SDHC Host Controller (`0x400B1000`), USB0 FS OTG (`0x40072000`) | ✅ Autonomous Platform (`frdm_k64f.repl`), Native K6xF UART, SIM, MCG, Python GPIO/WDOG/FTM0/DSPI0/I2C0/FlexCAN0 | Interactive Testbench (RGB LED Blending, SW2/SW3 Buttons, UART0, FTM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
+| **NXP Kinetis K65 / K66** (`FRDM-K66F`, `MK66FN2M0`) | ARM Cortex-M4F (180 MHz) | ✅ Native Machines (`mk65`, `mk66fn2m0`), AXBS, FTFE Swap, PORT, GPIO, UART0+IRQ, FTM0, DSPI0 4-word circular FIFOs, FlexCAN0, ENET IEEE 1588 PTP | ✅ Autonomous Platform (`frdm_k66f.repl`), 256KB aligned SRAM, Native K6xF UART, SIM, MCG, GPIO/WDOG/FTM0/DSPI0 | Interactive Testbench (RGB LED Blending, SW2/SW3 Buttons, UART0, FTM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
 | **ST STR710RZ** (`STR710FZ2T6`) | ARM7TDMI / ARMv4T (66 MHz) | ✅ Native Machine (`str710-eval`), SoC (`str71x-soc`), IOPORT0 (RGB LEDs/Buttons), TIM0 PWM, UART0+IRQ, BSPI0, C_CAN, APB clock gating | ✅ Platform (`str710_demo.repl`), ARM7TDMI core, IOPORT0, TIM0, BSPI0, I2C0, CAN, USB | Comprehensive Demo (RGB LEDs, SW0/SW1 Buttons, UART0, TIM0 PWM Scope, SPI, I2C, CAN, LIN, 485, USB, FatFs) + Dual-Engine Desktop GUI |
-| **Microchip SAM D20 / SAM D51** (`ATSAMD20E18A` / `ATSAMD51P19A`) | ARM Cortex-M0+ (48 MHz) & Cortex-M4F (120 MHz) | ✅ Native SoCs (`atsamd20-soc`, `atsamd51-soc`), PM, SYSCTRL, PORT, DSU (CRC32), NVMCTRL, EIC, GCLK, SERCOM, ADC, DAC, WDT, TRNG, QSPI XIP | ✅ Platform REPLs (`samd20.repl`, `samd51.repl`), discrete 4-line SERCOM UART (`SAMD5_UART.cs`) | Unified Master Regressions (`verify_full_samd20.elf`, `verify_full_samd51.elf`), 100% SVD Cross-Parity Verified |
-| **Microchip PIC32CX-SG** (`PIC32CX1025SG41128`) | ARM Cortex-M4F (120 MHz) with ECC SRAM | ✅ Native SoC (`pic32cx-sg-soc`), Board (`pic32cx-sg41-cult`), DSU DID `0x61870005`, 138 NVIC IRQs, Cadence GEM GMAC 10/100, QSPI XIP (0x04000000) | ✅ Platform (`pic32cx1025sg.repl`), discrete 4-line SERCOM UART, TC0, DMAC, QSPI | Bare-Metal Qualification Suite (8/8 PASS) + Credibility Gates (6/6 PASS) |
+| **Microchip SAM D20 / SAM D51** (`ATSAMD20E18A` / `ATSAMD51P19A`) | ARM Cortex-M0+ (48 MHz) & Cortex-M4F (120 MHz) | ✅ Native SoCs (`atsamd20-soc`, `atsamd51-soc`), HMATRIX HSB Crossbar (`0x4100C000`), AES-128/192/256 Hardware Accelerator (`0x42002400`), PM, SYSCTRL, PORT, DSU (CRC32), NVMCTRL, EIC, GCLK, SERCOM, ADC, DAC, WDT, TRNG, QSPI XIP | ✅ Platform REPLs (`samd20.repl`, `samd51.repl`), discrete 4-line SERCOM UART (`SAMD5_UART.cs`) | Unified Master Regressions (`verify_full_samd20.elf`, `verify_full_samd51.elf`), 100% SVD Cross-Parity Verified |
+| **Microchip PIC32CX-SG** (`PIC32CX1025SG41128`) | ARM Cortex-M4F (120 MHz) with ECC SRAM | ✅ Native SoC (`pic32cx-sg-soc`), Board (`pic32cx-sg41-cult`), HMATRIX HSB Crossbar (`0x4100C000`), AES-128/192/256 Hardware Accelerator (`0x42002400`), DSU DID `0x61870005`, 138 NVIC IRQs, Cadence GEM GMAC 10/100, QSPI XIP (0x04000000) | ✅ Platform (`pic32cx1025sg.repl`), discrete 4-line SERCOM UART, TC0, DMAC, QSPI | Bare-Metal Qualification Suite (11/11 PASS) + Credibility Gates (16/16 PASS) |
 
 ---
 
@@ -65,13 +65,13 @@ The repository includes a comprehensive control center (`tools/ecosystem_launche
   ```bash
   ./tools/ecosystem_launcher.py
   ```
-- **Run Full Master Peripheral Audit (All 5 MCUs + 28 Negative Controls + Timing Sweeps):**
+- **Run Full Master Peripheral Audit (All 7 MCUs + 78 Negative Controls + Timing Sweeps):**
   ```bash
   ./tools/ecosystem_launcher.py --audit
   # Or run directly:
   python3 verify_all_ecosystem_peripherals.py
   ```
-- **Run Standalone Negative Controls Credibility Gate (NC-1 to NC-28):**
+- **Run Standalone Negative Controls Credibility Gate (NC-1 to NC-78):**
   ```bash
   python3 verify_negative_controls.py
   ```
@@ -85,7 +85,7 @@ The repository includes a comprehensive control center (`tools/ecosystem_launche
 
 ### 2. Qualification Baseline & Negative Controls Gate
 
-To prove that the simulation test harness does not produce false-passes under broken hardware or corrupted firmware states, the ecosystem enforces **28 Negative Controls (NC-1 to NC-28)** covering all 5 architectures:
+To prove that the simulation test harness does not produce false-passes under broken hardware or corrupted firmware states, the ecosystem enforces **78 Negative Controls (NC-1 to NC-78)** covering all 7 architectures:
 - Detailed status by peripheral and qualification layer: [`CAPABILITY_MATRIX.md`](CAPABILITY_MATRIX.md)
 - Complete narrative and architecture audit walkthrough: [`WALKTHROUGH.md`](WALKTHROUGH.md)
 
@@ -197,7 +197,7 @@ The ecosystem enforces a strict 5-Phase Qualification Lifecycle (`mcu-emulator-a
    ```bash
    python3 verify_all_ecosystem_peripherals.py
    ```
-2. **Negative Controls Credibility Gate (29 Traps):**
+2. **Negative Controls Credibility Gate (78 Traps):**
    ```bash
    python3 verify_negative_controls.py
    ```

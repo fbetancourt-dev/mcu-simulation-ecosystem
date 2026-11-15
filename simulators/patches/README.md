@@ -96,6 +96,9 @@ cd /path/to/renode-clean
 | :--- | :--- | :--- | :--- |
 | `0003-qemu-rx66n-target-board.patch` | QEMU 11.1.3 (`hw/rx/`) | Renesas RX66N | Adds `rx_port.c` GPIO peripheral, `rx66n.c` SoC, and `target-board-rx66n.c` evaluation board. |
 | `0004-qemu-atsame70-soc-and-board.patch` | QEMU 11.1.3 (`hw/arm/`) | Microchip ATSAME70Q21B | Adds `atsame70_soc.c` SoC (Cortex-M7 @ 300MHz), `sam_pio.c` GPIO, `sam_uart.c` Serial, `sam_pwm.c` PWM0, and `sam_e70_xplained.c` board. |
-| `0005-qemu-kinetis-k64-k65-k66.patch` | QEMU 11.1.3 (`hw/arm/`) | NXP Kinetis K64/K65/K66 | Adds `kinetis_k6x_soc.c` SoC (Cortex-M4F @ 120/180MHz), `kinetis_gpio.c` GPIO, `kinetis_port.c` Pinmux, `kinetis_uart.c` UART0, `kinetis_ftm.c` FlexTimer PWM, `kinetis_spi.c` DSPI0, `kinetis_i2c.c` I2C0, `kinetis_flexcan.c` FlexCAN0, and `frdm_k64f.c` boards (`frdm-k64f`, `mk64f12`, `mk65`, `mk66fn2m0`). |
+| `0005-qemu-kinetis-k64-k65-k66.patch` | QEMU 11.1.3 (`hw/arm/`) | NXP Kinetis K64/K65/K66 | Adds `kinetis_k6x_soc.c` SoC (Cortex-M4F @ 120/180MHz), `kinetis_gpio.c` GPIO, `kinetis_port.c` Pinmux, `kinetis_uart.c` UART0, `kinetis_ftm.c` FlexTimer PWM, `kinetis_spi.c` DSPI0 with 4-word circular FIFOs, `kinetis_i2c.c` I2C0, `kinetis_flexcan.c` FlexCAN0, `kinetis_sdhc.c` SDHC Host Controller, `kinetis_usb.c` USB0 FS OTG, and `frdm_k64f.c` boards (`frdm-k64f`, `mk64f12`, `mk65`, `mk66fn2m0`). |
+| `sam_matrix.c` / `sam_matrix.h` | QEMU 11.1.3 (`hw/arm/`) | ATSAME70 / PIC32CX / SAMD51 | Implements MATRIX AHB Bus Matrix (`0x40088000`) and HMATRIX HSB Crossbar (`0x4100C000`) with Round-Robin / Fixed Priority arbitration and `WPMR` write protection. |
+| `samd_aes.c` / `samd_aes.h` | QEMU 11.1.3 (`hw/arm/`) | Microchip SAMD51 / PIC32CX | Implements AES Hardware Accelerator (`0x42002400`) supporting AES-128/192/256 ECB/CBC/CTR, GF($2^{128}$) GFMUL, and CTRLA Enable-Protection. |
 | `0001-tlib-rx-and-tcg-fixes.patch` | Renode v1.17.0 / TLIB | Renesas RXv3 | Implements instruction decoders, TCG register allocations, and prevents x86_64 TCG clobbers. |
 | `0002-renode-build-script.patch` | Renode v1.17.0 Build | Build system | Adds `rx.le` target to the automated core build matrix. |
+
