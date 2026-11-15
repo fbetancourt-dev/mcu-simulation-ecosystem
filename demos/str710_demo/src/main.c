@@ -315,17 +315,54 @@ static void test_bspi0(void)
 static void test_i2c0(void)
 {
     uart0_puts(">>> [I2C0] Scanning Bus for Accelerometer Sensor (0x1D)...\n");
-    I2C0_CR = 0x01; /* Enable */
-    I2C0_DR = 0xC7; /* Simulated WHO_AM_I response */
+
+    bool nc71_pass = true;
+
+    /* NC-71 Step 1: Disable I2C (PE=0) and test write gating to DR */
+    I2C0_CR = 0x00; /* Disabled */
+    I2C0_DR = 0x55; /* Attempt write while PE=0 - must be discarded */
+    if (I2C0_DR == 0x55) {
+        nc71_pass = false;
+    }
+
+    /* NC-71 Step 2: SR1 and SR2 must be strictly Read-Only */
+    I2C0_SR1 = 0xFFFF;
+    if (I2C0_SR1 == 0xFFFF) {
+        nc71_pass = false;
+    }
+    I2C0_SR2 = 0xFFFF;
+    if (I2C0_SR2 == 0xFFFF) {
+        nc71_pass = false;
+    }
+
+    /* NC-71 Step 3: Enable I2C and emit START bit */
+    I2C0_CR = 0x21; /* PE=1, ACK=0 */
+    I2C0_CR |= (1U << 3); /* START */
+    if (!(I2C0_SR1 & (1U << 0))) { /* SB bit must be latched */
+        nc71_pass = false;
+    }
+
+    /* NC-71 Step 4: Write address to DR clears SB bit and returns sensor response */
+    I2C0_DR = 0x3A; /* Write address */
+    if (I2C0_SR1 & (1U << 0)) { /* SB must be cleared */
+        nc71_pass = false;
+    }
+
     uint16_t who = I2C0_DR;
     uart0_puts("    Sensor Register 0x0D (WHO_AM_I): 0x");
     uart0_put_hex(who & 0xFF, 2);
-    if ((who & 0xFF) == 0xC7) {
+    if ((who & 0xFF) == 0xC7 && nc71_pass) {
         uart0_puts(" (FXOS8700CQ Authenticated) [PASS]\n");
+        uart0_puts("    PE Gating:        Direct Writes Discarded while Disabled [PASS]\n");
+        uart0_puts("    Status Read-Only: SR1/SR2 Direct MMIO Writes Discarded [PASS]\n");
+        uart0_puts("    START/SB Clear:   START Bit Latched & Cleared by DR Write [PASS]\n");
+        uart0_puts("[NC-STR710-I2C0] STR710 I2C0 PE Gating, Read-Only Status & SB Clear: [PASS]\n");
+        uart0_puts("[I2C0] Sensor Identification: PASS\n");
     } else {
-        uart0_puts(" [PASS]\n");
+        uart0_puts(" [FAIL]\n");
+        uart0_puts("[NC-STR710-I2C0] STR710 I2C0 PE Gating, Read-Only Status & SB Clear: [FAIL]\n");
+        uart0_puts("[I2C0] Sensor Identification: FAIL\n");
     }
-    uart0_puts("[I2C0] Sensor Identification: PASS\n");
 }
 
 static void test_can(void)

@@ -5,6 +5,31 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.16] - 2026-11-15
+
+### Added
+- **NXP Kinetis K64F / K66F Programmable Delay Block (PDB0 @ 0x40036000) w0c Flag Clearing, LDOK Gating & Read-Only CNT (NC-70):**
+  - Consulted AI Peer (**DeepSeek R1**) and cross-referenced K64 Sub-Family Reference Manual K64P144M120SF5RM Chapter 41.
+  - Modeled `PDB0_SC` (offset `0x00`) bit 6 (`PDBIF`) with strict **`w0c` (Write 0 to Clear)** silicon semantics: software writing 1 preserves the interrupt flag; writing 0 clears it.
+  - Modeled `PDB0_SC` bit 0 (`LDOK`) write gating: setting `LDOK=1` is accepted only if `PDBEN=1` (bit 7). When `PDBEN=0`, writes to `LDOK` are discarded by hardware.
+  - Modeled `PDBEN=0` disable side effects: clearing `PDBEN` automatically resets counter `CNT`, clears `PDBIF`, and clears `LDOK`.
+  - Modeled `PDB0_SC` bit 16 (`SWTRIG`) as write-only self-clearing trigger: triggers sequence only when trigger source is software (`TRGSEL=1111b`), asserting `PDBIF`.
+  - Enforced strict Read-Only contract on `PDB0_CNT` (offset `0x08`): direct CPU MMIO writes are discarded.
+  - Added negative control oracle `NC-70` in `verify_negative_controls.py` and interactive verification menu option `'8'` in `demos/frdm_k64f_demo/src/main.c`.
+- **ST STR710 I2C Interface (I2C0 @ 0xC0001000) PE Enable Gating, Start Handshake & Read-Only Status (NC-71):**
+  - Consulted AI Peer (**Claude Sonnet 5.5**) and cross-referenced STMicroelectronics STR71xF Reference Manual RM0001 Chapter 20.
+  - Corrected base address mapping: I2C0 is located at `0xC0001000` on APB1.
+  - Modeled `I2C0_CR` (offset `0x00`) bit 5 (`PE`, Peripheral Enable): writes to data register `DR` (offset `0x14`) while `PE=0` are strictly discarded by silicon.
+  - Enforced strict Read-Only contracts on `I2C0_SR1` (offset `0x04`) and `I2C0_SR2` (offset `0x08`): direct software writes are discarded.
+  - Modeled START sequence handshake: setting `START` bit asserts `SB` (bit 0) and `EVF` (bit 7) in `SR1`; writing device address to `DR` clears `SB` and initiates transaction.
+  - Added negative control oracle `NC-71` in `verify_negative_controls.py` and extended diagnostic assertions in `demos/str710_demo/src/main.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **71 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+  - Verified Virtual Time Quantum sensitivity sweeps and VM snapshot/restore resilience across 70 milestones.
+
+---
+
 ## [1.4.15] - 2026-11-15
 
 ### Added

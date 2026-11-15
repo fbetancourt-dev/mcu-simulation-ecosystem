@@ -136,8 +136,14 @@ static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
     }
 
     /* I2C0 @ 0x1000 */
-    if (offset == 0x1014) { /* I2C0_DR */
-        return s->i2c0_dr;
+    if (offset >= 0x1000 && offset < 0x2000) {
+        hwaddr ioff = offset - 0x1000;
+        if (ioff == 0x00) return s->i2c0_cr;
+        if (ioff == 0x04) return s->i2c0_sr1;
+        if (ioff == 0x08) return s->i2c0_sr2;
+        if (ioff == 0x0C) return s->i2c0_ccr;
+        if (ioff == 0x14) return s->i2c0_dr;
+        return 0;
     }
 
     /* UART0 @ 0x4000 */
@@ -417,10 +423,45 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
     }
 
     /* I2C0 @ 0x1000 */
-    if (offset == 0x1000) {
-        /* Enable / Control */
-    } else if (offset == 0x1014) {
-        s->i2c0_dr = 0xC7; /* Simulated sensor response */
+    if (offset >= 0x1000 && offset < 0x2000) {
+        hwaddr ioff = offset - 0x1000;
+        if (ioff == 0x04 || ioff == 0x08) {
+            /* Silicon Rule: I2C_SR1 and I2C_SR2 are strictly Read-Only. Direct writes discarded. */
+            return;
+        }
+        if (ioff == 0x00) { /* I2C0_CR */
+            s->i2c0_cr = val32 & 0x00FF;
+            /* PE is bit 5 (0x20) in RM0001, bit 0 in legacy demo */
+            bool enabled = (s->i2c0_cr & ((1U << 5) | (1U << 0))) != 0;
+            if (!enabled) {
+                s->i2c0_sr1 = 0;
+                s->i2c0_sr2 = 0;
+            } else {
+                if (s->i2c0_cr & ((1U << 3) | (1U << 1))) { /* START */
+                    s->i2c0_sr1 |= (1U << 0) | (1U << 7); /* SB=1, EVF=1 */
+                }
+            }
+            return;
+        }
+        if (ioff == 0x0C) { /* I2C0_CCR */
+            s->i2c0_ccr = val32 & 0x00FF;
+            return;
+        }
+        if (ioff == 0x14) { /* I2C0_DR */
+            /* PE Gating: Writes to DR are discarded while disabled */
+            bool enabled = (s->i2c0_cr & ((1U << 5) | (1U << 0))) != 0;
+            if (!enabled) {
+                return;
+            }
+            s->i2c0_dr = val32 & 0x00FF;
+            /* Silicon Handshake: Writing address/data after START clears SB and returns FXOS8700CQ ID */
+            if (s->i2c0_sr1 & (1U << 0)) {
+                s->i2c0_sr1 &= ~(1U << 0); /* Clear SB */
+                s->i2c0_dr = 0xC7;          /* Simulated WHO_AM_I response */
+            }
+            return;
+        }
+        return;
     }
 
     /* UART0 @ 0x4000 */
@@ -1234,6 +1275,10 @@ static void str71x_soc_reset(DeviceState *dev)
     /* Only reset unpreserved peripherals */
     s->ioport0_pd = (1U << 12) | (1U << 13);
     s->uart0_sr = 0x0182; /* TXE, TxEmpty, TxHalfEmpty */
+    s->i2c0_cr = 0;
+    s->i2c0_sr1 = 0;
+    s->i2c0_sr2 = 0;
+    s->i2c0_ccr = 0;
     s->i2c0_dr = 0xC7;
     s->wdg_vr = 0x00FF;
     s->wdg_cnt = 0x00FF;

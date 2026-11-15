@@ -1409,6 +1409,44 @@ def test_nc69_pic32cx_tc_syncbusy_gating():
     print("✅ [NC-69 PASS] Microchip PIC32CX TC verified read-only SYNCBUSY, asserted bit 6 on CC0 write, asserted bit 4 on READSYNC, and discarded concurrent write collisions.")
     return True
 
+def test_nc70_k64f_pdb_w0c_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-70] NXP K64F: Verifying PDB0 SC w0c Clearing, LDOK Gating & CNT Read-Only...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="8\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-K64F-PDB] NXP K64F PDB0 SC w0c Clearing, LDOK Gating & CNT Read-Only: [PASS]", stdout, "[NC-70 FAILED] K64F PDB0 failed w0c clearing, LDOK gating, or CNT read-only!")
+
+    print("✅ [NC-70 PASS] NXP K64F PDB0 strictly enforced CNT read-only, gated LDOK when PDBEN=0, latched PDBIF on SWTRIG, and verified w0c flag clearing.")
+    return True
+
+def test_nc71_str710_i2c0_pe_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-71] ST STR710: Verifying I2C0 PE Gating, Read-Only Status & SB Clear...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "str710-eval",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="i\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-STR710-I2C0] STR710 I2C0 PE Gating, Read-Only Status & SB Clear: [PASS]", stdout, "[NC-71 FAILED] STR710 I2C0 failed PE gating, read-only status, or SB clear sequence!")
+
+    print("✅ [NC-71 PASS] ST STR710 I2C0 strictly enforced PE gating (discarding DR writes while disabled), verified read-only SR1/SR2, and cleared SB on DR address write.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1485,6 +1523,8 @@ def main():
         ("NC-67 (Renesas RX66N S12AD ADDRn Read-Only & ADANSA0 Gating)", test_nc67_rx66n_s12ad_gating),
         ("NC-68 (ATSAME70 AFEC WPMR Key 0x414443 & Read-Only CDR)", test_nc68_same70_afec_wpmr_ro),
         ("NC-69 (Microchip PIC32CX TC SYNCBUSY Gating & Write Collision)", test_nc69_pic32cx_tc_syncbusy_gating),
+        ("NC-70 (NXP K64F PDB0 SC w0c Clearing, LDOK Gating & CNT Read-Only)", test_nc70_k64f_pdb_w0c_gating),
+        ("NC-71 (ST STR710 I2C0 PE Gating, Read-Only Status & SB Clear)", test_nc71_str710_i2c0_pe_gating),
     ]
 
     results = {}
