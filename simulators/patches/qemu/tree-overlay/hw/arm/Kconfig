@@ -873,6 +873,9 @@ config SAMD_TRNG
 config SAMD_QSPI
     bool
 
+config SAMD_AES
+    bool
+
 config ATSAMD51_SOC
     bool
     select ARM_V7M
@@ -891,6 +894,7 @@ config ATSAMD51_SOC
     select SAMD_EIC
     select SAMD_TRNG
     select SAMD_QSPI
+    select SAMD_AES
 
 config SAMD_MACHINES
     bool
@@ -913,6 +917,7 @@ config PIC32CX_SG_SOC
     select SAMD_TCC
     select SAMD_WDT
     select SAMD_TRNG
+    select SAMD_AES
     select CADENCE
     select UNIMP
 

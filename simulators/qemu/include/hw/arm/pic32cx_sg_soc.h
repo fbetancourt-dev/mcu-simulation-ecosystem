@@ -32,6 +32,7 @@
 #include "hw/arm/samd_trng.h"
 #include "hw/arm/samd_eic.h"
 #include "hw/arm/samd_qspi.h"
+#include "hw/arm/samd_aes.h"
 #include "hw/net/cadence_gem.h"
 #include "qom/object.h"
 
@@ -78,6 +79,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(PIC32CXSGState, PIC32CX_SG_SOC)
 #define PIC32CX_ADC0_BASE           0x43001C00ULL
 #define PIC32CX_ADC1_BASE           0x43002000ULL
 #define PIC32CX_DAC_BASE            0x43002400ULL
+#define PIC32CX_AES_BASE            0x42002400ULL
 
 /* NVIC IRQ Line Definitions */
 #define PIC32CX_IRQ_WDT             10
@@ -101,6 +103,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(PIC32CXSGState, PIC32CX_SG_SOC)
 #define PIC32CX_IRQ_ADC1_RESRDY     120
 #define PIC32CX_IRQ_ADC1_OTHER      121
 #define PIC32CX_IRQ_DAC_UNDERRUN0   123
+#define PIC32CX_IRQ_AES             130
 #define PIC32CX_IRQ_TRNG            131
 #define PIC32CX_IRQ_QSPI            134
 
@@ -141,6 +144,7 @@ struct PIC32CXSGState {
     SAMDTrngState trng;
     SAMDEICState eic;
     SAMDQspiState qspi;
+    SamdAESState aes;
     SAMDSercomState sercom0;
     SAMD5UARTState sercom3;
     CadenceGEMState gmac;
