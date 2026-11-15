@@ -1,0 +1,335 @@
+/*
+ * Microchip / Atmel SAM E70 High Speed MultiMedia Card Interface (HSMCI) Model
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ *
+ * Reference: Microchip SAM E70/S70/V70/V71 Family Data Sheet (DS60001527) Chapter 44
+ */
+
+#include "qemu/osdep.h"
+#include "hw/arm/sam_hsmci.h"
+#include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
+#include "migration/vmstate.h"
+#include "qemu/log.h"
+#include "qemu/module.h"
+
+static void sam_hsmci_update_irq(SamHsmciState *s)
+{
+    bool level = false;
+    if (s->sr & s->imr) {
+        level = true;
+    }
+    qemu_set_irq(s->irq, level ? 1 : 0);
+}
+
+static uint64_t sam_hsmci_read(void *opaque, hwaddr offset, unsigned size)
+{
+    SamHsmciState *s = opaque;
+    uint32_t val = 0;
+
+    if (offset >= SAM_HSMCI_FIFO && offset < (SAM_HSMCI_FIFO + SAM_HSMCI_SECTOR_SIZE)) {
+        offset = SAM_HSMCI_RDR;
+    }
+
+    switch (offset) {
+    case SAM_HSMCI_CR:
+        val = 0;
+        break;
+    case SAM_HSMCI_MR:
+        val = s->mr;
+        break;
+    case SAM_HSMCI_DTOR:
+        val = s->dtor;
+        break;
+    case SAM_HSMCI_SDCR:
+        val = s->sdcr;
+        break;
+    case SAM_HSMCI_ARGR:
+        val = s->argr;
+        break;
+    case SAM_HSMCI_BLKR:
+        val = s->blkr;
+        break;
+    case SAM_HSMCI_CSTOR:
+        val = s->cstor;
+        break;
+    case SAM_HSMCI_RSPR0:
+        val = s->rspr[0];
+        break;
+    case SAM_HSMCI_RSPR1:
+        val = s->rspr[1];
+        break;
+    case SAM_HSMCI_RSPR2:
+        val = s->rspr[2];
+        break;
+    case SAM_HSMCI_RSPR3:
+        val = s->rspr[3];
+        break;
+    case SAM_HSMCI_RDR:
+        if (s->rx_idx < SAM_HSMCI_SECTOR_SIZE) {
+            val = ldl_le_p(&s->sector_data[s->rx_idx]);
+            s->rx_idx += 4;
+            if (s->rx_idx >= SAM_HSMCI_SECTOR_SIZE) {
+                s->sr &= ~HSMCI_SR_RXRDY;
+                s->sr |= HSMCI_SR_BLKE | HSMCI_SR_XFRDONE | HSMCI_SR_FIFOEMPTY;
+                sam_hsmci_update_irq(s);
+            }
+        } else {
+            val = 0;
+            s->sr |= HSMCI_SR_FIFOEMPTY;
+        }
+        break;
+    case SAM_HSMCI_SR:
+        val = s->sr;
+        break;
+    case SAM_HSMCI_IMR:
+        val = s->imr;
+        break;
+    case SAM_HSMCI_DMA:
+        val = s->dma;
+        break;
+    case SAM_HSMCI_CFG:
+        val = s->cfg;
+        break;
+    case SAM_HSMCI_WPMR:
+        val = s->wpmr;
+        break;
+    case SAM_HSMCI_WPSR:
+        val = s->wpsr;
+        break;
+    default:
+        val = 0;
+        break;
+    }
+    return val;
+}
+
+static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    SamHsmciState *s = opaque;
+    uint32_t val32 = (uint32_t)value;
+
+    switch (offset) {
+    case SAM_HSMCI_CR:
+        if (val32 & HSMCI_CR_SWRST) {
+            s->enabled = false;
+            s->sr = HSMCI_SR_NOTBUSY | HSMCI_SR_FIFOEMPTY;
+            s->rx_idx = SAM_HSMCI_SECTOR_SIZE;
+            s->card_app_cmd = false;
+        }
+        if (val32 & HSMCI_CR_MCIEN) {
+            s->enabled = true;
+        }
+        if (val32 & HSMCI_CR_MCIDIS) {
+            s->enabled = false;
+        }
+        break;
+    case SAM_HSMCI_MR:
+        s->mr = val32;
+        break;
+    case SAM_HSMCI_DTOR:
+        s->dtor = val32;
+        break;
+    case SAM_HSMCI_SDCR:
+        s->sdcr = val32;
+        break;
+    case SAM_HSMCI_ARGR:
+        s->argr = val32;
+        break;
+    case SAM_HSMCI_CMDR:
+        /* Clock/Enable Gating: Commands are strictly rejected if MCIEN=0 */
+        if (!s->enabled) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "%s: Command write rejected while HSMCI disabled (MCIEN=0)!\n",
+                          __func__);
+            return;
+        }
+        s->cmdr = val32;
+        {
+            uint8_t cmd = val32 & 0x3F;
+            if (cmd == 0) {
+                /* CMD0: GO_IDLE_STATE */
+                s->rspr[0] = 0;
+                s->card_app_cmd = false;
+            } else if (cmd == 8) {
+                /* CMD8: SEND_IF_COND */
+                if ((s->argr & 0xFF) == 0xAA) {
+                    s->rspr[0] = s->argr; /* Echo pattern and voltage check */
+                } else {
+                    s->rspr[0] = 0;
+                }
+            } else if (cmd == 55) {
+                /* CMD55: APP_CMD */
+                s->card_app_cmd = true;
+                s->rspr[0] = 0x00000120; /* Card status with APP_CMD bit set */
+            } else if (cmd == 41) {
+                /* ACMD41: SD_SEND_OP_COND */
+                if (s->card_app_cmd) {
+                    /* Return OCR: Ready bit 31 set, High-Capacity CCS bit 30 set */
+                    s->rspr[0] = 0xC0FF8000;
+                    s->card_app_cmd = false;
+                } else {
+                    s->rspr[0] = 0;
+                }
+            } else if (cmd == 2) {
+                /* CMD2: ALL_SEND_CID */
+                s->rspr[0] = 0x03534453;
+                s->rspr[1] = 0x33324780;
+                s->rspr[2] = 0x12345678;
+                s->rspr[3] = 0x00A52101;
+            } else if (cmd == 3) {
+                /* CMD3: SEND_RELATIVE_ADDR */
+                s->rspr[0] = 0x12340000; /* RCA 0x1234 */
+            } else if (cmd == 7) {
+                /* CMD7: SELECT_CARD */
+                s->rspr[0] = 0x00000900; /* Card in TRAN (Transfer) state */
+            } else if (cmd == 16) {
+                /* CMD16: SET_BLOCKLEN */
+                s->rspr[0] = 0x00000900;
+            } else if (cmd == 17 || cmd == 18) {
+                /* CMD17: READ_SINGLE_BLOCK / CMD18: READ_MULTIPLE_BLOCK */
+                s->rspr[0] = 0x00000900;
+                s->rx_idx = 0; /* Reset stream to beginning of sector data */
+                s->sr |= HSMCI_SR_RXRDY | HSMCI_SR_DTIP;
+                s->sr &= ~(HSMCI_SR_FIFOEMPTY | HSMCI_SR_BLKE | HSMCI_SR_XFRDONE);
+            } else {
+                s->rspr[0] = 0x00000900;
+            }
+            s->sr |= HSMCI_SR_CMDRDY | HSMCI_SR_NOTBUSY;
+            sam_hsmci_update_irq(s);
+        }
+        break;
+    case SAM_HSMCI_BLKR:
+        s->blkr = val32;
+        break;
+    case SAM_HSMCI_CSTOR:
+        s->cstor = val32;
+        break;
+    case SAM_HSMCI_IER:
+        s->imr |= val32;
+        sam_hsmci_update_irq(s);
+        break;
+    case SAM_HSMCI_IDR:
+        s->imr &= ~val32;
+        sam_hsmci_update_irq(s);
+        break;
+    case SAM_HSMCI_DMA:
+        s->dma = val32;
+        break;
+    case SAM_HSMCI_CFG:
+        s->cfg = val32;
+        break;
+    case SAM_HSMCI_WPMR:
+        s->wpmr = val32;
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps sam_hsmci_ops = {
+    .read = sam_hsmci_read,
+    .write = sam_hsmci_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 4,
+        .max_access_size = 4,
+    },
+};
+
+static void sam_hsmci_init(Object *obj)
+{
+    SamHsmciState *s = SAM_HSMCI(obj);
+    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
+
+    memory_region_init_io(&s->iomem, obj, &sam_hsmci_ops, s,
+                          TYPE_SAM_HSMCI, 0x400);
+    sysbus_init_mmio(sbd, &s->iomem);
+    sysbus_init_irq(sbd, &s->irq);
+}
+
+static void sam_hsmci_reset(DeviceState *dev)
+{
+    SamHsmciState *s = SAM_HSMCI(dev);
+
+    s->enabled = false;
+    s->mr = 0;
+    s->dtor = 0;
+    s->sdcr = 0;
+    s->argr = 0;
+    s->cmdr = 0;
+    s->blkr = (1U << 16) | 512; /* 1 block of 512 bytes */
+    s->cstor = 0;
+    memset(s->rspr, 0, sizeof(s->rspr));
+    s->sr = HSMCI_SR_NOTBUSY | HSMCI_SR_FIFOEMPTY;
+    s->imr = 0;
+    s->dma = 0;
+    s->cfg = 0;
+    s->wpmr = 0;
+    s->wpsr = 0;
+    s->rx_idx = SAM_HSMCI_SECTOR_SIZE;
+    s->card_app_cmd = false;
+
+    /* Initialize authentic FAT32 VBR (Volume Boot Record) */
+    memset(s->sector_data, 0, sizeof(s->sector_data));
+    s->sector_data[0] = 0xEB;
+    s->sector_data[1] = 0x58;
+    s->sector_data[2] = 0x90;
+    memcpy(&s->sector_data[3], "MSWIN4.1", 8);
+    s->sector_data[11] = 0x00;
+    s->sector_data[12] = 0x02; /* 512 bytes per sector */
+    s->sector_data[13] = 0x08; /* 8 sectors per cluster (4KB) */
+    s->sector_data[14] = 0x20;
+    s->sector_data[15] = 0x00; /* 32 reserved sectors */
+    s->sector_data[16] = 0x02; /* 2 FAT tables */
+    s->sector_data[21] = 0xF8; /* Media descriptor (fixed disk) */
+    /* FAT32 BPB Signature 0x55AA at offset 510..511 */
+    s->sector_data[510] = 0x55;
+    s->sector_data[511] = 0xAA;
+}
+
+static const VMStateDescription vmstate_sam_hsmci = {
+    .name = TYPE_SAM_HSMCI,
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .fields = (const VMStateField[]) {
+        VMSTATE_BOOL(enabled, SamHsmciState),
+        VMSTATE_UINT32(mr, SamHsmciState),
+        VMSTATE_UINT32(sdcr, SamHsmciState),
+        VMSTATE_UINT32(argr, SamHsmciState),
+        VMSTATE_UINT32(cmdr, SamHsmciState),
+        VMSTATE_UINT32(blkr, SamHsmciState),
+        VMSTATE_UINT32_ARRAY(rspr, SamHsmciState, 4),
+        VMSTATE_UINT32(sr, SamHsmciState),
+        VMSTATE_UINT32(imr, SamHsmciState),
+        VMSTATE_UINT8_ARRAY(sector_data, SamHsmciState, SAM_HSMCI_SECTOR_SIZE),
+        VMSTATE_UINT32(rx_idx, SamHsmciState),
+        VMSTATE_BOOL(card_app_cmd, SamHsmciState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+static void sam_hsmci_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+
+    device_class_set_legacy_reset(dc, sam_hsmci_reset);
+    dc->vmsd = &vmstate_sam_hsmci;
+    dc->desc = "Microchip SAM E70 High Speed MultiMedia Card Interface (HSMCI)";
+}
+
+static const TypeInfo sam_hsmci_info = {
+    .name          = TYPE_SAM_HSMCI,
+    .parent        = TYPE_SYS_BUS_DEVICE,
+    .instance_size = sizeof(SamHsmciState),
+    .instance_init = sam_hsmci_init,
+    .class_init    = sam_hsmci_class_init,
+};
+
+static void sam_hsmci_register_types(void)
+{
+    type_register_static(&sam_hsmci_info);
+}
+
+type_init(sam_hsmci_register_types)

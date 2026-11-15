@@ -479,6 +479,7 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "qspi", &s->qspi, TYPE_SAM_QSPI);
     object_initialize_child(obj, "dacc", &s->dacc, TYPE_SAM_DACC);
     object_initialize_child(obj, "matrix", &s->matrix, TYPE_SAM_MATRIX);
+    object_initialize_child(obj, "hsmci", &s->hsmci, TYPE_SAM_HSMCI);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 }
@@ -692,6 +693,14 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
         return;
     }
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->matrix), 0, ATSAME70_MATRIX_BASE);
+
+    /* 28. HSMCI Peripheral (0x40000000, IRQ 18) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->hsmci), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->hsmci), 0, ATSAME70_HSMCI_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->hsmci), 0,
+                       qdev_get_gpio_in(armv7m, ATSAME70_HSMCI_IRQ));
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
