@@ -125,6 +125,7 @@
 #define ADC0_SC3     (*(volatile uint32_t *)0x4003B094)
 #define PDB0_SC      (*(volatile uint32_t *)0x40036000)
 #define PDB0_MOD     (*(volatile uint32_t *)0x40036004)
+#define PDB0_CNT     (*(volatile uint32_t *)0x40036008)
 #define PDB0_CH0C1   (*(volatile uint32_t *)0x40036010)
 
 /* RNGA (Random Number Generator Accelerator @ 0x40029000) */
@@ -1824,6 +1825,65 @@ static void test_lptmr_negative_controls(void)
     uart0_puts("[NC-K64F-LPTMR-GATING] K64F LPTMR PSR Gating, CNR Read-Only & Reset Invariants: [PASS]\n");
 }
 
+static void test_pdb_negative_controls(void)
+{
+    uart0_puts("\n>>> [NC-70] Testing Kinetis K64F PDB0 SC w0c Clearing, LDOK Gating & CNT Read-Only...\n");
+
+    bool pass = true;
+
+    /* Step 1: CNT Read-Only: Software write to CNT must be discarded */
+    PDB0_CNT = 0xDEAD;
+    if (PDB0_CNT == 0xDEAD) {
+        pass = false;
+    }
+
+    /* Step 2: LDOK Gating while PDBEN=0: writing LDOK=1 must be ignored */
+    PDB0_SC = 0x00000001; /* PDBEN=0, attempt LDOK=1 */
+    if (PDB0_SC & 0x01) {
+        pass = false;
+    }
+
+    /* Step 3: Enable PDB and set LDOK: PDBEN=1, TRGSEL=1111 (software), LDOK=1 */
+    PDB0_SC = 0x00000F81;
+    if (!(PDB0_SC & 0x80) || !(PDB0_SC & 0x01)) {
+        pass = false;
+    }
+
+    /* Step 4: Trigger sequence via SWTRIG (bit 16): asserts PDBIF (bit 6) */
+    PDB0_SC |= (1U << 16);
+    if (!(PDB0_SC & (1U << 6))) {
+        pass = false;
+    }
+
+    /* Step 5: PDBIF w0c semantic: writing 1 must preserve PDBIF */
+    PDB0_SC |= (1U << 6);
+    if (!(PDB0_SC & (1U << 6))) {
+        pass = false; /* Failed: writing 1 prematurely cleared flag (W1C regression) */
+    }
+
+    /* Step 6: PDBIF w0c semantic: writing 0 must clear PDBIF */
+    PDB0_SC &= ~(1U << 6);
+    if (PDB0_SC & (1U << 6)) {
+        pass = false; /* Failed: writing 0 did not clear w0c flag */
+    }
+
+    /* Step 7: Disabling PDBEN: must reset counter to 0 */
+    PDB0_SC = 0x00000000;
+    if (PDB0_SC != 0 || PDB0_CNT != 0) {
+        pass = false;
+    }
+
+    if (pass) {
+        uart0_puts("    CNT Read-Only:      Direct MMIO Writes Discarded by Silicon [PASS]\n");
+        uart0_puts("    LDOK Gating:        Rejected while PDBEN=0, Accepted when PDBEN=1 [PASS]\n");
+        uart0_puts("    SWTRIG Trigger:     Software Trigger Latched PDBIF [PASS]\n");
+        uart0_puts("    PDBIF w0c Semantic: Writing 1 Preserved Flag, Writing 0 Cleared Flag [PASS]\n");
+        uart0_puts("[NC-K64F-PDB] NXP K64F PDB0 SC w0c Clearing, LDOK Gating & CNT Read-Only: [PASS]\n");
+    } else {
+        uart0_puts("[NC-K64F-PDB] NXP K64F PDB0 SC w0c Clearing, LDOK Gating & CNT Read-Only: [FAIL]\n");
+    }
+}
+
 int main(void)
 {
     PORTB_PCR22 = (1U << 8);
@@ -2005,6 +2065,9 @@ int main(void)
                 break;
             case '7':
                 test_lptmr_negative_controls();
+                break;
+            case '8':
+                test_pdb_negative_controls();
                 break;
             case 's':
             case 'S': {

@@ -138,6 +138,10 @@ struct STR71xSoCState {
     bool     bspi0_csr2_read_latched;
 
     /* I2C0 */
+    uint16_t i2c0_cr;
+    uint16_t i2c0_sr1;
+    uint16_t i2c0_sr2;
+    uint16_t i2c0_ccr;
     uint16_t i2c0_dr;
 
     /* Bosch C_CAN */
