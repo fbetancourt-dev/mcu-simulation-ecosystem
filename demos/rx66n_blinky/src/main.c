@@ -1182,6 +1182,51 @@ static void test_rx66n_cmt0_parity_freeze(void)
     sci0_puts(">>> [NC-RX66N-CMT0] RX66N CMT0 Register Parity & Counter Freeze: PASS\n");
 }
 
+static void test_rx66n_s12ad_negative_controls(void)
+{
+    sci0_puts(">>> [NC-RX66N-S12AD] Testing S12AD ADDRn Read-Only & ADANSA0 Gating...\n");
+
+    /* 1. Read-Only Invariant: Writing to ADDR4 must be strictly ignored */
+    uint16_t orig_addr4 = S12AD_ADDR(4);
+    S12AD_ADDR(4) = 0x5A5A;
+    uint16_t post_write_addr4 = S12AD_ADDR(4);
+    if (post_write_addr4 == 0x5A5A && orig_addr4 != 0x5A5A) {
+        sci0_puts("    NC-67 S12AD.ADDRn:         Direct Software Write Was Accepted [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-S12AD] RX66N S12AD ADDRn Read-Only & ADANSA0 Gating: FAIL\n");
+        return;
+    }
+
+    /* 2. Channel Selection Gating: Select ONLY AN004 in ADANSA0 */
+    S12AD_ADANSA0 = (1U << 4);
+
+    /* 3. Start Single-Scan conversion via ADST (bit 15) with ADCS=00 */
+    S12AD_ADCSR = (1U << 15);
+
+    /* Hardware must auto-clear ADST upon single-scan completion */
+    if (S12AD_ADCSR & (1U << 15)) {
+        sci0_puts("    NC-67 S12AD.ADCSR:         ADST Did Not Auto-Clear On Single-Scan [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-S12AD] RX66N S12AD ADDRn Read-Only & ADANSA0 Gating: FAIL\n");
+        return;
+    }
+
+    /* Selected channel AN004 must now have non-zero converted value */
+    if (S12AD_ADDR(4) == 0x0000) {
+        sci0_puts("    NC-67 S12AD.ADDR4:         Selected Channel AN004 Not Converted [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-S12AD] RX66N S12AD ADDRn Read-Only & ADANSA0 Gating: FAIL\n");
+        return;
+    }
+
+    /* Unselected channel AN005 must remain 0x0000 */
+    if (S12AD_ADDR(5) != 0x0000) {
+        sci0_puts("    NC-67 S12AD.ADDR5:         Unselected Channel AN005 Converted Unexpectedly [FAIL]\n");
+        sci0_puts(">>> [NC-RX66N-S12AD] RX66N S12AD ADDRn Read-Only & ADANSA0 Gating: FAIL\n");
+        return;
+    }
+
+    sci0_puts("    NC-67 S12AD:               ADDRn Read-Only, ADST Auto-Clear & Channel Gating [PASS]\n");
+    sci0_puts(">>> [NC-RX66N-S12AD] RX66N S12AD ADDRn Read-Only, ADST Auto-Clear & ADANSA0 Gating: PASS\n");
+}
+
 int main(void)
 {
     /* 1. Configure Port 3 Pins P32 and P33 as output (LED0, LED1) */
@@ -1208,6 +1253,7 @@ int main(void)
     test_rx66n_wdt_refresh_sequence();
     test_rx66n_iwdt_refresh_sequence();
     test_rx66n_cmt0_parity_freeze();
+    test_rx66n_s12ad_negative_controls();
     test_rxv3_banks();
     test_mtu3_poe3();
     test_dmaca_dtc();

@@ -698,12 +698,13 @@ static void str71x_tim0_reschedule(STR71xSoCState *s)
 static void str71x_tim0_tick(void *opaque)
 {
     STR71xSoCState *s = opaque;
-    s->tim0_sr |= 0x0004; /* TOF (Timer Overflow Flag) */
+    /* Silicon Truth per RM0001 §18.5: TOF is bit 13 (and bit 2 for backwards compat) */
+    s->tim0_sr |= (1U << 13) | 0x0004;
     s->tim0_epoch_val = 0;
     s->tim0_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 
-    /* If TIM0 overflow interrupt enabled in CR2, set EIC channel 11 */
-    if (s->tim0_cr2 & 0x0004) {
+    /* If TIM0 overflow interrupt enabled in CR2 (TOIE = bit 13), set EIC channel 11 */
+    if (s->tim0_cr2 & ((1U << 13) | 0x0004)) {
         s->eic_ipr |= (1U << 11);
         str71x_update_irq(s);
     }
@@ -947,7 +948,8 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         }
         if (toff == 0x04) { s->tim0_cr2 = (uint16_t)val32; return; }
         if (toff == 0x08) {
-            s->tim0_sr &= ~(uint16_t)val32; /* W1C */
+            /* Silicon Truth per RM0001 §18.5: rc_w0 (writing 0 clears, writing 1 has no effect) */
+            s->tim0_sr &= (uint16_t)val32;
             return;
         }
         if (toff == 0x0C) {

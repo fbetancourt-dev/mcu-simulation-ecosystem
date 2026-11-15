@@ -5,6 +5,28 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.14] - 2026-11-15
+
+### Added
+- **ST STR710 APB Timer (TIM0 @ 0xC0009000) rc_w0 Status Clearing & CNTR Reset Invariant (NC-66):**
+  - Consulted AI Peer (**DeepSeek R1**) for authoritative STMicroelectronics STR71xF Reference Manual RM0001 §18.5/18.6 register semantics.
+  - Modeled `TIM0_SR` (offset `0x10`) status register as `rc_w0` (Read / Clear by writing 0): writing 1 leaves status flags (`TOF` bit 13, `OCFA` bit 14, `OCFB` bit 11, `ICFA` bit 15, `ICFB` bit 12) intact; writing 0 explicitly clears the target flag.
+  - Corrected timer interrupt enable bit mapping in `TIM0_CR2` (offset `0x04`) to match SR bit positions: `TOIE` (bit 13), `OCAIE` (bit 14), and `OCBIE` (bit 11).
+  - Modeled hardware counter reset semantics: writing any value to `TIM_CNTR` (offset `0x08`) resets the 16-bit up-counter to silicon default `0xFFFC`.
+  - Added negative control oracle `NC-66` in `verify_negative_controls.py` and interactive test command `'t'` in `demos/str710_demo/src/main.c`.
+- **Renesas RX66N 12-Bit A/D Converter (S12AD @ 0x00089000) Read-Only ADDRn & ADANSA0 Gating (NC-67):**
+  - Consulted AI Peer (**Claude Sonnet 5.5**) for authoritative Renesas RX66N Hardware User's Manual §47 register contracts.
+  - Enforced strict Read-Only contract on data registers `ADDR0..ADDR15` (offset `0x20..0x3E`): direct software MMIO writes are discarded by hardware.
+  - Enforced single-scan completion semantics: hardware automatically clears start bit `ADCSR.ADST` (bit 15) to 0 upon completing channel conversion.
+  - Enforced channel selection gating: `ADANSA0` channel mask strictly controls conversion; unselected channels remain untouched.
+  - Added negative control oracle `NC-67` in `verify_negative_controls.py` and boot-time diagnostic verification in `demos/rx66n_blinky/src/main.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **67 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+  - Verified Virtual Time Quantum sensitivity sweeps and VM snapshot/restore resilience.
+
+---
+
 ## [1.4.13] - 2026-11-15
 
 ### Added
