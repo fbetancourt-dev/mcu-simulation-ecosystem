@@ -49,6 +49,9 @@ static void kinetis_uart_update_irq(KinetisUartState *s)
     if ((s->c2 & C2_RIE) && (s->s1 & S1_RDRF)) {
         level = true;
     }
+    if ((s->bdh & UART_BDH_LBKDIE) && (s->s2 & UART_S2_LBKDIF)) {
+        level = true;
+    }
 
     qemu_set_irq(s->irq, level ? 1 : 0);
 }
@@ -116,6 +119,7 @@ static void kinetis_uart_write(void *opaque, hwaddr offset, uint64_t value, unsi
     switch (offset) {
     case UART_BDH:
         s->bdh = val8;
+        kinetis_uart_update_irq(s);
         break;
     case UART_BDL:
         s->bdl = val8;
@@ -125,13 +129,25 @@ static void kinetis_uart_write(void *opaque, hwaddr offset, uint64_t value, unsi
         break;
     case UART_C2:
         s->c2 = val8;
+        if ((s->c2 & C2_TE) && (val8 & UART_C2_SBK)) {
+            /* If LIN break detect is enabled, loopback detects the break */
+            if (s->s2 & UART_S2_LBKDE) {
+                s->s2 |= UART_S2_LBKDIF;
+            }
+        }
         kinetis_uart_update_irq(s);
         break;
     case UART_S1:
         /* Most S1 flags are read-only or cleared by read S1 then access D */
         break;
     case UART_S2:
-        s->s2 = val8;
+        /* LBKDIF (bit 1) is W1C: writing 1 clears the flag, writing 0 retains it */
+        if (val8 & UART_S2_LBKDIF) {
+            s->s2 &= ~UART_S2_LBKDIF;
+        }
+        /* Update configurable control bits such as LBKDE (bit 2) */
+        s->s2 = (s->s2 & ~UART_S2_LBKDE) | (val8 & UART_S2_LBKDE);
+        kinetis_uart_update_irq(s);
         break;
     case UART_C3:
         s->c3 = val8;
