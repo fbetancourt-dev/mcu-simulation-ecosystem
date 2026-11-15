@@ -10,6 +10,7 @@
 #define HW_ARM_SAM_HSMCI_H
 
 #include "hw/core/sysbus.h"
+#include "system/block-backend.h"
 #include "qom/object.h"
 
 #define TYPE_SAM_HSMCI "sam-hsmci"
@@ -87,6 +88,7 @@ struct SamHsmciState {
     uint8_t sector_data[SAM_HSMCI_SECTOR_SIZE];
     uint32_t rx_idx;
     bool card_app_cmd;
+    BlockBackend *blk;
 };
 
 #endif

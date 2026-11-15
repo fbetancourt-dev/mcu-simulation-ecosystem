@@ -10,6 +10,8 @@
 #include "hw/arm/sam_hsmci.h"
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/qdev-properties-system.h"
+#include "system/block-backend.h"
 #include "migration/vmstate.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
@@ -184,12 +186,33 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             } else if (cmd == 7) {
                 /* CMD7: SELECT_CARD */
                 s->rspr[0] = 0x00000900; /* Card in TRAN (Transfer) state */
-            } else if (cmd == 16) {
-                /* CMD16: SET_BLOCKLEN */
-                s->rspr[0] = 0x00000900;
+            } else if (cmd == 9) {
+                /* CMD9: SEND_CSD */
+                uint32_t c_size = 0x00007530; /* Default ~16GB if no backend */
+                if (s->blk) {
+                    int64_t len = blk_getlength(s->blk);
+                    if (len > 0) {
+                        c_size = (len / (512 * 1024)) - 1;
+                    }
+                }
+                /* CSD v2.0 (High Capacity): C_SIZE in bits [69:48] */
+                s->rspr[0] = 0x400E0032;
+                s->rspr[1] = 0x5B590000 | ((c_size >> 16) & 0x3F);
+                s->rspr[2] = (c_size & 0xFFFF) << 16 | 0x7F80;
+                s->rspr[3] = 0x0A400001;
             } else if (cmd == 17 || cmd == 18) {
                 /* CMD17: READ_SINGLE_BLOCK / CMD18: READ_MULTIPLE_BLOCK */
                 s->rspr[0] = 0x00000900;
+                if (s->blk) {
+                    int64_t blk_offset = (int64_t)s->argr * SAM_HSMCI_SECTOR_SIZE;
+                    int ret = blk_pread(s->blk, blk_offset, SAM_HSMCI_SECTOR_SIZE, s->sector_data, 0);
+                    if (ret < 0) {
+                        qemu_log_mask(LOG_GUEST_ERROR,
+                                      "%s: Failed reading sector %u from block backend (ret=%d)\n",
+                                      __func__, s->argr, ret);
+                        s->sr |= HSMCI_SR_RTOE;
+                    }
+                }
                 s->rx_idx = 0; /* Reset stream to beginning of sector data */
                 s->sr |= HSMCI_SR_RXRDY | HSMCI_SR_DTIP;
                 s->sr &= ~(HSMCI_SR_FIFOEMPTY | HSMCI_SR_BLKE | HSMCI_SR_XFRDONE);
@@ -310,11 +333,29 @@ static const VMStateDescription vmstate_sam_hsmci = {
     }
 };
 
+static void sam_hsmci_realize(DeviceState *dev, Error **errp)
+{
+    SamHsmciState *s = SAM_HSMCI(dev);
+
+    if (s->blk) {
+        if (blk_set_perm(s->blk, BLK_PERM_CONSISTENT_READ | BLK_PERM_WRITE,
+                         BLK_PERM_ALL, errp) < 0) {
+            return;
+        }
+    }
+}
+
+static const Property sam_hsmci_properties[] = {
+    DEFINE_PROP_DRIVE("drive", SamHsmciState, blk),
+};
+
 static void sam_hsmci_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
+    dc->realize = sam_hsmci_realize;
     device_class_set_legacy_reset(dc, sam_hsmci_reset);
+    device_class_set_props(dc, sam_hsmci_properties);
     dc->vmsd = &vmstate_sam_hsmci;
     dc->desc = "Microchip SAM E70 High Speed MultiMedia Card Interface (HSMCI)";
 }
