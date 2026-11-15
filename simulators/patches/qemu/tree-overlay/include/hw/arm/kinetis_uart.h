@@ -14,6 +14,11 @@
 #define TYPE_KINETIS_UART "kinetis-uart"
 OBJECT_DECLARE_SIMPLE_TYPE(KinetisUartState, KINETIS_UART)
 
+#define UART_MODEM_TXRTSE    (1U << 3)
+#define UART_MODEM_TXRTSPOL  (1U << 2)
+#define UART_MODEM_RXRTSE    (1U << 1)
+#define UART_MODEM_TXCTSE    (1U << 0)
+
 #define KINETIS_UART_RX_FIFO_SIZE 16
 
 struct KinetisUartState {
@@ -34,6 +39,8 @@ struct KinetisUartState {
     uint8_t c3;
     uint8_t d;
     uint8_t c4;
+    uint8_t modem;
+    bool rts_pin;
 
     uint8_t rx_fifo[KINETIS_UART_RX_FIFO_SIZE];
     uint32_t rx_head;

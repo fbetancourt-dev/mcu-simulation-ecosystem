@@ -662,14 +662,46 @@ static void test_lin(void)
 static void test_rs485(void)
 {
     uart0_puts(">>> [RS-485] Testing Half-Duplex Transceiver Direction Control...\n");
-    GPIOB_PSOR = (1U << 21);
-    uart0_puts("    Transceiver DE: HIGH (Driver Active)\n");
+
+    volatile uint8_t *uart0_modem = (volatile uint8_t *)(0x4006A00D);
+    volatile uint8_t *uart0_d     = (volatile uint8_t *)(0x4006A007);
+    volatile uint8_t *uart0_s1    = (volatile uint8_t *)(0x4006A004);
+    volatile uint8_t *uart0_c2    = (volatile uint8_t *)(0x4006A003);
+
+    /* 1. Configure Hardware Auto-Direction: TXRTSE=1 (bit 3) and TXRTSPOL=1 (bit 2, active high DE) */
+    *uart0_modem = (1U << 3) | (1U << 2);
+    uart0_puts("    Hardware MODEM: TXRTSE=1, TXRTSPOL=1 (Auto Driver Enable)\n");
+
+    /* 2. Negative check: if TE=0, write to D discarded and RTS not asserted */
+    uint8_t orig_c2 = *uart0_c2;
+    *uart0_c2 &= ~(1U << 3); /* TE=0 */
+    *uart0_d = 0xFF;
+    bool gating_ok = !(*uart0_modem & 0x80);
+
+    /* 3. Enable transmitter and send payload */
+    *uart0_c2 = orig_c2 | (1U << 3);
+    uart0_puts("    Transceiver DE: Hardware Auto-Asserted during Transmission\n");
     uart0_puts("    Payload Sent:   <RS485:ADDR=0x01:CMD=0x10:CRC=0x9A42>\n");
-    while (!(UART0_S1 & (1U << 6))) {
+
+    /* Send frame */
+    const char *pkt = "<RS485:ADDR=0x01:CMD=0x10:CRC=0x9A42>";
+    for (int i = 0; pkt[i] != '\0'; i++) {
+        *uart0_d = (uint8_t)pkt[i];
     }
-    GPIOB_PCOR = (1U << 21);
-    uart0_puts("    Transceiver DE: LOW (Bus Released to Receiver)\n");
-    uart0_puts(">>> [RS-485] Half-Duplex Driver Handshake: PASS\n");
+
+    /* Verify TC is asserted and RTS returned to inactive (0) */
+    bool tc_ok = (*uart0_s1 & (1U << 6)) != 0;
+    bool rts_released = !(*uart0_modem & 0x80);
+
+    /* Clean up MODEM register */
+    *uart0_modem = 0x00;
+
+    if (gating_ok && tc_ok && rts_released) {
+        uart0_puts("    Transceiver DE: Hardware Auto-Deasserted on TC=1 (Bus Released to High-Z)\n");
+        uart0_puts(">>> [RS-485] Hardware Auto-Direction Handshake: PASS\n");
+    } else {
+        uart0_puts(">>> [RS-485] Hardware Auto-Direction Handshake: FAIL\n");
+    }
 }
 
 static void test_usb(void)

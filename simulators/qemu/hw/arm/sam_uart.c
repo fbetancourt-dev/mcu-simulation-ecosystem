@@ -117,6 +117,8 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         }
         if (val32 & US_CR_RSTTX) {
             s->cr &= ~US_CR_TXEN;
+            s->rts_level = false;
+            s->csr &= ~US_CSR_RTS_IMAGE;
         }
         if (val32 & US_CR_RXEN) {
             s->cr |= US_CR_RXEN;
@@ -130,9 +132,19 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         }
         if (val32 & US_CR_TXDIS) {
             s->cr &= ~US_CR_TXEN;
+            s->rts_level = false;
+            s->csr &= ~US_CSR_RTS_IMAGE;
         }
         if (val32 & US_CR_RSTSTA) {
             s->csr &= ~(US_CSR_OVRE | US_CSR_FRAME | US_CSR_PARE);
+        }
+        if (val32 & US_CR_RTSEN) {
+            s->rts_level = true;
+            s->csr |= US_CSR_RTS_IMAGE;
+        }
+        if (val32 & US_CR_RTSDIS) {
+            s->rts_level = false;
+            s->csr &= ~US_CSR_RTS_IMAGE;
         }
         sam_uart_update_irq(s);
         break;
@@ -152,11 +164,37 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         break;
 
     case US_THR:
+        if (!(s->cr & US_CR_TXEN)) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "%s: Write to THR while transmitter disabled (TXEN=0)\n",
+                          __func__);
+            s->rts_level = false;
+            s->csr &= ~US_CSR_RTS_IMAGE;
+            break;
+        }
         s->thr = val32 & 0xFF;
-        if (s->cr & US_CR_TXEN) {
+        {
             uint8_t ch = (uint8_t)s->thr;
+            bool is_rs485 = ((s->mr & US_MR_MODE_MASK) == US_MR_MODE_RS485);
+
+            if (is_rs485) {
+                /* Hardware automatically asserts RTS/DE active before driving the bus */
+                s->rts_level = true;
+                s->csr |= US_CSR_RTS_IMAGE;
+            }
+
             /* Send byte out to chardev */
             qemu_chr_fe_write_all(&s->chr, &ch, 1);
+
+            if (is_rs485) {
+                /*
+                 * Once transmission completes and TXEMPTY asserts, the hardware
+                 * automatically deasserts the RTS/DE line back to High-Z / Receive mode.
+                 */
+                s->rts_level = false;
+                s->csr &= ~US_CSR_RTS_IMAGE;
+            }
+
             s->csr |= (US_CSR_TXRDY | US_CSR_TXEMPTY);
             sam_uart_update_irq(s);
         }
@@ -193,6 +231,7 @@ static void sam_uart_reset(DeviceState *dev)
     s->imr = 0;
     /* TXRDY and TXEMPTY are high on reset */
     s->csr = US_CSR_TXRDY | US_CSR_TXEMPTY;
+    s->rts_level = false;
     s->rhr = 0;
     s->thr = 0;
     s->brgr = 0;

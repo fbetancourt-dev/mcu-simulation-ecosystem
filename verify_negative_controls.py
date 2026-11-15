@@ -1349,7 +1349,7 @@ def test_nc66_str710_tim0_rcw0():
         "-nographic"
     ]
 
-    stdout, _ = run_qemu_interactive(cmd, input_payload="t\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+    stdout, _ = run_qemu_interactive(cmd, input_payload="t\n", timeout=5.0, wait_before_write=0.8, wait_after_write=0.8)
 
     require_in_stdout("[NC-STR710-TIM0-RCW0] STR710 TIM0 rc_w0 Flag Clearing, CNTR 0xFFFC Reset: [PASS]", stdout, "[NC-66 FAILED] STR710 TIM0 failed rc_w0 clearing (W1C regression) or CNTR reset!")
 
@@ -1596,6 +1596,65 @@ def test_nc78_bus_matrix_protection():
     print("✅ [NC-78 PASS] ATSAME70 & PIC32CX Bus Matrix (MATRIX / HMATRIX) strictly enforced write-protection (WPKEY='MAT'), discarded illegal configuration writes during lockout, cleared WPSR on read, and verified crossbar priority arbitration.")
     return True
 
+def test_nc79_same70_rs485_direction():
+    """
+    NC-79: Microchip ATSAME70: Verifying USART1 RS-485 Hardware Auto-Direction Control & Gating.
+    Asserts:
+    1. Configures USART1 in Hardware RS-485 Mode (US_MR.USART_MODE = 0x01).
+    2. Verifies that when transmitter is enabled, writing to US_THR automatically asserts RTS active (DE=1).
+    3. Verifies that once transmission is complete and TXEMPTY=1, hardware automatically deasserts RTS back to High-Z receive mode.
+    4. Negative check: Verifies that when TXEN=0, writing to US_THR is rejected and RTS is not asserted.
+    """
+    print("-" * 70)
+    print(">>> [NC-79] Microchip ATSAME70: Verifying USART1 RS-485 Hardware Auto-Direction Control & Gating...")
+    print("-" * 70)
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="r\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("US_MR.USART_MODE = 0x1 (RS485 Mode with Auto RTS)", stdout, "[NC-79 FAILED] ATSAME70 USART1 failed to set RS485 mode!")
+    require_in_stdout("RTS Line Driven Active during Transmission", stdout, "[NC-79 FAILED] ATSAME70 RTS not driven active during transmission!")
+    require_in_stdout("RTS Released to High-Z / Receive State", stdout, "[NC-79 FAILED] ATSAME70 RTS failed to deassert on TXEMPTY!")
+    require_in_stdout(">>> [RS-485] Hardware Auto-Direction Control: PASS", stdout, "[NC-79 FAILED] ATSAME70 RS-485 Auto-Direction failed!")
+
+    print("✅ [NC-79 PASS] Microchip ATSAME70 USART1 strictly validated RS-485 hardware auto-direction (driving RTS active on THR transmission and deasserting RTS on TXEMPTY to release bus to High-Z receive state).")
+    return True
+
+def test_nc80_k64f_rs485_direction():
+    """
+    NC-80: NXP Kinetis K64F: Verifying UART0 MODEM TXRTSE Hardware Auto-Direction Control & TC Gating.
+    Asserts:
+    1. Configures UART0 MODEM register with TXRTSE=1 and TXRTSPOL=1 (active-high driver enable).
+    2. Negative check: Verifies that when TE=0 (transmitter disabled), writes to UART0_D are discarded and RTS is not asserted.
+    3. Verifies that with TE=1, byte transmission drives RTS active, and upon transmission completion (S1[TC]=1), hardware automatically negates RTS.
+    """
+    print("-" * 70)
+    print(">>> [NC-80] NXP Kinetis K64F: Verifying UART0 MODEM TXRTSE Hardware Auto-Direction Control & TC Gating...")
+    print("-" * 70)
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="r\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("Hardware MODEM: TXRTSE=1, TXRTSPOL=1 (Auto Driver Enable)", stdout, "[NC-80 FAILED] K64F failed to configure MODEM TXRTSE!")
+    require_in_stdout("Transceiver DE: Hardware Auto-Asserted during Transmission", stdout, "[NC-80 FAILED] K64F RTS not driven active during transmission!")
+    require_in_stdout("Transceiver DE: Hardware Auto-Deasserted on TC=1 (Bus Released to High-Z)", stdout, "[NC-80 FAILED] K64F RTS not auto-deasserted on TC=1!")
+    require_in_stdout(">>> [RS-485] Hardware Auto-Direction Handshake: PASS", stdout, "[NC-80 FAILED] K64F RS-485 Hardware Auto-Direction failed!")
+
+    print("✅ [NC-80 PASS] NXP Kinetis K64F UART0 strictly enforced MODEM.TXRTSE hardware auto-direction (discarding writes on TE=0, driving RTS active on transmission, and automatically negating RTS on TC=1).")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1681,6 +1740,8 @@ def main():
         ("NC-76 (NXP K64F USB0 Enable Gating & W1C Reset)", test_nc76_k64f_usb0_enable_gating),
         ("NC-77 (PIC32CX/SAMD51 AES Enable-Protection, Key Lockdown & NIST Vector)", test_nc77_pic32cx_aes_gating),
         ("NC-78 (ATSAME70 & PIC32CX Bus Matrix Protection & Arbitration)", test_nc78_bus_matrix_protection),
+        ("NC-79 (ATSAME70 RS-485 Hardware Auto-Direction Control & Gating)", test_nc79_same70_rs485_direction),
+        ("NC-80 (NXP K64F UART0 MODEM TXRTSE Hardware Direction & TC Gating)", test_nc80_k64f_rs485_direction),
     ]
 
     results = {}

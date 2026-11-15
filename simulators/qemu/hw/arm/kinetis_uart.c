@@ -22,6 +22,7 @@
 #define UART_C3    0x06
 #define UART_D     0x07
 #define UART_C4    0x0A
+#define UART_MODEM 0x0D
 
 /* S1 Flags */
 #define S1_TDRE    (1U << 7)
@@ -98,6 +99,9 @@ static uint64_t kinetis_uart_read(void *opaque, hwaddr offset, unsigned size)
     case UART_C4:
         val = s->c4;
         break;
+    case UART_MODEM:
+        val = (s->modem & 0x0F) | (s->rts_pin ? 0x80 : 0x00);
+        break;
     default:
         break;
     }
@@ -133,17 +137,41 @@ static void kinetis_uart_write(void *opaque, hwaddr offset, uint64_t value, unsi
         s->c3 = val8;
         break;
     case UART_D:
+        if (!(s->c2 & C2_TE)) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "%s: Write to UART_D while transmitter disabled (TE=0)\n",
+                          __func__);
+            s->rts_pin = false;
+            break;
+        }
         s->d = val8;
-        if (s->c2 & C2_TE) {
+        {
+            bool txrtse = (s->modem & UART_MODEM_TXRTSE) != 0;
+            bool active_pol = (s->modem & UART_MODEM_TXRTSPOL) != 0;
+
+            if (txrtse) {
+                /* Hardware automatically asserts RTS/DE active before byte transmission */
+                s->rts_pin = active_pol;
+            }
+
             if (qemu_chr_fe_backend_connected(&s->chr)) {
                 qemu_chr_fe_write_all(&s->chr, &val8, 1);
             }
+
+            if (txrtse) {
+                /* Once transmission completes and S1[TC]=1, hardware deasserts RTS/DE */
+                s->rts_pin = !active_pol;
+            }
+
+            s->s1 |= S1_TDRE | S1_TC;
+            kinetis_uart_update_irq(s);
         }
-        s->s1 |= S1_TDRE | S1_TC;
-        kinetis_uart_update_irq(s);
         break;
     case UART_C4:
         s->c4 = val8;
+        break;
+    case UART_MODEM:
+        s->modem = val8 & 0x0F;
         break;
     default:
         break;
@@ -198,6 +226,8 @@ static void kinetis_uart_init(Object *obj)
 
     s->s1 = S1_TDRE | S1_TC;
     s->bdl = 0x04;
+    s->modem = 0;
+    s->rts_pin = false;
 }
 
 static void kinetis_uart_realize(DeviceState *dev, Error **errp)

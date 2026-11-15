@@ -65,13 +65,13 @@ The repository includes a comprehensive control center (`tools/ecosystem_launche
   ```bash
   ./tools/ecosystem_launcher.py
   ```
-- **Run Full Master Peripheral Audit (All 7 MCUs + 78 Negative Controls + Timing Sweeps):**
+- **Run Full Master Peripheral Audit (All 7 MCUs + 80 Negative Controls + Timing Sweeps):**
   ```bash
   ./tools/ecosystem_launcher.py --audit
   # Or run directly:
   python3 verify_all_ecosystem_peripherals.py
   ```
-- **Run Standalone Negative Controls Credibility Gate (NC-1 to NC-78):**
+- **Run Standalone Negative Controls Credibility Gate (NC-1 to NC-80):**
   ```bash
   python3 verify_negative_controls.py
   ```
@@ -85,7 +85,7 @@ The repository includes a comprehensive control center (`tools/ecosystem_launche
 
 ### 2. Qualification Baseline & Negative Controls Gate
 
-To prove that the simulation test harness does not produce false-passes under broken hardware or corrupted firmware states, the ecosystem enforces **78 Negative Controls (NC-1 to NC-78)** covering all 7 architectures:
+To prove that the simulation test harness does not produce false-passes under broken hardware or corrupted firmware states, the ecosystem enforces **80 Negative Controls (NC-1 to NC-80)** covering all 7 architectures:
 - Detailed status by peripheral and qualification layer: [`CAPABILITY_MATRIX.md`](CAPABILITY_MATRIX.md)
 - Complete narrative and architecture audit walkthrough: [`WALKTHROUGH.md`](WALKTHROUGH.md)
 
@@ -197,7 +197,7 @@ The ecosystem enforces a strict 5-Phase Qualification Lifecycle (`mcu-emulator-a
    ```bash
    python3 verify_all_ecosystem_peripherals.py
    ```
-2. **Negative Controls Credibility Gate (78 Traps):**
+2. **Negative Controls Credibility Gate (80 Traps):**
    ```bash
    python3 verify_negative_controls.py
    ```

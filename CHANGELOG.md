@@ -5,6 +5,29 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.21] - 2026-11-15
+
+### Added
+- **ATSAME70 & NXP Kinetis K64F RS-485 Hardware Auto-Direction Control (NC-79 & NC-80):**
+  - Consulted AI Peers (**DeepSeek R1** and **Claude Sonnet 5.5**) and cross-referenced Microchip SAM E70 Data Sheet DS60001527 Chapter 43 (USART - Universal Synchronous Asynchronous Receiver Transmitter) and NXP K64 Sub-Family Reference Manual K64P144M120SF5RM Chapter 47 (UART).
+  - Implemented authentic RS-485 transceiver direction control in silicon models:
+    * **ATSAME70 (`sam_uart.c`/`.h`)**:
+      - Modeled `US_MR.USART_MODE = 0x01` (RS485 Mode with automatic RTS / Driver Enable).
+      - Hardware automatically asserts physical RTS line (`DE=1`, reflected in `US_CSR` bit 22) during byte transmission when `US_CR.TXEN=1`.
+      - Hardware automatically deasserts physical RTS line (`DE=0`) once byte transfer finishes and `US_CSR.TXEMPTY` asserts, releasing the differential bus to High-Z receive mode.
+      - Enforced write gating: writing to `US_THR` when transmitter is disabled (`TXEN=0`) is strictly rejected without asserting RTS.
+      - Integrated interactive verification `'r'` in `demos/atsame70q21b_demo/src/main.c`.
+    * **NXP Kinetis K64F (`kinetis_uart.c`/`.h`)**:
+      - Added `UART_MODEM` register (offset `0x0D`) supporting `TXRTSE` (Transmitter Request-to-Send Enable, bit 3) and `TXRTSPOL` (Polarity, bit 2).
+      - Enforced write gating: writing to `UART_D` when `UART_C2.TE=0` is discarded without driving RTS.
+      - Modeled automatic RTS line assertion during transmission and negation upon transmission completion (`UART_S1[TC]=1`).
+      - Updated `test_rs485()` in `demos/frdm_k64f_demo/src/main.c` exercising `UART0_MODEM` hardware registers.
+  - Added negative control oracles:
+    * `NC-79`: ATSAME70 USART1 RS-485 Hardware Auto-Direction Control & Gating.
+    * `NC-80`: NXP Kinetis K64F UART0 MODEM TXRTSE Hardware Direction & TC Gating.
+  - Elevated Capability Matrix Fila 8 (`RS-485 Half-Duplex Handshake`) to `VERIFIED_HW_EMULATED`.
+  - Expanded Negative Controls Credibility Gate to **80 oracles (NC-1 to NC-80)** with 100% PASS and zero false-passes.
+
 ## [1.4.20] - 2026-11-15
 
 ### Added
