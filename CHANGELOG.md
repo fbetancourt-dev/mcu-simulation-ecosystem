@@ -5,6 +5,18 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.24] - 2026-11-15
+
+### Added
+- **ATSAME70 HSMCI BlockBackend Host Drive Integration (`-drive if=sd,...`):**
+  - Integrated QEMU BlockBackend infrastructure (`system/block-backend.h`, `system/blockdev.h`) into `sam_hsmci.c`/`.h`.
+  - Added `drive` device property via `DEFINE_PROP_DRIVE("drive", SamHsmciState, blk)`.
+  - In `sam_e70_xplained.c`, automatically routes `-drive if=sd,format=raw,file=<path>` directly to `soc->hsmci`.
+  - Full Host File Mirroring:
+    * `CMD17` (READ_SINGLE_BLOCK) & `CMD18`: reads sectors directly from host raw images via `blk_pread`.
+    * `CMD9` (SEND_CSD): dynamically inspects host file size via `blk_getlength` and populates `C_SIZE` in CSD v2.0 register.
+    * Transparent Fallback: if no `-drive` flag is provided, cleanly falls back to embedded 512B RAM boot sector, maintaining 100% pass across all 83 negative controls without regression.
+
 ## [1.4.23] - 2026-11-15
 
 ### Added

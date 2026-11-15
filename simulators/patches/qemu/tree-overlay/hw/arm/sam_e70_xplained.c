@@ -14,6 +14,7 @@
 #include "hw/core/qdev-properties-system.h"
 #include "chardev/char-serial.h"
 #include "system/system.h"
+#include "system/blockdev.h"
 
 /* Main 300 MHz CPU Clock */
 #define ATSAME70_CPU_FREQ 300000000ULL
@@ -37,6 +38,12 @@ static void sam_e70_xplained_init(MachineState *machine)
     }
     if (serial_hd(1)) {
         qdev_prop_set_chr(DEVICE(&soc->usart1), "chardev", serial_hd(1));
+    }
+
+    /* Connect SD Card BlockBackend if provided via -drive if=sd,... */
+    DriveInfo *dinfo = drive_get(IF_SD, 0, 0);
+    if (dinfo) {
+        qdev_prop_set_drive(DEVICE(&soc->hsmci), "drive", blk_by_legacy_dinfo(dinfo));
     }
 
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
