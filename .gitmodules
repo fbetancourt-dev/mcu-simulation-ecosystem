@@ -1,0 +1,4 @@
+[submodule "tools/openhantek"]
+	path = tools/openhantek
+	url = https://github.com/fbetancourt-dev/OpenHantek6022.git
+	branch = feature/qemu-fifo-source
