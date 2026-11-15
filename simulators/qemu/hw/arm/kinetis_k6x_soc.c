@@ -590,6 +590,121 @@ static const MemoryRegionOps kinetis_smc_ops = {
     },
 };
 
+/* LPTMR (Low-Power Timer) Registers from 0x40040000 (Ref Manual §42) */
+#define LPTMR_CSR_OFF 0x00
+#define LPTMR_PSR_OFF 0x04
+#define LPTMR_CMR_OFF 0x08
+#define LPTMR_CNR_OFF 0x0C
+
+static void kinetis_lptmr_update_irq(KinetisK6xSoCState *s)
+{
+    bool level = (s->lptmr_csr & (1U << 6)) && (s->lptmr_csr & (1U << 7));
+    qemu_set_irq(s->lptmr_irq, level);
+}
+
+static uint64_t kinetis_lptmr_read(void *opaque, hwaddr offset, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+
+    switch (offset) {
+    case LPTMR_CSR_OFF:
+        return s->lptmr_csr;
+    case LPTMR_PSR_OFF:
+        return s->lptmr_psr;
+    case LPTMR_CMR_OFF:
+        return s->lptmr_cmr;
+    case LPTMR_CNR_OFF:
+        /*
+         * Reference Manual §42.3.4:
+         * When TEN is 0, counter is held at 0.
+         */
+        if (!(s->lptmr_csr & 0x01)) {
+            return 0;
+        }
+        return s->lptmr_cnr;
+    default:
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "kinetis_lptmr_read: bad offset 0x%" HWADDR_PRIx "\n", offset);
+        return 0;
+    }
+}
+
+static void kinetis_lptmr_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    KinetisK6xSoCState *s = opaque;
+    uint32_t val = (uint32_t)value;
+
+    switch (offset) {
+    case LPTMR_CSR_OFF: {
+        /*
+         * Bit 7 (TCF): W1C. Writing 1 clears TCF. Writing 0 has no effect.
+         * Bit 0 (TEN): Timer Enable.
+         * When TEN is disabled (0), counter logic is reset, prescaler is reset,
+         * and TCF is cleared automatically.
+         */
+        bool now_enabled = (val & 0x01) != 0;
+
+        if (val & (1U << 7)) {
+            s->lptmr_csr &= ~(1U << 7); /* W1C */
+        }
+
+        if (!now_enabled) {
+            /* Disabling LPTMR resets counter and clears TCF */
+            s->lptmr_csr &= ~(1U << 7);
+            s->lptmr_cnr = 0;
+        }
+
+        /* Update control bits (bits 6..0) preserving current TCF state */
+        s->lptmr_csr = (s->lptmr_csr & (1U << 7)) | (val & 0x7F);
+
+        kinetis_lptmr_update_irq(s);
+        break;
+    }
+    case LPTMR_PSR_OFF:
+        /*
+         * Reference Manual §42.3.2:
+         * PSR can only be written when the LPTMR is disabled (CSR[TEN]=0).
+         * Writes to this register when the LPTMR is enabled are ignored.
+         */
+        if (!(s->lptmr_csr & 0x01)) {
+            s->lptmr_psr = val & 0x7F;
+        } else {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "kinetis_lptmr_write: PSR write ignored while TEN=1\n");
+        }
+        break;
+    case LPTMR_CMR_OFF:
+        /*
+         * Reference Manual §42.3.3:
+         * CMR can be written at any time. Lowest 16 bits.
+         */
+        s->lptmr_cmr = val & 0xFFFF;
+        break;
+    case LPTMR_CNR_OFF:
+        /*
+         * Reference Manual §42.3.4:
+         * The CNR cannot be initialized; writing to it has no effect on counter.
+         */
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "kinetis_lptmr_write: CNR is Read-Only, write ignored\n");
+        break;
+    default:
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "kinetis_lptmr_write: bad offset 0x%" HWADDR_PRIx "\n", offset);
+        break;
+    }
+}
+
+static const MemoryRegionOps kinetis_lptmr_ops = {
+    .read = kinetis_lptmr_read,
+    .write = kinetis_lptmr_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
 static void kinetis_k6x_soc_init(Object *obj)
 {
     KinetisK6xSoCState *s = KINETIS_K6X_SOC(obj);
@@ -824,6 +939,12 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->llwu_iomem, OBJECT(dev), &kinetis_llwu_ops, s,
                           "kinetis.llwu", 0x1000);
     memory_region_add_subregion(system_memory, KINETIS_LLWU_BASE, &s->llwu_iomem);
+
+    /* Configure LPTMR0 (@ 0x40040000) */
+    memory_region_init_io(&s->lptmr_iomem, OBJECT(dev), &kinetis_lptmr_ops, s,
+                          "kinetis.lptmr", 0x1000);
+    memory_region_add_subregion(system_memory, KINETIS_LPTMR0_BASE, &s->lptmr_iomem);
+    s->lptmr_irq = qdev_get_gpio_in(armv7m, KINETIS_LPTMR0_IRQ);
 }
 
 static void kinetis_k6x_soc_reset(DeviceState *dev)
@@ -880,6 +1001,12 @@ static void kinetis_k6x_soc_reset(DeviceState *dev)
     s->rtc_sr = 0x00000001; /* TIF = 1 */
     s->rtc_lr = 0x000000FF; /* All locks disarmed by default */
     s->rtc_ier = 0x07;
+
+    /* LPTMR0 Reset state per Reference Manual §42.3 */
+    s->lptmr_csr = 0x00;
+    s->lptmr_psr = 0x00;
+    s->lptmr_cmr = 0x00;
+    s->lptmr_cnr = 0x00;
 }
 
 static const Property kinetis_k6x_soc_properties[] = {

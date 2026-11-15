@@ -159,6 +159,12 @@
 #define SIM_SCGC5    (*(volatile uint32_t *)0x40048038)
 #define SIM_SCGC6    (*(volatile uint32_t *)0x4004803C)
 
+/* Low-Power Timer (LPTMR0 @ 0x40040000) */
+#define LPTMR0_CSR   (*(volatile uint32_t *)0x40040000)
+#define LPTMR0_PSR   (*(volatile uint32_t *)0x40040004)
+#define LPTMR0_CMR   (*(volatile uint32_t *)0x40040008)
+#define LPTMR0_CNR   (*(volatile uint32_t *)0x4004000C)
+
 /* ENET (Fast Ethernet Controller @ 0x400C0000) */
 #define ENET_BASE    0x400C0000
 #define ENET_EIR     (*(volatile uint32_t *)(ENET_BASE + 0x004))
@@ -1747,6 +1753,77 @@ static void test_rnga_negative_controls(void)
     uart0_puts("[NC-K64F-RNGA-RESET] RNGA Cold Reset Empty FIFO, Underflow IRQ & CLRI W1C: [PASS]\n");
 }
 
+static void test_lptmr_negative_controls(void)
+{
+    uart0_puts("\n>>> [NC-64] Testing Kinetis K64F LPTMR0 Silicon Gating & W1C Semantics...\n");
+
+    /* Step 1: Verify Initial/Reset State: TEN=0, TCF=0, CNR=0 */
+    LPTMR0_CSR = 0;
+    LPTMR0_PSR = 0;
+    LPTMR0_CMR = 0x1234;
+
+    if ((LPTMR0_CSR & 0x81) != 0) {
+        uart0_puts("[NC-64] LPTMR: FAIL - Reset CSR is not 0 (TEN/TCF active)!\n");
+        return;
+    }
+    if (LPTMR0_CNR != 0) {
+        uart0_puts("[NC-64] LPTMR: FAIL - CNR not 0 when TEN=0!\n");
+        return;
+    }
+
+    /* Step 2: Configure PSR while TEN=0 (allowed by hardware) */
+    LPTMR0_PSR = 0x25; /* PRESCALE=4, PBYP=1, PCS=1 */
+    if ((LPTMR0_PSR & 0x7F) != 0x25) {
+        uart0_puts("[NC-64] LPTMR: FAIL - Failed to program PSR while TEN=0!\n");
+        return;
+    }
+
+    /* Step 3: Enable LPTMR (TEN=1, TIE=0, TMS=0) */
+    LPTMR0_CSR = (1U << 0); /* TEN = 1 */
+    if (!(LPTMR0_CSR & (1U << 0))) {
+        uart0_puts("[NC-64] LPTMR: FAIL - TEN bit failed to latch in CSR!\n");
+        return;
+    }
+
+    /* Step 4: Silicon Invariant: Write to PSR while TEN=1 MUST be ignored */
+    LPTMR0_PSR = 0x5A; /* Attempted illegal write while enabled */
+    if ((LPTMR0_PSR & 0x7F) == 0x5A) {
+        uart0_puts("[NC-64] LPTMR: FAIL - Hardware allowed PSR write while TEN=1!\n");
+        return;
+    }
+    if ((LPTMR0_PSR & 0x7F) != 0x25) {
+        uart0_puts("[NC-64] LPTMR: FAIL - PSR corrupted by write while TEN=1!\n");
+        return;
+    }
+
+    /* Step 5: Read-Only Invariant: Writing to CNR has NO effect */
+    LPTMR0_CNR = 0xABCD;
+    if (LPTMR0_CNR == 0xABCD) {
+        uart0_puts("[NC-64] LPTMR: FAIL - Hardware allowed direct write to Read-Only CNR!\n");
+        return;
+    }
+
+    /* Step 6: Disabling timer (TEN=0) resets counter and clears TCF */
+    LPTMR0_CSR = 0; /* TEN = 0 */
+    if (LPTMR0_CSR & (1U << 7)) {
+        uart0_puts("[NC-64] LPTMR: FAIL - TCF not cleared upon TEN=0 disable!\n");
+        return;
+    }
+    if (LPTMR0_CNR != 0) {
+        uart0_puts("[NC-64] LPTMR: FAIL - CNR not cleared to 0 upon TEN=0!\n");
+        return;
+    }
+
+    /* Step 7: Now that TEN=0, modifying PSR is accepted again */
+    LPTMR0_PSR = 0x12;
+    if ((LPTMR0_PSR & 0x7F) != 0x12) {
+        uart0_puts("[NC-64] LPTMR: FAIL - PSR write failed after TEN=0!\n");
+        return;
+    }
+
+    uart0_puts("[NC-K64F-LPTMR-GATING] K64F LPTMR PSR Gating, CNR Read-Only & Reset Invariants: [PASS]\n");
+}
+
 int main(void)
 {
     PORTB_PCR22 = (1U << 8);
@@ -1925,6 +2002,9 @@ int main(void)
                 break;
             case '6':
                 test_rnga_negative_controls();
+                break;
+            case '7':
+                test_lptmr_negative_controls();
                 break;
             case 's':
             case 'S': {

@@ -58,6 +58,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_DACC_IRQ     30
 #define ATSAME70_RSTC_BASE    0x400E1800
 #define ATSAME70_RTT_BASE     0x400E1830
+#define ATSAME70_RTC_BASE     0x400E1860
+#define ATSAME70_RTC_IRQ      3
 
 
 struct ATSAME70SoCState {
@@ -77,6 +79,7 @@ struct ATSAME70SoCState {
     MemoryRegion eefc_iomem;
     MemoryRegion rstc_iomem;
     MemoryRegion rtt_iomem;
+    MemoryRegion rtc_iomem;
 
     SamPioState pioa;
     SamUartState uart0;
@@ -110,6 +113,15 @@ struct ATSAME70SoCState {
     uint32_t rtt_ar;
     uint32_t rtt_vr;
     uint32_t rtt_sr;
+    uint32_t rtc_cr;
+    uint32_t rtc_mr;
+    uint32_t rtc_timr;
+    uint32_t rtc_calr;
+    uint32_t rtc_timalr;
+    uint32_t rtc_calalr;
+    uint32_t rtc_sr;
+    uint32_t rtc_imr;
+    uint32_t rtc_ver;
 };
 
 #endif

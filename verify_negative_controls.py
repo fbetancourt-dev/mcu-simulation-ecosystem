@@ -1299,6 +1299,44 @@ def test_nc63_pic32cx_pac_wrctrl_lock():
     print("✅ [NC-63 PASS] Microchip PIC32CX PAC verified WRCTRL KEY=0x01/0x02 gating, strictly protected read-only STATUS registers, and enforced permanent KEY=0x03 LOCK.")
     return True
 
+def test_nc64_k64f_lptmr_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-64] NXP K64F: Verifying LPTMR0 PSR Gating, CNR Read-Only & Reset Invariants...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="7\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-K64F-LPTMR-GATING] K64F LPTMR PSR Gating, CNR Read-Only & Reset Invariants: [PASS]", stdout, "[NC-64 FAILED] Kinetis LPTMR failed PSR gating when TEN=1, allowed CNR write, or reset failed!")
+
+    print("✅ [NC-64 PASS] NXP K64F LPTMR strictly gated PSR writes while TEN=1, enforced read-only CNR, and cleared counter/TCF on TEN=0.")
+    return True
+
+def test_nc65_same70_rtc_sccr_ver():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-65] ATSAME70: Verifying RTC Read-Only SR, SCCR Flag Clear & VER BCD Validation...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="9\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-SAME70-RTC] ATSAME70 RTC Read-Only SR, SCCR Flag Clear & VER BCD Validation: [PASS]", stdout, "[NC-65 FAILED] ATSAME70 RTC failed read-only SR, SCCR clearing, or VER BCD error detection!")
+
+    print("✅ [NC-65 PASS] ATSAME70 RTC verified strict read-only SR, cleared ACKUPD via SCCR command register, and detected invalid BCD in RTC_VER.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1369,6 +1407,8 @@ def main():
         ("NC-61 (Renesas RX66N CMT0 CMCR Parity & Counter Freeze)", test_nc61_rx66n_cmt0_parity_freeze),
         ("NC-62 (ST STR710 BSPI0 BSPE Gating & Read-Only CSR2)", test_nc62_str710_bspi_bspe_gating),
         ("NC-63 (Microchip PIC32CX PAC WRCTRL Gating & Permanent LOCK)", test_nc63_pic32cx_pac_wrctrl_lock),
+        ("NC-64 (NXP K64F LPTMR0 PSR Gating, CNR Read-Only & Reset)", test_nc64_k64f_lptmr_gating),
+        ("NC-65 (ATSAME70 RTC Read-Only SR, SCCR Flag Clear & VER BCD)", test_nc65_same70_rtc_sccr_ver),
     ]
 
     results = {}

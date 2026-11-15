@@ -47,6 +47,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_ADC0_BASE      0x4003B000
 #define KINETIS_RTC_BASE       0x4003D000
 #define KINETIS_ADC1_BASE      0x400BB000
+#define KINETIS_LPTMR0_BASE    0x40040000
 #define KINETIS_SIM_BASE       0x40047000
 #define KINETIS_PORTA_BASE     0x40049000
 #define KINETIS_PORTB_BASE     0x4004A000
@@ -81,6 +82,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 #define KINETIS_UART0_IRQ      31
 #define KINETIS_ADC0_IRQ       39
 #define KINETIS_FTM0_IRQ       42
+#define KINETIS_LPTMR0_IRQ     58
 #define KINETIS_PORTA_IRQ      59
 #define KINETIS_PORTB_IRQ      60
 #define KINETIS_PORTC_IRQ      61
@@ -198,6 +200,14 @@ struct KinetisK6xSoCState {
     uint8_t llwu_f3;
     uint8_t llwu_filt1;
     uint8_t llwu_filt2;
+
+    /* LPTMR0 Registers (0x40040000) */
+    MemoryRegion lptmr_iomem;
+    qemu_irq lptmr_irq;
+    uint32_t lptmr_csr;
+    uint32_t lptmr_psr;
+    uint32_t lptmr_cmr;
+    uint32_t lptmr_cnr;
 };
 
 #endif

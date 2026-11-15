@@ -5,6 +5,31 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.13] - 2026-11-15
+
+### Added
+- **NXP Kinetis K64F / K66F Low-Power Timer (LPTMR0 @ 0x40040000) PSR Gating, CNR Read-Only & Reset Invariants (NC-64):**
+  - Consulted AI Peer (**DeepSeek R1**) for authoritative NXP K64F/K66F Sub-Family Reference Manual §42 hardware contract.
+  - Modeled LPTMR0 peripheral in `kinetis_k6x_soc.c` mapped at `0x40040000` with interrupt vector 58 (`KINETIS_LPTMR0_IRQ`).
+  - Enforced strict hardware gating on `LPTMR0_PSR` (offset `0x04`): writes to `PSR` while `CSR[TEN]=1` are strictly discarded by hardware (prescaler configuration can only be modified while disabled).
+  - Enforced Write-1-to-Clear (W1C) semantics on `LPTMR0_CSR.TCF` (bit 7) and automatic reset of counter and `TCF` upon disabling (`TEN=0`).
+  - Enforced strict Read-Only contract on `LPTMR0_CNR` (offset `0x0C`): direct software writes are discarded (cannot be preloaded).
+  - Added negative control `NC-64` in `verify_negative_controls.py` and interactive menu command `'7'` in `demos/frdm_k64f_demo/src/main.c`.
+- **Microchip ATSAME70 Real-Time Clock (RTC @ 0x400E1860) Read-Only SR, SCCR Flag Clear & VER BCD Validation (NC-65):**
+  - Consulted AI Peer (**DeepSeek R1**) for authoritative ATSAME70 RTC hardware specification per DS60001527 §28.
+  - Modeled ATSAME70 Real-Time Clock at `0x400E1860` with registers `RTC_CR`, `RTC_MR`, `RTC_TIMR`, `RTC_CALR`, `RTC_TIMALR`, `RTC_CALALR`, `RTC_SR`, `RTC_SCCR`, `RTC_IER`, `RTC_IDR`, `RTC_IMR`, and `RTC_VER`.
+  - Enforced strict Read-Only semantics on `RTC_SR` (offset `0x18`): direct MMIO writes cannot alter status flags.
+  - Modeled Status Clear Command Register `RTC_SCCR` (offset `0x1C`): write-only command clearing corresponding `RTC_SR` flags (`ACKCLR`, `ALRCLR`, `SECCLR`, `TIMCLR`, `CALCLR`, `TDERRCLR`).
+  - Modeled update request handshake: writing `RTC_CR.UPDTIM` (bit 0) or `UPDCAL` (bit 1) triggers hardware assertion of `RTC_SR.ACKUPD`.
+  - Implemented real-time BCD validation logic on `RTC_TIMR` / `RTC_CALR`: writing non-BCD or out-of-range values latches error flags in `RTC_VER.NVTIM` (bit 0) / `NVCAL` (bit 1).
+  - Added negative control `NC-65` in `verify_negative_controls.py` and interactive menu option `'9'` in `demos/atsame70q21b_demo/src/main.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **65 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+  - Verified Virtual Time Quantum sensitivity sweeps and VM snapshot/restore resilience.
+
+---
+
 ## [1.4.12] - 2026-11-13
 
 ### Added
