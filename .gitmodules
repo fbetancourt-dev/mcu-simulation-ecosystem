@@ -2,3 +2,15 @@
 	path = tools/openhantek
 	url = https://github.com/fbetancourt-dev/OpenHantek6022.git
 	branch = feature/qemu-fifo-source
+[submodule "tools/sigrok/libsigrok"]
+	path = tools/sigrok/libsigrok
+	url = https://github.com/fbetancourt-dev/libsigrok.git
+	branch = feature/qemu-stream-source
+[submodule "tools/sigrok/libsigrokdecode"]
+	path = tools/sigrok/libsigrokdecode
+	url = https://github.com/fbetancourt-dev/libsigrokdecode.git
+	branch = feature/qemu-stream-source
+[submodule "tools/sigrok/pulseview"]
+	path = tools/sigrok/pulseview
+	url = https://github.com/fbetancourt-dev/pulseview.git
+	branch = feature/qemu-stream-source
