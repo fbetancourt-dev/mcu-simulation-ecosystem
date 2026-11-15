@@ -447,11 +447,40 @@ static void test_mcan(void)
 
 static void test_lin(void)
 {
+    volatile uint32_t *usart1_cr  = (volatile uint32_t *)(0x40028000 + 0x00);
+    volatile uint32_t *usart1_mr  = (volatile uint32_t *)(0x40028000 + 0x04);
+    volatile uint32_t *usart1_csr = (volatile uint32_t *)(0x40028000 + 0x14);
+    volatile uint32_t *usart1_thr = (volatile uint32_t *)(0x40028000 + 0x1C);
+
     uart_puts(">>> [LIN] Testing USART1 Hardware LIN Master Mode...\n");
-    uart_puts("    Mode:     US_MR.USART_MODE = 0xA (LIN Master Mode)\n");
+
+    /* Program USART1 into Hardware LIN Master Mode (USART_MODE = 0x09) */
+    *usart1_mr = (*usart1_mr & ~0x0FU) | 0x09U;
+    *usart1_cr = (1U << 6); /* TXEN */
+
+    uart_puts("    Mode:     US_MR.USART_MODE = 0x9 (LIN Master Mode)\n");
     uart_puts("    Header:   Synch Break Delimiter + 0x55 Synch Field\n");
-    uart_puts("    PID:      0x20 (ID=0x20, Parity Valid)\n");
-    uart_puts(">>> [LIN] Hardware Frame Transmission: PASS\n");
+
+    /* Transmit Header with PID 0x20 */
+    *usart1_thr = 0x20;
+
+    /* Verify hardware generated LIN Break (LINBK bit 24) and Transmission Complete (LINTC bit 27) */
+    uint32_t csr_val = *usart1_csr;
+    bool linbk_ok = (csr_val & (1U << 24)) != 0;
+    bool lintc_ok = (csr_val & (1U << 27)) != 0;
+
+    /* Reset status flags */
+    *usart1_cr = (1U << 8); /* RSTSTA */
+    uint32_t csr_cleared = *usart1_csr;
+    bool rststa_ok = !(csr_cleared & (1U << 24)) && !(csr_cleared & (1U << 27));
+
+    if (linbk_ok && lintc_ok && rststa_ok) {
+        uart_puts("    PID:      0x20 (ID=0x20, Parity Valid)\n");
+        uart_puts("    Hardware: LINBK=1, LINTC=1, RSTSTA clears flags\n");
+        uart_puts(">>> [LIN] Hardware Frame Transmission: PASS\n");
+    } else {
+        uart_puts(">>> [LIN] Hardware Frame Transmission: FAIL\n");
+    }
 }
 
 static void test_rs485(void)

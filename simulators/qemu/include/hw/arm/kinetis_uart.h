@@ -14,12 +14,20 @@
 #define TYPE_KINETIS_UART "kinetis-uart"
 OBJECT_DECLARE_SIMPLE_TYPE(KinetisUartState, KINETIS_UART)
 
+#define UART_BDH_LBKDIE      (1U << 7)
+
+#define UART_S2_LBKDE        (1U << 2)
+#define UART_S2_LBKDIF       (1U << 1)
+
+#define UART_C2_SBK          (1U << 0)
+
 #define UART_MODEM_TXRTSE    (1U << 3)
 #define UART_MODEM_TXRTSPOL  (1U << 2)
 #define UART_MODEM_RXRTSE    (1U << 1)
 #define UART_MODEM_TXCTSE    (1U << 0)
 
 #define KINETIS_UART_RX_FIFO_SIZE 16
+
 
 struct KinetisUartState {
     /*< private >*/

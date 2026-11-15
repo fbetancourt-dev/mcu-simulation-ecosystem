@@ -1655,6 +1655,67 @@ def test_nc80_k64f_rs485_direction():
     print("✅ [NC-80 PASS] NXP Kinetis K64F UART0 strictly enforced MODEM.TXRTSE hardware auto-direction (discarding writes on TE=0, driving RTS active on transmission, and automatically negating RTS on TC=1).")
     return True
 
+def test_nc81_same70_lin_framing():
+    """
+    NC-81: ATSAME70: Verifying USART1 Hardware LIN Master Mode Framing & Flag Clear.
+    Asserts:
+    1. Configures USART1 in Hardware LIN Master Mode (US_MR.USART_MODE = 0x09).
+    2. Transmits Synch Break and Header via US_THR.
+    3. Hardware asserts LINBK (bit 24) and LINTC (bit 27) in US_CSR.
+    4. Hardware RSTSTA command (US_CR bit 8) clears LINBK and LINTC flags.
+    5. Negative oracle: Rejects framing or transmission failure.
+    """
+    print("-" * 70)
+    print(">>> [NC-81] ATSAME70: Verifying USART1 Hardware LIN Master Framing & Flag Clear...")
+    print("-" * 70)
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "sam-e70-xplained",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="l\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("US_MR.USART_MODE = 0x9 (LIN Master Mode)", stdout, "[NC-81 FAILED] ATSAME70 failed to set LIN Master mode!")
+    require_in_stdout("Hardware: LINBK=1, LINTC=1, RSTSTA clears flags", stdout, "[NC-81 FAILED] ATSAME70 failed hardware LINBK/LINTC/RSTSTA sequence!")
+    require_in_stdout(">>> [LIN] Hardware Frame Transmission: PASS", stdout, "[NC-81 FAILED] ATSAME70 LIN Hardware Frame Transmission failed!")
+    require_not_in_stdout(">>> [LIN] Hardware Frame Transmission: FAIL", stdout, "[NC-81 FAILED] ATSAME70 reported FAIL in LIN test!")
+
+    print("✅ [NC-81 PASS] Microchip ATSAME70 USART1 strictly validated LIN Master mode (hardware Break/Sync generation, LINBK/LINTC status assertion, and clean RSTSTA flag clearing).")
+    return True
+
+def test_nc82_k64f_lin_break():
+    """
+    NC-82: NXP Kinetis K64F: Verifying UART0 LIN Break Detect & W1C Interrupt Flag.
+    Asserts:
+    1. Enables LIN Break Detect (LBKDE in UART0_S2 bit 2).
+    2. Sends LIN Break via SBK (UART0_C2 bit 0).
+    3. Hardware asserts LBKDIF (UART0_S2 bit 1).
+    4. Hardware enforces Write-1-to-Clear (W1C) semantics: writing 1 clears LBKDIF; writing 0 preserves it.
+    5. Negative oracle: Rejects failure in timing or syntax.
+    """
+    print("-" * 70)
+    print(">>> [NC-82] NXP Kinetis K64F: Verifying UART0 LIN Break Detect & W1C Flag...")
+    print("-" * 70)
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="l\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("Hardware: LBKDE=1, SBK triggers LBKDIF, W1C clears LBKDIF", stdout, "[NC-82 FAILED] K64F failed LIN Break detection or W1C clearing!")
+    require_in_stdout(">>> [LIN] Bus Timing & Frame Syntax: PASS", stdout, "[NC-82 FAILED] K64F LIN Bus Timing & Frame Syntax failed!")
+    require_not_in_stdout(">>> [LIN] Bus Timing & Frame Syntax: FAIL", stdout, "[NC-82 FAILED] K64F reported FAIL in LIN test!")
+
+    print("✅ [NC-82 PASS] NXP Kinetis K64F UART0 strictly enforced LIN Break detection (LBKDE=1, SBK assert, LBKDIF latching, and W1C clearing).")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1742,6 +1803,8 @@ def main():
         ("NC-78 (ATSAME70 & PIC32CX Bus Matrix Protection & Arbitration)", test_nc78_bus_matrix_protection),
         ("NC-79 (ATSAME70 RS-485 Hardware Auto-Direction Control & Gating)", test_nc79_same70_rs485_direction),
         ("NC-80 (NXP K64F UART0 MODEM TXRTSE Hardware Direction & TC Gating)", test_nc80_k64f_rs485_direction),
+        ("NC-81 (ATSAME70 USART1 Hardware LIN Master Mode Framing & Flag Clear)", test_nc81_same70_lin_framing),
+        ("NC-82 (NXP K64F UART0 LIN Break Detect & W1C Interrupt Flag)", test_nc82_k64f_lin_break),
     ]
 
     results = {}

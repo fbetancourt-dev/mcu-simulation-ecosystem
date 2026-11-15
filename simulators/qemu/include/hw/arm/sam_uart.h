@@ -21,12 +21,17 @@ OBJECT_DECLARE_SIMPLE_TYPE(SamUartState, SAM_UART)
 #define US_MR_MODE_LIN_MSTR  0x09
 #define US_MR_MODE_LIN_SLV   0x0A
 
-/* Control Register (US_CR) RTS Control */
+/* Control Register (US_CR) RTS & LIN Control */
+#define US_CR_LINABT         (1U << 12)
+#define US_CR_LINWKUP        (1U << 13)
 #define US_CR_RTSEN          (1U << 18)
 #define US_CR_RTSDIS         (1U << 19)
 
-/* Channel Status Register (US_CSR) RTS Status Image */
+/* Channel Status Register (US_CSR) Status Images */
 #define US_CSR_RTS_IMAGE     (1U << 22)
+#define US_CSR_LINBK         (1U << 24)
+#define US_CSR_LINID         (1U << 25)
+#define US_CSR_LINTC         (1U << 27)
 
 struct SamUartState {
     /*< private >*/

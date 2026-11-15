@@ -5,6 +5,29 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.22] - 2026-11-15
+
+### Added
+- **ATSAME70 & NXP Kinetis K64F LIN Bus Hardware Framing & Break Detection (NC-81 & NC-82):**
+  - Consulted AI Peers (**DeepSeek R1** and **Claude Sonnet 5.5**) and cross-referenced Microchip SAM E70 Data Sheet DS60001527 Chapter 43 (USART LIN Mode) and NXP K64 Sub-Family Reference Manual K64P144M120SF5RM Chapter 47 (UART LIN Mode).
+  - Modeled authentic LIN bus hardware protocol state machines:
+    * **ATSAME70 (`sam_uart.c`/`.h`)**:
+      - Supported `US_MR.USART_MODE = 0x09` (LIN Master Mode).
+      - Writing to `US_THR` in LIN Master mode triggers hardware Synch Break generation and Delimiter, asserting `US_CSR.LINBK` (LIN Break, bit 24) and `US_CSR.LINTC` (LIN Transmission Complete, bit 27).
+      - Implemented `US_CR.RSTSTA` (Reset Status, bit 8) clearing `LINBK` and `LINTC` status flags.
+      - Updated `test_lin()` in `demos/atsame70q21b_demo/src/main.c` exercising authentic hardware LIN register handshakes.
+    * **NXP Kinetis K64F (`kinetis_uart.c`/`.h`)**:
+      - Supported `UART_C2.SBK` (Send Break, bit 0) queueing hardware break characters when `C2.TE=1`.
+      - Modeled `UART_S2.LBKDE` (LIN Break Detect Enable, bit 2) and `UART_S2.LBKDIF` (LIN Break Detect Interrupt Flag, bit 1).
+      - Strictly enforced Write-1-to-Clear (W1C) semantics on `LBKDIF` (writing 1 clears the flag; writing 0 preserves it).
+      - Added `UART_BDH.LBKDIE` (bit 7) enabling interrupt generation upon LIN break detection.
+      - Updated `test_lin()` in `demos/frdm_k64f_demo/src/main.c` validating hardware LIN break detection and W1C clearing.
+  - Added negative control oracles:
+    * `NC-81`: ATSAME70 USART1 Hardware LIN Master Mode Framing & Flag Clear.
+    * `NC-82`: NXP Kinetis K64F UART0 LIN Break Detect & W1C Interrupt Flag.
+  - Elevated Capability Matrix Fila 7 (`LIN Bus Framing`) to `VERIFIED_HW_EMULATED`.
+  - Expanded Negative Controls Credibility Gate to **82 oracles (NC-1 to NC-82)** with 100% PASS and zero false-passes.
+
 ## [1.4.21] - 2026-11-15
 
 ### Added

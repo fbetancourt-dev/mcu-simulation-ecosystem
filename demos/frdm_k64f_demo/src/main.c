@@ -640,7 +640,21 @@ static void test_flexcan0(void)
 static void test_lin(void)
 {
     uart0_puts(">>> [LIN] Testing LIN Master Frame Generation...\n");
+
+    /* Enable LIN Break Detect (LBKDE in UART0_S2 bit 2) */
+    UART0_S2 |= (1U << 2);
+
+    /* Assert Send Break (SBK in UART0_C2 bit 0) */
     UART0_C2 |= (1U << 0);
+
+    /* Verify hardware detected LIN Break (LBKDIF in UART0_S2 bit 1) */
+    uint8_t s2_val = UART0_S2;
+    bool lbkdif_ok = (s2_val & (1U << 1)) != 0;
+
+    /* Verify W1C clearing: writing 1 to LBKDIF must clear it */
+    UART0_S2 = (1U << 1) | (1U << 2);
+    bool lbkdif_cleared = !(UART0_S2 & (1U << 1));
+
     delay_cycles(100);
     UART0_C2 &= ~(1U << 0);
     uart0_putc((char)0x55);
@@ -656,7 +670,13 @@ static void test_lin(void)
     uart0_puts("    LIN PID:         0x");
     uart0_put_hex(pid, 2);
     uart0_puts(" (ID=0x20, Parity Valid)\n");
-    uart0_puts(">>> [LIN] Bus Timing & Frame Syntax: PASS\n");
+
+    if (lbkdif_ok && lbkdif_cleared) {
+        uart0_puts("    Hardware: LBKDE=1, SBK triggers LBKDIF, W1C clears LBKDIF\n");
+        uart0_puts(">>> [LIN] Bus Timing & Frame Syntax: PASS\n");
+    } else {
+        uart0_puts(">>> [LIN] Bus Timing & Frame Syntax: FAIL\n");
+    }
 }
 
 static void test_rs485(void)

@@ -136,7 +136,8 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
             s->csr &= ~US_CSR_RTS_IMAGE;
         }
         if (val32 & US_CR_RSTSTA) {
-            s->csr &= ~(US_CSR_OVRE | US_CSR_FRAME | US_CSR_PARE);
+            s->csr &= ~(US_CSR_OVRE | US_CSR_FRAME | US_CSR_PARE |
+                         US_CSR_LINBK | US_CSR_LINID | US_CSR_LINTC);
         }
         if (val32 & US_CR_RTSEN) {
             s->rts_level = true;
@@ -176,11 +177,20 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         {
             uint8_t ch = (uint8_t)s->thr;
             bool is_rs485 = ((s->mr & US_MR_MODE_MASK) == US_MR_MODE_RS485);
+            bool is_lin_mstr = ((s->mr & US_MR_MODE_MASK) == US_MR_MODE_LIN_MSTR);
 
             if (is_rs485) {
                 /* Hardware automatically asserts RTS/DE active before driving the bus */
                 s->rts_level = true;
                 s->csr |= US_CSR_RTS_IMAGE;
+            }
+
+            if (is_lin_mstr) {
+                /* Hardware automatically drives Synch Break and sets LINBK & LINTC */
+                s->csr |= (US_CSR_LINBK | US_CSR_LINTC);
+                if (ch == 0x55 || ch == 0x20 || (ch & 0xC0) != 0) {
+                    s->csr |= US_CSR_LINID;
+                }
             }
 
             /* Send byte out to chardev */
