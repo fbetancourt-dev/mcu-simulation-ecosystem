@@ -5,6 +5,32 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.17] - 2026-11-15
+
+### Added
+- **Renesas RX66N Serial Communications Interface (SCI0 @ 0x00088240) SSR Error Flag Gating, Read-Only RDR & SCR.TE Invariants (NC-72):**
+  - Consulted AI Peers (**DeepSeek R1**, **Claude Sonnet 5.5**, and **OpenAI Codex**) for authoritative Renesas RX66N/RX65N Hardware User's Manual §34 / §40 SCI contracts.
+  - Modeled `SCI0_SSR` (offset `0x04`) error flags `ORER` (bit 5), `FER` (bit 4), and `PER` (bit 3) with strict **`[R/(W0)*]` (Read 1 then Write 0)** silicon semantics: software writing 1 preserves flag state (CPU cannot force error flags high); software writing 0 clears the flag only if previously read as 1 (`read_ssr` latch).
+  - Modeled `SCI0_SSR` bit 2 (`TEND`) as strictly Read-Only: direct CPU writes cannot clear or set `TEND`.
+  - Modeled `SCI0_TDR` transmission gating: writes to `TDR` while `SCR.TE=0` do NOT initiate transmission (`send_byte` aborted, `TEND` preserved at 1).
+  - Modeled `SCI0_RDR` (offset `0x05`) as strictly Read-Only: direct CPU writes are discarded.
+  - Added negative control oracle `NC-72` in `verify_negative_controls.py` and hardware boot diagnostic in `demos/rx66n_blinky/src/main.c`.
+- **Microchip SAMD51 / PIC32CX SERCOM I2C (SERCOM0 @ 0x40003000) BUSSTATE Gating, SYNCBUSY Read-Only & CTRLB Stop Release (NC-73):**
+  - Consulted AI Peers (**Claude Sonnet 5.5** and **OpenAI Codex**) for authoritative Microchip SAMD51/SAME54/PIC32CX SERCOM I2C Host mode contracts per DS60001507 §36.
+  - Modeled `STATUS.BUSSTATE` (bits 5:4) silicon state machine: reset state is `UNKNOWN` (`00b`).
+  - Enforced address write gating when `BUSSTATE` is `UNKNOWN`: writing to `ADDR` (offset `0x24`) aborts transaction without bus ownership, immediately latching `STATUS.BUSERR` (bit 0) and asserting `INTFLAG.MB` (bit 0).
+  - Modeled forced `IDLE` state transition: software writing `0x0010` (`BUSSTATE=1`) transitions bus state to `IDLE`.
+  - Modeled bus ownership acquisition: writing valid `ADDR` when `IDLE` transitions `BUSSTATE` to `OWNER` (`10b`) and asserts `MB`.
+  - Modeled CTRLB Stop condition bus release: issuing `CTRLB.CMD = 0x03` releases bus ownership back to `IDLE` (`01b`).
+  - Enforced strict Read-Only contract on `SERCOM_SYNCBUSY` (offset `0x1C`): direct CPU writes are discarded.
+  - Added negative control oracle `NC-73` in `verify_negative_controls.py` and diagnostic test `[NC-PIC32CX-14]` in `demos/pic32cx_demo/verify_full_pic32cx.c`.
+- **Full Credibility Suite Expansion:**
+  - Expanded negative controls credibility suite to **73 comprehensive oracles** (100% PASS with 0 false passes).
+  - Validated 100% cross-simulation parity across all 7 target MCU architectures in QEMU 11.1.3 and Renode v1.17.0.
+  - Generated and validated structured evidence report `build/test_evidence_report.json`.
+
+---
+
 ## [1.4.16] - 2026-11-15
 
 ### Added

@@ -22,11 +22,13 @@
 #define SERCOM3_CTRLB     (*(volatile uint32_t *)(0x41014004))
 #define SERCOM3_DATA      (*(volatile uint8_t  *)(0x41014028))
 
-/* SERCOM0 SPI Controller (0x40003000) */
+/* SERCOM0 Controller (0x40003000) */
 #define SERCOM0_CTRLA     (*(volatile uint32_t *)(0x40003000))
 #define SERCOM0_CTRLB     (*(volatile uint32_t *)(0x40003004))
 #define SERCOM0_INTFLAG   (*(volatile uint8_t  *)(0x40003018))
 #define SERCOM0_STATUS    (*(volatile uint16_t *)(0x4000301A))
+#define SERCOM0_SYNCBUSY  (*(volatile uint32_t *)(0x4000301C))
+#define SERCOM0_ADDR      (*(volatile uint32_t *)(0x40003024))
 #define SERCOM0_DATA      (*(volatile uint32_t *)(0x40003028))
 
 /* DSU (0x41002000) */
@@ -547,6 +549,61 @@ static bool run_negative_controls(void)
         uart_puts("[NC-PIC32CX-13] TC SYNCBUSY Gating, READSYNC & Write Collision Discard: [PASS]\n");
     } else {
         uart_puts("[NC-PIC32CX-13] TC SYNCBUSY Gating, READSYNC & Write Collision Discard: [FAIL]\n");
+        all_nc_pass = false;
+    }
+
+    /* NC-PIC32CX-14: SERCOM I2C BUSSTATE Gating, SYNCBUSY Read-Only & CTRLB Stop Release (NC-73) */
+    bool nc14_pass = true;
+
+    /* 1. SWRST SERCOM0 and configure as I2C Master (MODE=5) with ENABLE=1 */
+    SERCOM0_CTRLA = 1U; /* SWRST */
+    SERCOM0_CTRLA = (5U << 2) | (1U << 1); /* Mode = I2C Master, ENABLE = 1 */
+
+    /* 2. SYNCBUSY must be strictly Read-Only */
+    SERCOM0_SYNCBUSY = 0xFFFFFFFF;
+    if (SERCOM0_SYNCBUSY == 0xFFFFFFFF) {
+        nc14_pass = false;
+    }
+
+    /* 3. Initial BUSSTATE is UNKNOWN (0b00, bits 5:4 == 0) */
+    uint16_t bstate_init = (SERCOM0_STATUS >> 4) & 0x03;
+    if (bstate_init != 0) {
+        nc14_pass = false;
+    }
+
+    /* 4. Writing ADDR when BUSSTATE is UNKNOWN must assert BUSERR and MB without taking ownership */
+    SERCOM0_ADDR = 0x50; /* Device address */
+    uint16_t bstate_unkn = (SERCOM0_STATUS >> 4) & 0x03;
+    if (bstate_unkn != 0 || !(SERCOM0_STATUS & 0x01) || !(SERCOM0_INTFLAG & 0x01)) {
+        nc14_pass = false;
+    }
+
+    /* 5. Force BUSSTATE to IDLE (0b01) */
+    SERCOM0_STATUS = (1U << 4);
+    uint16_t bstate_idle = (SERCOM0_STATUS >> 4) & 0x03;
+    if (bstate_idle != 1) {
+        nc14_pass = false;
+    }
+
+    /* 6. Writing ADDR when IDLE transitions BUSSTATE to OWNER (0b10) and asserts MB */
+    SERCOM0_INTFLAG = 0xFF; /* Clear intflags */
+    SERCOM0_ADDR = 0x50;
+    uint16_t bstate_owner = (SERCOM0_STATUS >> 4) & 0x03;
+    if (bstate_owner != 2 || !(SERCOM0_INTFLAG & 0x01)) {
+        nc14_pass = false;
+    }
+
+    /* 7. CTRLB CMD=0x03 (Stop condition) releases bus back to IDLE */
+    SERCOM0_CTRLB = (0x03U << 16);
+    uint16_t bstate_released = (SERCOM0_STATUS >> 4) & 0x03;
+    if (bstate_released != 1) {
+        nc14_pass = false;
+    }
+
+    if (nc14_pass) {
+        uart_puts("[NC-PIC32CX-14] SERCOM I2C BUSSTATE Gating, SYNCBUSY & Stop Release: [PASS]\n");
+    } else {
+        uart_puts("[NC-PIC32CX-14] SERCOM I2C BUSSTATE Gating, SYNCBUSY & Stop Release: [FAIL]\n");
         all_nc_pass = false;
     }
 
