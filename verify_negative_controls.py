@@ -1476,6 +1476,63 @@ def test_nc73_pic32cx_sercom_i2c_busstate_gating():
     print("✅ [NC-73 PASS] Microchip PIC32CX/SAMD51 SERCOM strictly enforced read-only SYNCBUSY, BUSSTATE=UNKNOWN error termination on ADDR write, forced IDLE, OWNER ownership on valid ADDR, and CTRLB Stop condition bus release.")
     return True
 
+def test_nc74_k64f_dspi_fifo_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-74] NXP K64F: Verifying DSPI0 FIFO Gating on MDIS/HALT & Occupancy...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="9\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-K64F-DSPI-FIFO] NXP K64F DSPI0 FIFO Gating on MDIS/HALT & Depth: [PASS]", stdout, "[NC-74 FAILED] K64F DSPI0 failed FIFO gating on MDIS/HALT, depth tracking, or flag dynamics!")
+
+    print("✅ [NC-74 PASS] NXP K64F DSPI0 strictly enforced 4-word FIFO depth, gated PUSHR writes when MDIS=1 and HALT=1, tracked TXCTR/RXCTR occupancy, and asserted TFFF/RFDF flags authentically.")
+    return True
+
+def test_nc75_k64f_sdhc_clock_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-75] NXP K64F: Verifying SDHC Clock Gating (SYSCTL.SDCLKEN=0) & Command Rejection...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="0\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-K64F-SDHC-CLOCK] NXP K64F SDHC Clock Gating & Command Execution: [PASS]", stdout, "[NC-75 FAILED] K64F SDHC failed clock gating rejection or command response engine!")
+
+    print("✅ [NC-75 PASS] NXP K64F SDHC strictly rejected commands without clock (SYSCTL.SDCLKEN=0), stabilized SDSTB=1, and executed commands with authentic responses.")
+    return True
+
+def test_nc76_k64f_usb0_enable_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-76] NXP K64F: Verifying USB0 Enable Gating (CTL.USBEN=0) & W1C Reset...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="u\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("[NC-K64F-USB-ENABLE] NXP K64F USB0 Enable Gating & W1C Reset: [PASS]", stdout, "[NC-76 FAILED] K64F USB0 failed enable gating or bus reset W1C latching!")
+
+    print("✅ [NC-76 PASS] NXP K64F USB0 strictly rejected ADDR/ENDPT0 writes while disabled (CTL.USBEN=0), enabled hardware on USBEN=1, verified PERID/IDCOMP, and latched/cleared USBRST via W1C.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1556,6 +1613,9 @@ def main():
         ("NC-71 (ST STR710 I2C0 PE Gating, Read-Only Status & SB Clear)", test_nc71_str710_i2c0_pe_gating),
         ("NC-72 (Renesas RX66N SCI0 Error Flags, Read-Only RDR & TE Invariants)", test_nc72_rx66n_sci0_error_gating),
         ("NC-73 (Microchip PIC32CX SERCOM I2C BUSSTATE Gating, SYNCBUSY & Stop Release)", test_nc73_pic32cx_sercom_i2c_busstate_gating),
+        ("NC-74 (NXP K64F DSPI0 FIFO Gating on MDIS/HALT & Occupancy)", test_nc74_k64f_dspi_fifo_gating),
+        ("NC-75 (NXP K64F SDHC Clock Gating & Command Rejection)", test_nc75_k64f_sdhc_clock_gating),
+        ("NC-76 (NXP K64F USB0 Enable Gating & W1C Reset)", test_nc76_k64f_usb0_enable_gating),
     ]
 
     results = {}

@@ -738,6 +738,8 @@ static void kinetis_k6x_soc_init(Object *obj)
     object_initialize_child(obj, "ewm", &s->ewm, TYPE_KINETIS_EWM);
     object_initialize_child(obj, "axbs", &s->axbs, TYPE_KINETIS_AXBS);
     object_initialize_child(obj, "ftfe", &s->ftfe, TYPE_KINETIS_FTFE);
+    object_initialize_child(obj, "sdhc", &s->sdhc, TYPE_KINETIS_SDHC);
+    object_initialize_child(obj, "usb0", &s->usb0, TYPE_KINETIS_USB);
 
     s->sysclk = qdev_init_clock_in(DEVICE(s), "sysclk", NULL, NULL, 0);
 
@@ -939,6 +941,20 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->llwu_iomem, OBJECT(dev), &kinetis_llwu_ops, s,
                           "kinetis.llwu", 0x1000);
     memory_region_add_subregion(system_memory, KINETIS_LLWU_BASE, &s->llwu_iomem);
+
+    /* Configure SDHC (@ 0x400B1000) */
+    qdev_prop_set_string(DEVICE(&s->sdhc), "name", "SDHC");
+    sbd = SYS_BUS_DEVICE(&s->sdhc);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_SDHC_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_SDHC_IRQ));
+
+    /* Configure USB0 (@ 0x40072000) */
+    qdev_prop_set_string(DEVICE(&s->usb0), "name", "USB0");
+    sbd = SYS_BUS_DEVICE(&s->usb0);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_USB0_BASE);
+    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_USB0_IRQ));
 
     /* Configure LPTMR0 (@ 0x40040000) */
     memory_region_init_io(&s->lptmr_iomem, OBJECT(dev), &kinetis_lptmr_ops, s,

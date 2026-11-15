@@ -91,6 +91,8 @@ arm_common_ss.add(when: 'CONFIG_KINETIS_CRYPTO', if_true: files('kinetis_crypto.
 arm_common_ss.add(when: 'CONFIG_KINETIS_EWM', if_true: files('kinetis_ewm.c'))
 arm_common_ss.add(when: 'CONFIG_KINETIS_AXBS', if_true: files('kinetis_axbs.c'))
 arm_common_ss.add(when: 'CONFIG_KINETIS_FTFE', if_true: files('kinetis_ftfe.c'))
+arm_common_ss.add(when: 'CONFIG_KINETIS_K6X_SOC', if_true: files('kinetis_sdhc.c'))
+arm_common_ss.add(when: 'CONFIG_KINETIS_K6X_SOC', if_true: files('kinetis_usb.c'))
 arm_common_ss.add(when: 'CONFIG_KINETIS_K6X_SOC', if_true: files('kinetis_k6x_soc.c'))
 arm_common_ss.add(when: 'CONFIG_FRDM_K64F', if_true: files('frdm_k64f.c'))
 arm_common_ss.add(when: 'CONFIG_STR71X_SOC', if_true: files('str71x_soc.c'))

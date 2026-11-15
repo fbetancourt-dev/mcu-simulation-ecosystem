@@ -29,6 +29,16 @@ struct KinetisSpiState {
     uint32_t pushr;
     uint32_t popr;
 
+    /* Hardware FIFO implementation (Depth: 4 words per DSPI spec) */
+    uint32_t tx_fifo[4];
+    uint32_t rx_fifo[4];
+    uint8_t tx_count;
+    uint8_t rx_count;
+    uint8_t tx_head;
+    uint8_t tx_tail;
+    uint8_t rx_head;
+    uint8_t rx_tail;
+
     char *name;
 };
 

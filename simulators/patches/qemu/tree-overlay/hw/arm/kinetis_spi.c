@@ -22,11 +22,41 @@
 #define DSPI_POPR  0x38
 
 /* SR Bits */
-#define SR_TCF     (1U << 31)
-#define SR_TXRXS   (1U << 30)
-#define SR_EOQF    (1U << 28)
-#define SR_TFFF    (1U << 25)
-#define SR_RFDF    (1U << 17)
+#define SR_TCF         (1U << 31)
+#define SR_TXRXS       (1U << 30)
+#define SR_EOQF        (1U << 28)
+#define SR_TFFF        (1U << 25)
+#define SR_RFDF        (1U << 17)
+#define SR_TXCTR_MASK  (0xFU << 12)
+#define SR_RXCTR_MASK  (0xFU << 4)
+
+/* MCR Bits */
+#define MCR_MSTR       (1U << 31)
+#define MCR_MDIS       (1U << 14)
+#define MCR_DIS_TXF    (1U << 13)
+#define MCR_DIS_RXF    (1U << 12)
+#define MCR_CLR_TXF    (1U << 11)
+#define MCR_CLR_RXF    (1U << 10)
+#define MCR_HALT       (1U << 0)
+
+static void kinetis_spi_update_sr(KinetisSpiState *s)
+{
+    /* Clear dynamic fields */
+    s->sr &= ~(SR_TXCTR_MASK | SR_RXCTR_MASK | SR_TFFF | SR_RFDF);
+
+    /* Update occupancy counters */
+    s->sr |= ((uint32_t)(s->tx_count & 0xF) << 12);
+    s->sr |= ((uint32_t)(s->rx_count & 0xF) << 4);
+
+    /* TFFF: 1 if transmit FIFO has room (< 4 entries) */
+    if (s->tx_count < 4) {
+        s->sr |= SR_TFFF;
+    }
+    /* RFDF: 1 if receive FIFO contains at least one entry (> 0) */
+    if (s->rx_count > 0) {
+        s->sr |= SR_RFDF;
+    }
+}
 
 static uint64_t kinetis_spi_read(void *opaque, hwaddr offset, unsigned size)
 {
@@ -42,14 +72,22 @@ static uint64_t kinetis_spi_read(void *opaque, hwaddr offset, unsigned size)
     case DSPI_CTAR1:
         return s->ctar[1];
     case DSPI_SR:
+        kinetis_spi_update_sr(s);
         return s->sr;
     case DSPI_RSER:
         return s->rser;
     case DSPI_PUSHR:
         return s->pushr;
     case DSPI_POPR: {
-        uint32_t val = s->popr;
-        s->sr &= ~SR_RFDF; /* Reading POPR clears RFDF */
+        uint32_t val = 0;
+        if (s->rx_count > 0) {
+            val = s->rx_fifo[s->rx_tail];
+            s->rx_tail = (s->rx_tail + 1) % 4;
+            s->rx_count--;
+        } else {
+            val = s->popr;
+        }
+        kinetis_spi_update_sr(s);
         return val;
     }
     default:
@@ -65,12 +103,17 @@ static void kinetis_spi_write(void *opaque, hwaddr offset, uint64_t value, unsig
     switch (offset) {
     case DSPI_MCR:
         s->mcr = val32;
-        if (val32 & (1U << 11)) { /* CLR_TXF */
-            s->sr |= SR_TFFF;
+        if (val32 & MCR_CLR_TXF) {
+            s->tx_count = 0;
+            s->tx_head = 0;
+            s->tx_tail = 0;
         }
-        if (val32 & (1U << 10)) { /* CLR_RXF */
-            s->sr &= ~SR_RFDF;
+        if (val32 & MCR_CLR_RXF) {
+            s->rx_count = 0;
+            s->rx_head = 0;
+            s->rx_tail = 0;
         }
+        kinetis_spi_update_sr(s);
         break;
     case DSPI_TCR:
         s->tcr = val32;
@@ -82,22 +125,51 @@ static void kinetis_spi_write(void *opaque, hwaddr offset, uint64_t value, unsig
         s->ctar[1] = val32;
         break;
     case DSPI_SR:
-        /* W1C for status flags */
-        s->sr &= ~val32;
+        /* W1C for status flags: TCF, EOQF (counters and TFFF/RFDF are read-only) */
+        s->sr &= ~(val32 & (SR_TCF | SR_EOQF));
+        kinetis_spi_update_sr(s);
         break;
     case DSPI_RSER:
         s->rser = val32;
         break;
     case DSPI_PUSHR: {
+        /*
+         * Silicon Truth & NC-74 Invariant:
+         * If module is disabled (MDIS=1) or halted (HALT=1), writes to PUSHR are discarded.
+         */
+        if (s->mcr & (MCR_MDIS | MCR_HALT)) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "[QEMU DSPI] Write to PUSHR discarded: module stopped (MDIS=%d, HALT=%d)\n",
+                          !!(s->mcr & MCR_MDIS), !!(s->mcr & MCR_HALT));
+            break;
+        }
+
         s->pushr = val32;
         uint8_t tx_data = (uint8_t)(val32 & 0xFF);
-        /* In Loopback / Virtual SPI: loop back or return echo */
-        s->popr = tx_data;
-        s->sr |= SR_TCF | SR_RFDF | SR_TFFF;
 
-        printf("\n>>> [QEMU %s] SPI Transfer: TX=0x%02X -> RX=0x%02X (TCF=1, RFDF=1)\n",
-               s->name ? s->name : "SPI0", tx_data, s->popr);
-        fflush(stdout);
+        /* Enqueue into TX FIFO if space available */
+        if (s->tx_count < 4) {
+            s->tx_fifo[s->tx_head] = val32;
+            s->tx_head = (s->tx_head + 1) % 4;
+            s->tx_count++;
+        }
+
+        /* Immediate transmission execution */
+        if (s->tx_count > 0) {
+            s->tx_tail = (s->tx_tail + 1) % 4;
+            s->tx_count--;
+        }
+
+        /* Put incoming byte into RX FIFO (Echo/Loopback) */
+        if (s->rx_count < 4) {
+            s->rx_fifo[s->rx_head] = tx_data;
+            s->rx_head = (s->rx_head + 1) % 4;
+            s->rx_count++;
+        }
+        s->popr = tx_data;
+        s->sr |= SR_TCF;
+
+        kinetis_spi_update_sr(s);
 
         if (s->rser & (SR_TCF | SR_RFDF)) {
             qemu_set_irq(s->irq, 1);
@@ -124,10 +196,19 @@ static void kinetis_spi_reset(DeviceState *dev)
     s->tcr = 0;
     s->ctar[0] = 0x78000000; /* 8-bit frame */
     s->ctar[1] = 0x78000000;
-    s->sr = SR_TFFF; /* TX FIFO empty / ready */
     s->rser = 0;
     s->pushr = 0;
     s->popr = 0;
+    s->tx_count = 0;
+    s->rx_count = 0;
+    s->tx_head = 0;
+    s->tx_tail = 0;
+    s->rx_head = 0;
+    s->rx_tail = 0;
+    memset(s->tx_fifo, 0, sizeof(s->tx_fifo));
+    memset(s->rx_fifo, 0, sizeof(s->rx_fifo));
+    s->sr = SR_TFFF;
+    kinetis_spi_update_sr(s);
     qemu_set_irq(s->irq, 0);
 }
 
