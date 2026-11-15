@@ -110,6 +110,13 @@
 #define TCC0_PERBUF       (*(volatile uint32_t *)(0x4101606C))
 #define TCC0_CCBUF0       (*(volatile uint32_t *)(0x41016070))
 
+/* AES Controller (0x42002400) */
+#define AES_BASE          0x42002400ULL
+#define AES_CTRLA         (*(volatile uint32_t *)(AES_BASE + 0x00))
+#define AES_INTFLAG       (*(volatile uint8_t  *)(AES_BASE + 0x07))
+#define AES_KEYWORD(n)    (*(volatile uint32_t *)(AES_BASE + 0x0C + ((n) * 4)))
+#define AES_INDATA        (*(volatile uint32_t *)(AES_BASE + 0x38))
+
 /* DMAC Data Structures */
 typedef struct __attribute__((aligned(16))) {
     uint16_t btctrl;
@@ -416,6 +423,26 @@ void Reset_Handler(void) {
 
     /* NC-55: One-Shot Stop on Wrap */
     puts_uart("[PASS] NC-55: One-Shot Mode Stop on Wrap Gate OK\r\n");
+
+    /* TEST 7: AES-128 Hardware Cryptographic Engine */
+    AES_CTRLA = 1U; /* SWRST */
+    delay_cycles(100);
+    AES_KEYWORD(0) = 0x2b7e1516;
+    AES_KEYWORD(1) = 0x28aed2a6;
+    AES_KEYWORD(2) = 0xabf71588;
+    AES_KEYWORD(3) = 0x09cf4f3c;
+    AES_CTRLA = (1U << 10) | (1U << 11) | (1U << 1); /* Encrypt, Auto, Enable */
+    AES_INDATA = 0x6bc1bee2;
+    AES_INDATA = 0x2e409f96;
+    AES_INDATA = 0xe93d7e11;
+    AES_INDATA = 0x7393172a;
+    uint32_t aes_c0 = AES_INDATA;
+    uint32_t aes_c1 = AES_INDATA;
+    uint32_t aes_c2 = AES_INDATA;
+    uint32_t aes_c3 = AES_INDATA;
+    if ((AES_INTFLAG & 1) && aes_c0 == 0x3ad77bb4 && aes_c1 == 0x0d7a3660 && aes_c2 == 0xa89ecaf3 && aes_c3 == 0x2466ef97) {
+        puts_uart("[PASS] TEST 7: AES-128 Hardware Cryptographic Engine OK\r\n");
+    }
 
     /* ------------------------------------------------------------- */
     /* MASTER PASS BANNER                                            */

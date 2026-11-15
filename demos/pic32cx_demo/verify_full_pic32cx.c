@@ -104,6 +104,21 @@
 #define PAC_STATUSC       (*(volatile uint32_t *)(PAC_BASE + 0x3C))
 #define PAC_STATUSD       (*(volatile uint32_t *)(PAC_BASE + 0x40))
 
+/* AES Controller (0x42002400) */
+#define AES_BASE          0x42002400ULL
+#define AES_CTRLA         (*(volatile uint32_t *)(AES_BASE + 0x00))
+#define AES_CTRLB         (*(volatile uint8_t  *)(AES_BASE + 0x04))
+#define AES_INTENCLR      (*(volatile uint8_t  *)(AES_BASE + 0x05))
+#define AES_INTENSET      (*(volatile uint8_t  *)(AES_BASE + 0x06))
+#define AES_INTFLAG       (*(volatile uint8_t  *)(AES_BASE + 0x07))
+#define AES_DATABUFPTR    (*(volatile uint8_t  *)(AES_BASE + 0x08))
+#define AES_DBGCTRL       (*(volatile uint8_t  *)(AES_BASE + 0x09))
+#define AES_KEYWORD(n)    (*(volatile uint32_t *)(AES_BASE + 0x0C + ((n) * 4)))
+#define AES_INDATA        (*(volatile uint32_t *)(AES_BASE + 0x38))
+#define AES_INTVECTV(n)   (*(volatile uint32_t *)(AES_BASE + 0x3C + ((n) * 4)))
+#define AES_HASHKEY(n)    (*(volatile uint32_t *)(AES_BASE + 0x5C + ((n) * 4)))
+#define AES_GHASH(n)      (*(volatile uint32_t *)(AES_BASE + 0x6C + ((n) * 4)))
+
 static void uart_putc(char c)
 {
     SERCOM3_DATA = (uint32_t)c;
@@ -277,6 +292,54 @@ static bool test_gmac_ethernet(void)
         return true;
     }
     uart_puts(" [FAIL]\n");
+    return false;
+}
+
+/* Test 10: Advanced Encryption Standard (AES @ 0x42002400) */
+static bool test_aes_cryptography(void)
+{
+    /* Reset AES */
+    AES_CTRLA = 1U; /* SWRST */
+    for (volatile int i = 0; i < 100; i++);
+
+    /* Configure 128-bit Key per NIST SP 800-38A Vector:
+     * 2b7e1516 28aed2a6 abf71588 09cf4f3c */
+    AES_KEYWORD(0) = 0x2b7e1516;
+    AES_KEYWORD(1) = 0x28aed2a6;
+    AES_KEYWORD(2) = 0xabf71588;
+    AES_KEYWORD(3) = 0x09cf4f3c;
+
+    /* Configure CTRLA: Mode ECB (0), KEYSIZE 128 (0), CIPHER Encrypt (1U << 10), STARTMODE AUTO (1U << 11), ENABLE (1U << 1) */
+    AES_CTRLA = (1U << 10) | (1U << 11) | (1U << 1);
+
+    /* Write 4 Words of Plaintext:
+     * 6bc1bee2 2e409f96 e93d7e11 7393172a */
+    AES_INDATA = 0x6bc1bee2;
+    AES_INDATA = 0x2e409f96;
+    AES_INDATA = 0xe93d7e11;
+    AES_INDATA = 0x7393172a;
+
+    /* Check ENCCMP flag */
+    bool enc_done = (AES_INTFLAG & 0x01) != 0;
+
+    /* Read Ciphertext:
+     * Expected: 3ad77bb4 0d7a3660 a89ecaf3 2466ef97 */
+    uint32_t c0 = AES_INDATA;
+    uint32_t c1 = AES_INDATA;
+    uint32_t c2 = AES_INDATA;
+    uint32_t c3 = AES_INDATA;
+
+    /* Clear ENCCMP via W1C */
+    AES_INTFLAG = 0x01;
+
+    bool match = (c0 == 0x3ad77bb4 && c1 == 0x0d7a3660 && c2 == 0xa89ecaf3 && c3 == 0x2466ef97);
+
+    uart_puts("[TEST 10/10] AES-128 ECB Accelerator (0x42002400): ");
+    if (enc_done && match) {
+        uart_puts("FIPS-197 NIST Vector [PASS]\n");
+        return true;
+    }
+    uart_puts("Cipher Mismatch [FAIL]\n");
     return false;
 }
 
@@ -607,6 +670,56 @@ static bool run_negative_controls(void)
         all_nc_pass = false;
     }
 
+    /* NC-PIC32CX-15: AES Enable-Protection, Key Readback Lockdown & W1C Flag Clearing */
+    bool nc15_pass = true;
+
+    /* 1. Gating: Enable-Protection (altering AESMODE while ENABLE=1 is blocked) */
+    AES_CTRLA = (1U << 1); /* Enable=1, AESMODE=0 (ECB) */
+    AES_CTRLA |= (1U << 2); /* Attempt hot change to AESMODE=1 (CBC) */
+    if (((AES_CTRLA >> 2) & 0x07) != 0) {
+        nc15_pass = false; /* Hot modification was NOT blocked */
+    }
+
+    /* 2. Key Leakage Prevention: Reading KEYWORD returns strictly 0 */
+    AES_KEYWORD(0) = 0xDEADBEEF;
+    if (AES_KEYWORD(0) != 0) {
+        nc15_pass = false; /* Key material leaked on read! */
+    }
+
+    /* 3. Disabled Gating: Writing to INDATA with ENABLE=0 is discarded */
+    AES_CTRLA = 1U; /* SWRST */
+    for (volatile int i = 0; i < 50; i++);
+    /* CTRLA is 0 (ENABLE=0) */
+    AES_INDATA = 0x12345678;
+    if (AES_DATABUFPTR != 0 || (AES_INTFLAG & 0x01)) {
+        nc15_pass = false; /* Write accepted while disabled! */
+    }
+
+    /* 4. W1C clearing: Trigger encryption, assert ENCCMP, verify W1C clear */
+    AES_KEYWORD(0) = 0x2b7e1516;
+    AES_KEYWORD(1) = 0x28aed2a6;
+    AES_KEYWORD(2) = 0xabf71588;
+    AES_KEYWORD(3) = 0x09cf4f3c;
+    AES_CTRLA = (1U << 10) | (1U << 11) | (1U << 1); /* Enable=1, AUTO, Encrypt */
+    AES_INDATA = 0x6bc1bee2;
+    AES_INDATA = 0x2e409f96;
+    AES_INDATA = 0xe93d7e11;
+    AES_INDATA = 0x7393172a;
+    if (!(AES_INTFLAG & 0x01)) {
+        nc15_pass = false;
+    }
+    AES_INTFLAG = 0x01; /* W1C */
+    if (AES_INTFLAG & 0x01) {
+        nc15_pass = false; /* Flag not cleared by W1C */
+    }
+
+    if (nc15_pass) {
+        uart_puts("[NC-PIC32CX-15] AES Enable-Protection, Key Readback Lockdown & W1C: [PASS]\n");
+    } else {
+        uart_puts("[NC-PIC32CX-15] AES Enable-Protection, Key Readback Lockdown & W1C: [FAIL]\n");
+        all_nc_pass = false;
+    }
+
     return all_nc_pass;
 }
 
@@ -632,8 +745,9 @@ void Reset_Handler(void)
     bool p7 = test_adc_dac();
     bool p8 = test_qspi_xip();
     bool p9 = test_gmac_ethernet();
+    bool p10 = test_aes_cryptography();
 
-    bool all_func = p1 && p2 && p3 && p4 && p5 && p6 && p7 && p8 && p9;
+    bool all_func = p1 && p2 && p3 && p4 && p5 && p6 && p7 && p8 && p9 && p10;
     bool all_nc = run_negative_controls();
 
     uart_puts("\n-------------------------------------------------------\n");

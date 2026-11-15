@@ -25,6 +25,7 @@
 #include "hw/arm/samd_trng.h"
 #include "hw/arm/samd_eic.h"
 #include "hw/arm/samd_qspi.h"
+#include "hw/arm/samd_aes.h"
 #include "qom/object.h"
 
 #define TYPE_ATSAMD51_SOC "atsamd51-soc"
@@ -92,6 +93,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAMD51SoCState, ATSAMD51_SOC)
 #define ATSAMD51_TRNG_BASE    0x42002800ULL
 #define ATSAMD51_TRNG_IRQ     131
 
+#define ATSAMD51_AES_BASE     0x42002400ULL
+#define ATSAMD51_AES_IRQ      130
+
 #define ATSAMD51_QSPI_BASE      0x42003400ULL
 #define ATSAMD51_QSPI_AHB_BASE  0x04000000ULL
 #define ATSAMD51_QSPI_AHB_SIZE  (16 * 1024 * 1024)
@@ -132,6 +136,7 @@ struct ATSAMD51SoCState {
     SAMDTrngState trng;
     SAMDEICState eic;
     SAMDQspiState qspi;
+    SamdAESState aes;
 
     /* MCLK Mask registers */
     uint32_t mclk_cpudiv;

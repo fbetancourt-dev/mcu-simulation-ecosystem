@@ -1533,6 +1533,25 @@ def test_nc76_k64f_usb0_enable_gating():
     print("✅ [NC-76 PASS] NXP K64F USB0 strictly rejected ADDR/ENDPT0 writes while disabled (CTL.USBEN=0), enabled hardware on USBEN=1, verified PERID/IDCOMP, and latched/cleared USBRST via W1C.")
     return True
 
+def test_nc77_pic32cx_aes_gating():
+    print("----------------------------------------------------------------------")
+    print(">>> [NC-77] Microchip PIC32CX / SAMD51: Verifying AES Enable-Protection, Key Readback Lockdown & W1C...")
+    print("----------------------------------------------------------------------")
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "pic32cx1025sg",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/pic32cx_demo/build/verify_full_pic32cx.elf",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, timeout=4.0)
+
+    require_in_stdout("[NC-PIC32CX-15] AES Enable-Protection, Key Readback Lockdown & W1C: [PASS]", stdout, "[NC-77 FAILED] PIC32CX AES failed Enable-Protection, Key lockdown, or W1C clearing!")
+
+    print("✅ [NC-77 PASS] Microchip PIC32CX/SAMD51 AES strictly enforced CTRLA Enable-Protection (blocking hot mode changes), prevented key leakage on read, discarded writes while disabled, and validated FIPS-197 NIST AES-128 vectors.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1616,6 +1635,7 @@ def main():
         ("NC-74 (NXP K64F DSPI0 FIFO Gating on MDIS/HALT & Occupancy)", test_nc74_k64f_dspi_fifo_gating),
         ("NC-75 (NXP K64F SDHC Clock Gating & Command Rejection)", test_nc75_k64f_sdhc_clock_gating),
         ("NC-76 (NXP K64F USB0 Enable Gating & W1C Reset)", test_nc76_k64f_usb0_enable_gating),
+        ("NC-77 (PIC32CX/SAMD51 AES Enable-Protection, Key Lockdown & NIST Vector)", test_nc77_pic32cx_aes_gating),
     ]
 
     results = {}

@@ -295,6 +295,7 @@ static void atsamd51_soc_init(Object *obj)
     object_initialize_child(obj, "trng", &s->trng, TYPE_SAMD_TRNG);
     object_initialize_child(obj, "eic", &s->eic, TYPE_SAMD_EIC);
     object_initialize_child(obj, "qspi", &s->qspi, TYPE_SAMD_QSPI);
+    object_initialize_child(obj, "aes", &s->aes, TYPE_SAMD_AES);
 }
 
 static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
@@ -545,6 +546,14 @@ static void atsamd51_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->qspi), 1, ATSAMD51_QSPI_AHB_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->qspi), 0,
                        qdev_get_gpio_in(armv7m, ATSAMD51_QSPI_IRQ));
+
+    /* 15. AES Controller (Base 0x42002400, IRQ 130) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->aes), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->aes), 0, ATSAMD51_AES_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->aes), 0,
+                       qdev_get_gpio_in(armv7m, ATSAMD51_AES_IRQ));
 }
 
 static void atsamd51_soc_reset(DeviceState *dev)
