@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 FIFO_PATH="${1:-/tmp/qemu_dac_out}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BIN="$SCRIPT_DIR/openhantek/openhantek"
+BIN="$SCRIPT_DIR/openhantek/build/openhantek/OpenHantek"
+if [ ! -f "$BIN" ]; then
+    BIN="$SCRIPT_DIR/openhantek/openhantek"
+fi
 
 if [ ! -f "$BIN" ]; then
-    echo "Error: OpenHantek binary not found at $BIN"
+    echo "Error: OpenHantek binary not found at $BIN. Please compile tools/openhantek first."
     exit 1
 fi
 
