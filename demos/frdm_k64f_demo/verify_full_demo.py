@@ -74,7 +74,7 @@ def test_qemu():
     assert "[I2C0] FXOS8700CQ Identification: PASS" in stdout, "I2C0 test failed in QEMU"
     assert "[FlexCAN0] Loopback & ISR Delivery: PASS" in stdout, "FlexCAN0 test failed in QEMU"
     assert "[LIN] Bus Timing & Frame Syntax: PASS" in stdout, "LIN test failed in QEMU"
-    assert "[RS-485] Half-Duplex Driver Handshake: PASS" in stdout, "RS-485 test failed in QEMU"
+    assert ("[RS-485] Hardware Auto-Direction Handshake: PASS" in stdout or "[RS-485] Half-Duplex Driver Handshake: PASS" in stdout), "RS-485 test failed in QEMU"
     assert "[USB-COMPOSITE] USB CDC, HID & MSC BOT Multi-Class Stack: PASS" in stdout, "USB-COMPOSITE test failed in QEMU"
     assert "[FatFs] Volume Mount & Validation: PASS" in stdout, "FatFs test failed in QEMU"
     assert "[QSPI] Silicon Validation Complete: N/A [SKIPPED]" in stdout, "QSPI test failed in QEMU"

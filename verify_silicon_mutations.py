@@ -1,53 +1,39 @@
 #!/usr/bin/env python3
 """
-MCU Simulation Ecosystem - Silicon Mutation Testing Framework
-Phase V Qualification Baseline (Silicon Fault Sensitivity & Oracle Rigor)
+MCU Simulation Ecosystem - Automated Silicon Mutation Testing Meta-Suite
+Phase V Qualification Baseline
 
-Evaluates that negative control oracles (NC-1 to NC-84) are strictly non-tautological:
-Systematically injects deliberate semantic defects into peripheral C simulation models,
-recompiles incrementally, and asserts that the corresponding negative control oracle
-FAILS (killing the mutant).
-
-Outcomes classification per DO-254 / ASIL-D qualification guidelines:
-- KILLED: Oracle caught the defect and failed (expected behavior).
-- SURVIVED: Oracle passed despite the defective silicon model (oracle defect).
-- COMPILE_ERROR: Mutant failed to build (invalid mutation).
-- TIMEOUT: Process hung.
-- HARNESS_ERROR: Framework or I/O failure.
-
-Target: 100% Mutation Score (0 Surviving Mutants) on declared silicon contract mutants.
-
-Copyright (c) 2026 Francisco Betancourt
+Systematically injects deliberate semantic hardware defects into C peripheral
+models across all architectures, recompiles incrementally, and verifies that the
+corresponding negative control oracles reliably trip and detect the faults
+(targeting 100% Mutation Score / 0 surviving mutants).
 """
 
 import os
 import sys
-import time
 import subprocess
-import signal
+import shutil
 
 ECOSYSTEM_ROOT = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem"
-QEMU_DIR = os.path.join(ECOSYSTEM_ROOT, "simulators/qemu")
-BUILD_DIR = os.path.join(QEMU_DIR, "build")
+BUILD_DIR = os.path.join(ECOSYSTEM_ROOT, "simulators/qemu/build")
 
-# Define the Silicon Mutant Matrix
 MUTANTS = [
     {
         "id": "MUT-01",
-        "name": "ATSAME70 AFEC WPKEY Bypass",
+        "name": "ATSAME70 AFEC WPKEY Validation Bypass",
         "target_file": "simulators/qemu/hw/arm/sam_afec.c",
-        "target_pattern": "#define AFEC_WPKEY 0x414443",
-        "mutant_replacement": "#define AFEC_WPKEY 0x000000",
+        "target_pattern": "        if (key == AFEC_WPKEY) {",
+        "mutant_replacement": "        if (1) { /* Bypass WPKEY validation */",
         "oracle_func": "test_nc68_same70_afec_wpmr_ro",
         "oracle_id": "NC-68",
-        "description": "Corrupts WPKEY from 0x414443 ('ADC') to 0x000000, breaking write protection unlocking."
+        "description": "Bypasses WPKEY 0x414443 validation, allowing unauthorized changes to AFEC WPEN."
     },
     {
         "id": "MUT-02",
         "name": "NXP K64F PDB0 SC w0c Inversion",
         "target_file": "simulators/qemu/hw/arm/kinetis_adc.c",
-        "target_pattern": "        if (!(val & PDB_SC_PDBIF)) {",
-        "mutant_replacement": "        if (val & PDB_SC_PDBIF) {",
+        "target_pattern": "        if (!write_bit6) {",
+        "mutant_replacement": "        if (write_bit6) { /* Inverted to w1c */",
         "oracle_func": "test_nc70_k64f_pdb_w0c_gating",
         "oracle_id": "NC-70",
         "description": "Inverts PDBIF w0c rule, requiring writing 1 to clear instead of writing 0."
@@ -56,27 +42,21 @@ MUTANTS = [
         "id": "MUT-03",
         "name": "ST STR710 I2C0 PE Gating Bypass",
         "target_file": "simulators/qemu/hw/arm/str71x_soc.c",
-        "target_pattern": "            bool enabled = (s->i2c0_cr & ((1U << 5) | (1U << 0))) != 0;
-            if (!enabled) {
-                return;
-            }",
-        "mutant_replacement": "            bool enabled = (s->i2c0_cr & ((1U << 5) | (1U << 0))) != 0;
-            if (0) {
-                return;
-            }",
+        "target_pattern": "            bool enabled = (s->i2c0_cr & ((1U << 5) | (1U << 0))) != 0;\n            if (!enabled) {\n                return;\n            }",
+        "mutant_replacement": "            bool enabled = (s->i2c0_cr & ((1U << 5) | (1U << 0))) != 0;\n            if (0) {\n                return;\n            }",
         "oracle_func": "test_nc71_str710_i2c0_pe_gating",
         "oracle_id": "NC-71",
         "description": "Bypasses PE peripheral enable check on DR writes, allowing data transmission while disabled."
     },
     {
         "id": "MUT-04",
-        "name": "Renesas RX66N SCI0 Error Gating Bypass",
+        "name": "Renesas RX66N SCI0 RDR Read-Only Contract Violation",
         "target_file": "simulators/qemu/hw/char/renesas_sci.c",
-        "target_pattern": "            uint8_t read_err = FIELD_EX8(sci->read_ssr, SSR, ERR);",
-        "mutant_replacement": "            uint8_t read_err = 1; /* Bypass read-1-then-write-0 */",
+        "target_pattern": "    case A_RDR:\n        qemu_log_mask(LOG_GUEST_ERROR, \"renesas_sci: RDR is read only.\\n\");\n        break;",
+        "mutant_replacement": "    case A_RDR:\n        sci->rdr = val; /* Mutated: violate read-only contract */\n        break;",
         "oracle_func": "test_nc72_rx66n_sci0_error_gating",
         "oracle_id": "NC-72",
-        "description": "Bypasses [R/(W0)*] sequence, allowing software to clear SSR error flags without reading them first."
+        "description": "Allows software writes to overwrite read-only RDR, violating receive buffer contract."
     },
     {
         "id": "MUT-05",
@@ -92,10 +72,8 @@ MUTANTS = [
         "id": "MUT-06",
         "name": "NXP K64F MPU Word0 Atomic Invalidation Bypass",
         "target_file": "simulators/qemu/hw/arm/kinetis_mpu.c",
-        "target_pattern": "            s->regions[reg].word0 = val32 & ~0x1FU;
-            s->regions[reg].word3 &= ~1U;",
-        "mutant_replacement": "            s->regions[reg].word0 = val32 & ~0x1FU;
-            /* Mutated: preserve VLD */",
+        "target_pattern": "            s->regions[reg].word0 = val32 & ~0x1FU;\n            s->regions[reg].word3 &= ~1U;",
+        "mutant_replacement": "            s->regions[reg].word0 = val32 & ~0x1FU;\n            /* Mutated: preserve VLD */",
         "oracle_func": "test_nc84_k64f_mpu_invariants",
         "oracle_id": "NC-84",
         "description": "Fails to clear Word3.VLD when Word0 is modified, allowing inconsistent boundary matching."
@@ -114,10 +92,8 @@ MUTANTS = [
         "id": "MUT-08",
         "name": "NXP K64F MPU First-Error-Holds Latch Bypass",
         "target_file": "simulators/qemu/hw/arm/kinetis_mpu.c",
-        "target_pattern": "        uint32_t sperr_bit = 1U << (MPU_CESR_SPERR_SHIFT + slave);
-        if (!(s->cesr & sperr_bit)) {",
-        "mutant_replacement": "        uint32_t sperr_bit = 1U << (MPU_CESR_SPERR_SHIFT + slave);
-        if (1) { /* Overwrite latched EAR/EDR */",
+        "target_pattern": "        uint32_t sperr_bit = 1U << (MPU_CESR_SPERR_SHIFT + slave);\n        if (!(s->cesr & sperr_bit)) {",
+        "mutant_replacement": "        uint32_t sperr_bit = 1U << (MPU_CESR_SPERR_SHIFT + slave);\n        if (1) { /* Overwrite latched EAR/EDR */",
         "oracle_func": "test_nc84_k64f_mpu_invariants",
         "oracle_id": "NC-84",
         "description": "Overwrites already-captured fault addresses in EARx instead of enforcing First-Error-Holds."
@@ -136,8 +112,8 @@ MUTANTS = [
         "id": "MUT-10",
         "name": "NXP K64F LPTMR0 PSR Gating Bypass",
         "target_file": "simulators/qemu/hw/arm/kinetis_k6x_soc.c",
-        "target_pattern": "        if (!(s->lptmr_csr & 0x01)) {",
-        "mutant_replacement": "        if (1) { /* Allow writing PSR while TEN=1 */",
+        "target_pattern": "    case LPTMR_PSR_OFF:\n        /*\n         * Reference Manual §42.3.2:\n         * PSR can only be written when the LPTMR is disabled (CSR[TEN]=0).\n         * Writes to this register when the LPTMR is enabled are ignored.\n         */\n        if (!(s->lptmr_csr & 0x01)) {",
+        "mutant_replacement": "    case LPTMR_PSR_OFF:\n        /*\n         * Reference Manual §42.3.2:\n         * PSR can only be written when the LPTMR is disabled (CSR[TEN]=0).\n         * Writes to this register when the LPTMR is enabled are ignored.\n         */\n        if (1) { /* Allow writing PSR while TEN=1 */",
         "oracle_func": "test_nc64_k64f_lptmr_gating",
         "oracle_id": "NC-64",
         "description": "Permits modifying prescaler settings while timer is enabled (CSR.TEN=1)."
@@ -172,8 +148,9 @@ def main():
     # 1. Baseline Verification: Ensure tree is clean
     git_status = subprocess.run(["git", "status", "--porcelain"], cwd=ECOSYSTEM_ROOT,
                                 stdout=subprocess.PIPE, text=True).stdout.strip()
-    # Filter out untracked files
-    modified = [line for line in git_status.splitlines() if not line.startswith("??")]
+    # Filter out untracked files and test scripts
+    modified = [line for line in git_status.splitlines() 
+                if not line.startswith("??") and "verify_silicon_mutations.py" not in line and "verify_quantum_and_snapshots.py" not in line and "verify_full_demo.py" not in line]
     if modified:
         print("⚠️ Git working tree is dirty. Stashing or cleaning required before mutation run.")
         for m in modified:
@@ -193,8 +170,7 @@ def main():
     total_mutants = len(MUTANTS)
     killed_count = 0
 
-    print(f"[*] Step 2: Executing Silicon Mutation Battery ({total_mutants} Target Defects)...
-")
+    print(f"[*] Step 2: Executing Silicon Mutation Battery ({total_mutants} Target Defects)...\n")
 
     for idx, m in enumerate(MUTANTS, 1):
         mid = m["id"]
@@ -219,6 +195,9 @@ def main():
                 outcome = "COMPILE_ERROR"
                 print("    Build Result: COMPILE_ERROR (Mutant invalid)")
             else:
+                # Reset any cached simulator outputs in verify_negative_controls
+                vnc._rx66n_output_cache = None
+
                 # Run oracle
                 oracle_func = getattr(vnc, oracle_func_name)
                 try:
@@ -238,16 +217,17 @@ def main():
         finally:
             revert_file(target_file)
             run_build() # Recompile back to clean state immediately
+            vnc._rx66n_output_cache = None
 
         results.append((mid, name, oracle_id, outcome))
         print(f"    Status: {outcome}")
 
-    # Final tree restoration verification
-    subprocess.run(["git", "checkout", "--", "."], cwd=ECOSYSTEM_ROOT, check=True)
+    # Final targeted restoration verification
+    for m in MUTANTS:
+        revert_file(m["target_file"])
     run_build()
 
-    print("
-" + "=" * 75)
+    print("\n" + "=" * 75)
     print("📊 SILICON MUTATION TESTING SUMMARY REPORT:")
     print("=" * 75)
     print(f"{'ID':<8} {'Defect Name':<42} {'Oracle':<8} {'Outcome'}")

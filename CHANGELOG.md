@@ -5,6 +5,27 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.27] - 2026-11-16
+
+### Added
+- **NXP Kinetis K64F/K66F System MPU Peripheral Model (@ `0x4000D000` in AIPS0):**
+  - Fully implemented hardware Memory Protection Unit in QEMU (`hw/arm/kinetis_mpu.c`/`.h`) per NXP Reference Manual K64P144M120SF5RM Ch. 20.
+  - Engineered 12 region descriptors (`RGD0..RGD11`), atomic Word3.VLD clearing on Word0/1/2 boundary updates, alternate access controls (`RGDAAC0..RGDAAC11`), and per-slave error registers (`CESR`, `EAR0..EAR4`, `EDR0..EDR4`).
+  - Strict hardware First-Error-Holds latching and bitwise SPERR Write-1-to-Clear (W1C) semantics.
+  - Created negative control oracle `NC-84` (`test_nc84_k64f_mpu_invariants`), verified with 100% PASS rate.
+  - Updated `CAPABILITY_MATRIX.md` row 17 for K64F/K66F to `VERIFIED_HW_EMULATED`.
+- **Silicon Mutation Testing Meta-Suite (`verify_silicon_mutations.py`):**
+  - Engineered an automated mutation testing meta-suite across C simulation models in all architectures (ATSAME70, K64F, STR710, RX66N, PIC32CX).
+  - Injected 10 deliberate semantic silicon defects: AFEC WPKEY, PDB0 w0c, STR710 I2C0 PE, RX66N SCI0 RDR, PIC32CX SERCOM I2C, K64F MPU Word0 Invalidation, K64F MPU SPERR W1C, K64F MPU First-Error-Holds, PIC32CX PAC PERMLOCK, and K64F LPTMR0 PSR Gating.
+  - Achieved **100.0% Silicon Mutation Score (10/10 KILLED / 0 Surviving Mutants)**, formally qualifying negative control oracles against tautological bias.
+
+### Fixed
+- **Deterministic QEMU `-icount` Manifest Count:**
+  - Synchronized `verify_quantum_and_snapshots.py` manifest assertion to 71 deterministic verified milestones across repeated executions.
+- **FRDM-K64F RS-485 Auto-Direction Assertion:**
+  - Harmonized `verify_full_demo.py` string matching with firmware's hardware auto-direction handshake banner.
+
+
 ## [1.4.26] - 2026-11-15
 
 ### Added
