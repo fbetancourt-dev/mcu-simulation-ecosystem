@@ -976,6 +976,9 @@ config KINETIS_AXBS
 config KINETIS_FTFE
     bool
 
+config KINETIS_MPU
+    bool
+
 config KINETIS_K6X_SOC
     bool
     select ARM_V7M
@@ -992,6 +995,7 @@ config KINETIS_K6X_SOC
     select KINETIS_EWM
     select KINETIS_AXBS
     select KINETIS_FTFE
+    select KINETIS_MPU
     select IMX_FEC
     select UNIMP
 

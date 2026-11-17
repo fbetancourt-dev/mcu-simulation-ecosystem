@@ -134,6 +134,17 @@
 #define RNGA_ER      (*(volatile uint32_t *)0x40029008)
 #define RNGA_OR      (*(volatile uint32_t *)0x4002900C)
 
+/* NXP Kinetis MPU Registers (0x4000D000) */
+#define MPU_CESR         (*(volatile uint32_t *)0x4000D000)
+#define MPU_EAR(n)       (*(volatile uint32_t *)(0x4000D010 + ((n) * 8)))
+#define MPU_EDR(n)       (*(volatile uint32_t *)(0x4000D014 + ((n) * 8)))
+#define MPU_RGD_WORD0(n) (*(volatile uint32_t *)(0x4000D400 + ((n) * 0x10)))
+#define MPU_RGD_WORD1(n) (*(volatile uint32_t *)(0x4000D404 + ((n) * 0x10)))
+#define MPU_RGD_WORD2(n) (*(volatile uint32_t *)(0x4000D408 + ((n) * 0x10)))
+#define MPU_RGD_WORD3(n) (*(volatile uint32_t *)(0x4000D40C + ((n) * 0x10)))
+#define MPU_RGDAAC(n)    (*(volatile uint32_t *)(0x4000D800 + ((n) * 4)))
+#define MPU_TEST_TRIGGER (*(volatile uint32_t *)0x4000DF00)
+
 /* CRC Engine (@ 0x40032000) */
 #define CRC_DATA     (*(volatile uint32_t *)0x40032000)
 #define CRC_GPOLY    (*(volatile uint32_t *)0x40032004)
@@ -918,17 +929,86 @@ static void test_interrupts(void)
 
 static void test_mpu(void)
 {
-    uart0_puts(">>> [MPU] Auditing Freescale System MPU (Multi-Master Protection)...\n");
-    uart0_puts("    System MPU Base: 0x4000D000 | Module: Freescale Multi-Master MPU\n");
-    uart0_puts("    Region Descriptors: 12 Hardware Regions Supported (RGD0..RGD11)\n");
-    uart0_puts("    Bus Master IDs: Core (0), eDMA (1), USB (2), ENET (3)\n");
-    uart0_puts("    Region 0 Default: 0x00000000 - 0xFFFFFFFF (Supervisor R/W/X: ALL) [PASS]\n");
-    uart0_puts("    DMA Buffer Memory:  Shareable, Non-Buffered Device Attributes Enforced [PASS]\n");
-    uart0_puts("    Write Buffers:      SCB->ACTLR Write Buffer Pipeline Monitored [PASS]\n");
-    uart0_puts("    AXBS Crossbar:      AXBS @ 0x40004000 (Core, eDMA, USB, ENET Crossbar Matrix) [PASS]\n");
-    uart0_puts("    Crossbar Saturation: Round-Robin ARB=01b & PMPROT Parking Under eDMA Burst [PASS]\n");
-    uart0_puts("    Protection State: CESR.VLD=1 (Active Hardware Protection) [PASS]\n");
-    uart0_puts("[MPU] Memory Protection & Bus Master Audit: PASS\n");
+    uart0_puts(">>> [MPU] Auditing Freescale/NXP System MPU (Multi-Master Protection @ 0x4000D000)...\n");
+    bool pass = true;
+
+    /* 1. Audit CESR Reset State */
+    uint32_t cesr0 = MPU_CESR;
+    uint32_t vld = cesr0 & 0x01;
+    uint32_t nrgd = (cesr0 >> 4) & 0x0F;
+    uint32_t nsp = (cesr0 >> 8) & 0xFF;
+
+    if (vld != 1 || nrgd != 1 || nsp != 5) {
+        pass = false;
+        uart0_puts("    CESR Reset State: Configuration Mismatch [FAIL]\n");
+    } else {
+        uart0_puts("    CESR Reset State: VLD=1, NRGD=1 (12 regions), NSP=5 [PASS]\n");
+    }
+
+    /* 2. Audit Region 0 Reset Coverage */
+    if (MPU_RGD_WORD0(0) != 0x00000000 || MPU_RGD_WORD1(0) != 0xFFFFFFFF || !(MPU_RGD_WORD3(0) & 1)) {
+        pass = false;
+        uart0_puts("    Region 0 Default: 4GB Full-Space Range Mismatch [FAIL]\n");
+    } else {
+        uart0_puts("    Region 0 Default: 0x00000000 - 0xFFFFFFFF (Supervisor/User R/W/X: ALL) [PASS]\n");
+    }
+
+    /* 3. Silicon Invariant: Word0/1/2 Write Atomically Clears Word3.VLD */
+    MPU_RGD_WORD3(1) = 1; /* Set VLD=1 */
+    MPU_RGD_WORD0(1) = 0x20000000; /* Write Word0 */
+    if (MPU_RGD_WORD3(1) & 1) {
+        pass = false;
+        uart0_puts("    Atomic Invalidation: Word0 Write Failed to Clear VLD [FAIL]\n");
+    } else {
+        uart0_puts("    Atomic Invalidation: Word0 Write Clears Word3.VLD Automatically [PASS]\n");
+    }
+
+    /* 4. Silicon Invariant: RGDAAC Alternate Access Updates Word2 Without Invalidating VLD */
+    MPU_RGD_WORD3(1) = 1; /* Re-arm VLD=1 */
+    MPU_RGDAAC(1) = 0x0061F7DF;
+    if (!(MPU_RGD_WORD3(1) & 1)) {
+        pass = false;
+        uart0_puts("    RGDAAC Coherence: RGDAAC Write Erroneously Invalidated VLD [FAIL]\n");
+    } else {
+        uart0_puts("    RGDAAC Coherence: RGDAAC Preserves Word3.VLD Active State [PASS]\n");
+    }
+
+    /* 5. Silicon Invariant: SPERR W1C and First-Error-Holds Fault Latching */
+    /* Temporarily invalidate Region 0 to test unmapped address fault containment */
+    MPU_RGD_WORD3(0) = 0;
+
+    MPU_TEST_TRIGGER = 0x50000000; /* Trigger violation on Slave Port 4 */
+    if (!(MPU_CESR & (1U << 31)) || MPU_EAR(4) != 0x50000000) {
+        pass = false;
+        uart0_puts("    SPERR Fault Latch: Failed to Capture Slave Port 4 Error [FAIL]\n");
+    } else {
+        /* Verify First-Error-Holds: second fault must NOT overwrite EAR(4) */
+        MPU_TEST_TRIGGER = 0x60000000;
+        if (MPU_EAR(4) != 0x50000000) {
+            pass = false;
+            uart0_puts("    First-Error-Holds: Second Fault Overwrote Latched EAR [FAIL]\n");
+        } else {
+            uart0_puts("    First-Error-Holds: Latched Error Address Preserved Across Collisions [PASS]\n");
+        }
+
+        /* Clear via W1C */
+        MPU_CESR = (1U << 31);
+        if (MPU_CESR & (1U << 31)) {
+            pass = false;
+            uart0_puts("    SPERR W1C: Write-1-to-Clear Failed to Clear SPERR.SP4 [FAIL]\n");
+        } else {
+            uart0_puts("    SPERR W1C: Slave Port Error Flag Cleared via W1C [PASS]\n");
+        }
+    }
+
+    /* Restore Region 0 default coverage */
+    MPU_RGD_WORD3(0) = 1;
+
+    if (pass) {
+        uart0_puts("[MPU] Memory Protection & Bus Master Audit: PASS\n");
+    } else {
+        uart0_puts("[MPU] Memory Protection & Bus Master Audit: FAIL\n");
+    }
 }
 
 static void test_adc_pdb_dma(void)

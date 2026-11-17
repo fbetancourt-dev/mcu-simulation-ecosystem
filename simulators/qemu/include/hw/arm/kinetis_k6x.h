@@ -22,6 +22,7 @@
 #include "hw/arm/kinetis_ewm.h"
 #include "hw/arm/kinetis_axbs.h"
 #include "hw/arm/kinetis_ftfe.h"
+#include "hw/arm/kinetis_mpu.h"
 #include "hw/arm/kinetis_sdhc.h"
 #include "hw/arm/kinetis_usb.h"
 #include "hw/net/imx_fec.h"
@@ -39,6 +40,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(KinetisK6xSoCState, KINETIS_K6X_SOC)
 /* Peripherals */
 #define KINETIS_AXBS_BASE      0x40004000
 #define KINETIS_EDMA_BASE      0x40008000
+#define KINETIS_MPU_BASE       0x4000D000
 #define KINETIS_FTFE_BASE      0x40020000
 #define KINETIS_FLEXCAN0_BASE  0x40024000
 #define KINETIS_RNGA_BASE      0x40029000
@@ -142,6 +144,7 @@ struct KinetisK6xSoCState {
     KinetisEwmState ewm;
     KinetisAXBSState axbs;
     KinetisFTFEState ftfe;
+    KinetisMPUState mpu;
     KinetisSDHCState sdhc;
     KinetisUSBState usb0;
 

@@ -1749,6 +1749,32 @@ def test_nc83_same70_hsmci_gating():
     print("✅ [NC-83 PASS] Microchip ATSAME70 HSMCI strictly enforced MCIEN command gating, executed SDHC initialization handshakes, and streamed 512B sector data with verified FAT32 BPB 0x55AA signature.")
     return True
 
+def test_nc84_k64f_mpu_invariants():
+    print("-" * 70)
+    print(">>> [NC-84] NXP K64F: Verifying System MPU Invariants (CESR, RGDn, W1C & Fault Latch)...")
+    print("-" * 70)
+
+    cmd = [
+        QEMU_ARM,
+        "-M", "frdm-k64f",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.bin",
+        "-nographic"
+    ]
+
+    stdout, _ = run_qemu_interactive(cmd, input_payload="k\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8)
+
+    require_in_stdout("CESR Reset State: VLD=1, NRGD=1 (12 regions), NSP=5 [PASS]", stdout, "[NC-84 FAILED] K64F MPU CESR reset configuration mismatch!")
+    require_in_stdout("Region 0 Default: 0x00000000 - 0xFFFFFFFF (Supervisor/User R/W/X: ALL) [PASS]", stdout, "[NC-84 FAILED] K64F MPU Region 0 default coverage mismatch!")
+    require_in_stdout("Atomic Invalidation: Word0 Write Clears Word3.VLD Automatically [PASS]", stdout, "[NC-84 FAILED] K64F MPU atomic invalidation on Word0 write failed!")
+    require_in_stdout("RGDAAC Coherence: RGDAAC Preserves Word3.VLD Active State [PASS]", stdout, "[NC-84 FAILED] K64F MPU RGDAAC alternate access invalidated VLD!")
+    require_in_stdout("First-Error-Holds: Latched Error Address Preserved Across Collisions [PASS]", stdout, "[NC-84 FAILED] K64F MPU failed First-Error-Holds latching invariant!")
+    require_in_stdout("SPERR W1C: Slave Port Error Flag Cleared via W1C [PASS]", stdout, "[NC-84 FAILED] K64F MPU SPERR W1C clearing failed!")
+    require_in_stdout("[MPU] Memory Protection & Bus Master Audit: PASS", stdout, "[NC-84 FAILED] K64F MPU silicon audit reported failure!")
+    require_not_in_stdout("[MPU] Memory Protection & Bus Master Audit: FAIL", stdout, "[NC-84 FAILED] K64F MPU silicon audit failed!")
+
+    print("✅ [NC-84 PASS] NXP Kinetis K64F System MPU strictly enforced CESR reset state, 4GB full-space Region 0 default, Word0 atomic invalidation, RGDAAC non-invalidating coherence, SPERR W1C and First-Error-Holds latching.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1839,6 +1865,7 @@ def main():
         ("NC-81 (ATSAME70 USART1 Hardware LIN Master Mode Framing & Flag Clear)", test_nc81_same70_lin_framing),
         ("NC-82 (NXP K64F UART0 LIN Break Detect & W1C Interrupt Flag)", test_nc82_k64f_lin_break),
         ("NC-83 (ATSAME70 HSMCI Clock Gating, SD Card Init & FAT32 BPB Signature)", test_nc83_same70_hsmci_gating),
+        ("NC-84 (NXP K64F MPU CESR Reset, Atomic Invalidation, RGDAAC & First-Error-Holds)", test_nc84_k64f_mpu_invariants),
     ]
 
     results = {}
