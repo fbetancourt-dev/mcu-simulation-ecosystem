@@ -1095,6 +1095,130 @@ static void test_packet_fuzzing(void)
     uart0_puts("[PACKET-FUZZING] K66F Malformed Packet Injection (FlexCAN + ENET-PTP + USB-HS + UART): PASS\n");
 }
 
+typedef struct {
+    uint32_t magic;
+    uint32_t gen;
+    uint32_t seq;
+    uint8_t  payload[44];
+    uint32_t commit_magic;
+    uint32_t crc32;
+} __attribute__((packed)) FtfeJournal64;
+
+static volatile uint32_t g_ftfe_sram_canary = 0;
+
+static uint32_t ftfe_crc32(const uint8_t *data, uint32_t len)
+{
+    uint32_t crc = 0xFFFFFFFFU;
+    for (uint32_t i = 0; i < len; i++) {
+        crc ^= data[i];
+        for (int b = 0; b < 8; b++) {
+            crc = (crc & 1U) ? ((crc >> 1) ^ 0xEDB88320U) : (crc >> 1);
+        }
+    }
+    return ~crc;
+}
+
+static bool ftfe_validate_slot(uint32_t addr, FtfeJournal64 *out)
+{
+    const volatile uint32_t *src = (const volatile uint32_t *)addr;
+    uint32_t *dst = (uint32_t *)out;
+    for (int i = 0; i < 16; i++) dst[i] = src[i];
+    if (out->magic != 0x4A524E4CU) return false;
+    if (out->gen == 0 || out->gen == 0xFFFFFFFFU) return false;
+    if (out->commit_magic != 0xC001C0DEU) return false;
+    return (ftfe_crc32((const uint8_t *)out, 60) == out->crc32);
+}
+
+static void ftfe_erase_sector(uint32_t addr)
+{
+    FTFE_FCCOB0 = 0x02; /* Erase Flash Sector */
+    FTFE_FCCOB1 = (addr >> 16) & 0xFF;
+    FTFE_FCCOB2 = (addr >> 8) & 0xFF;
+    FTFE_FCCOB3 = addr & 0xFF;
+    FTFE_FSTAT = 0x80;
+    while (!(FTFE_FSTAT & 0x80)) {}
+}
+
+static void ftfe_program_record(uint32_t addr, const FtfeJournal64 *rec)
+{
+    const uint8_t *b = (const uint8_t *)rec;
+    volatile uint8_t *fccob8  = (volatile uint8_t *)0x4002000F;
+    volatile uint8_t *fccob9  = (volatile uint8_t *)0x4002000E;
+    volatile uint8_t *fccob10 = (volatile uint8_t *)0x4002000D;
+    volatile uint8_t *fccob11 = (volatile uint8_t *)0x4002000C;
+
+    for (uint32_t off = 0; off < 64; off += 8) {
+        uint32_t a = addr + off;
+        FTFE_FCCOB0 = 0x06; /* Program Phrase */
+        FTFE_FCCOB1 = (a >> 16) & 0xFF;
+        FTFE_FCCOB2 = (a >> 8) & 0xFF;
+        FTFE_FCCOB3 = a & 0xFF;
+        FTFE_FCCOB4 = b[off + 0];
+        FTFE_FCCOB5 = b[off + 1];
+        FTFE_FCCOB6 = b[off + 2];
+        FTFE_FCCOB7 = b[off + 3];
+        *fccob8     = b[off + 4];
+        *fccob9     = b[off + 5];
+        *fccob10    = b[off + 6];
+        *fccob11    = b[off + 7];
+        FTFE_FSTAT = 0x80;
+        while (!(FTFE_FSTAT & 0x80)) {}
+    }
+}
+
+static void test_ftfe_power_loss_journal(void)
+{
+    const uint32_t slot_a_addr = 0x001FC000U;
+    const uint32_t slot_b_addr = 0x001FE000U;
+    uart0_puts(">>> [FTFE-JOURNAL] Running Real FTFE Two-Phase Journal...\n");
+
+    FtfeJournal64 slot_a, slot_b;
+    bool valid_a = ftfe_validate_slot(slot_a_addr, &slot_a);
+    bool valid_b = ftfe_validate_slot(slot_b_addr, &slot_b);
+
+    if (!valid_a && !valid_b) {
+        g_ftfe_sram_canary = 0xCAFEBABEU;
+        ftfe_erase_sector(slot_a_addr);
+        ftfe_erase_sector(slot_b_addr);
+
+        FtfeJournal64 rec1;
+        rec1.magic = 0x4A524E4CU;
+        rec1.gen = 1;
+        rec1.seq = 0xA5000001U;
+        for (int i = 0; i < 44; i++) rec1.payload[i] = (uint8_t)(0x10 + (i & 0x0F));
+        rec1.commit_magic = 0xC001C0DEU;
+        rec1.crc32 = ftfe_crc32((const uint8_t *)&rec1, 60);
+        ftfe_program_record(slot_a_addr, &rec1);
+
+        FtfeJournal64 rec2;
+        rec2.magic = 0x4A524E4CU;
+        rec2.gen = 2;
+        rec2.seq = 0xA5000002U;
+        for (int i = 0; i < 44; i++) rec2.payload[i] = (uint8_t)(0x20 + (i & 0x0F));
+        rec2.commit_magic = 0xC001C0DEU;
+        rec2.crc32 = ftfe_crc32((const uint8_t *)&rec2, 60);
+        ftfe_program_record(slot_b_addr, &rec2);
+
+        uart0_puts("[FTFE-JOURNAL] Normal Commit Gen 2 [PASS]\n");
+    } else {
+        if (g_ftfe_sram_canary == 0) {
+            uart0_puts("[FTFE-JOURNAL] SRAM Canary Wiped (Cold Boot Verified) [PASS]\n");
+        } else {
+            uart0_puts("[FTFE-JOURNAL] SRAM Canary Leaked [FAIL]\n");
+            return;
+        }
+        if (slot_b.magic == 0x4A524E4CU && !valid_b) {
+            uart0_puts("[FTFE-JOURNAL] Torn Write Detected at Slot B -> Discarded [PASS]\n");
+        }
+        const FtfeJournal64 *best = valid_a ? &slot_a : &slot_b;
+        if (best->gen == 1 && best->seq == 0xA5000001U && best->payload[0] == 0x10 && best->payload[43] == (0x10 + (43 & 0x0F))) {
+            uart0_puts("[FTFE-JOURNAL] Recovered Gen 1 (seq=0xA5000001) [PASS]\n");
+        } else {
+            uart0_puts("[FTFE-JOURNAL] Recovery Verification [FAIL]\n");
+        }
+    }
+}
+
 static void test_power_loss_resilience(void)
 {
     uart0_puts(">>> [POWER-LOSS-RESILIENCE] Running Non-Volatile Flash & Power-Cut Recovery...\n");
@@ -1312,6 +1436,9 @@ int main(void)
                 break;
             case '5':
                 test_power_loss_resilience();
+                break;
+            case '=':
+                test_ftfe_power_loss_journal();
                 break;
             case 's':
             case 'S': {

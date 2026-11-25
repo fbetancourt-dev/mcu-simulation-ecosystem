@@ -1775,6 +1775,253 @@ def test_nc84_k64f_mpu_invariants():
     print("✅ [NC-84 PASS] NXP Kinetis K64F System MPU strictly enforced CESR reset state, 4GB full-space Region 0 default, Word0 atomic invalidation, RGDAAC non-invalidating coherence, SPERR W1C and First-Error-Holds latching.")
     return True
 
+def test_nc85_same70_power_loss_recovery():
+    """
+    NC-85: ATSAME70: Verifying Real Cross-Process Power-Loss Recovery & Torn-Write Rollback (HSMCI CMD24).
+    Asserts:
+    1. Run 1 (with HSMCI_FAULT_WRITE_N=2, HSMCI_FAULT_TEAR_BYTES=128) writes Gen 1 to LBA 10 and suffers
+       a mid-write power-cut at byte 128/512 of LBA 11 (killing QEMU process).
+    2. Independent host-side Python oracle inspects raw SD image:
+       - LBA 10 has valid magic, commit_magic, and IEEE 802.3 CRC32 for Gen 1.
+       - LBA 11 has partial torn write (magic present in first 128 bytes, commit_magic/CRC32 missing/0xFF).
+    3. Run 2 (cold QEMU relaunch with same raw SD image, no fault) verifies:
+       - SRAM canary (0xCAFEBABE) was wiped by cold boot.
+       - Torn write at LBA 11 is detected and discarded.
+       - Exact rollback to Gen 1 (seq=0xA5000001) succeeds.
+    """
+    import tempfile, struct, zlib
+    print("-" * 70)
+    print(">>> [NC-85] ATSAME70: Verifying Real Power-Loss Torn-Write Recovery (HSMCI)...")
+    print("-" * 70)
+
+    with tempfile.NamedTemporaryFile(prefix="same70_sd_", suffix=".img", delete=False) as tf:
+        sd_img = tf.name
+    try:
+        # Initialize 64KB raw SD image filled with 0xFF (erased flash state)
+        with open(sd_img, "wb") as f:
+            f.write(b"\xFF" * (128 * 512))
+
+        cmd = [
+            QEMU_ARM,
+            "-M", "sam-e70-xplained",
+            "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf",
+            "-drive", f"if=sd,format=raw,file={sd_img}",
+            "-nographic"
+        ]
+
+        # Run 1: Inject power-cut mid-write on 2nd CMD24 (LBA 11, byte 128/512)
+        env1 = os.environ.copy()
+        env1["HSMCI_FAULT_WRITE_N"] = "2"
+        env1["HSMCI_FAULT_TEAR_BYTES"] = "128"
+        p1 = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env1)
+        time.sleep(0.9)
+        p1.stdin.write("6\n")
+        p1.stdin.flush()
+        try:
+            out1, err1 = p1.communicate(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            p1.kill()
+            out1, err1 = p1.communicate()
+            raise AssertionError(f"[NC-85 FAILED] Run 1 timed out! stdout={out1!r} stderr={err1!r}")
+        assert "[HSMCI-POWER-CUT] Injected torn write at LBA 11 (128/512 bytes)" in err1, f"[NC-85 FAILED] Power-cut did not fire! stdout={out1!r} stderr={err1!r}"
+
+        # Independent host-side Python oracle on raw SD image
+        with open(sd_img, "rb") as f:
+            data = f.read()
+        lba10 = data[10 * 512 : 11 * 512]
+        lba11 = data[11 * 512 : 12 * 512]
+        magic10, gen10, seq10 = struct.unpack("<III", lba10[:12])
+        commit10, crc10 = struct.unpack("<II", lba10[504:512])
+        calc_crc10 = zlib.crc32(lba10[:508]) & 0xFFFFFFFF
+        assert magic10 == 0x4A524E4C and gen10 == 1 and seq10 == 0xA5000001, "[NC-85 FAILED] LBA 10 Gen 1 header mismatch!"
+        assert commit10 == 0xC001C0DE and crc10 == calc_crc10, "[NC-85 FAILED] LBA 10 Gen 1 CRC/commit mismatch!"
+
+        magic11, gen11, _ = struct.unpack("<III", lba11[:12])
+        commit11, crc11 = struct.unpack("<II", lba11[504:512])
+        assert magic11 == 0x4A524E4C and gen11 == 2, "[NC-85 FAILED] LBA 11 torn prefix missing!"
+        assert commit11 == 0xFFFFFFFF and crc11 == 0xFFFFFFFF, "[NC-85 FAILED] LBA 11 was not torn (tail committed)!"
+
+        # Run 2: Cold QEMU relaunch without fault injection
+        stdout2, _ = run_qemu_interactive(cmd, input_payload="6\n", timeout=5.0, wait_before_write=0.5, wait_after_write=0.8)
+        require_in_stdout("SRAM Canary Wiped (Cold Boot Verified) [PASS]", stdout2, "[NC-85 FAILED] SRAM canary survived cold reboot!")
+        require_in_stdout("Torn Write Detected at LBA 11 -> Discarded [PASS]", stdout2, "[NC-85 FAILED] Torn write at LBA 11 was not detected!")
+        require_in_stdout("[HSMCI-JOURNAL] Recovered Gen 1 (seq=0xA5000001) [PASS]", stdout2, "[NC-85 FAILED] Failed to recover Gen 1!")
+        require_not_in_stdout("[FAIL]", stdout2, "[NC-85 FAILED] Firmware reported FAIL during recovery!")
+
+        print("✅ [NC-85 PASS] ATSAME70 HSMCI verified cross-process power-loss recovery, SRAM wipe, raw torn-write tear at 128B, and Gen 1 rollback.")
+        return True
+    finally:
+        if os.path.exists(sd_img):
+            os.remove(sd_img)
+
+def _run_samd_nvm_power_loss_case(machine, elf_path, tag, slot_b_offset, page_size, tear_bytes):
+    import tempfile, struct, zlib
+    with tempfile.NamedTemporaryFile(prefix=f"{machine}_nvm_", suffix=".bin", delete=False) as tf:
+        nvm_file = tf.name
+    try:
+        with open(nvm_file, "wb") as f:
+            f.write(b"\xFF" * 16384)
+
+        cmd = [QEMU_ARM, "-M", machine, "-kernel", elf_path, "-nographic"]
+
+        env1 = os.environ.copy()
+        env1["SAMD_NVM_BACKING"] = nvm_file
+        env1["SAMD_NVM_FAULT_WRITE_N"] = "2"
+        env1["SAMD_NVM_FAULT_TEAR_BYTES"] = str(tear_bytes)
+        p1 = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env1)
+        try:
+            out1, err1 = p1.communicate(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            p1.kill()
+            out1, err1 = p1.communicate()
+            raise AssertionError(f"[{tag} FAILED] Run 1 timed out! stdout={out1!r} stderr={err1!r}")
+        assert f"[SAMD-NVM-POWER-CUT] Injected torn write" in err1, f"[{tag} FAILED] NVM power-cut did not fire! stdout={out1!r} stderr={err1!r}"
+
+        with open(nvm_file, "rb") as f:
+            data = f.read()
+        slot_a = data[0:page_size]
+        slot_b = data[slot_b_offset : slot_b_offset + page_size]
+
+        magic_a, gen_a, seq_a = struct.unpack("<III", slot_a[:12])
+        commit_a, crc_a = struct.unpack("<II", slot_a[page_size - 8 : page_size])
+        calc_crc_a = zlib.crc32(slot_a[: page_size - 4]) & 0xFFFFFFFF
+        assert magic_a == 0x4A524E4C and gen_a == 1 and seq_a == 0xA5000001, f"[{tag} FAILED] Slot A header mismatch!"
+        assert commit_a == 0xC001C0DE and crc_a == calc_crc_a, f"[{tag} FAILED] Slot A CRC/commit mismatch!"
+
+        magic_b, gen_b, _ = struct.unpack("<III", slot_b[:12])
+        commit_b, crc_b = struct.unpack("<II", slot_b[page_size - 8 : page_size])
+        assert magic_b == 0x4A524E4C and gen_b == 2, f"[{tag} FAILED] Slot B torn prefix missing!"
+        assert commit_b == 0xFFFFFFFF and crc_b == 0xFFFFFFFF, f"[{tag} FAILED] Slot B was not torn!"
+
+        env2 = os.environ.copy()
+        env2["SAMD_NVM_BACKING"] = nvm_file
+        p2 = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env2)
+        time.sleep(0.8)
+        p2.terminate()
+        stdout2, _ = p2.communicate(timeout=3.0)
+        require_in_stdout("SRAM Canary Wiped (Cold Boot Verified) [PASS]", stdout2, f"[{tag} FAILED] SRAM canary survived!")
+        require_in_stdout("Torn Write Detected at Slot B -> Discarded [PASS]", stdout2, f"[{tag} FAILED] Torn write not discarded!")
+        require_in_stdout("Recovered Gen 1 (seq=0xA5000001) [PASS]", stdout2, f"[{tag} FAILED] Gen 1 recovery failed!")
+        require_not_in_stdout("[FAIL]", stdout2, f"[{tag} FAILED] Firmware reported FAIL!")
+    finally:
+        if os.path.exists(nvm_file):
+            os.remove(nvm_file)
+
+def test_nc86_samd20_power_loss_recovery():
+    print("-" * 70)
+    print(">>> [NC-86] ATSAMD20: Verifying NVMCTRL v1 Cross-Process Power-Loss Recovery...")
+    print("-" * 70)
+    _run_samd_nvm_power_loss_case(
+        machine="atsamd20e18a",
+        elf_path="/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_power_loss_d20.elf",
+        tag="NC-86",
+        slot_b_offset=256,
+        page_size=64,
+        tear_bytes=16,
+    )
+    print("✅ [NC-86 PASS] ATSAMD20 NVMCTRL v1 verified cross-process NOR Flash torn-write recovery and Gen 1 rollback.")
+    return True
+
+def test_nc87_samd51_pic32cx_power_loss_recovery():
+    print("-" * 70)
+    print(">>> [NC-87] ATSAMD51 & PIC32CX: Verifying NVMCTRL v2 Cross-Process Power-Loss Recovery...")
+    print("-" * 70)
+    elf_d51 = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_power_loss_d51.elf"
+    _run_samd_nvm_power_loss_case(
+        machine="atsamd51p19a",
+        elf_path=elf_d51,
+        tag="NC-87-SAMD51",
+        slot_b_offset=8192,
+        page_size=512,
+        tear_bytes=128,
+    )
+    _run_samd_nvm_power_loss_case(
+        machine="pic32cx-sg41-cult",
+        elf_path=elf_d51,
+        tag="NC-87-PIC32CX",
+        slot_b_offset=8192,
+        page_size=512,
+        tear_bytes=128,
+    )
+    print("✅ [NC-87 PASS] ATSAMD51 & PIC32CX-SG NVMCTRL v2 verified cross-process NOR Flash torn-write recovery and Gen 1 rollback.")
+    return True
+
+def _run_kinetis_ftfe_power_loss_case(machine, elf_path, tag):
+    import tempfile, struct, zlib
+    with tempfile.NamedTemporaryFile(prefix=f"{machine}_ftfe_", suffix=".bin", delete=False) as tf:
+        nvm_file = tf.name
+    try:
+        with open(nvm_file, "wb") as f:
+            f.write(b"\xFF" * 16384)
+
+        cmd = [QEMU_ARM, "-M", machine, "-kernel", elf_path, "-nographic"]
+
+        env1 = os.environ.copy()
+        env1["FTFE_NVM_BACKING"] = nvm_file
+        env1["FTFE_FAULT_WRITE_N"] = "10"
+        env1["FTFE_FAULT_TEAR_BYTES"] = "4"
+        p1 = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env1)
+        time.sleep(0.8)
+        p1.stdin.write("=\n")
+        p1.stdin.flush()
+        try:
+            out1, err1 = p1.communicate(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            p1.kill()
+            out1, err1 = p1.communicate()
+            raise AssertionError(f"[{tag} FAILED] Run 1 timed out! stdout={out1!r} stderr={err1!r}")
+        assert "[FTFE-POWER-CUT] Injected torn phrase" in err1, f"[{tag} FAILED] FTFE power-cut did not fire! stdout={out1!r} stderr={err1!r}"
+
+        with open(nvm_file, "rb") as f:
+            data = f.read()
+        slot_a = data[0:64]
+        slot_b = data[8192 : 8192 + 64]
+
+        magic_a, gen_a, seq_a = struct.unpack("<III", slot_a[:12])
+        commit_a, crc_a = struct.unpack("<II", slot_a[56:64])
+        calc_crc_a = zlib.crc32(slot_a[:60]) & 0xFFFFFFFF
+        assert magic_a == 0x4A524E4C and gen_a == 1 and seq_a == 0xA5000001, f"[{tag} FAILED] Slot A header mismatch!"
+        assert commit_a == 0xC001C0DE and crc_a == calc_crc_a, f"[{tag} FAILED] Slot A CRC/commit mismatch!"
+
+        magic_b, gen_b, _ = struct.unpack("<III", slot_b[:12])
+        commit_b, crc_b = struct.unpack("<II", slot_b[56:64])
+        assert magic_b == 0x4A524E4C and gen_b == 2, f"[{tag} FAILED] Slot B torn prefix missing!"
+        assert commit_b == 0xFFFFFFFF and crc_b == 0xFFFFFFFF, f"[{tag} FAILED] Slot B was not torn!"
+
+        env2 = os.environ.copy()
+        env2["FTFE_NVM_BACKING"] = nvm_file
+        p2 = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env2)
+        time.sleep(0.8)
+        p2.stdin.write("=\n")
+        p2.stdin.flush()
+        time.sleep(0.8)
+        p2.terminate()
+        stdout2, _ = p2.communicate(timeout=3.0)
+        require_in_stdout("SRAM Canary Wiped (Cold Boot Verified) [PASS]", stdout2, f"[{tag} FAILED] SRAM canary survived!")
+        require_in_stdout("Torn Write Detected at Slot B -> Discarded [PASS]", stdout2, f"[{tag} FAILED] Torn write not discarded!")
+        require_in_stdout("Recovered Gen 1 (seq=0xA5000001) [PASS]", stdout2, f"[{tag} FAILED] Gen 1 recovery failed!")
+        require_not_in_stdout("[FAIL]", stdout2, f"[{tag} FAILED] Firmware reported FAIL!")
+    finally:
+        if os.path.exists(nvm_file):
+            os.remove(nvm_file)
+
+def test_nc88_k64f_k66f_power_loss_recovery():
+    print("-" * 70)
+    print(">>> [NC-88] NXP K64F & K66F: Verifying FTFE Cross-Process Power-Loss Recovery...")
+    print("-" * 70)
+    _run_kinetis_ftfe_power_loss_case(
+        machine="frdm-k64f",
+        elf_path="/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf",
+        tag="NC-88-K64F",
+    )
+    _run_kinetis_ftfe_power_loss_case(
+        machine="mk66fn2m0",
+        elf_path="/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/build/frdm_k66f_demo.elf",
+        tag="NC-88-K66F",
+    )
+    print("✅ [NC-88 PASS] NXP K64F & K66F FTFE verified cross-process NOR Flash torn-write recovery and Gen 1 rollback.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -1866,6 +2113,10 @@ def main():
         ("NC-82 (NXP K64F UART0 LIN Break Detect & W1C Interrupt Flag)", test_nc82_k64f_lin_break),
         ("NC-83 (ATSAME70 HSMCI Clock Gating, SD Card Init & FAT32 BPB Signature)", test_nc83_same70_hsmci_gating),
         ("NC-84 (NXP K64F MPU CESR Reset, Atomic Invalidation, RGDAAC & First-Error-Holds)", test_nc84_k64f_mpu_invariants),
+        ("NC-85 (ATSAME70 HSMCI Cross-Process Power-Loss & Torn-Write Rollback)", test_nc85_same70_power_loss_recovery),
+        ("NC-86 (ATSAMD20 NVMCTRL v1 Cross-Process Power-Loss & Torn-Write Rollback)", test_nc86_samd20_power_loss_recovery),
+        ("NC-87 (ATSAMD51 & PIC32CX NVMCTRL v2 Cross-Process Power-Loss & Torn-Write Rollback)", test_nc87_samd51_pic32cx_power_loss_recovery),
+        ("NC-88 (NXP K64F & K66F FTFE Cross-Process Power-Loss & Torn-Write Rollback)", test_nc88_k64f_k66f_power_loss_recovery),
     ]
 
     results = {}

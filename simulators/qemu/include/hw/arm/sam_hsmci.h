@@ -87,6 +87,12 @@ struct SamHsmciState {
 
     uint8_t sector_data[SAM_HSMCI_SECTOR_SIZE];
     uint32_t rx_idx;
+    uint32_t tx_idx;
+    bool write_pending;
+    uint32_t write_lba;
+    uint32_t write_op_count;
+    uint32_t fault_on_write_n;
+    uint32_t fault_tear_bytes;
     bool card_app_cmd;
     BlockBackend *blk;
 };

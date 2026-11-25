@@ -112,12 +112,18 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
     SamHsmciState *s = opaque;
     uint32_t val32 = (uint32_t)value;
 
+    if (offset >= SAM_HSMCI_FIFO && offset < (SAM_HSMCI_FIFO + SAM_HSMCI_SECTOR_SIZE)) {
+        offset = SAM_HSMCI_TDR;
+    }
+
     switch (offset) {
     case SAM_HSMCI_CR:
         if (val32 & HSMCI_CR_SWRST) {
             s->enabled = false;
             s->sr = HSMCI_SR_NOTBUSY | HSMCI_SR_FIFOEMPTY;
             s->rx_idx = SAM_HSMCI_SECTOR_SIZE;
+            s->tx_idx = 0;
+            s->write_pending = false;
             s->card_app_cmd = false;
         }
         if (val32 & HSMCI_CR_MCIEN) {
@@ -216,11 +222,55 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
                 s->rx_idx = 0; /* Reset stream to beginning of sector data */
                 s->sr |= HSMCI_SR_RXRDY | HSMCI_SR_DTIP;
                 s->sr &= ~(HSMCI_SR_FIFOEMPTY | HSMCI_SR_BLKE | HSMCI_SR_XFRDONE);
+            } else if (cmd == 24) {
+                /* CMD24: WRITE_SINGLE_BLOCK */
+                s->rspr[0] = 0x00000900;
+                s->write_pending = true;
+                s->write_lba = s->argr;
+                s->tx_idx = 0;
+                s->sr |= HSMCI_SR_TXRDY | HSMCI_SR_DTIP;
+                s->sr &= ~(HSMCI_SR_FIFOEMPTY | HSMCI_SR_BLKE | HSMCI_SR_XFRDONE);
             } else {
                 s->rspr[0] = 0x00000900;
             }
             s->sr |= HSMCI_SR_CMDRDY | HSMCI_SR_NOTBUSY;
             sam_hsmci_update_irq(s);
+        }
+        break;
+    case SAM_HSMCI_TDR:
+        if (s->write_pending && s->tx_idx < SAM_HSMCI_SECTOR_SIZE) {
+            stl_le_p(&s->sector_data[s->tx_idx], val32);
+            s->tx_idx += 4;
+            if (s->tx_idx >= SAM_HSMCI_SECTOR_SIZE) {
+                s->write_op_count++;
+                if (s->blk) {
+                    int64_t blk_offset = (int64_t)s->write_lba * SAM_HSMCI_SECTOR_SIZE;
+                    if (s->fault_on_write_n > 0 && s->write_op_count == s->fault_on_write_n) {
+                        uint32_t tear_len = s->fault_tear_bytes;
+                        if (tear_len == 0 || tear_len >= SAM_HSMCI_SECTOR_SIZE) {
+                            tear_len = 128;
+                        }
+                        blk_pwrite(s->blk, blk_offset, tear_len, s->sector_data, 0);
+                        blk_flush(s->blk);
+                        fprintf(stderr, "[HSMCI-POWER-CUT] Injected torn write at LBA %u (%u/%u bytes) on write #%u\n",
+                                s->write_lba, tear_len, SAM_HSMCI_SECTOR_SIZE, s->write_op_count);
+                        fflush(stderr);
+                        _exit(0);
+                    }
+                    int ret = blk_pwrite(s->blk, blk_offset, SAM_HSMCI_SECTOR_SIZE, s->sector_data, 0);
+                    if (ret < 0) {
+                        qemu_log_mask(LOG_GUEST_ERROR,
+                                      "%s: Failed writing sector %u to block backend (ret=%d)\n",
+                                      __func__, s->write_lba, ret);
+                    } else {
+                        blk_flush(s->blk);
+                    }
+                }
+                s->write_pending = false;
+                s->sr &= ~(HSMCI_SR_TXRDY | HSMCI_SR_DTIP);
+                s->sr |= HSMCI_SR_BLKE | HSMCI_SR_XFRDONE | HSMCI_SR_FIFOEMPTY | HSMCI_SR_NOTBUSY;
+                sam_hsmci_update_irq(s);
+            }
         }
         break;
     case SAM_HSMCI_BLKR:
@@ -292,6 +342,10 @@ static void sam_hsmci_reset(DeviceState *dev)
     s->wpmr = 0;
     s->wpsr = 0;
     s->rx_idx = SAM_HSMCI_SECTOR_SIZE;
+    s->tx_idx = 0;
+    s->write_pending = false;
+    s->write_lba = 0;
+    s->write_op_count = 0;
     s->card_app_cmd = false;
 
     /* Initialize authentic FAT32 VBR (Volume Boot Record) */
@@ -337,6 +391,15 @@ static void sam_hsmci_realize(DeviceState *dev, Error **errp)
 {
     SamHsmciState *s = SAM_HSMCI(dev);
 
+    const char *env_n = getenv("HSMCI_FAULT_WRITE_N");
+    if (env_n) {
+        s->fault_on_write_n = (uint32_t)strtoul(env_n, NULL, 0);
+    }
+    const char *env_tear = getenv("HSMCI_FAULT_TEAR_BYTES");
+    if (env_tear) {
+        s->fault_tear_bytes = (uint32_t)strtoul(env_tear, NULL, 0);
+    }
+
     if (s->blk) {
         if (blk_set_perm(s->blk, BLK_PERM_CONSISTENT_READ | BLK_PERM_WRITE,
                          BLK_PERM_ALL, errp) < 0) {
@@ -347,6 +410,8 @@ static void sam_hsmci_realize(DeviceState *dev, Error **errp)
 
 static const Property sam_hsmci_properties[] = {
     DEFINE_PROP_DRIVE("drive", SamHsmciState, blk),
+    DEFINE_PROP_UINT32("fault-write-n", SamHsmciState, fault_on_write_n, 0),
+    DEFINE_PROP_UINT32("fault-tear-bytes", SamHsmciState, fault_tear_bytes, 128),
 };
 
 static void sam_hsmci_class_init(ObjectClass *klass, const void *data)

@@ -55,6 +55,13 @@ struct SAMDNVMCtrlState {
     uint8_t page_buffer[SAMD_NVMCTRL_PAGE_BUF_MAX];
     uint32_t page_buffer_addr; /* Page-aligned base address of current buffer */
     bool buffer_loaded;
+
+    /* Non-volatile backing & power-loss fault injection */
+    const char *backing_path;
+    uint32_t backing_size;
+    uint32_t write_op_count;
+    uint32_t fault_on_write_n;
+    uint32_t fault_tear_bytes;
 };
 
 /* Hook for SoC flash write interception */

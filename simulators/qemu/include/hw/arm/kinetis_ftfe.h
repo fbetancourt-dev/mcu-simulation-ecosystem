@@ -52,6 +52,15 @@ struct KinetisFTFEState {
     uint8_t swap_mode;
     uint8_t current_swap_block;
     uint8_t next_swap_block;
+
+    /* Flash Backing & Power-Loss Fault Injection */
+    uint8_t *flash_data;
+    uint32_t flash_size;
+    const char *backing_path;
+    uint32_t backing_size;
+    uint32_t write_op_count;
+    uint32_t fault_on_write_n;
+    uint32_t fault_tear_bytes;
 };
 
 #endif /* HW_ARM_KINETIS_FTFE_H */

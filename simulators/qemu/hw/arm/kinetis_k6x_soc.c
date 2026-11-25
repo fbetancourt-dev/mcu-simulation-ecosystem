@@ -917,6 +917,8 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(sbd, 0, KINETIS_AXBS_BASE);
 
     /* Configure Flash Memory Controller (FTFE @ 0x40020000) */
+    s->ftfe.flash_data = memory_region_get_ram_ptr(&s->flash);
+    s->ftfe.flash_size = s->flash_size;
     sbd = SYS_BUS_DEVICE(&s->ftfe);
     sysbus_realize(sbd, &error_fatal);
     sysbus_mmio_map(sbd, 0, KINETIS_FTFE_BASE);

@@ -73,7 +73,7 @@ To eliminate ambiguity between virtual emulation artifacts, software driver logi
 | **23. Ethernet MAC & Descriptors** | `VERIFIED_HW_EMULATED` (ENET+PTP)| `VERIFIED_HW_EMULATED` (ENET+PTP)| `VERIFIED_HW_EMULATED` (GMAC GEM)| `VERIFIED_HW_EMULATED` (EDMAC+ETHERC)| `NOT_IN_SILICON` | `NOT_IN_SILICON` | `NOT_IN_SILICON` | `VERIFIED_HW_EMULATED` (Cadence GEM GMAC 10/100) |
 | **24. Multi-Master Stress Campaign** | `VERIFIED_HW_EMULATED` (AXBS Crossbar Switch)| `VERIFIED_HW_EMULATED` (AXBS Crossbar Switch)| `VERIFIED_HW_EMULATED` (MATRIX @ 0x40088000 + WPMR Lockout)| `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop) | `VERIFIED_HW_EMULATED` (HMATRIX HSB Crossbar @ 0x4100C000) | `VERIFIED_HW_EMULATED` (HMATRIX HSB Crossbar @ 0x4100C000) |
 | **25. Protocol Malformed Fuzzing** | `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion) | `DEMO_ONLY` (Illustrative Ingestion) | `DEMO_ONLY` (Illustrative Ingestion) |
-| **26. Power-Loss Recovery Suite** | `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal) | `DEMO_ONLY` (Illustrative Journal) | `DEMO_ONLY` (Illustrative Journal) |
+| **26. Power-Loss Recovery Suite** | `VERIFIED_HW_EMULATED` (FTFE Phrase Torn-Write)| `VERIFIED_HW_EMULATED` (FTFE Phrase Torn-Write)| `VERIFIED_HW_EMULATED` (HSMCI CMD24 + Torn-Write Rollback)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `VERIFIED_HW_EMULATED` (NVMCTRL v1 NOR Torn-Write)| `VERIFIED_HW_EMULATED` (NVMCTRL v2 NOR Torn-Write)| `VERIFIED_HW_EMULATED` (NVMCTRL v2 NOR Torn-Write)|
 
 ---
 
@@ -181,6 +181,11 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-81** | **ATSAME70** | Tested USART1 Hardware LIN Master Mode Framing & Flag Clear. | Strictly verified LIN Master Break/Sync generation on THR transmission, LINBK/LINTC status assertion, and clean RSTSTA flag clearing. | `PASSED` |
 | **NC-82** | **NXP K64F / K66F** | Tested UART0 LIN Break Detect & W1C Interrupt Flag. | Strictly enforced LIN Break detection on SBK assertion with LBKDE=1, latched LBKDIF, and verified W1C clearing semantics. | `PASSED` |
 | **NC-83** | **ATSAME70** | Tested HSMCI Clock Gating (`MCIEN=0`), SD Card Init & FAT32 BPB Signature. | Strictly rejected commands while MCIEN=0, executed SDHC 4-bit initialization handshakes, and streamed 512B sector with verified FAT32 BPB 0x55AA signature. | `PASSED` |
+| **NC-84** | **NXP K64F / K66F** | Tested System MPU (`0x4000D000`) CESR, RGDn, Word0 invalidation & First-Error-Holds. | Enforced CESR reset state, 12-region descriptors, atomic Word0->VLD invalidation, RGDAAC coherence, SPERR W1C, and First-Error-Holds latching. | `PASSED` |
+| **NC-85** | **ATSAME70** | Injected cross-process power-cut at byte 128/512 of HSMCI CMD24 Two-Phase Journal write. | Host oracle verified raw torn sector on disk; cold QEMU relaunch wiped SRAM canary, discarded torn LBA 11, and recovered Gen 1 from LBA 10. | `PASSED` |
+| **NC-86** | **Microchip SAM D20** | Injected cross-process power-cut at byte 16/64 of NVMCTRL v1 WP NOR Flash journal write. | Host oracle verified raw NOR torn page on disk; cold QEMU relaunch wiped SRAM canary, discarded torn Slot B, and recovered Gen 1 from Slot A. | `PASSED` |
+| **NC-87** | **Microchip SAM D51 & PIC32CX** | Injected cross-process power-cut at byte 128/512 of NVMCTRL v2 WP NOR Flash journal write. | Host oracle verified raw NOR torn page on disk; cold QEMU relaunch wiped SRAM canary, discarded torn Slot B, and recovered Gen 1 from Slot A. | `PASSED` |
+| **NC-88** | **NXP K64F & K66F** | Injected cross-process power-cut at byte 4/8 of FTFE Program Phrase (`0x06`) NOR Flash journal write. | Host oracle verified raw FTFE torn phrase on disk; cold QEMU relaunch wiped SRAM canary, discarded torn Slot B, and recovered Gen 1 from Slot A. | `PASSED` |
 
 ---
 

@@ -60,6 +60,59 @@ static bool samd_nvmctrl_is_region_locked(SAMDNVMCtrlState *s, uint32_t byte_add
     }
 }
 
+static void samd_nvmctrl_persist_region(SAMDNVMCtrlState *s)
+{
+    if (!s->backing_path || !s->flash_data || s->flash_size < s->backing_size) {
+        return;
+    }
+    uint32_t base = s->flash_size - s->backing_size;
+    int fd = open(s->backing_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        ssize_t w = write(fd, s->flash_data + base, s->backing_size);
+        (void)w;
+        fsync(fd);
+        close(fd);
+    }
+}
+
+static void samd_nvmctrl_load_region(SAMDNVMCtrlState *s)
+{
+    if (!s->backing_path || !s->flash_data || s->flash_size < s->backing_size) {
+        return;
+    }
+    uint32_t base = s->flash_size - s->backing_size;
+    int fd = open(s->backing_path, O_RDONLY);
+    if (fd >= 0) {
+        ssize_t r = read(fd, s->flash_data + base, s->backing_size);
+        (void)r;
+        close(fd);
+    }
+}
+
+static void samd_nvmctrl_maybe_power_cut(SAMDNVMCtrlState *s, uint32_t page_base, uint32_t page_len)
+{
+    s->write_op_count++;
+    if (s->fault_on_write_n > 0 && s->write_op_count == s->fault_on_write_n) {
+        uint32_t tear_len = s->fault_tear_bytes;
+        if (tear_len == 0 || tear_len >= page_len) {
+            tear_len = page_len / 4;
+            if (tear_len == 0) {
+                tear_len = 16;
+            }
+        }
+        if (s->flash_data && page_base + page_len <= s->flash_size) {
+            for (unsigned i = 0; i < tear_len; i++) {
+                s->flash_data[page_base + i] &= s->page_buffer[i];
+            }
+        }
+        samd_nvmctrl_persist_region(s);
+        fprintf(stderr, "[SAMD-NVM-POWER-CUT] Injected torn write at 0x%08x (%u/%u bytes) on write #%u\n",
+                page_base, tear_len, page_len, s->write_op_count);
+        fflush(stderr);
+        _exit(0);
+    }
+}
+
 static void samd_nvmctrl_execute_cmd(SAMDNVMCtrlState *s, uint8_t cmd)
 {
     uint32_t eff_addr = samd_nvmctrl_get_effective_addr(s);
@@ -76,6 +129,7 @@ static void samd_nvmctrl_execute_cmd(SAMDNVMCtrlState *s, uint8_t cmd)
             uint32_t row_base = eff_addr & ~(256U - 1);
             if (s->flash_data && row_base + 256 <= s->flash_size) {
                 memset(s->flash_data + row_base, 0xFF, 256);
+                samd_nvmctrl_persist_region(s);
             }
             s->intflag |= (1U << 0); /* READY */
             break;
@@ -87,11 +141,13 @@ static void samd_nvmctrl_execute_cmd(SAMDNVMCtrlState *s, uint8_t cmd)
                 break;
             }
             uint32_t page_base = eff_addr & ~(64U - 1);
+            samd_nvmctrl_maybe_power_cut(s, page_base, 64);
             if (s->flash_data && page_base + 64 <= s->flash_size) {
                 /* Silicon Flash physics: NOR write is bitwise AND (1 -> 0) */
                 for (unsigned i = 0; i < 64; i++) {
                     s->flash_data[page_base + i] &= s->page_buffer[i];
                 }
+                samd_nvmctrl_persist_region(s);
             }
             memset(s->page_buffer, 0xFF, sizeof(s->page_buffer));
             s->buffer_loaded = false;
@@ -138,6 +194,7 @@ static void samd_nvmctrl_execute_cmd(SAMDNVMCtrlState *s, uint8_t cmd)
             uint32_t block_base = eff_addr & ~(8192U - 1);
             if (s->flash_data && block_base + 8192 <= s->flash_size) {
                 memset(s->flash_data + block_base, 0xFF, 8192);
+                samd_nvmctrl_persist_region(s);
             }
             s->intflag |= (1U << 0); /* DONE */
             break;
@@ -148,11 +205,13 @@ static void samd_nvmctrl_execute_cmd(SAMDNVMCtrlState *s, uint8_t cmd)
                 break;
             }
             uint32_t page_base = eff_addr & ~(512U - 1);
+            samd_nvmctrl_maybe_power_cut(s, page_base, 512);
             if (s->flash_data && page_base + 512 <= s->flash_size) {
                 /* Silicon Flash physics: NOR write is bitwise AND (1 -> 0) */
                 for (unsigned i = 0; i < 512; i++) {
                     s->flash_data[page_base + i] &= s->page_buffer[i];
                 }
+                samd_nvmctrl_persist_region(s);
             }
             memset(s->page_buffer, 0xFF, sizeof(s->page_buffer));
             s->buffer_loaded = false;
@@ -418,7 +477,7 @@ static void samd_nvmctrl_reset(DeviceState *dev)
     } else {
         s->ctrla = 0x0004; /* AUTOWS = 1 */
         s->ctrlb = 0x0000;
-        s->param = 0x80060400; /* SEE=1, PSZ=6 (512B), 1024 pages (512KB) */
+        s->param = 0x80060000U | ((s->flash_size / 512U) & 0xFFFFU); /* SEE=1, PSZ=6 (512B), dynamic NVMP */
         s->inten = 0x0000;
         s->intflag = 0x0000;
         s->status = 0x0001; /* READY = 1 */
@@ -426,12 +485,21 @@ static void samd_nvmctrl_reset(DeviceState *dev)
         s->lock_or_runlock = 0xFFFFFFFF; /* 32 regions unlocked */
     }
 
+    samd_nvmctrl_load_region(s);
     samd_nvmctrl_update_irq(s);
 }
 
 static void samd_nvmctrl_realize(DeviceState *dev, Error **errp)
 {
     SAMDNVMCtrlState *s = SAMD_NVMCTRL(dev);
+
+    s->backing_path = getenv("SAMD_NVM_BACKING");
+    s->backing_size = 16384; /* Last 16KB reserved for persistent NV journal */
+    s->write_op_count = 0;
+    const char *env_n = getenv("SAMD_NVM_FAULT_WRITE_N");
+    s->fault_on_write_n = env_n ? (uint32_t)strtoul(env_n, NULL, 0) : 0;
+    const char *env_tear = getenv("SAMD_NVM_FAULT_TEAR_BYTES");
+    s->fault_tear_bytes = env_tear ? (uint32_t)strtoul(env_tear, NULL, 0) : 0;
 
     if (s->version == SAMD_NVMCTRL_VERSION_V1) {
         s->page_size = 64;

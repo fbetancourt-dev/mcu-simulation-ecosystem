@@ -43,6 +43,35 @@ static int ftfe_offset_to_fccob_index(hwaddr offset)
     return word_base + (3 - byte_in_word);
 }
 
+static void kinetis_ftfe_persist_region(KinetisFTFEState *s)
+{
+    if (!s->backing_path || !s->flash_data || s->flash_size < s->backing_size) {
+        return;
+    }
+    uint32_t base = s->flash_size - s->backing_size;
+    int fd = open(s->backing_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        ssize_t w = write(fd, s->flash_data + base, s->backing_size);
+        (void)w;
+        fsync(fd);
+        close(fd);
+    }
+}
+
+static void kinetis_ftfe_load_region(KinetisFTFEState *s)
+{
+    if (!s->backing_path || !s->flash_data || s->flash_size < s->backing_size) {
+        return;
+    }
+    uint32_t base = s->flash_size - s->backing_size;
+    int fd = open(s->backing_path, O_RDONLY);
+    if (fd >= 0) {
+        ssize_t r = read(fd, s->flash_data + base, s->backing_size);
+        (void)r;
+        close(fd);
+    }
+}
+
 static void kinetis_ftfe_update_irq(KinetisFTFEState *s)
 {
     bool level = ((s->fstat & FTFE_FSTAT_CCIF) != 0) && ((s->fcnfg & (1U << 7)) != 0);
@@ -86,10 +115,46 @@ static void kinetis_ftfe_execute_command(KinetisFTFEState *s)
         break;
     }
     case 0x01: /* Erase Flash Block */
-    case 0x02: /* Erase Flash Sector */
-    case 0x06: /* Program Flash */
-        /* Deterministic completion */
         break;
+    case 0x02: /* Erase Flash Sector (4KB) */
+    {
+        uint32_t addr = ((uint32_t)s->fccob[1] << 16) | ((uint32_t)s->fccob[2] << 8) | s->fccob[3];
+        uint32_t sector_base = addr & ~(4096U - 1U);
+        if (s->flash_data && sector_base + 4096U <= s->flash_size) {
+            memset(s->flash_data + sector_base, 0xFF, 4096U);
+            kinetis_ftfe_persist_region(s);
+        }
+        break;
+    }
+    case 0x06: /* Program Phrase (8 bytes) */
+    {
+        uint32_t addr = ((uint32_t)s->fccob[1] << 16) | ((uint32_t)s->fccob[2] << 8) | s->fccob[3];
+        uint32_t phrase_base = addr & ~7U;
+        s->write_op_count++;
+        if (s->fault_on_write_n > 0 && s->write_op_count == s->fault_on_write_n) {
+            uint32_t tear_len = s->fault_tear_bytes;
+            if (tear_len == 0 || tear_len >= 8U) {
+                tear_len = 4U;
+            }
+            if (s->flash_data && phrase_base + 8U <= s->flash_size) {
+                for (unsigned i = 0; i < tear_len; i++) {
+                    s->flash_data[phrase_base + i] &= s->fccob[4 + i];
+                }
+            }
+            kinetis_ftfe_persist_region(s);
+            fprintf(stderr, "[FTFE-POWER-CUT] Injected torn phrase at 0x%08x (%u/8 bytes) on write #%u\n",
+                    phrase_base, tear_len, s->write_op_count);
+            fflush(stderr);
+            _exit(0);
+        }
+        if (s->flash_data && phrase_base + 8U <= s->flash_size) {
+            for (unsigned i = 0; i < 8U; i++) {
+                s->flash_data[phrase_base + i] &= s->fccob[4 + i];
+            }
+            kinetis_ftfe_persist_region(s);
+        }
+        break;
+    }
     default:
         s->fstat |= FTFE_FSTAT_ACCERR;
         qemu_log_mask(LOG_UNIMP, "FTFE: unsupported command 0x%02x\n", cmd);
@@ -219,8 +284,23 @@ static void kinetis_ftfe_reset(DeviceState *dev)
     s->swap_mode = FTFE_SWAP_MODE_UNINITIALIZED;
     s->current_swap_block = 0;
     s->next_swap_block = 0;
+    s->write_op_count = 0;
 
+    kinetis_ftfe_load_region(s);
     kinetis_ftfe_update_irq(s);
+}
+
+static void kinetis_ftfe_realize(DeviceState *dev, Error **errp)
+{
+    KinetisFTFEState *s = KINETIS_FTFE(dev);
+
+    s->backing_path = getenv("FTFE_NVM_BACKING");
+    s->backing_size = 16384; /* Last 16KB reserved for persistent NV journal */
+    s->write_op_count = 0;
+    const char *env_n = getenv("FTFE_FAULT_WRITE_N");
+    s->fault_on_write_n = env_n ? (uint32_t)strtoul(env_n, NULL, 0) : 0;
+    const char *env_tear = getenv("FTFE_FAULT_TEAR_BYTES");
+    s->fault_tear_bytes = env_tear ? (uint32_t)strtoul(env_tear, NULL, 0) : 0;
 }
 
 static int kinetis_ftfe_post_load(void *opaque, int version_id)
@@ -264,6 +344,7 @@ static void kinetis_ftfe_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
+    dc->realize = kinetis_ftfe_realize;
     device_class_set_legacy_reset(dc, kinetis_ftfe_reset);
     dc->vmsd = &vmstate_kinetis_ftfe;
 }

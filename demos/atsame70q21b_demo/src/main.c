@@ -1585,6 +1585,152 @@ static void test_packet_fuzzing(void)
     uart_puts("[PACKET-FUZZING] SAME70 Malformed Packet Injection (MCAN0 + GMAC + USBHS + USART): PASS\n");
 }
 
+static uint32_t journal_crc32(const uint8_t *data, uint32_t len)
+{
+    uint32_t crc = 0xFFFFFFFFU;
+    for (uint32_t i = 0; i < len; i++) {
+        crc ^= data[i];
+        for (int b = 0; b < 8; b++) {
+            crc = (crc & 1U) ? ((crc >> 1) ^ 0xEDB88320U) : (crc >> 1);
+        }
+    }
+    return ~crc;
+}
+
+static void hsmci_init_card_for_journal(void)
+{
+    volatile uint32_t *hsmci_cr   = (volatile uint32_t *)(0x40000000 + 0x00);
+    volatile uint32_t *hsmci_sdcr = (volatile uint32_t *)(0x40000000 + 0x0C);
+    volatile uint32_t *hsmci_argr = (volatile uint32_t *)(0x40000000 + 0x10);
+    volatile uint32_t *hsmci_cmdr = (volatile uint32_t *)(0x40000000 + 0x14);
+    volatile uint32_t *hsmci_rspr0 = (volatile uint32_t *)(0x40000000 + 0x20);
+
+    *hsmci_cr = (1U << 7); /* SWRST */
+    *hsmci_cr = (1U << 0); /* MCIEN = 1 */
+    *hsmci_sdcr = (1U << 6); /* 4-bit */
+    *hsmci_argr = 0; *hsmci_cmdr = 0;
+    *hsmci_argr = 0x1AA; *hsmci_cmdr = 8;
+    *hsmci_argr = 0; *hsmci_cmdr = 55;
+    *hsmci_argr = 0x40FF8000; *hsmci_cmdr = 41;
+    *hsmci_argr = 0; *hsmci_cmdr = 2;
+    *hsmci_argr = 0; *hsmci_cmdr = 3;
+    uint32_t rca = *hsmci_rspr0 & 0xFFFF0000U;
+    *hsmci_argr = rca; *hsmci_cmdr = 7;
+}
+
+static void hsmci_read_lba(uint32_t lba, uint32_t *words128)
+{
+    volatile uint32_t *hsmci_argr = (volatile uint32_t *)(0x40000000 + 0x10);
+    volatile uint32_t *hsmci_cmdr = (volatile uint32_t *)(0x40000000 + 0x14);
+    volatile uint32_t *hsmci_blkr = (volatile uint32_t *)(0x40000000 + 0x18);
+    volatile uint32_t *hsmci_rdr  = (volatile uint32_t *)(0x40000000 + 0x30);
+
+    *hsmci_blkr = (1U << 16) | 512U;
+    *hsmci_argr = lba;
+    *hsmci_cmdr = 17; /* CMD17 */
+    for (int i = 0; i < 128; i++) {
+        words128[i] = *hsmci_rdr;
+    }
+}
+
+static void hsmci_write_lba(uint32_t lba, const uint32_t *words128)
+{
+    volatile uint32_t *hsmci_argr = (volatile uint32_t *)(0x40000000 + 0x10);
+    volatile uint32_t *hsmci_cmdr = (volatile uint32_t *)(0x40000000 + 0x14);
+    volatile uint32_t *hsmci_blkr = (volatile uint32_t *)(0x40000000 + 0x18);
+    volatile uint32_t *hsmci_tdr  = (volatile uint32_t *)(0x40000000 + 0x34);
+
+    *hsmci_blkr = (1U << 16) | 512U;
+    *hsmci_argr = lba;
+    *hsmci_cmdr = 24; /* CMD24 */
+    for (int i = 0; i < 128; i++) {
+        *hsmci_tdr = words128[i];
+    }
+}
+
+typedef struct {
+    uint32_t magic;
+    uint32_t gen;
+    uint32_t seq;
+    uint8_t  payload[492];
+    uint32_t commit_magic;
+    uint32_t crc32;
+} __attribute__((packed)) HsmciJournalRecord;
+
+static volatile uint32_t g_power_loss_sram_canary = 0;
+
+static bool hsmci_validate_record(const HsmciJournalRecord *rec)
+{
+    if (rec->magic != 0x4A524E4CU) return false;
+    if (rec->gen == 0 || rec->gen == 0xFFFFFFFFU) return false;
+    if (rec->commit_magic != 0xC001C0DEU) return false;
+    uint32_t calc = journal_crc32((const uint8_t *)rec, 508);
+    return (calc == rec->crc32);
+}
+
+static void test_hsmci_power_loss_journal(void)
+{
+    uart_puts(">>> [HSMCI-JOURNAL] Running Real BlockBackend Two-Phase Journal...\n");
+    hsmci_init_card_for_journal();
+
+    HsmciJournalRecord slot_a, slot_b;
+    hsmci_read_lba(10, (uint32_t *)&slot_a);
+    hsmci_read_lba(11, (uint32_t *)&slot_b);
+
+    bool valid_a = hsmci_validate_record(&slot_a);
+    bool valid_b = hsmci_validate_record(&slot_b);
+
+    if (!valid_a && !valid_b) {
+        g_power_loss_sram_canary = 0xCAFEBABEU;
+        uart_puts("    [RUN1] Virgin NV media detected. Planting SRAM canary 0xCAFEBABE...\n");
+
+        HsmciJournalRecord rec1;
+        rec1.magic = 0x4A524E4CU;
+        rec1.gen = 1;
+        rec1.seq = 0xA5000001U;
+        for (int i = 0; i < 492; i++) rec1.payload[i] = (uint8_t)(0x10 + (i & 0x0F));
+        rec1.commit_magic = 0xC001C0DEU;
+        rec1.crc32 = journal_crc32((const uint8_t *)&rec1, 508);
+        hsmci_write_lba(10, (const uint32_t *)&rec1);
+        uart_puts("    [RUN1] Committed Gen 1 to LBA 10.\n");
+
+        HsmciJournalRecord rec2;
+        rec2.magic = 0x4A524E4CU;
+        rec2.gen = 2;
+        rec2.seq = 0xA5000002U;
+        for (int i = 0; i < 492; i++) rec2.payload[i] = (uint8_t)(0x20 + (i & 0x0F));
+        rec2.commit_magic = 0xC001C0DEU;
+        rec2.crc32 = journal_crc32((const uint8_t *)&rec2, 508);
+        uart_puts("    [RUN1] Writing Gen 2 to LBA 11...\n");
+        hsmci_write_lba(11, (const uint32_t *)&rec2);
+        uart_puts("[HSMCI-JOURNAL] Normal Commit Gen 2 [PASS]\n");
+    } else {
+        if (g_power_loss_sram_canary == 0) {
+            uart_puts("    [RUN2] SRAM Canary Wiped (Cold Boot Verified) [PASS]\n");
+        } else {
+            uart_puts("    [RUN2] SRAM Canary Leaked Across Reboot [FAIL]\n");
+            return;
+        }
+        if (slot_b.magic == 0x4A524E4CU && !valid_b) {
+            uart_puts("    [RUN2] Torn Write Detected at LBA 11 -> Discarded [PASS]\n");
+        }
+        const HsmciJournalRecord *best = 0;
+        if (valid_a && valid_b) {
+            best = (slot_b.gen > slot_a.gen) ? &slot_b : &slot_a;
+        } else if (valid_a) {
+            best = &slot_a;
+        } else {
+            best = &slot_b;
+        }
+        bool payload_ok = (best->gen == 1 && best->seq == 0xA5000001U && best->payload[0] == 0x10 && best->payload[491] == (0x10 + (491 & 0x0F)));
+        if (payload_ok) {
+            uart_puts("[HSMCI-JOURNAL] Recovered Gen 1 (seq=0xA5000001) [PASS]\n");
+        } else {
+            uart_puts("[HSMCI-JOURNAL] Recovery Verification [FAIL]\n");
+        }
+    }
+}
+
 static void test_power_loss_resilience(void)
 {
     uart_puts(">>> [POWER-LOSS-RESILIENCE] Running Non-Volatile Flash & Power-Cut Recovery...\n");
@@ -1863,6 +2009,8 @@ int main(void)
                 test_packet_fuzzing();
             } else if (cmd == '5') {
                 test_power_loss_resilience();
+            } else if (cmd == '6') {
+                test_hsmci_power_loss_journal();
             } else if (cmd == '0') {
                 test_same70_rtt_negative_controls();
             } else if (cmd == '9') {

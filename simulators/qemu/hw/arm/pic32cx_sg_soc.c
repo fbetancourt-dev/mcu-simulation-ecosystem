@@ -184,6 +184,18 @@ static void pic32cx_sg_soc_init(Object *obj)
     s->dsu_did = PIC32CX1025SG41128_DID;
 }
 
+static void pic32cx_flash_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    PIC32CXSGState *s = opaque;
+    samd_nvmctrl_flash_write(&s->nvmctrl, offset, value, size);
+}
+
+static const MemoryRegionOps pic32cx_flash_ops = {
+    .write = pic32cx_flash_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
 static void pic32cx_sg_soc_realize(DeviceState *dev, Error **errp)
 {
     PIC32CXSGState *s = PIC32CX_SG_SOC(dev);
@@ -193,8 +205,8 @@ static void pic32cx_sg_soc_realize(DeviceState *dev, Error **errp)
     int i;
 
     /* 1. Flash memory (1024 KB dual-panel at 0x00000000) */
-    memory_region_init_rom(&s->flash, OBJECT(dev), "pic32cx.flash",
-                           PIC32CX_FLASH_SIZE, &error_fatal);
+    memory_region_init_rom_device(&s->flash, OBJECT(dev), &pic32cx_flash_ops, s,
+                                  "pic32cx.flash", PIC32CX_FLASH_SIZE, &error_fatal);
     memory_region_add_subregion(system_memory, PIC32CX_FLASH_BASE, &s->flash);
 
     /* 2. SRAM (256 KB ECC SRAM at 0x20000000) */
