@@ -484,6 +484,8 @@ static void register_faci(RX66NState *s)
 {
     SysBusDevice *faci;
     object_initialize_child(OBJECT(s), "faci", &s->faci, TYPE_RX_FACI);
+    s->faci.dflash_data = memory_region_get_ram_ptr(&s->d_flash);
+    s->faci.dflash_size = RX66N_MCU_GET_CLASS(s)->data_flash_size;
     faci = SYS_BUS_DEVICE(&s->faci);
     sysbus_realize(faci, &error_abort);
     sysbus_mmio_map(faci, 0, RX66N_FACI_BASE);

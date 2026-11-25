@@ -2022,6 +2022,148 @@ def test_nc88_k64f_k66f_power_loss_recovery():
     print("✅ [NC-88 PASS] NXP K64F & K66F FTFE verified cross-process NOR Flash torn-write recovery and Gen 1 rollback.")
     return True
 
+def test_nc89_rx66n_power_loss_recovery():
+    """
+    NC-89: Renesas RX66N: Verifying FACI Data Flash Cross-Process Power-Loss & Torn-Write Rollback.
+    """
+    import tempfile, struct, zlib
+    print("-" * 70)
+    print(">>> [NC-89] Renesas RX66N: Verifying FACI Cross-Process Power-Loss Recovery...")
+    print("-" * 70)
+
+    with tempfile.NamedTemporaryFile(prefix="rx66n_dflash_", suffix=".bin", delete=False) as tf:
+        nvm_file = tf.name
+    try:
+        with open(nvm_file, "wb") as f:
+            f.write(b"\xFF" * 32768)
+
+        cmd = [
+            QEMU_RX,
+            "-M", "target-board-rx66n",
+            "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.elf",
+            "-nographic"
+        ]
+
+        env1 = os.environ.copy()
+        env1["RX_FACI_NVM_BACKING"] = nvm_file
+        env1["RX_FACI_FAULT_WRITE_N"] = "10"
+        env1["RX_FACI_FAULT_TEAR_BYTES"] = "4"
+        p1 = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env1)
+        try:
+            out1, err1 = p1.communicate(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            p1.kill()
+            out1, err1 = p1.communicate()
+            raise AssertionError(f"[NC-89 FAILED] Run 1 timed out! stdout={out1!r} stderr={err1!r}")
+        assert "[RX-FACI-POWER-CUT] Injected torn write" in err1, f"[NC-89 FAILED] FACI power-cut did not fire! stdout={out1!r} stderr={err1!r}"
+
+        with open(nvm_file, "rb") as f:
+            data = f.read()
+        slot_a = data[0:64]
+        slot_b = data[0x1000 : 0x1000 + 64]
+
+        magic_a, gen_a, seq_a = struct.unpack("<III", slot_a[:12])
+        commit_a, crc_a = struct.unpack("<II", slot_a[56:64])
+        calc_crc_a = zlib.crc32(slot_a[:60]) & 0xFFFFFFFF
+        assert magic_a == 0x4A524E4C and gen_a == 1 and seq_a == 0xA5000001, "[NC-89 FAILED] Slot A header mismatch!"
+        assert commit_a == 0xC001C0DE and crc_a == calc_crc_a, "[NC-89 FAILED] Slot A CRC/commit mismatch!"
+
+        magic_b, gen_b, _ = struct.unpack("<III", slot_b[:12])
+        commit_b, crc_b = struct.unpack("<II", slot_b[56:64])
+        assert magic_b == 0x4A524E4C and gen_b == 2, "[NC-89 FAILED] Slot B torn prefix missing!"
+        assert commit_b == 0xFFFFFFFF and crc_b == 0xFFFFFFFF, "[NC-89 FAILED] Slot B was not torn!"
+
+        env2 = os.environ.copy()
+        env2["RX_FACI_NVM_BACKING"] = nvm_file
+        p2 = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env2)
+        time.sleep(2.5)
+        p2.terminate()
+        stdout2, _ = p2.communicate(timeout=3.0)
+        require_in_stdout("SRAM Canary Wiped (Cold Boot Verified) [PASS]", stdout2, "[NC-89 FAILED] SRAM canary survived!")
+        require_in_stdout("Torn Write Detected at Slot B -> Discarded [PASS]", stdout2, "[NC-89 FAILED] Torn write not discarded!")
+        require_in_stdout("Recovered Gen 1 (seq=0xA5000001) [PASS]", stdout2, "[NC-89 FAILED] Gen 1 recovery failed!")
+        require_not_in_stdout("[FAIL]", stdout2, "[NC-89 FAILED] Firmware reported FAIL!")
+
+        print("✅ [NC-89 PASS] Renesas RX66N FACI verified cross-process Data Flash torn-write recovery and Gen 1 rollback.")
+        return True
+    finally:
+        if os.path.exists(nvm_file):
+            os.remove(nvm_file)
+
+def test_nc90_str710_power_loss_recovery():
+    """
+    NC-90: ST STR710RZ: Verifying Bank 1 Data Flash Cross-Process Power-Loss & Torn-Write Rollback.
+    """
+    import tempfile, struct, zlib
+    print("-" * 70)
+    print(">>> [NC-90] ST STR710RZ: Verifying Bank 1 Flash Cross-Process Power-Loss Recovery...")
+    print("-" * 70)
+
+    with tempfile.NamedTemporaryFile(prefix="str710_dflash_", suffix=".bin", delete=False) as tf:
+        nvm_file = tf.name
+    try:
+        with open(nvm_file, "wb") as f:
+            f.write(b"\xFF" * 16384)
+
+        cmd = [
+            QEMU_ARM,
+            "-M", "str710-eval",
+            "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf",
+            "-nographic"
+        ]
+
+        env1 = os.environ.copy()
+        env1["STR710_NVM_BACKING"] = nvm_file
+        env1["STR710_FAULT_WRITE_N"] = "10"
+        env1["STR710_FAULT_TEAR_BYTES"] = "4"
+        p1 = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env1)
+        time.sleep(0.8)
+        p1.stdin.write("=\n")
+        p1.stdin.flush()
+        try:
+            out1, err1 = p1.communicate(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            p1.kill()
+            out1, err1 = p1.communicate()
+            raise AssertionError(f"[NC-90 FAILED] Run 1 timed out! stdout={out1!r} stderr={err1!r}")
+        assert "[STR710-POWER-CUT] Injected torn write" in err1, f"[NC-90 FAILED] STR710 power-cut did not fire! stdout={out1!r} stderr={err1!r}"
+
+        with open(nvm_file, "rb") as f:
+            data = f.read()
+        slot_a = data[0:64]
+        slot_b = data[0x2000 : 0x2000 + 64]
+
+        magic_a, gen_a, seq_a = struct.unpack("<III", slot_a[:12])
+        commit_a, crc_a = struct.unpack("<II", slot_a[56:64])
+        calc_crc_a = zlib.crc32(slot_a[:60]) & 0xFFFFFFFF
+        assert magic_a == 0x4A524E4C and gen_a == 1 and seq_a == 0xA5000001, "[NC-90 FAILED] Slot A header mismatch!"
+        assert commit_a == 0xC001C0DE and crc_a == calc_crc_a, "[NC-90 FAILED] Slot A CRC/commit mismatch!"
+
+        magic_b, gen_b, _ = struct.unpack("<III", slot_b[:12])
+        commit_b, crc_b = struct.unpack("<II", slot_b[56:64])
+        assert magic_b == 0x4A524E4C and gen_b == 2, "[NC-90 FAILED] Slot B torn prefix missing!"
+        assert commit_b == 0xFFFFFFFF and crc_b == 0xFFFFFFFF, "[NC-90 FAILED] Slot B was not torn!"
+
+        env2 = os.environ.copy()
+        env2["STR710_NVM_BACKING"] = nvm_file
+        p2 = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env2)
+        time.sleep(0.8)
+        p2.stdin.write("=\n")
+        p2.stdin.flush()
+        time.sleep(0.8)
+        p2.terminate()
+        stdout2, _ = p2.communicate(timeout=3.0)
+        require_in_stdout("SRAM Canary Wiped (Cold Boot Verified) [PASS]", stdout2, "[NC-90 FAILED] SRAM canary survived!")
+        require_in_stdout("Torn Write Detected at Slot B -> Discarded [PASS]", stdout2, "[NC-90 FAILED] Torn write not discarded!")
+        require_in_stdout("Recovered Gen 1 (seq=0xA5000001) [PASS]", stdout2, "[NC-90 FAILED] Gen 1 recovery failed!")
+        require_not_in_stdout("[FAIL]", stdout2, "[NC-90 FAILED] Firmware reported FAIL!")
+
+        print("✅ [NC-90 PASS] ST STR710RZ Bank 1 Flash verified cross-process torn-write recovery and Gen 1 rollback.")
+        return True
+    finally:
+        if os.path.exists(nvm_file):
+            os.remove(nvm_file)
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -2117,6 +2259,8 @@ def main():
         ("NC-86 (ATSAMD20 NVMCTRL v1 Cross-Process Power-Loss & Torn-Write Rollback)", test_nc86_samd20_power_loss_recovery),
         ("NC-87 (ATSAMD51 & PIC32CX NVMCTRL v2 Cross-Process Power-Loss & Torn-Write Rollback)", test_nc87_samd51_pic32cx_power_loss_recovery),
         ("NC-88 (NXP K64F & K66F FTFE Cross-Process Power-Loss & Torn-Write Rollback)", test_nc88_k64f_k66f_power_loss_recovery),
+        ("NC-89 (Renesas RX66N FACI Data Flash Cross-Process Power-Loss & Torn-Write Rollback)", test_nc89_rx66n_power_loss_recovery),
+        ("NC-90 (ST STR710RZ Bank 1 Flash Cross-Process Power-Loss & Torn-Write Rollback)", test_nc90_str710_power_loss_recovery),
     ]
 
     results = {}

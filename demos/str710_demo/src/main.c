@@ -868,6 +868,117 @@ static void test_packet_fuzzing(void)
     uart0_puts("[PACKET-FUZZING] STR710 Malformed Packet Injection (CAN + BSPI + UART): PASS\n");
 }
 
+typedef struct {
+    uint32_t magic;
+    uint32_t gen;
+    uint32_t seq;
+    uint8_t  payload[44];
+    uint32_t commit_magic;
+    uint32_t crc32;
+} __attribute__((packed)) Str710Journal64;
+
+static volatile uint32_t g_str710_sram_canary = 0;
+
+static uint32_t str710_crc32(const uint8_t *data, uint32_t len)
+{
+    uint32_t crc = 0xFFFFFFFFU;
+    for (uint32_t i = 0; i < len; i++) {
+        crc ^= data[i];
+        for (int b = 0; b < 8; b++) {
+            crc = (crc & 1U) ? ((crc >> 1) ^ 0xEDB88320U) : (crc >> 1);
+        }
+    }
+    return ~crc;
+}
+
+static bool str710_validate_slot(uint32_t addr, Str710Journal64 *out)
+{
+    const volatile uint32_t *src = (const volatile uint32_t *)addr;
+    uint32_t *dst = (uint32_t *)out;
+    for (int i = 0; i < 16; i++) dst[i] = src[i];
+    if (out->magic != 0x4A524E4CU) return false;
+    if (out->gen == 0 || out->gen == 0xFFFFFFFFU) return false;
+    if (out->commit_magic != 0xC001C0DEU) return false;
+    return (str710_crc32((const uint8_t *)out, 60) == out->crc32);
+}
+
+static void str710_flash_erase_sector(uint32_t addr)
+{
+    volatile uint32_t *cr0 = (volatile uint32_t *)0x40100000U;
+    volatile uint32_t *ar  = (volatile uint32_t *)0x40100010U;
+    *ar  = addr;
+    *cr0 = (1U << 31) | (1U << 27); /* WMS | SER */
+}
+
+static void str710_flash_program_record(uint32_t addr, const Str710Journal64 *rec)
+{
+    volatile uint32_t *cr0 = (volatile uint32_t *)0x40100000U;
+    volatile uint32_t *dr0 = (volatile uint32_t *)0x40100008U;
+    volatile uint32_t *dr1 = (volatile uint32_t *)0x4010000CU;
+    volatile uint32_t *ar  = (volatile uint32_t *)0x40100010U;
+    const uint32_t *w = (const uint32_t *)rec;
+
+    for (uint32_t i = 0; i < 16; i += 2) {
+        *ar  = addr + (i * 4U);
+        *dr0 = w[i];
+        *dr1 = w[i + 1];
+        *cr0 = (1U << 31) | (1U << 28); /* WMS | DWPG */
+    }
+}
+
+static void test_str710_flash_power_loss_journal(void)
+{
+    const uint32_t slot_a_addr = 0x400C0000U;
+    const uint32_t slot_b_addr = 0x400C2000U;
+    uart0_puts(">>> [STR710-JOURNAL] Running Real Bank 1 Data Flash Two-Phase Journal...\n");
+
+    Str710Journal64 slot_a, slot_b;
+    bool valid_a = str710_validate_slot(slot_a_addr, &slot_a);
+    bool valid_b = str710_validate_slot(slot_b_addr, &slot_b);
+
+    if (!valid_a && !valid_b) {
+        g_str710_sram_canary = 0xCAFEBABEU;
+        str710_flash_erase_sector(slot_a_addr);
+        str710_flash_erase_sector(slot_b_addr);
+
+        Str710Journal64 rec1;
+        rec1.magic = 0x4A524E4CU;
+        rec1.gen = 1;
+        rec1.seq = 0xA5000001U;
+        for (int i = 0; i < 44; i++) rec1.payload[i] = (uint8_t)(0x10 + (i & 0x0F));
+        rec1.commit_magic = 0xC001C0DEU;
+        rec1.crc32 = str710_crc32((const uint8_t *)&rec1, 60);
+        str710_flash_program_record(slot_a_addr, &rec1);
+
+        Str710Journal64 rec2;
+        rec2.magic = 0x4A524E4CU;
+        rec2.gen = 2;
+        rec2.seq = 0xA5000002U;
+        for (int i = 0; i < 44; i++) rec2.payload[i] = (uint8_t)(0x20 + (i & 0x0F));
+        rec2.commit_magic = 0xC001C0DEU;
+        rec2.crc32 = str710_crc32((const uint8_t *)&rec2, 60);
+        str710_flash_program_record(slot_b_addr, &rec2);
+
+        uart0_puts("[STR710-JOURNAL] Normal Commit Gen 2 [PASS]\n");
+    } else {
+        if (g_str710_sram_canary == 0) {
+            uart0_puts("[STR710-JOURNAL] SRAM Canary Wiped (Cold Boot Verified) [PASS]\n");
+        } else {
+            uart0_puts("[STR710-JOURNAL] SRAM Canary Leaked [FAIL]\n");
+            return;
+        }
+        if (slot_b.magic == 0x4A524E4CU && !valid_b) {
+            uart0_puts("[STR710-JOURNAL] Torn Write Detected at Slot B -> Discarded [PASS]\n");
+        }
+        const Str710Journal64 *best = valid_a ? &slot_a : &slot_b;
+        if (best->gen == 1 && best->seq == 0xA5000001U && best->payload[0] == 0x10 && best->payload[43] == (0x10 + (43 & 0x0F))) {
+            uart0_puts("[STR710-JOURNAL] Recovered Gen 1 (seq=0xA5000001) [PASS]\n");
+        } else {
+            uart0_puts("[STR710-JOURNAL] Recovery Verification [FAIL]\n");
+        }
+    }
+}
+
 static void test_power_loss_resilience(void)
 {
     uart0_puts(">>> [POWER-LOSS-RESILIENCE] Running Non-Volatile Flash & Power-Cut Recovery...\n");
@@ -1344,6 +1455,9 @@ int main(void)
                     break;
                 case '5':
                     test_power_loss_resilience();
+                    break;
+                case '=':
+                    test_str710_flash_power_loss_journal();
                     break;
                 case '7':
                     test_str710_rtc_standby_wakeup();

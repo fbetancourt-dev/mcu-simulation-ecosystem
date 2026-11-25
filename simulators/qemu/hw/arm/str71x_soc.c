@@ -1145,6 +1145,106 @@ static void str71x_soc_init(Object *obj)
     object_initialize_child(obj, "cpu", &s->cpu, ARM_CPU_TYPE_NAME("arm926"));
 }
 
+static void str71x_persist_dflash(STR71xSoCState *s)
+{
+    if (!s->nvm_backing_path || !s->dflash_data) {
+        return;
+    }
+    int fd = open(s->nvm_backing_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        ssize_t w = write(fd, s->dflash_data, 16384);
+        (void)w;
+        fsync(fd);
+        close(fd);
+    }
+}
+
+static void str71x_load_dflash(STR71xSoCState *s)
+{
+    if (!s->nvm_backing_path || !s->dflash_data) {
+        return;
+    }
+    int fd = open(s->nvm_backing_path, O_RDONLY);
+    if (fd >= 0) {
+        ssize_t r = read(fd, s->dflash_data, 16384);
+        (void)r;
+        close(fd);
+    }
+}
+
+static uint64_t str71x_flash_regs_read(void *opaque, hwaddr offset, unsigned size)
+{
+    STR71xSoCState *s = opaque;
+    switch (offset) {
+    case 0x00: return s->flash_cr0;
+    case 0x04: return s->flash_cr1;
+    case 0x08: return s->flash_dr0;
+    case 0x0C: return s->flash_dr1;
+    case 0x10: return s->flash_ar;
+    case 0x14: return s->flash_er;
+    default: return 0;
+    }
+}
+
+static void str71x_flash_regs_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    STR71xSoCState *s = opaque;
+    uint32_t v = (uint32_t)value;
+    switch (offset) {
+    case 0x00:
+        s->flash_cr0 = v & ~(1U << 31); /* WMS auto-clears */
+        if (v & (1U << 31)) { /* WMS: Write Mode Start */
+            uint32_t addr = s->flash_ar;
+            if (addr >= 0x400C0000U && addr < 0x400C4000U && s->dflash_data) {
+                uint32_t off = addr - 0x400C0000U;
+                if (v & (1U << 27)) { /* SER: Sector Erase (8KB) */
+                    uint32_t sec = off & ~(8192U - 1U);
+                    memset(s->dflash_data + sec, 0xFF, 8192U);
+                    str71x_persist_dflash(s);
+                } else if (v & ((1U << 28) | (1U << 29))) { /* DWPG / WPG */
+                    uint32_t phr = off & ~7U;
+                    uint8_t buf[8];
+                    stl_le_p(&buf[0], s->flash_dr0);
+                    stl_le_p(&buf[4], s->flash_dr1);
+                    s->nvm_write_op_count++;
+                    if (s->nvm_fault_write_n > 0 && s->nvm_write_op_count == s->nvm_fault_write_n) {
+                        uint32_t tear_len = s->nvm_fault_tear_bytes;
+                        if (tear_len == 0 || tear_len >= 8U) {
+                            tear_len = 4U;
+                        }
+                        for (unsigned i = 0; i < tear_len; i++) {
+                            s->dflash_data[phr + i] &= buf[i];
+                        }
+                        str71x_persist_dflash(s);
+                        fprintf(stderr, "[STR710-POWER-CUT] Injected torn write at DFLASH 0x%08x (%u/8 bytes) on write #%u\n",
+                                0x400C0000U + phr, tear_len, s->nvm_write_op_count);
+                        fflush(stderr);
+                        _exit(0);
+                    }
+                    for (unsigned i = 0; i < 8U; i++) {
+                        s->dflash_data[phr + i] &= buf[i];
+                    }
+                    str71x_persist_dflash(s);
+                }
+            }
+        }
+        break;
+    case 0x04: s->flash_cr1 = v; break;
+    case 0x08: s->flash_dr0 = v; break;
+    case 0x0C: s->flash_dr1 = v; break;
+    case 0x10: s->flash_ar = v; break;
+    case 0x14: s->flash_er = 0; break;
+    default: break;
+    }
+}
+
+static const MemoryRegionOps str71x_flash_regs_ops = {
+    .read = str71x_flash_regs_read,
+    .write = str71x_flash_regs_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
 static void str71x_soc_realize(DeviceState *dev, Error **errp)
 {
     STR71xSoCState *s = STR71X_SOC(dev);
@@ -1164,6 +1264,21 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
 
     memory_region_init_alias(&s->flash_alias, OBJECT(dev), "str71x.flash_alias", &s->flash, 0, STR71X_FLASH_SIZE);
     memory_region_add_subregion(system_memory, STR71X_FLASH_BOOT_BASE, &s->flash_alias);
+
+    /* 2b. Bank 1 Data Flash (16 KB @ 0x400C0000) & Flash Controller (@ 0x40100000) */
+    memory_region_init_rom(&s->dflash, OBJECT(dev), "str71x.dflash", 16384, &error_fatal);
+    memory_region_add_subregion(system_memory, 0x400C0000, &s->dflash);
+    s->dflash_data = memory_region_get_ram_ptr(&s->dflash);
+    memset(s->dflash_data, 0xFF, 16384);
+    s->nvm_backing_path = getenv("STR710_NVM_BACKING");
+    const char *env_n = getenv("STR710_FAULT_WRITE_N");
+    s->nvm_fault_write_n = env_n ? (uint32_t)strtoul(env_n, NULL, 0) : 0;
+    const char *env_tear = getenv("STR710_FAULT_TEAR_BYTES");
+    s->nvm_fault_tear_bytes = env_tear ? (uint32_t)strtoul(env_tear, NULL, 0) : 0;
+
+    memory_region_init_io(&s->flash_regs, OBJECT(dev), &str71x_flash_regs_ops, s,
+                          "str71x.flash_regs", 0x20);
+    memory_region_add_subregion(system_memory, 0x40100000, &s->flash_regs);
 
     /* 3. SRAM Memory (64 KB @ 0x20000000) */
     memory_region_init_ram(&s->sram, OBJECT(dev), "str71x.sram", STR71X_SRAM_SIZE, &error_fatal);
@@ -1286,6 +1401,14 @@ static void str71x_soc_reset(DeviceState *dev)
     s->eic_icr = 0;
     s->eic_ier = 0;
     s->eic_ipr = 0;
+    s->flash_cr0 = 0;
+    s->flash_cr1 = 0;
+    s->flash_dr0 = 0;
+    s->flash_dr1 = 0;
+    s->flash_ar = 0;
+    s->flash_er = 0;
+    s->nvm_write_op_count = 0;
+    str71x_load_dflash(s);
 }
 
 static const Property str71x_soc_properties[] = {

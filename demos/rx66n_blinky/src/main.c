@@ -1023,6 +1023,122 @@ static void test_rx66n_packet_fuzzing(void)
     sci0_puts(">>> [PACKET-FUZZING] RX66N Malformed Packet Injection (CAN + EDMAC + USBa + SCI): PASS\n");
 }
 
+typedef struct {
+    uint32_t magic;
+    uint32_t gen;
+    uint32_t seq;
+    uint8_t  payload[44];
+    uint32_t commit_magic;
+    uint32_t crc32;
+} __attribute__((packed)) RxFaciJournal64;
+
+#define RX_SRAM_CANARY (*(volatile uint32_t *)0x0000F000U)
+
+static uint32_t rx_journal_crc32(const uint8_t *data, uint32_t len)
+{
+    uint32_t crc = 0xFFFFFFFFU;
+    for (uint32_t i = 0; i < len; i++) {
+        crc ^= data[i];
+        for (int b = 0; b < 8; b++) {
+            crc = (crc & 1U) ? ((crc >> 1) ^ 0xEDB88320U) : (crc >> 1);
+        }
+    }
+    return ~crc;
+}
+
+static bool rx_faci_validate_slot(uint32_t addr, RxFaciJournal64 *out)
+{
+    const volatile uint32_t *src = (const volatile uint32_t *)addr;
+    uint32_t *dst = (uint32_t *)out;
+    for (int i = 0; i < 16; i++) dst[i] = src[i];
+    if (out->magic != 0x4A524E4CU) return false;
+    if (out->gen == 0 || out->gen == 0xFFFFFFFFU) return false;
+    if (out->commit_magic != 0xC001C0DEU) return false;
+    return (rx_journal_crc32((const uint8_t *)out, 60) == out->crc32);
+}
+
+static void rx_faci_erase_block(uint32_t addr)
+{
+    volatile uint32_t *fsaddr = (volatile uint32_t *)(0x007E0020U);
+    volatile uint16_t *fcmd   = (volatile uint16_t *)(0x007E002CU);
+    *fsaddr = addr;
+    *fcmd = 0x20;
+}
+
+static void rx_faci_program_record(uint32_t addr, const RxFaciJournal64 *rec)
+{
+    volatile uint32_t *fsaddr = (volatile uint32_t *)(0x007E0020U);
+    volatile uint32_t *fdata0 = (volatile uint32_t *)(0x007E0024U);
+    volatile uint32_t *fdata1 = (volatile uint32_t *)(0x007E0028U);
+    volatile uint16_t *fcmd   = (volatile uint16_t *)(0x007E002CU);
+    const uint32_t *w = (const uint32_t *)rec;
+
+    for (uint32_t i = 0; i < 16; i += 2) {
+        *fsaddr = addr + (i * 4U);
+        *fdata0 = w[i];
+        *fdata1 = w[i + 1];
+        *fcmd = 0xE8;
+    }
+}
+
+static void test_rx66n_faci_power_loss_journal(void)
+{
+    volatile uint16_t *fentryr = (volatile uint16_t *)(0x007E0008U);
+    volatile uint16_t *fprotr  = (volatile uint16_t *)(0x007E000CU);
+    const uint32_t slot_a_addr = 0x00100000U;
+    const uint32_t slot_b_addr = 0x00101000U;
+
+    sci0_puts(">>> [RX66N-FACI-JOURNAL] Running Real Data Flash Two-Phase Journal...\n");
+    *fentryr = 0xAA80U; /* FENTRYD = 1 */
+    *fprotr  = 0x5501U; /* Unprotect */
+
+    RxFaciJournal64 slot_a, slot_b;
+    bool valid_a = rx_faci_validate_slot(slot_a_addr, &slot_a);
+    bool valid_b = rx_faci_validate_slot(slot_b_addr, &slot_b);
+
+    if (!valid_a && !valid_b) {
+        RX_SRAM_CANARY = 0xCAFEBABEU;
+        rx_faci_erase_block(slot_a_addr);
+        rx_faci_erase_block(slot_b_addr);
+
+        RxFaciJournal64 rec1;
+        rec1.magic = 0x4A524E4CU;
+        rec1.gen = 1;
+        rec1.seq = 0xA5000001U;
+        for (int i = 0; i < 44; i++) rec1.payload[i] = (uint8_t)(0x10 + (i & 0x0F));
+        rec1.commit_magic = 0xC001C0DEU;
+        rec1.crc32 = rx_journal_crc32((const uint8_t *)&rec1, 60);
+        rx_faci_program_record(slot_a_addr, &rec1);
+
+        RxFaciJournal64 rec2;
+        rec2.magic = 0x4A524E4CU;
+        rec2.gen = 2;
+        rec2.seq = 0xA5000002U;
+        for (int i = 0; i < 44; i++) rec2.payload[i] = (uint8_t)(0x20 + (i & 0x0F));
+        rec2.commit_magic = 0xC001C0DEU;
+        rec2.crc32 = rx_journal_crc32((const uint8_t *)&rec2, 60);
+        rx_faci_program_record(slot_b_addr, &rec2);
+
+        sci0_puts("[RX66N-FACI-JOURNAL] Normal Commit Gen 2 [PASS]\n");
+    } else {
+        if (RX_SRAM_CANARY == 0) {
+            sci0_puts("[RX66N-FACI-JOURNAL] SRAM Canary Wiped (Cold Boot Verified) [PASS]\n");
+        } else {
+            sci0_puts("[RX66N-FACI-JOURNAL] SRAM Canary Leaked [FAIL]\n");
+            return;
+        }
+        if (slot_b.magic == 0x4A524E4CU && !valid_b) {
+            sci0_puts("[RX66N-FACI-JOURNAL] Torn Write Detected at Slot B -> Discarded [PASS]\n");
+        }
+        const RxFaciJournal64 *best = valid_a ? &slot_a : &slot_b;
+        if (best->gen == 1 && best->seq == 0xA5000001U && best->payload[0] == 0x10 && best->payload[43] == (0x10 + (43 & 0x0F))) {
+            sci0_puts("[RX66N-FACI-JOURNAL] Recovered Gen 1 (seq=0xA5000001) [PASS]\n");
+        } else {
+            sci0_puts("[RX66N-FACI-JOURNAL] Recovery Verification [FAIL]\n");
+        }
+    }
+}
+
 static void test_rx66n_power_loss_resilience(void)
 {
     sci0_puts(">>> [POWER-LOSS-RESILIENCE] Running Non-Volatile Flash & Power-Cut Recovery...\n");
@@ -1327,6 +1443,7 @@ int main(void)
     test_rx66n_multi_master_stress();
     test_rx66n_packet_fuzzing();
     test_rx66n_power_loss_resilience();
+    test_rx66n_faci_power_loss_journal();
 
     sci0_puts("===================================================\n");
     sci0_puts("[INFO] Entering Main Operational Loop (LED Blink & Telemetry)\n\n");

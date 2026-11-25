@@ -73,7 +73,7 @@ To eliminate ambiguity between virtual emulation artifacts, software driver logi
 | **23. Ethernet MAC & Descriptors** | `VERIFIED_HW_EMULATED` (ENET+PTP)| `VERIFIED_HW_EMULATED` (ENET+PTP)| `VERIFIED_HW_EMULATED` (GMAC GEM)| `VERIFIED_HW_EMULATED` (EDMAC+ETHERC)| `NOT_IN_SILICON` | `NOT_IN_SILICON` | `NOT_IN_SILICON` | `VERIFIED_HW_EMULATED` (Cadence GEM GMAC 10/100) |
 | **24. Multi-Master Stress Campaign** | `VERIFIED_HW_EMULATED` (AXBS Crossbar Switch)| `VERIFIED_HW_EMULATED` (AXBS Crossbar Switch)| `VERIFIED_HW_EMULATED` (MATRIX @ 0x40088000 + WPMR Lockout)| `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop)| `DEMO_ONLY` (Stress Loop) | `VERIFIED_HW_EMULATED` (HMATRIX HSB Crossbar @ 0x4100C000) | `VERIFIED_HW_EMULATED` (HMATRIX HSB Crossbar @ 0x4100C000) |
 | **25. Protocol Malformed Fuzzing** | `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion)| `DEMO_ONLY` (Illustrative Ingestion) | `DEMO_ONLY` (Illustrative Ingestion) | `DEMO_ONLY` (Illustrative Ingestion) |
-| **26. Power-Loss Recovery Suite** | `VERIFIED_HW_EMULATED` (FTFE Phrase Torn-Write)| `VERIFIED_HW_EMULATED` (FTFE Phrase Torn-Write)| `VERIFIED_HW_EMULATED` (HSMCI CMD24 + Torn-Write Rollback)| `DEMO_ONLY` (Illustrative Journal)| `DEMO_ONLY` (Illustrative Journal)| `VERIFIED_HW_EMULATED` (NVMCTRL v1 NOR Torn-Write)| `VERIFIED_HW_EMULATED` (NVMCTRL v2 NOR Torn-Write)| `VERIFIED_HW_EMULATED` (NVMCTRL v2 NOR Torn-Write)|
+| **26. Power-Loss Recovery Suite** | `VERIFIED_HW_EMULATED` (FTFE Phrase Torn-Write)| `VERIFIED_HW_EMULATED` (FTFE Phrase Torn-Write)| `VERIFIED_HW_EMULATED` (HSMCI CMD24 + Torn-Write Rollback)| `VERIFIED_HW_EMULATED` (FACI Data Flash Torn-Write)| `VERIFIED_HW_EMULATED` (Bank 1 Data Flash Torn-Write)| `VERIFIED_HW_EMULATED` (NVMCTRL v1 NOR Torn-Write)| `VERIFIED_HW_EMULATED` (NVMCTRL v2 NOR Torn-Write)| `VERIFIED_HW_EMULATED` (NVMCTRL v2 NOR Torn-Write)|
 
 ---
 
@@ -186,6 +186,8 @@ To prove that the test suite does not produce false-passes under broken conditio
 | **NC-86** | **Microchip SAM D20** | Injected cross-process power-cut at byte 16/64 of NVMCTRL v1 WP NOR Flash journal write. | Host oracle verified raw NOR torn page on disk; cold QEMU relaunch wiped SRAM canary, discarded torn Slot B, and recovered Gen 1 from Slot A. | `PASSED` |
 | **NC-87** | **Microchip SAM D51 & PIC32CX** | Injected cross-process power-cut at byte 128/512 of NVMCTRL v2 WP NOR Flash journal write. | Host oracle verified raw NOR torn page on disk; cold QEMU relaunch wiped SRAM canary, discarded torn Slot B, and recovered Gen 1 from Slot A. | `PASSED` |
 | **NC-88** | **NXP K64F & K66F** | Injected cross-process power-cut at byte 4/8 of FTFE Program Phrase (`0x06`) NOR Flash journal write. | Host oracle verified raw FTFE torn phrase on disk; cold QEMU relaunch wiped SRAM canary, discarded torn Slot B, and recovered Gen 1 from Slot A. | `PASSED` |
+| **NC-89** | **Renesas RX66N** | Injected cross-process power-cut at byte 4/8 of FACI Data Flash (`0xE8`) NOR journal write. | Host oracle verified raw FACI torn phrase on disk; cold QEMU relaunch wiped SRAM canary, discarded torn Slot B, and recovered Gen 1 from Slot A. | `PASSED` |
+| **NC-90** | **ST STR710RZ** | Injected cross-process power-cut at byte 4/8 of Bank 1 Flash (`DWPG`) NOR journal write. | Host oracle verified raw Bank 1 torn phrase on disk; cold QEMU relaunch wiped SRAM canary, discarded torn Slot B, and recovered Gen 1 from Slot A. | `PASSED` |
 
 ---
 

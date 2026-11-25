@@ -186,6 +186,21 @@ struct STR71xSoCState {
     uint16_t adc_data1;
     uint16_t adc_data2;
     uint16_t adc_data3;
+
+    /* Bank 1 Data Flash (16 KB @ 0x400C0000) & Flash Controller (@ 0x40100000) */
+    MemoryRegion dflash;
+    MemoryRegion flash_regs;
+    uint32_t flash_cr0;
+    uint32_t flash_cr1;
+    uint32_t flash_dr0;
+    uint32_t flash_dr1;
+    uint32_t flash_ar;
+    uint32_t flash_er;
+    uint8_t *dflash_data;
+    const char *nvm_backing_path;
+    uint32_t nvm_write_op_count;
+    uint32_t nvm_fault_write_n;
+    uint32_t nvm_fault_tear_bytes;
 };
 
 #endif
