@@ -179,7 +179,12 @@ static void sci_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
         sci->tdr = val;
         /* Silicon Truth: Transmission only triggers if transmitter is enabled (SCR.TE=1) */
         if (FIELD_EX8(sci->scr, SCR, TE)) {
-            if (FIELD_EX8(sci->ssr, SSR, TEND)) {
+            if (sci->semr & 0x80) {
+                if (FIELD_EX8(sci->scr, SCR, RE)) {
+                    uint8_t lb = sci->tdr;
+                    receive(sci, &lb, 1);
+                }
+            } else if (FIELD_EX8(sci->ssr, SSR, TEND)) {
                 send_byte(sci);
             } else {
                 sci->ssr = FIELD_DP8(sci->ssr, SSR, TDRE, 0);

@@ -1219,6 +1219,50 @@ static void test_ftfe_power_loss_journal(void)
     }
 }
 
+static void test_k66f_uart_overrun_fuzz(void)
+{
+    volatile uint8_t *uart0_c1   = (volatile uint8_t *)0x4006A002U;
+    volatile uint8_t *uart0_c2   = (volatile uint8_t *)0x4006A003U;
+    volatile uint8_t *uart0_s1   = (volatile uint8_t *)0x4006A004U;
+    volatile uint8_t *uart0_d    = (volatile uint8_t *)0x4006A007U;
+
+    uart0_puts(">>> [FUZZ-HW] K66F UART0 Loopback Overrun & Recovery...\n");
+    *uart0_c1 = 0x80U; /* LOOPS = 1 */
+    *uart0_c2 = 0x0CU; /* TE=1, RE=1 */
+    while (*uart0_s1 & 0x20U) { (void)*uart0_d; }
+
+    if (*uart0_s1 & 0x08U) {
+        *uart0_c1 = 0x00U;
+        uart0_puts("[FUZZ-HW] Pre-condition S1.OR not clear [FAIL]\n");
+        return;
+    }
+    for (int i = 0; i < 20; i++) {
+        *uart0_d = (uint8_t)(0xA0 + i);
+    }
+    if (!(*uart0_s1 & 0x08U)) {
+        *uart0_c1 = 0x00U;
+        uart0_puts("[FUZZ-HW] S1.OR did not latch on FIFO overflow [FAIL]\n");
+        return;
+    }
+    while (*uart0_s1 & 0x20U) { (void)*uart0_d; }
+    (void)*uart0_s1;
+    (void)*uart0_d;
+    bool cleared = !(*uart0_s1 & 0x08U);
+    *uart0_d = 0x5AU;
+    uint8_t rx = *uart0_d;
+    *uart0_c1 = 0x00U; /* Disable LOOPS */
+    if (!cleared) {
+        uart0_puts("[FUZZ-HW] S1.OR did not clear after S1->D sequence [FAIL]\n");
+        return;
+    }
+    uart0_puts("    [FUZZ-HW] S1.OR Latched on 20-byte Burst [PASS]\n");
+    if (rx == 0x5AU && !(*uart0_s1 & 0x08U)) {
+        uart0_puts("[FUZZ-HW] K66F UART0 Clean Recovery 0x5A [PASS]\n");
+    } else {
+        uart0_puts("[FUZZ-HW] K66F UART0 Recovery [FAIL]\n");
+    }
+}
+
 static void test_power_loss_resilience(void)
 {
     uart0_puts(">>> [POWER-LOSS-RESILIENCE] Running Non-Volatile Flash & Power-Cut Recovery...\n");
@@ -1439,6 +1483,9 @@ int main(void)
                 break;
             case '=':
                 test_ftfe_power_loss_journal();
+                break;
+            case '_':
+                test_k66f_uart_overrun_fuzz();
                 break;
             case 's':
             case 'S': {

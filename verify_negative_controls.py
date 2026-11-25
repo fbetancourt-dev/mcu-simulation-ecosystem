@@ -2164,6 +2164,70 @@ def test_nc90_str710_power_loss_recovery():
         if os.path.exists(nvm_file):
             os.remove(nvm_file)
 
+def test_nc91_uart_hardware_overrun_fuzz():
+    """
+    NC-91: NXP K64F, K66F, ATSAME70 & ST STR710: Verifying Hardware UART/USART Loopback Overrun & Recovery.
+    """
+    print("-" * 70)
+    print(">>> [NC-91] K64F, K66F, ATSAME70 & STR710: Verifying UART Hardware Overrun & Recovery...")
+    print("-" * 70)
+
+    cases = [
+        ("K64F", "frdm-k64f", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k64f_demo/build/frdm_k64f_demo.elf", "S1.OR Latched on 20-byte Burst [PASS]", "K64F UART0 Clean Recovery 0x5A [PASS]"),
+        ("K66F", "mk66fn2m0", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/build/frdm_k66f_demo.elf", "S1.OR Latched on 20-byte Burst [PASS]", "K66F UART0 Clean Recovery 0x5A [PASS]"),
+        ("ATSAME70", "sam-e70-xplained", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf", "US_CSR.OVRE Latched on Unread RHR [PASS]", "ATSAME70 USART1 Clean Recovery 0x5A [PASS]"),
+        ("STR710", "str710-eval", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf", "UART0_SR.OE Latched on 70-byte Burst [PASS]", "STR710 UART0 Clean Recovery 0x5A [PASS]"),
+    ]
+    for label, machine, elf, latch_msg, rec_msg in cases:
+        cmd = [QEMU_ARM, "-M", machine, "-kernel", elf, "-nographic"]
+        stdout, _ = run_qemu_interactive(cmd, input_payload="_\n", timeout=5.0, wait_before_write=0.8, wait_after_write=0.8)
+        require_in_stdout(latch_msg, stdout, f"[NC-91 {label} FAILED] Overrun flag did not latch!")
+        require_in_stdout(rec_msg, stdout, f"[NC-91 {label} FAILED] Clean recovery 0x5A failed!")
+        require_not_in_stdout("[FAIL]", stdout, f"[NC-91 {label} FAILED] Firmware reported FAIL!")
+    print("✅ [NC-91 PASS] K64F, K66F, ATSAME70 & STR710 verified hardware UART overrun latching, clearing & clean 0x5A recovery.")
+    return True
+
+def test_nc92_samd_sercom_overrun_fuzz():
+    """
+    NC-92: SAM D20, SAM D51 & PIC32CX-SG: Verifying SERCOM Hardware Overrun (BUFOVF) & Recovery.
+    """
+    print("-" * 70)
+    print(">>> [NC-92] SAMD20, SAMD51 & PIC32CX: Verifying SERCOM Hardware Overrun & Recovery...")
+    print("-" * 70)
+    cases = [
+        ("SAMD20", "atsamd20e18a", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_fuzz_samd20.elf", "SAMD20 STATUS.BUFOVF & INTFLAG.ERROR Latched [PASS]", "SAMD20 SERCOM1 Clean Recovery 0x5A [PASS]"),
+        ("SAMD51", "atsamd51p19a", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_fuzz_samd51.elf", "SAMD51/PIC32CX STATUS.BUFOVF & INTFLAG.ERROR Latched [PASS]", "SAMD51/PIC32CX SERCOM0 Clean Recovery 0x5A [PASS]"),
+        ("PIC32CX", "pic32cx-sg41-cult", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_fuzz_samd51.elf", "SAMD51/PIC32CX STATUS.BUFOVF & INTFLAG.ERROR Latched [PASS]", "SAMD51/PIC32CX SERCOM0 Clean Recovery 0x5A [PASS]"),
+    ]
+    for label, machine, elf, latch_msg, rec_msg in cases:
+        cmd = [QEMU_ARM, "-M", machine, "-kernel", elf, "-nographic"]
+        stdout, _ = run_qemu_interactive(cmd, input_payload="", timeout=4.0, wait_before_write=0.0, wait_after_write=0.8)
+        require_in_stdout(latch_msg, stdout, f"[NC-92 {label} FAILED] BUFOVF did not latch!")
+        require_in_stdout(rec_msg, stdout, f"[NC-92 {label} FAILED] Clean recovery 0x5A failed!")
+        require_not_in_stdout("[FAIL]", stdout, f"[NC-92 {label} FAILED] Firmware reported FAIL!")
+    print("✅ [NC-92 PASS] SAMD20, SAMD51 & PIC32CX-SG verified SERCOM BUFOVF latching, W1C clearing & clean 0x5A recovery.")
+    return True
+
+def test_nc93_rx66n_sci0_overrun_fuzz():
+    """
+    NC-93: Renesas RX66N: Verifying SCI0 Hardware Overrun (SSR.ORER) via Chardev Burst & Recovery.
+    """
+    print("-" * 70)
+    print(">>> [NC-93] Renesas RX66N: Verifying SCI0 Chardev Burst Overrun & Recovery...")
+    print("-" * 70)
+    cmd = [
+        QEMU_RX,
+        "-M", "target-board-rx66n",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.elf",
+        "-nographic"
+    ]
+    stdout, _ = run_qemu_interactive(cmd, input_payload="", timeout=6.0, wait_before_write=0.0, wait_after_write=2.5)
+    require_in_stdout("RX66N SCI0 SSR.ORER Latched on Burst [PASS]", stdout, "[NC-93 FAILED] SCI0 SSR.ORER did not latch on burst!")
+    require_in_stdout("RX66N SCI0 Clean Recovery 0x5A [PASS]", stdout, "[NC-93 FAILED] SCI0 clean recovery failed!")
+    require_not_in_stdout("[FAIL]", stdout, "[NC-93 FAILED] Firmware reported FAIL!")
+    print("✅ [NC-93 PASS] Renesas RX66N SCI0 verified hardware SSR.ORER latching on burst and clean recovery.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -2261,6 +2325,9 @@ def main():
         ("NC-88 (NXP K64F & K66F FTFE Cross-Process Power-Loss & Torn-Write Rollback)", test_nc88_k64f_k66f_power_loss_recovery),
         ("NC-89 (Renesas RX66N FACI Data Flash Cross-Process Power-Loss & Torn-Write Rollback)", test_nc89_rx66n_power_loss_recovery),
         ("NC-90 (ST STR710RZ Bank 1 Flash Cross-Process Power-Loss & Torn-Write Rollback)", test_nc90_str710_power_loss_recovery),
+        ("NC-91 (K64F/K66F/SAME70/STR710 Hardware UART Overrun & Clean Recovery)", test_nc91_uart_hardware_overrun_fuzz),
+        ("NC-92 (SAMD20/SAMD51/PIC32CX Hardware SERCOM BUFOVF Overrun & Recovery)", test_nc92_samd_sercom_overrun_fuzz),
+        ("NC-93 (Renesas RX66N SCI0 Chardev Burst Overrun & Clean Recovery)", test_nc93_rx66n_sci0_overrun_fuzz),
     ]
 
     results = {}

@@ -28,6 +28,11 @@
 #define S1_TDRE    (1U << 7)
 #define S1_TC      (1U << 6)
 #define S1_RDRF    (1U << 5)
+#define S1_OR      (1U << 3)
+#define S1_FE      (1U << 1)
+
+/* C1 Flags */
+#define C1_LOOPS   (1U << 7)
 
 /* C2 Flags */
 #define C2_TIE     (1U << 7)
@@ -84,6 +89,7 @@ static uint64_t kinetis_uart_read(void *opaque, hwaddr offset, unsigned size)
         val = s->c3;
         break;
     case UART_D:
+        s->s1 &= ~S1_OR;
         if (s->rx_count > 0) {
             val = s->rx_fifo[s->rx_tail];
             s->rx_tail = (s->rx_tail + 1) % KINETIS_UART_RX_FIFO_SIZE;
@@ -170,7 +176,18 @@ static void kinetis_uart_write(void *opaque, hwaddr offset, uint64_t value, unsi
                 s->rts_pin = active_pol;
             }
 
-            if (qemu_chr_fe_backend_connected(&s->chr)) {
+            if (s->c1 & C1_LOOPS) {
+                if (s->c2 & C2_RE) {
+                    if (s->rx_count < KINETIS_UART_RX_FIFO_SIZE) {
+                        s->rx_fifo[s->rx_head] = val8;
+                        s->rx_head = (s->rx_head + 1) % KINETIS_UART_RX_FIFO_SIZE;
+                        s->rx_count++;
+                        s->s1 |= S1_RDRF;
+                    } else {
+                        s->s1 |= S1_OR;
+                    }
+                }
+            } else if (qemu_chr_fe_backend_connected(&s->chr)) {
                 qemu_chr_fe_write_all(&s->chr, &val8, 1);
             }
 

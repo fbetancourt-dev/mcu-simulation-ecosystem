@@ -979,6 +979,42 @@ static void test_str710_flash_power_loss_journal(void)
     }
 }
 
+static void test_str710_uart_overrun_fuzz(void)
+{
+    uart0_puts(">>> [FUZZ-HW] STR710 UART0 Loopback Overrun & Recovery...\n");
+    UART0_CR = (1U << 7) | (1U << 8) | (1U << 10); /* Run | RxEnable | LoopBackEnable */
+    while (UART0_SR & 0x0001U) { (void)UART0_RxBUFR; }
+
+    if (UART0_SR & 0x0800U) {
+        UART0_CR = (1U << 7) | (1U << 8);
+        uart0_puts("[FUZZ-HW] Pre-condition OE not clear [FAIL]\n");
+        return;
+    }
+    for (int i = 0; i < 70; i++) {
+        UART0_TxBUFR = (uint16_t)(0xB0 + (i & 0x0F));
+    }
+    if (!(UART0_SR & 0x0800U)) {
+        UART0_CR = (1U << 7) | (1U << 8);
+        uart0_puts("[FUZZ-HW] UART0_SR.OE did not latch on FIFO overflow [FAIL]\n");
+        return;
+    }
+    while (UART0_SR & 0x0001U) { (void)UART0_RxBUFR; }
+    bool cleared = !(UART0_SR & 0x0800U);
+    UART0_TxBUFR = 0x5AU;
+    uint16_t rx = UART0_RxBUFR;
+    UART0_CR = (1U << 7) | (1U << 8); /* Disable LoopBackEnable */
+    if (!cleared) {
+        uart0_puts("[FUZZ-HW] UART0_SR.OE did not clear on RxBUFR drain [FAIL]\n");
+        return;
+    }
+    uart0_puts("    [FUZZ-HW] UART0_SR.OE Latched on 70-byte Burst [PASS]\n");
+    if ((rx & 0xFFU) == 0x5AU && !(UART0_SR & 0x0800U)) {
+        uart0_puts("[FUZZ-HW] STR710 UART0 Clean Recovery 0x5A [PASS]\n");
+    } else {
+        uart0_puts("[FUZZ-HW] STR710 UART0 Recovery [FAIL]\n");
+    }
+}
+
 static void test_power_loss_resilience(void)
 {
     uart0_puts(">>> [POWER-LOSS-RESILIENCE] Running Non-Volatile Flash & Power-Cut Recovery...\n");
@@ -1458,6 +1494,9 @@ int main(void)
                     break;
                 case '=':
                     test_str710_flash_power_loss_journal();
+                    break;
+                case '_':
+                    test_str710_uart_overrun_fuzz();
                     break;
                 case '7':
                     test_str710_rtc_standby_wakeup();

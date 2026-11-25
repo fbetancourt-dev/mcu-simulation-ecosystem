@@ -1731,6 +1731,46 @@ static void test_hsmci_power_loss_journal(void)
     }
 }
 
+static void test_same70_usart_overrun_fuzz(void)
+{
+    volatile uint32_t *us1_cr  = (volatile uint32_t *)0x40028000U;
+    volatile uint32_t *us1_mr  = (volatile uint32_t *)0x40028004U;
+    volatile uint32_t *us1_csr = (volatile uint32_t *)0x40028014U;
+    volatile uint32_t *us1_rhr = (volatile uint32_t *)0x40028018U;
+    volatile uint32_t *us1_thr = (volatile uint32_t *)0x4002801CU;
+
+    uart_puts(">>> [FUZZ-HW] ATSAME70 USART1 Loopback Overrun & Recovery...\n");
+    *us1_cr = (1U << 2) | (1U << 3) | (1U << 8); /* RSTRX | RSTTX | RSTSTA */
+    *us1_mr = (2U << 14); /* CHMODE = 2 (Local Loopback) */
+    *us1_cr = (1U << 4) | (1U << 6); /* RXEN | TXEN */
+
+    if (*us1_csr & (1U << 5)) {
+        uart_puts("[FUZZ-HW] Pre-condition OVRE not clear [FAIL]\n");
+        return;
+    }
+    *us1_thr = 0xA1U;
+    *us1_thr = 0xA2U;
+    if (!(*us1_csr & (1U << 5))) {
+        uart_puts("[FUZZ-HW] US_CSR.OVRE did not latch on overrun [FAIL]\n");
+        return;
+    }
+    uart_puts("    [FUZZ-HW] US_CSR.OVRE Latched on Unread RHR [PASS]\n");
+
+    *us1_cr = (1U << 8); /* RSTSTA */
+    (void)*us1_rhr;
+    if (*us1_csr & (1U << 5)) {
+        uart_puts("[FUZZ-HW] US_CSR.OVRE did not clear on RSTSTA [FAIL]\n");
+        return;
+    }
+    *us1_thr = 0x5AU;
+    uint32_t rx = *us1_rhr;
+    if ((rx & 0xFFU) == 0x5AU && !(*us1_csr & (1U << 5))) {
+        uart_puts("[FUZZ-HW] ATSAME70 USART1 Clean Recovery 0x5A [PASS]\n");
+    } else {
+        uart_puts("[FUZZ-HW] ATSAME70 USART1 Recovery [FAIL]\n");
+    }
+}
+
 static void test_power_loss_resilience(void)
 {
     uart_puts(">>> [POWER-LOSS-RESILIENCE] Running Non-Volatile Flash & Power-Cut Recovery...\n");
@@ -2011,6 +2051,8 @@ int main(void)
                 test_power_loss_resilience();
             } else if (cmd == '6') {
                 test_hsmci_power_loss_journal();
+            } else if (cmd == '_') {
+                test_same70_usart_overrun_fuzz();
             } else if (cmd == '0') {
                 test_same70_rtt_negative_controls();
             } else if (cmd == '9') {

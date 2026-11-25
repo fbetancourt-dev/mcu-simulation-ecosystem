@@ -475,7 +475,18 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
                 return;
             }
             uint8_t ch = (uint8_t)(val32 & 0xFF);
-            if (qemu_chr_fe_backend_connected(&s->chr_uart0)) {
+            if (s->uart0_cr & (1U << 10)) { /* LoopBackEnable */
+                if (s->uart0_cr & 0x0100) { /* RxEnable */
+                    uint32_t next_head = (s->uart0_rx_head + 1) % sizeof(s->uart0_rx_buf);
+                    if (next_head == s->uart0_rx_tail) {
+                        s->uart0_sr |= 0x0800; /* Overrun Error (OE bit 11) */
+                    } else {
+                        s->uart0_rx_buf[s->uart0_rx_head] = ch;
+                        s->uart0_rx_head = next_head;
+                        s->uart0_sr |= 0x0001; /* RXNE */
+                    }
+                }
+            } else if (qemu_chr_fe_backend_connected(&s->chr_uart0)) {
                 qemu_chr_fe_write_all(&s->chr_uart0, &ch, 1);
             }
             s->uart0_sr |= 0x0182; /* TXE (bit 1), TxEmpty (bit 7), TxHalfEmpty (bit 8) */

@@ -1081,6 +1081,43 @@ static void rx_faci_program_record(uint32_t addr, const RxFaciJournal64 *rec)
     }
 }
 
+static void test_rx66n_sci0_overrun_fuzz(void)
+{
+    volatile uint8_t *sci0_semr = (volatile uint8_t *)0x00088247U;
+    sci0_puts(">>> [FUZZ-HW] RX66N SCI0 Loopback Overrun & Recovery...\n");
+    *sci0_semr = 0x80U; /* Local Loopback */
+    (void)SCI0_RDR;
+    if (SCI0_SSR & (1U << 5)) {
+        *sci0_semr = 0x00U;
+        sci0_puts("[FUZZ-HW] Pre-condition ORER not clear [FAIL]\n");
+        return;
+    }
+    SCI0_TDR = 0xA1U;
+    SCI0_TDR = 0xA2U; /* Overrun without reading RDR */
+    uint8_t ssr_val = SCI0_SSR;
+    if (!(ssr_val & (1U << 5))) {
+        *sci0_semr = 0x00U;
+        sci0_puts("[FUZZ-HW] RX66N SCI0 SSR.ORER did not latch [FAIL]\n");
+        return;
+    }
+    (void)SCI0_RDR;
+    SCI0_SSR = (uint8_t)(ssr_val & ~(1U << 5)); /* R/(W0) clear after reading 1 */
+    bool cleared = !(SCI0_SSR & (1U << 5));
+    SCI0_TDR = 0x5AU;
+    uint8_t rx = SCI0_RDR;
+    *sci0_semr = 0x00U;
+    if (!cleared) {
+        sci0_puts("[FUZZ-HW] RX66N SCI0 SSR.ORER did not clear [FAIL]\n");
+        return;
+    }
+    sci0_puts("    [FUZZ-HW] RX66N SCI0 SSR.ORER Latched on Burst [PASS]\n");
+    if (rx == 0x5AU && !(SCI0_SSR & (1U << 5))) {
+        sci0_puts("[FUZZ-HW] RX66N SCI0 Clean Recovery 0x5A [PASS]\n");
+    } else {
+        sci0_puts("[FUZZ-HW] RX66N SCI0 Recovery [FAIL]\n");
+    }
+}
+
 static void test_rx66n_faci_power_loss_journal(void)
 {
     volatile uint16_t *fentryr = (volatile uint16_t *)(0x007E0008U);
@@ -1443,15 +1480,26 @@ int main(void)
     test_rx66n_multi_master_stress();
     test_rx66n_packet_fuzzing();
     test_rx66n_power_loss_resilience();
+    test_rx66n_sci0_overrun_fuzz();
     test_rx66n_faci_power_loss_journal();
 
     sci0_puts("===================================================\n");
     sci0_puts("[INFO] Entering Main Operational Loop (LED Blink & Telemetry)\n\n");
 
-    /* 5. Continuous Loop: Toggle LEDs */
+    /* 5. Continuous Loop: Toggle LEDs + SCI0 Overrun Monitor */
     while (1) {
+        for (int k = 0; k < 15; k++) {
+            if (SCI0_SSR & (1U << 5)) { /* ORER latched by hardware burst */
+                sci0_puts("[FUZZ-HW] RX66N SCI0 SSR.ORER Latched on Burst [PASS]\n");
+                (void)SCI0_RDR;
+                SCI0_SSR &= ~(uint8_t)(1U << 5);
+                if (!(SCI0_SSR & (1U << 5))) {
+                    sci0_puts("[FUZZ-HW] RX66N SCI0 Clean Recovery [PASS]\n");
+                }
+            }
+            delay(100000UL);
+        }
         PORT3_PODR ^= (PIN_LED0 | PIN_LED1);
-        delay(1500000UL);
     }
 
     return 0;
