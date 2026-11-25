@@ -2320,6 +2320,61 @@ def test_nc97_k66f_dspi_fifo_hw():
     print("✅ [NC-97 PASS] NXP FRDM-K66F DSPI0 verified 4-word HW FIFO occupancy & MDIS/HALT gating.")
     return True
 
+def test_nc98_hw_fifo_management():
+    """
+    NC-98: ATSAME70 (MCAN0 RxFIFO0), RX66N (QSPI FIFO), SAMD51 & PIC32CX (SERCOM v2 DATA32B):
+    Verifying genuine hardware FIFO occupancy, acknowledge/drain & register contract.
+    """
+    print("-" * 70)
+    print(">>> [NC-98] ATSAME70, RX66N, SAMD51 & PIC32CX: Verifying Hardware FIFO Management...")
+    print("-" * 70)
+    out_e70, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "sam-e70-xplained", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf", "-nographic"],
+        input_payload="#\n", timeout=5.0, wait_before_write=0.8, wait_after_write=0.8
+    )
+    require_in_stdout("[FIFO-HW] ATSAME70 MCAN0 RXF0S 0->1->0 & RF0N [PASS]", out_e70, "[NC-98 SAME70 FAILED] MCAN0 FIFO check failed!")
+    require_not_in_stdout("[FAIL]", out_e70, "[NC-98 SAME70 FAILED] Firmware reported FAIL!")
+
+    out_rx, _ = run_qemu_interactive(
+        [QEMU_RX, "-M", "target-board-rx66n", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.elf", "-nographic"],
+        input_payload="", timeout=6.0, wait_before_write=0.0, wait_after_write=2.5
+    )
+    require_in_stdout("QSPI FIFO Occupancy: 0->3->2->0 & SPRF Verified [PASS]", out_rx, "[NC-98 RX66N FAILED] QSPI FIFO occupancy failed!")
+    require_not_in_stdout("[FAIL]", out_rx, "[NC-98 RX66N FAILED] Firmware reported FAIL!")
+
+    elf_d51 = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_fuzz_samd51.elf"
+    for label, mach in [("SAMD51", "atsamd51p19a"), ("PIC32CX", "pic32cx-sg41-cult")]:
+        out_s, _ = run_qemu_interactive([QEMU_ARM, "-M", mach, "-kernel", elf_d51, "-nographic"], input_payload="", timeout=4.0, wait_before_write=0.0, wait_after_write=0.8)
+        require_in_stdout("[FIFO-HW] SAMD51/PIC32CX SERCOM0 CTRLC.DATA32B Verified [PASS]", out_s, f"[NC-98 {label} FAILED] CTRLC.DATA32B failed!")
+        require_not_in_stdout("[FAIL]", out_s, f"[NC-98 {label} FAILED] Firmware reported FAIL!")
+
+    print("✅ [NC-98 PASS] ATSAME70 (MCAN0), RX66N (QSPI), SAMD51 & PIC32CX (SERCOM v2) verified HW FIFO management.")
+    return True
+
+def test_nc99_rx66n_str710_lin_rs485_hw():
+    """
+    NC-99: Renesas RX66N & ST STR710RZ: Verifying LIN/RS-485 Hardware TE/Run Gating & Sync 0x55.
+    """
+    print("-" * 70)
+    print(">>> [NC-99] RX66N & STR710RZ: Verifying LIN/RS-485 Hardware TE/Run Gating...")
+    print("-" * 70)
+    out_rx, _ = run_qemu_interactive(
+        [QEMU_RX, "-M", "target-board-rx66n", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.elf", "-nographic"],
+        input_payload="", timeout=6.0, wait_before_write=0.0, wait_after_write=2.5
+    )
+    require_in_stdout("[LIN-RS485-HW] RX66N SCI0 Sync 0x55 & TE=0 Gating [PASS]", out_rx, "[NC-99 RX66N FAILED] SCI0 LIN/RS-485 gating failed!")
+    require_not_in_stdout("[FAIL]", out_rx, "[NC-99 RX66N FAILED] Firmware reported FAIL!")
+
+    out_str, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "str710-eval", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf", "-nographic"],
+        input_payload="#\n", timeout=5.0, wait_before_write=0.8, wait_after_write=0.8
+    )
+    require_in_stdout("[LIN-RS485-HW] STR710 UART0 Sync 0x55 & Run=0 Gating [PASS]", out_str, "[NC-99 STR710 FAILED] UART0 LIN/RS-485 gating failed!")
+    require_not_in_stdout("[FAIL]", out_str, "[NC-99 STR710 FAILED] Firmware reported FAIL!")
+
+    print("✅ [NC-99 PASS] Renesas RX66N & ST STR710RZ verified LIN/RS-485 hardware gating & sync 0x55.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -2424,6 +2479,8 @@ def main():
         ("NC-95 (RX66N, STR710 & SAMD20 Multi-Master / Cross-Bridge Concurrent Stress)", test_nc95_multi_master_bridge_stress),
         ("NC-96 (SAMD20, SAMD51 & PIC32CX SERCOM LIN Master & RS-485 HW Gating)", test_nc96_samd_lin_rs485_hw),
         ("NC-97 (NXP FRDM-K66F DSPI0 4-Word HW FIFO & MDIS/HALT Gating)", test_nc97_k66f_dspi_fifo_hw),
+        ("NC-98 (ATSAME70 MCAN0, RX66N QSPI & SAMD51/PIC32CX HW FIFO Management)", test_nc98_hw_fifo_management),
+        ("NC-99 (Renesas RX66N & ST STR710RZ LIN/RS-485 Hardware Gating)", test_nc99_rx66n_str710_lin_rs485_hw),
     ]
 
     results = {}

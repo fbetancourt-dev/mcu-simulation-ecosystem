@@ -524,6 +524,7 @@ static uint64_t rx_qspi_read(void *opaque, hwaddr offset, unsigned size)
         return 0;
     case 0x10: return rx66n_ext.spcmd0;
     case 0x18: return rx66n_ext.spbfcr;
+    case 0x1C: return (rx66n_ext.rx_len > rx66n_ext.rx_idx) ? (rx66n_ext.rx_len - rx66n_ext.rx_idx) : 0;
     default: return 0;
     }
 }

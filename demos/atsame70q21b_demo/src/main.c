@@ -1731,6 +1731,29 @@ static void test_hsmci_power_loss_journal(void)
     }
 }
 
+static void test_same70_mcan_fifo_hw(void)
+{
+    uart_puts(">>> [FIFO-HW] ATSAME70 MCAN0 Rx FIFO0 Fill/Ack Verification...\n");
+    MCAN0_RXF0A = 0U;
+    MCAN0_IR = 0xFFFFFFFFU;
+    if (MCAN0_RXF0S != 0U) {
+        uart_puts("[FIFO-HW] Pre-condition RXF0S != 0 [FAIL]\n");
+        return;
+    }
+    MCAN0_CCCR = 0x33U; /* INIT | CCE | TEST | MON */
+    MCAN0_TEST = 0x10U; /* LBCK = 1 */
+    MCAN0_TXBAR = 0x01U;
+    uint32_t fill = MCAN0_RXF0S & 0x7FU;
+    bool rf0n = (MCAN0_IR & 0x01U) != 0;
+    MCAN0_RXF0A = 0U;
+    uint32_t after = MCAN0_RXF0S & 0x7FU;
+    if (fill == 1U && rf0n && after == 0U) {
+        uart_puts("[FIFO-HW] ATSAME70 MCAN0 RXF0S 0->1->0 & RF0N [PASS]\n");
+    } else {
+        uart_puts("[FIFO-HW] ATSAME70 MCAN0 FIFO [FAIL]\n");
+    }
+}
+
 static void test_same70_usart_overrun_fuzz(void)
 {
     volatile uint32_t *us1_cr  = (volatile uint32_t *)0x40028000U;
@@ -2053,6 +2076,8 @@ int main(void)
                 test_hsmci_power_loss_journal();
             } else if (cmd == '_') {
                 test_same70_usart_overrun_fuzz();
+            } else if (cmd == '#') {
+                test_same70_mcan_fifo_hw();
             } else if (cmd == '0') {
                 test_same70_rtt_negative_controls();
             } else if (cmd == '9') {

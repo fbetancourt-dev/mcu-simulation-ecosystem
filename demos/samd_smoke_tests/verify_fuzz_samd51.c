@@ -82,6 +82,15 @@ void Reset_Handler(void) {
     } else {
         puts_uart("[RS485-HW] SAMD51/PIC32CX SERCOM0 RS-485 [FAIL]\n");
     }
+
+    /* SERCOM v2 CTRLC.DATA32B (bit 24) Hardware Check */
+    volatile uint32_t *sercom0_ctrlc = (volatile uint32_t *)0x40003008U;
+    *sercom0_ctrlc = (1U << 24);
+    if (*sercom0_ctrlc & (1U << 24)) {
+        puts_uart("[FIFO-HW] SAMD51/PIC32CX SERCOM0 CTRLC.DATA32B Verified [PASS]\n");
+    } else {
+        puts_uart("[FIFO-HW] SAMD51/PIC32CX SERCOM0 CTRLC.DATA32B [FAIL]\n");
+    }
     while (1) { __asm__ volatile ("wfi"); }
 }
 

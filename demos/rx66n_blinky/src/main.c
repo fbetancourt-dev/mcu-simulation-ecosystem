@@ -594,9 +594,11 @@ static void test_dac(void)
 
 static void test_qspi(void)
 {
-    volatile uint8_t  *qspi_spcr = (volatile uint8_t  *)0x00090000U;
-    volatile uint32_t *qspi_spdr = (volatile uint32_t *)0x00090004U;
-    volatile uint32_t *qspi_xip  = (volatile uint32_t *)0x60000000U;
+    volatile uint8_t  *qspi_spcr  = (volatile uint8_t  *)0x00090000U;
+    volatile uint8_t  *qspi_spsr  = (volatile uint8_t  *)0x00090003U;
+    volatile uint32_t *qspi_spdr  = (volatile uint32_t *)0x00090004U;
+    volatile uint8_t  *qspi_spbdc = (volatile uint8_t  *)0x0009001CU;
+    volatile uint32_t *qspi_xip   = (volatile uint32_t *)0x60000000U;
 
     sci0_puts(">>> [QSPI] Testing Quad-SPI Memory-Mapped Controller (0x00090000)...\n");
     *qspi_spcr = 0x00U; /* SPE = 0 */
@@ -605,18 +607,39 @@ static void test_qspi(void)
         return;
     }
     *qspi_spcr = (1U << 6) | (1U << 3); /* SPE=1 | MSTR=1 */
+    bool fifo_empty = (*qspi_spbdc == 0);
     *qspi_spdr = 0x9FU; /* JEDEC ID command */
+    bool fifo_3 = (*qspi_spbdc == 3) && ((*qspi_spsr & 0x80U) != 0);
     uint8_t mfg = (uint8_t)*qspi_spdr;
+    bool fifo_2 = (*qspi_spbdc == 2);
     uint8_t typ = (uint8_t)*qspi_spdr;
     uint8_t cap = (uint8_t)*qspi_spdr;
+    bool fifo_0 = (*qspi_spbdc == 0) && !(*qspi_spsr & 0x80U);
     qspi_xip[0] = 0xCAFE1234U;
     bool xip_ok = (qspi_xip[0] == 0xCAFE1234U);
-    if (mfg == 0xEFU && typ == 0x40U && cap == 0x18U && xip_ok) {
+    if (mfg == 0xEFU && typ == 0x40U && cap == 0x18U && xip_ok && fifo_empty && fifo_3 && fifo_2 && fifo_0) {
         sci0_puts("    Base Register: 0x00090000 | XIP Base Window: 0x60000000 [PASS]\n");
+        sci0_puts("    QSPI FIFO Occupancy: 0->3->2->0 & SPRF Verified [PASS]\n");
         sci0_puts("    Flash ID Read: 0xEF4018 (Winbond W25Q128JV Quad-SPI) [PASS]\n");
         sci0_puts(">>> [QSPI] Memory-Mapped External Flash: PASS\n");
     } else {
         sci0_puts(">>> [QSPI] Memory-Mapped External Flash: FAIL\n");
+    }
+
+    /* LIN & RS-485 Hardware TE Gating on SCI0 */
+    volatile uint8_t *sci0_semr = (volatile uint8_t *)0x00088247U;
+    *sci0_semr = 0x80U;
+    SCI0_SCR &= ~(uint8_t)(1U << 5); /* TE = 0 */
+    SCI0_TDR = 0x55U;
+    bool te_gated = !(SCI0_SSR & (1U << 6)); /* RDRF stays 0 */
+    SCI0_SCR |= (uint8_t)(1U << 5); /* TE = 1 */
+    SCI0_TDR = 0x55U;
+    uint8_t lin_sync = SCI0_RDR;
+    *sci0_semr = 0x00U;
+    if (te_gated && lin_sync == 0x55U) {
+        sci0_puts("[LIN-RS485-HW] RX66N SCI0 Sync 0x55 & TE=0 Gating [PASS]\n");
+    } else {
+        sci0_puts("[LIN-RS485-HW] RX66N SCI0 LIN/RS-485 [FAIL]\n");
     }
 }
 

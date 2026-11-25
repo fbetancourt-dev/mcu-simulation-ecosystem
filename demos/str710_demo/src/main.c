@@ -991,6 +991,24 @@ static void test_str710_flash_power_loss_journal(void)
     }
 }
 
+static void test_str710_lin_rs485_hw(void)
+{
+    uart0_puts(">>> [LIN-RS485-HW] STR710 UART0 Run=0 Gating & Sync 0x55...\n");
+    UART0_CR = (1U << 8) | (1U << 10); /* Run=0, RxEnable=1, LoopBack=1 */
+    while (UART0_SR & 0x0001U) { (void)UART0_RxBUFR; }
+    UART0_TxBUFR = 0x55U;
+    bool gated = !(UART0_SR & 0x0001U);
+    UART0_CR = (1U << 7) | (1U << 8) | (1U << 10); /* Run=1 */
+    UART0_TxBUFR = 0x55U;
+    uint8_t rx = (uint8_t)(UART0_RxBUFR & 0xFFU);
+    UART0_CR = (1U << 7) | (1U << 8);
+    if (gated && rx == 0x55U) {
+        uart0_puts("[LIN-RS485-HW] STR710 UART0 Sync 0x55 & Run=0 Gating [PASS]\n");
+    } else {
+        uart0_puts("[LIN-RS485-HW] STR710 UART0 LIN/RS-485 [FAIL]\n");
+    }
+}
+
 static void test_str710_uart_overrun_fuzz(void)
 {
     uart0_puts(">>> [FUZZ-HW] STR710 UART0 Loopback Overrun & Recovery...\n");
@@ -1509,6 +1527,9 @@ int main(void)
                     break;
                 case '_':
                     test_str710_uart_overrun_fuzz();
+                    break;
+                case '#':
+                    test_str710_lin_rs485_hw();
                     break;
                 case '7':
                     test_str710_rtc_standby_wakeup();
