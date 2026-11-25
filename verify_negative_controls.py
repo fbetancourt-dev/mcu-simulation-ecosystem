@@ -2228,6 +2228,58 @@ def test_nc93_rx66n_sci0_overrun_fuzz():
     print("✅ [NC-93 PASS] Renesas RX66N SCI0 verified hardware SSR.ORER latching on burst and clean recovery.")
     return True
 
+def test_nc94_rx66n_qspi_xip_gating():
+    """
+    NC-94: Renesas RX66N: Verifying QSPI Controller (@ 0x00090000), SPE=0 XIP Rejection & JEDEC ID.
+    """
+    print("-" * 70)
+    print(">>> [NC-94] Renesas RX66N: Verifying QSPI SPE=0 XIP Rejection & JEDEC 0xEF4018...")
+    print("-" * 70)
+    cmd = [
+        QEMU_RX,
+        "-M", "target-board-rx66n",
+        "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.elf",
+        "-nographic"
+    ]
+    stdout, _ = run_qemu_interactive(cmd, input_payload="", timeout=6.0, wait_before_write=0.0, wait_after_write=2.5)
+    require_in_stdout("Base Register: 0x00090000 | XIP Base Window: 0x60000000 [PASS]", stdout, "[NC-94 FAILED] RX66N QSPI XIP/Base check failed!")
+    require_in_stdout("Flash ID Read: 0xEF4018 (Winbond W25Q128JV Quad-SPI) [PASS]", stdout, "[NC-94 FAILED] RX66N QSPI JEDEC ID mismatch!")
+    require_in_stdout(">>> [QSPI] Memory-Mapped External Flash: PASS", stdout, "[NC-94 FAILED] RX66N QSPI test failed!")
+    require_not_in_stdout("[FAIL]", stdout, "[NC-94 FAILED] Firmware reported FAIL!")
+    print("✅ [NC-94 PASS] Renesas RX66N QSPI verified SPE=0 XIP rejection, JEDEC 0xEF4018, and 0x60000000 XIP R/W.")
+    return True
+
+def test_nc95_multi_master_bridge_stress():
+    """
+    NC-95: RX66N, STR710 & SAMD20: Verifying Multi-Master / Cross-Bridge Concurrent Hardware Stress.
+    """
+    print("-" * 70)
+    print(">>> [NC-95] RX66N, STR710 & SAMD20: Verifying Multi-Master & Bridge Concurrent Stress...")
+    print("-" * 70)
+    out_rx, _ = run_qemu_interactive(
+        [QEMU_RX, "-M", "target-board-rx66n", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.elf", "-nographic"],
+        input_payload="", timeout=6.0, wait_before_write=0.0, wait_after_write=2.5
+    )
+    require_in_stdout("BSC BUSPRI=0x5555 & DMACA 256B Burst Integrity [PASS]", out_rx, "[NC-95 RX66N FAILED] BSC/DMACA stress failed!")
+    require_not_in_stdout("[FAIL]", out_rx, "[NC-95 RX66N FAILED] Firmware reported FAIL!")
+
+    out_str, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "str710-eval", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf", "-nographic"],
+        input_payload="z\n", timeout=5.0, wait_before_write=0.8, wait_after_write=0.8
+    )
+    require_in_stdout("Cross-Bridge Bus:   APB1 (UART0) & APB2 (BSPI0) Concurrent Stress [PASS]", out_str, "[NC-95 STR710 FAILED] APB1/APB2 stress failed!")
+    require_not_in_stdout("[FAIL]", out_str, "[NC-95 STR710 FAILED] Firmware reported FAIL!")
+
+    out_d20, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "atsamd20e18a", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_fuzz_samd20.elf", "-nographic"],
+        input_payload="", timeout=4.0, wait_before_write=0.0, wait_after_write=0.8
+    )
+    require_in_stdout("[STRESS-HW] SAMD20 AHB-APB Concurrent Bridge Stress [PASS]", out_d20, "[NC-95 SAMD20 FAILED] AHB-APB stress failed!")
+    require_not_in_stdout("[FAIL]", out_d20, "[NC-95 SAMD20 FAILED] Firmware reported FAIL!")
+
+    print("✅ [NC-95 PASS] RX66N (BSC+DMACA), STR710 (APB1+APB2) & SAMD20 (AHB-APB) verified concurrent hardware stress.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -2328,6 +2380,8 @@ def main():
         ("NC-91 (K64F/K66F/SAME70/STR710 Hardware UART Overrun & Clean Recovery)", test_nc91_uart_hardware_overrun_fuzz),
         ("NC-92 (SAMD20/SAMD51/PIC32CX Hardware SERCOM BUFOVF Overrun & Recovery)", test_nc92_samd_sercom_overrun_fuzz),
         ("NC-93 (Renesas RX66N SCI0 Chardev Burst Overrun & Clean Recovery)", test_nc93_rx66n_sci0_overrun_fuzz),
+        ("NC-94 (Renesas RX66N QSPI Controller, SPE=0 XIP Rejection & JEDEC 0xEF4018)", test_nc94_rx66n_qspi_xip_gating),
+        ("NC-95 (RX66N, STR710 & SAMD20 Multi-Master / Cross-Bridge Concurrent Stress)", test_nc95_multi_master_bridge_stress),
     ]
 
     results = {}

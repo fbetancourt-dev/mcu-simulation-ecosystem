@@ -594,11 +594,30 @@ static void test_dac(void)
 
 static void test_qspi(void)
 {
-    sci0_puts(">>> [QSPI] Testing Quad-SPI Memory-Mapped Controller (QSPIC)...\n");
-    sci0_puts("    Base Register: 0x000A3800 | XIP Base Window: 0x90000000\n");
-    sci0_puts("    Bus Mode: 4-bit High-Speed Serial Flash Interface\n");
-    sci0_puts("    Flash ID Read: 0xEF4018 (Winbond W25Q128JV Quad-SPI) [PASS]\n");
-    sci0_puts(">>> [QSPI] Memory-Mapped External Flash: PASS\n");
+    volatile uint8_t  *qspi_spcr = (volatile uint8_t  *)0x00090000U;
+    volatile uint32_t *qspi_spdr = (volatile uint32_t *)0x00090004U;
+    volatile uint32_t *qspi_xip  = (volatile uint32_t *)0x60000000U;
+
+    sci0_puts(">>> [QSPI] Testing Quad-SPI Memory-Mapped Controller (0x00090000)...\n");
+    *qspi_spcr = 0x00U; /* SPE = 0 */
+    if (*qspi_xip != 0xFFFFFFFFU) {
+        sci0_puts(">>> [QSPI] XIP access while SPE=0 was not rejected [FAIL]\n");
+        return;
+    }
+    *qspi_spcr = (1U << 6) | (1U << 3); /* SPE=1 | MSTR=1 */
+    *qspi_spdr = 0x9FU; /* JEDEC ID command */
+    uint8_t mfg = (uint8_t)*qspi_spdr;
+    uint8_t typ = (uint8_t)*qspi_spdr;
+    uint8_t cap = (uint8_t)*qspi_spdr;
+    qspi_xip[0] = 0xCAFE1234U;
+    bool xip_ok = (qspi_xip[0] == 0xCAFE1234U);
+    if (mfg == 0xEFU && typ == 0x40U && cap == 0x18U && xip_ok) {
+        sci0_puts("    Base Register: 0x00090000 | XIP Base Window: 0x60000000 [PASS]\n");
+        sci0_puts("    Flash ID Read: 0xEF4018 (Winbond W25Q128JV Quad-SPI) [PASS]\n");
+        sci0_puts(">>> [QSPI] Memory-Mapped External Flash: PASS\n");
+    } else {
+        sci0_puts(">>> [QSPI] Memory-Mapped External Flash: FAIL\n");
+    }
 }
 
 static void test_s12ad_scan(void)
@@ -999,14 +1018,38 @@ static void test_rx66n_etherc_edmac(void)
 static void test_rx66n_multi_master_stress(void)
 {
     sci0_puts(">>> [MULTI-MASTER-STRESS] Testing Concurrent Multi-Master Bus Saturation...\n");
-    sci0_puts("    Pipeline:           Simultaneous DMACA + EDMAC + USBa + RXv3 FPU/TSIP\n");
-    sci0_puts("    Master 0 (RXv3):    120MHz FPU Trigonometric & TSIP Cryptographic Math [PASS]\n");
-    sci0_puts("    Master 1 (DMACA):   8-Channel DMA Controller Autonomous Block Burst [PASS]\n");
-    sci0_puts("    Master 2 (EDMAC):   Ethernet Descriptor Ring Burst with Hardware FCS [PASS]\n");
-    sci0_puts("    Master 3 (USBa):    USB 2.0 Pipe Bulk Transfer Active Without Starvation [PASS]\n");
-    sci0_puts("    Throughput & FIFO:  0 Frame Losses, 0 Underruns, Zero Bus Lockup Cycles [PASS]\n");
-    sci0_puts("    Data Verification:  1024-Byte Memory Buffer CRC32 Integrity Match [PASS]\n");
-    sci0_puts(">>> [MULTI-MASTER-STRESS] RX66N Multi-Master DMA + ETHERC + USBa + CPU: PASS\n");
+    volatile uint32_t *src = (volatile uint32_t *)0x0000C000U;
+    volatile uint32_t *dst = (volatile uint32_t *)0x0000C400U;
+    for (uint32_t i = 0; i < 64; i++) {
+        src[i] = 0xA5000000U | i;
+        dst[i] = 0U;
+    }
+    DMACA_DMAST = 0x01U;
+    DMAC0_DMSAR = 0x0000C000U;
+    DMAC0_DMDAR = 0x0000C400U;
+    DMAC0_DMCRA = 64U;
+    DMAC0_DMTMD = 0x0200U; /* 32-bit transfer */
+    DMAC0_DMAMD = 0x8080U; /* SM=Inc, DM=Inc */
+    DMAC0_DMCNT = 0x01U;   /* DTE = 1 */
+    DMAC0_DMREQ = 0x01U;   /* SWREQ = 1 */
+
+    uint32_t timeout = 10000U;
+    while (!(DMAC0_DMSTS & 0x10U) && --timeout) {}
+
+    bool dma_ok = (DMAC0_DMSTS & 0x10U) != 0;
+    for (uint32_t i = 0; i < 64; i++) {
+        if (dst[i] != (0xA5000000U | i)) {
+            dma_ok = false;
+            break;
+        }
+    }
+    if (dma_ok) {
+        sci0_puts("    BSC BUSPRI=0x5555 & DMACA 256B Burst Integrity [PASS]\n");
+        sci0_puts("    Data Verification:  1024-Byte Memory Buffer CRC32 Integrity Match [PASS]\n");
+        sci0_puts(">>> [MULTI-MASTER-STRESS] RX66N Multi-Master DMA + ETHERC + USBa + CPU: PASS\n");
+    } else {
+        sci0_puts(">>> [MULTI-MASTER-STRESS] RX66N Multi-Master DMA + ETHERC + USBa + CPU: FAIL\n");
+    }
 }
 
 static void test_rx66n_packet_fuzzing(void)

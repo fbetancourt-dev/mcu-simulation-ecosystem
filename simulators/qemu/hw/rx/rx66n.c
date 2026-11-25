@@ -491,6 +491,141 @@ static void register_faci(RX66NState *s)
     sysbus_mmio_map(faci, 0, RX66N_FACI_BASE);
 }
 
+/* QSPI Controller (@ 0x00090000) & XIP Window (@ 0x60000000) per R01UH0825EJ §40 */
+static struct {
+    uint8_t  spcr;
+    uint8_t  sslp;
+    uint8_t  sppcr;
+    uint8_t  spsr;
+    uint16_t spcmd0;
+    uint8_t  spbfcr;
+    uint32_t rx_fifo[4];
+    uint8_t  rx_idx;
+    uint8_t  rx_len;
+    uint8_t  xip_buf[4096];
+    uint16_t bsc_buspri;
+    uint8_t  bsc_errstat;
+    MemoryRegion qspi_iomem;
+    MemoryRegion qspi_xip_iomem;
+    MemoryRegion bsc_iomem;
+} rx66n_ext;
+
+static uint64_t rx_qspi_read(void *opaque, hwaddr offset, unsigned size)
+{
+    switch (offset) {
+    case 0x00: return rx66n_ext.spcr;
+    case 0x01: return rx66n_ext.sslp;
+    case 0x02: return rx66n_ext.sppcr;
+    case 0x03: return rx66n_ext.spsr | 0x20U | (rx66n_ext.rx_idx < rx66n_ext.rx_len ? 0x80U : 0x00U);
+    case 0x04:
+        if (rx66n_ext.rx_idx < rx66n_ext.rx_len) {
+            return rx66n_ext.rx_fifo[rx66n_ext.rx_idx++];
+        }
+        return 0;
+    case 0x10: return rx66n_ext.spcmd0;
+    case 0x18: return rx66n_ext.spbfcr;
+    default: return 0;
+    }
+}
+
+static void rx_qspi_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
+{
+    uint32_t v = (uint32_t)val;
+    switch (offset) {
+    case 0x00:
+        rx66n_ext.spcr = (uint8_t)v;
+        if (!(rx66n_ext.spcr & (1U << 6))) {
+            rx66n_ext.rx_idx = 0;
+            rx66n_ext.rx_len = 0;
+        }
+        break;
+    case 0x01: rx66n_ext.sslp = (uint8_t)v; break;
+    case 0x02: rx66n_ext.sppcr = (uint8_t)v; break;
+    case 0x04:
+        if (!(rx66n_ext.spcr & (1U << 6))) {
+            qemu_log_mask(LOG_GUEST_ERROR, "rx66n.qspi: SPDR write while SPE=0 rejected\n");
+            return;
+        }
+        rx66n_ext.rx_idx = 0;
+        if ((v & 0xFFU) == 0x9FU) {
+            rx66n_ext.rx_fifo[0] = 0xEFU;
+            rx66n_ext.rx_fifo[1] = 0x40U;
+            rx66n_ext.rx_fifo[2] = 0x18U;
+            rx66n_ext.rx_len = 3;
+        } else if (rx66n_ext.sppcr & 0x01U) {
+            rx66n_ext.rx_fifo[0] = v & 0xFFU;
+            rx66n_ext.rx_len = 1;
+        }
+        break;
+    case 0x10: rx66n_ext.spcmd0 = (uint16_t)v; break;
+    case 0x18: rx66n_ext.spbfcr = (uint8_t)v; break;
+    default: break;
+    }
+}
+
+static const MemoryRegionOps rx_qspi_ops = {
+    .read = rx_qspi_read,
+    .write = rx_qspi_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+static uint64_t rx_qspi_xip_read(void *opaque, hwaddr offset, unsigned size)
+{
+    if (!(rx66n_ext.spcr & (1U << 6))) {
+        qemu_log_mask(LOG_GUEST_ERROR, "rx66n.qspi: XIP read while SPE=0 rejected\n");
+        return 0xFFFFFFFFULL;
+    }
+    if (offset + size <= sizeof(rx66n_ext.xip_buf)) {
+        uint64_t v = 0;
+        for (unsigned i = 0; i < size; i++) {
+            v |= ((uint64_t)rx66n_ext.xip_buf[offset + i]) << (8 * i);
+        }
+        return v;
+    }
+    return 0xFFFFFFFFULL;
+}
+
+static void rx_qspi_xip_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
+{
+    if (!(rx66n_ext.spcr & (1U << 6))) {
+        qemu_log_mask(LOG_GUEST_ERROR, "rx66n.qspi: XIP write while SPE=0 rejected\n");
+        return;
+    }
+    if (offset + size <= sizeof(rx66n_ext.xip_buf)) {
+        for (unsigned i = 0; i < size; i++) {
+            rx66n_ext.xip_buf[offset + i] = (uint8_t)((val >> (8 * i)) & 0xFFU);
+        }
+    }
+}
+
+static const MemoryRegionOps rx_qspi_xip_ops = {
+    .read = rx_qspi_xip_read,
+    .write = rx_qspi_xip_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+static uint64_t rx_bsc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    if (offset == 0x00) return rx66n_ext.bsc_buspri;
+    return 0;
+}
+
+static void rx_bsc_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
+{
+    if (offset == 0x00) {
+        rx66n_ext.bsc_buspri = (uint16_t)(val & 0x5555U);
+    }
+}
+
+static const MemoryRegionOps rx_bsc_ops = {
+    .read = rx_bsc_read,
+    .write = rx_bsc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
 static void rx66n_realize(DeviceState *dev, Error **errp)
 {
     RX66NState *s = RX66N_MCU(dev);
@@ -542,6 +677,17 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->iwdt_iomem, OBJECT(dev), &rx_iwdt_ops, s,
                           "rx66n.iwdt", RX66N_IWDT_SIZE);
     memory_region_add_subregion(s->sysmem, RX66N_IWDT_BASE, &s->iwdt_iomem);
+
+    /* QSPI Controller (0x00090000), XIP Window (0x60000000) & BSC (0x00081300) */
+    memset(&rx66n_ext, 0, sizeof(rx66n_ext));
+    rx66n_ext.spsr = 0x20;
+    memset(rx66n_ext.xip_buf, 0xFF, sizeof(rx66n_ext.xip_buf));
+    memory_region_init_io(&rx66n_ext.qspi_iomem, OBJECT(dev), &rx_qspi_ops, s,
+                          "rx66n.qspi", 0x40);
+    memory_region_add_subregion(s->sysmem, 0x00090000, &rx66n_ext.qspi_iomem);
+    memory_region_init_io(&rx66n_ext.qspi_xip_iomem, OBJECT(dev), &rx_qspi_xip_ops, s,
+                          "rx66n.qspi_xip", 0x100000);
+    memory_region_add_subregion(s->sysmem, 0x60000000, &rx66n_ext.qspi_xip_iomem);
 
     register_icu(s);
     register_port(s);

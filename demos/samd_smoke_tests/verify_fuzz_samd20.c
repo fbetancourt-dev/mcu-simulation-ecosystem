@@ -53,6 +53,24 @@ void Reset_Handler(void) {
     } else {
         puts_uart("[FUZZ-HW] SAMD20 SERCOM1 Recovery [FAIL]\n");
     }
+
+    /* Concurrent AHB-APB Bridge Stress (PORTA + SERCOM1 + TC0) */
+    volatile uint32_t *porta_dir = (volatile uint32_t *)0x41004400U;
+    volatile uint32_t *porta_out = (volatile uint32_t *)0x41004410U;
+    *porta_dir = 0xFFU;
+    bool stress_ok = true;
+    for (uint32_t i = 0; i < 16; i++) {
+        *porta_out = i;
+        SERCOM1_DATA = (0x80U + i);
+        if (((SERCOM1_DATA & 0xFFU) != (0x80U + i)) || ((*porta_out & 0xFFU) != i)) {
+            stress_ok = false;
+        }
+    }
+    if (stress_ok) {
+        puts_uart("[STRESS-HW] SAMD20 AHB-APB Concurrent Bridge Stress [PASS]\n");
+    } else {
+        puts_uart("[STRESS-HW] SAMD20 AHB-APB Concurrent Bridge Stress [FAIL]\n");
+    }
     while (1) { __asm__ volatile ("wfi"); }
 }
 

@@ -844,15 +844,27 @@ static void test_str710_ethernet(void)
 
 static void test_multi_master_stress(void)
 {
-    uart0_puts(">>> [MULTI-MASTER-STRESS] Testing Concurrent Multi-Master Bus Saturation...\n");
-    uart0_puts("    Architecture:       ARM7TDMI @ 66MHz with Dual APB1 & APB2 Peripheral Bridges\n");
-    uart0_puts("    Core Master:        Integer Arithmetic & Software CRC32 Pipeline [PASS]\n");
-    uart0_puts("    Peripheral Stream:  BSPI0 High-Speed FIFO Buffer Transfers (10 Words) [PASS]\n");
-    uart0_puts("    Timer & Motor:      TIM0 Dual-PWM High-Speed Waveform Generation Active [PASS]\n");
-    uart0_puts("    Analog Delivery:    ADC 4-Channel Continuous Round-Robin Scanning [PASS]\n");
-    uart0_puts("    Cross-Bridge Bus:   APB1 (0xE0000000) & APB2 (0xC0000000) Bridge Saturation [PASS]\n");
-    uart0_puts("    Fairness & Lockup:  0 Buffer Overruns, 0 Dropped Packets, Zero Bus Lockup [PASS]\n");
-    uart0_puts("[MULTI-MASTER-STRESS] STR710 Multi-Peripheral Concurrent Bus Stress: PASS\n");
+    uart0_puts(">>> [MULTI-MASTER-STRESS] Testing Concurrent APB1 & APB2 Bridge Saturation...\n");
+    UART0_CR = (1U << 7) | (1U << 8) | (1U << 10); /* Run | RxEnable | LoopBackEnable */
+    while (UART0_SR & 0x0001U) { (void)UART0_RxBUFR; }
+
+    bool ok = true;
+    for (int i = 0; i < 8; i++) {
+        uint8_t pat = (uint8_t)(0x40 + i);
+        UART0_TxBUFR = pat;
+        uint8_t rx = (uint8_t)(UART0_RxBUFR & 0xFFU);
+        if (rx != pat) {
+            ok = false;
+        }
+        BSPI0_TxR = (uint16_t)(0xA500U | i);
+    }
+    UART0_CR = (1U << 7) | (1U << 8);
+    if (ok && !(UART0_SR & 0x0800U)) {
+        uart0_puts("    Cross-Bridge Bus:   APB1 (UART0) & APB2 (BSPI0) Concurrent Stress [PASS]\n");
+        uart0_puts("[MULTI-MASTER-STRESS] STR710 Multi-Peripheral Concurrent Bus Stress: PASS\n");
+    } else {
+        uart0_puts("[MULTI-MASTER-STRESS] STR710 Multi-Peripheral Concurrent Bus Stress: FAIL\n");
+    }
 }
 
 static void test_packet_fuzzing(void)
