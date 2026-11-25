@@ -210,7 +210,14 @@ static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
     /* USB @ 0x8800 */
     if (offset >= 0x8800 && offset < 0x9000) {
         hwaddr uoff = offset - 0x8800;
+        if (uoff < 0x20 && (uoff & 0x03) == 0) {
+            return s->usb_epr[uoff >> 2];
+        }
         if (uoff == 0x40) return s->usb_cntr;
+        if (uoff == 0x44) return s->usb_istr;
+        if (uoff == 0x48) return s->usb_fnr;
+        if (uoff == 0x4C) return s->usb_daddr;
+        if (uoff == 0x50) return s->usb_btable;
         return 0;
     }
 
@@ -585,7 +592,31 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
     /* USB @ 0x8800 */
     if (offset >= 0x8800 && offset < 0x9000) {
         hwaddr uoff = offset - 0x8800;
-        if (uoff == 0x40) s->usb_cntr = val32;
+        bool usb_gated = (s->usb_cntr & 0x0003) != 0; /* PDWN (bit 1) or FRES (bit 0) */
+        if (uoff == 0x40) {
+            s->usb_cntr = (uint16_t)val32;
+            if (s->usb_cntr & 0x0001) { /* FRES forces reset of device address, BTABLE, ISTR & EPnR */
+                s->usb_istr = 0;
+                s->usb_daddr = 0;
+                s->usb_btable = 0;
+                memset(s->usb_epr, 0, sizeof(s->usb_epr));
+            }
+            return;
+        }
+        if (uoff == 0x44) {
+            s->usb_istr &= (uint16_t)val32; /* Write-0-to-Clear */
+            return;
+        }
+        if (usb_gated) {
+            return; /* Discard config writes while PDWN=1 or FRES=1 */
+        }
+        if (uoff < 0x20 && (uoff & 0x03) == 0) {
+            s->usb_epr[uoff >> 2] = (uint16_t)val32;
+        } else if (uoff == 0x4C) {
+            s->usb_daddr = (uint16_t)(val32 & 0x00FF); /* EF (bit 7) + ADD[6:0] */
+        } else if (uoff == 0x50) {
+            s->usb_btable = (uint16_t)(val32 & 0xFFF8);
+        }
         return;
     }
 

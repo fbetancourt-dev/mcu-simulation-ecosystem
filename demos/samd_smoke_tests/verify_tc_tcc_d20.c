@@ -16,7 +16,7 @@
 
 #define SERCOM0_CTRLA (*(volatile uint32_t *)(0x42000800))
 #define SERCOM0_CTRLB (*(volatile uint32_t *)(0x42000804))
-#define SERCOM0_DATA  (*(volatile uint32_t *)(0x42000818))
+#define SERCOM0_DATA  (*(volatile uint32_t *)(0x42000828))
 
 #define GCLK_STATUS   (*(volatile uint8_t  *)(0x40000C01))
 #define GCLK_CLKCTRL  (*(volatile uint16_t *)(0x40000C02))
@@ -53,7 +53,7 @@ void delay_cycles(volatile int count) {
 
 void Reset_Handler(void) {
     /* 1. UART Output Init */
-    SERCOM0_CTRLA = (1 << 1); /* ENABLE */
+    SERCOM0_CTRLA = (1U << 2) | (1U << 1); /* MODE=USART_INT_CLK | ENABLE */
     SERCOM0_CTRLB = (1 << 16); /* TXEN */
 
     puts_uart("\r\n=== ATSAMD20 TC Peripheral Qualification Suite ===\r\n");
@@ -288,6 +288,33 @@ void Reset_Handler(void) {
         puts_uart("[PASS] NC-48: Dynamic DIR Toggle While Running Verified OK (seamless bidirectional latching)\r\n");
     } else {
         puts_uart("[FAIL] NC-48: Dynamic DIR toggle corrupted in-flight count or trajectory!\r\n");
+    }
+
+    /* ------------------------------------------------------------- */
+    /* 9. Negative Control NC-100: TC0 PWM + Hardware STOP Brake     */
+    /*    (SAM D20 silicon has TC v1 only, no TCC)                   */
+    /* ------------------------------------------------------------- */
+    TC0_CTRLA = (1 << 0); /* SWRST */
+    delay_cycles(100);
+    TC0_CTRLA = (2 << 5) | (4 << 8); /* WAVEGEN=NPWM | PRESCALER=DIV16 */
+    TC0_CC0_16 = 200;
+    TC0_CC1_16 = 100;
+    TC0_CTRLA |= (1 << 1); /* ENABLE */
+    delay_cycles(500);
+
+    uint8_t running_stop_bit = (TC0_STATUS >> 3) & 1;
+    TC0_CTRLBSET = (2 << 6); /* CMD = STOP */
+    uint8_t halted_stop_bit = (TC0_STATUS >> 3) & 1;
+    TC0_READREQ = (1 << 15) | 0x10;
+    uint16_t stopped_cnt1 = TC0_COUNT16;
+    delay_cycles(1000);
+    TC0_READREQ = (1 << 15) | 0x10;
+    uint16_t stopped_cnt2 = TC0_COUNT16;
+
+    if (running_stop_bit == 0 && halted_stop_bit == 1 && stopped_cnt1 == stopped_cnt2) {
+        puts_uart("[PASS] NC-100: TC0 NPWM + CTRLBSET.CMD=STOP Halted Cleanly (No TCC on D20)\r\n");
+    } else {
+        puts_uart("[FAIL] NC-100: TC0 NPWM + CMD=STOP failed to halt!\r\n");
     }
 
     puts_uart("\r\n=== ATSAMD20 TC Qualification Complete ===\r\n");

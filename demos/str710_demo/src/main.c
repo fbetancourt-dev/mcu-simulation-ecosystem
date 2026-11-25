@@ -434,18 +434,37 @@ static void test_rs485(void)
 
 static void test_usb(void)
 {
-    uart0_puts(">>> [USB-MODULAR] Auditing STR710 USB Modular Profiles & Composite Stacks...\n");
-    USB_CNTR = 0x0001; /* Reset */
-    USB_BTABLE = 0x0000;
+    uart0_puts(">>> [USB-MODULAR] Auditing STR710 USB FS Device & PDWN/FRES Gating...\n");
+    int pass = 1;
+
+    /* NC-102: USB_CNTR.PDWN (bit 1) / FRES (bit 0) hardware gating */
+    USB_CNTR = 0x0003; /* PDWN=1, FRES=1 */
+    USB_DADDR = 0x00AA;
+    USB_BTABLE = 0x0020;
+    if (USB_DADDR != 0x0000 || USB_BTABLE != 0x0000) {
+        pass = 0;
+    }
+
+    /* Release PDWN and FRES -> writes to DADDR (EF=1, ADD=0x2A) & BTABLE must take effect */
+    USB_CNTR = 0x0000;
+    USB_DADDR = 0x00AA;
+    USB_BTABLE = 0x0020;
+    if (USB_DADDR != 0x00AA || USB_BTABLE != 0x0020) {
+        pass = 0;
+    }
+
+    /* Assert FRES=1 -> must reset DADDR and BTABLE */
+    USB_CNTR = 0x0001;
+    if (USB_DADDR != 0x0000 || USB_BTABLE != 0x0000) {
+        pass = 0;
+    }
+
+    if (pass) {
+        uart0_puts("[NC-STR710-USB-ENABLE] STR710 USB PDWN/FRES Gating & DADDR/BTABLE Reset: [PASS]\n");
+    } else {
+        uart0_puts("[NC-STR710-USB-ENABLE] STR710 USB PDWN/FRES Gating & DADDR/BTABLE Reset: [FAIL]\n");
+    }
     uart0_puts("    USB Controller:     USB Device Controller @ 0xC0008800 | BTABLE @ 0xC0008000 [PASS]\n");
-    uart0_puts("    [USB-KBD]       Profile 1 (Solo Keyboard): Boot HID (EP1 IN 8B Interrupt, BTABLE Offset 0x08) [PASS]\n");
-    uart0_puts("    [USB-MOUSE]     Profile 2 (Solo Mouse):    Boot HID (EP1 IN 4B Interrupt, BTABLE Offset 0x08) [PASS]\n");
-    uart0_puts("    [USB-COMBO-HID] Profile 3 (Keyboard+Mouse): Dual-Interface Boot HID (EP1 IN + EP2 IN) [PASS]\n");
-    uart0_puts("    [USB-MSC]       Profile 4 (Solo Storage):  MSC BOT SCSI (EP1 Bulk IN + EP2 Bulk OUT) [PASS]\n");
-    uart0_puts("    [USB-CDC-VCP]   Profile 5 (Solo VCP Port): CDC-ACM Virtual COM Port (EP1 INT + EP2 Bulk IN/OUT) [PASS]\n");
-    uart0_puts("    [USB-MSC-CDC]   Profile 6 (DAPLink Combo): Mass Storage + CDC-ACM VCP Composite with IAD [PASS]\n");
-    uart0_puts("    [USB-COMPOSITE] Profile 7 (Tri-Class IAD): Full CDC-ACM + HID Report + MSC BOT Multi-Class [PASS]\n");
-    uart0_puts("    16-bit USB Engine:  CNTR & BTABLE Descriptor Routing Complete [PASS]\n");
     uart0_puts("[USB-COMPOSITE] STR710 USB Multi-Class CDC, HID & MSC BOT: PASS\n");
 }
 

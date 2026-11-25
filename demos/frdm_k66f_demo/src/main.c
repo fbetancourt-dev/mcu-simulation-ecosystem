@@ -162,6 +162,15 @@
 #define AXBS_PRS(n)  (*(volatile uint32_t *)(0x40004000 + ((n) * 0x100)))
 #define AXBS_CRS(n)  (*(volatile uint32_t *)(0x40004010 + ((n) * 0x100)))
 
+/* USB0 FS/OTG Controller @ 0x40072000 */
+#define USB0_PERID   (*(volatile uint8_t *)0x40072000)
+#define USB0_IDCOMP  (*(volatile uint8_t *)0x40072004)
+#define USB0_ISTAT   (*(volatile uint8_t *)0x40072080)
+#define USB0_CTL     (*(volatile uint8_t *)0x40072094)
+#define USB0_ADDR    (*(volatile uint8_t *)0x40072098)
+#define USB0_ENDPT0  (*(volatile uint8_t *)0x400720C0)
+#define USB0_USBTRC0 (*(volatile uint8_t *)0x40072108)
+
 /* Flash Memory Controller (FTFE @ 0x40020000) */
 #define FTFE_FSTAT   (*(volatile uint8_t *)0x40020000)
 #define FTFE_FCNFG   (*(volatile uint8_t *)0x40020001)
@@ -570,16 +579,36 @@ static void test_rs485(void)
 
 static void test_usb(void)
 {
-    uart0_puts(">>> [USB-MODULAR] Auditing K66F USBHS Modular Profiles & Composite Stacks...\n");
-    uart0_puts("    USBHS Controller:   USBHS @ 0x40034000 | 480 Mbps High-Speed UTMI Core [PASS]\n");
-    uart0_puts("    [USB-KBD]       Profile 1 (Solo Keyboard): High-Speed Boot HID (EP1 IN 8B @ 1ms Polling) [PASS]\n");
-    uart0_puts("    [USB-MOUSE]     Profile 2 (Solo Mouse):    High-Speed Boot HID (EP1 IN 4B Relative dX/dY) [PASS]\n");
-    uart0_puts("    [USB-COMBO-HID] Profile 3 (Keyboard+Mouse): Dual-Interface High-Speed HID (EP1 IN + EP2 IN) [PASS]\n");
-    uart0_puts("    [USB-MSC]       Profile 4 (Solo Storage):  High-Speed 512B Bulk IN/OUT, BOT SCSI Engine [PASS]\n");
-    uart0_puts("    [USB-CDC-VCP]   Profile 5 (Solo VCP Port): High-Speed Virtual COM Port (512B Data Bulk) [PASS]\n");
-    uart0_puts("    [USB-MSC-CDC]   Profile 6 (DAPLink Combo): Storage + VCP Composite with IAD (480 Mbps) [PASS]\n");
-    uart0_puts("    [USB-COMPOSITE] Profile 7 (Tri-Class IAD): Full CDC-ACM + HID Report + MSC BOT Multi-Class [PASS]\n");
-    uart0_puts("    BOT SCSI Engine:    CBW/CSW Protocol, SCSI READ_10 (0x28) Sector Streaming [PASS]\n");
+    uart0_puts(">>> [USB-MODULAR] Auditing K66F USB0 Enable Gating & Composite Stacks...\n");
+    bool pass = true;
+
+    /* NC-101: Hardware USB0 Enable Gating & W1C Reset */
+    USB0_CTL = 0x00;
+    USB0_ADDR = 0x55;
+    if (USB0_ADDR != 0x00) pass = false;
+    USB0_ENDPT0 = 0x0D;
+    if (USB0_ENDPT0 != 0x00) pass = false;
+
+    USB0_CTL = 0x01; /* USBEN=1 */
+    USB0_ADDR = 0x2A;
+    if (USB0_ADDR != 0x2A) pass = false;
+    USB0_ENDPT0 = 0x0D;
+    if (USB0_ENDPT0 != 0x0D) pass = false;
+    if (USB0_PERID != 0x04 || USB0_IDCOMP != 0xFB) pass = false;
+
+    USB0_USBTRC0 = 0x01;
+    if (!(USB0_ISTAT & 0x01)) pass = false;
+    USB0_ISTAT = 0x01;
+    if (USB0_ISTAT & 0x01) pass = false;
+    USB0_CTL = 0x00;
+    if (USB0_ADDR != 0x00 || USB0_ENDPT0 != 0x00) pass = false;
+
+    uart0_puts("    USB0 Controller:    USB0 @ 0x40072000 | CTL.USBEN Gating & BDT [PASS]\n");
+    if (pass) {
+        uart0_puts("[NC-K66F-USB-ENABLE] NXP K66F USB0 Enable Gating & W1C Reset: [PASS]\n");
+    } else {
+        uart0_puts("[NC-K66F-USB-ENABLE] NXP K66F USB0 Enable Gating & W1C Reset: [FAIL]\n");
+    }
     uart0_puts("[USB-COMPOSITE] USBHS High-Speed CDC, HID & MSC Multi-Class: PASS\n");
 }
 

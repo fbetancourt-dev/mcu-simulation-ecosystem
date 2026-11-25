@@ -154,8 +154,13 @@ struct STR71xSoCState {
     CCanIF   can_if[2];          /* IF1 (index 0) and IF2 (index 1) */
     CCanMsgObj can_msg_ram[32];   /* 32 Internal Message Objects */
 
-    /* USB */
+    /* USB @ 0xC0008800 */
     uint16_t usb_cntr;
+    uint16_t usb_istr;
+    uint16_t usb_fnr;
+    uint16_t usb_daddr;
+    uint16_t usb_btable;
+    uint16_t usb_epr[8];
 
     /* RTC @ 0xE0006000 */
     uint16_t rtc_crh;

@@ -2375,6 +2375,54 @@ def test_nc99_rx66n_str710_lin_rs485_hw():
     print("✅ [NC-99 PASS] Renesas RX66N & ST STR710RZ verified LIN/RS-485 hardware gating & sync 0x55.")
     return True
 
+def test_nc100_samd20_tc_pwm_stop():
+    """
+    NC-100: Microchip SAM D20: Verifying TC0 v1 NPWM + CTRLBSET.CMD=STOP hardware halt (No TCC on D20).
+    """
+    print("-" * 70)
+    print(">>> [NC-100] SAM D20: Verifying TC0 NPWM + CTRLBSET.CMD=STOP...")
+    print("-" * 70)
+    out, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "atsamd20e18a", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_tc_tcc_d20.elf", "-nographic"],
+        input_payload="", timeout=5.0, wait_before_write=0.0, wait_after_write=0.8
+    )
+    require_in_stdout("[PASS] NC-100: TC0 NPWM + CTRLBSET.CMD=STOP Halted Cleanly (No TCC on D20)", out, "[NC-100 FAILED] SAM D20 TC0 NPWM + CMD=STOP failed!")
+    require_not_in_stdout("[FAIL]", out, "[NC-100 FAILED] Firmware reported FAIL!")
+    print("✅ [NC-100 PASS] SAM D20 TC0 NPWM + CTRLBSET.CMD=STOP verified (no TCC in D20 silicon).")
+    return True
+
+def test_nc101_k66f_usb0_enable_gating():
+    """
+    NC-101: NXP FRDM-K66F: Verifying USB0 Enable Gating (CTL.USBEN=0) & W1C Reset.
+    """
+    print("-" * 70)
+    print(">>> [NC-101] NXP FRDM-K66F: Verifying USB0 Enable Gating (CTL.USBEN=0) & W1C Reset...")
+    print("-" * 70)
+    out, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "mk66fn2m0", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/build/frdm_k66f_demo.elf", "-nographic"],
+        input_payload="u\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8
+    )
+    require_in_stdout("[NC-K66F-USB-ENABLE] NXP K66F USB0 Enable Gating & W1C Reset: [PASS]", out, "[NC-101 FAILED] K66F USB0 failed enable gating or bus reset W1C!")
+    require_not_in_stdout("[FAIL]", out, "[NC-101 FAILED] Firmware reported FAIL!")
+    print("✅ [NC-101 PASS] NXP FRDM-K66F USB0 Enable Gating & W1C Reset verified.")
+    return True
+
+def test_nc102_str710_usb_pdwn_fres_gating():
+    """
+    NC-102: ST STR710RZ: Verifying USB_CNTR PDWN/FRES Gating & DADDR/BTABLE Reset.
+    """
+    print("-" * 70)
+    print(">>> [NC-102] ST STR710RZ: Verifying USB_CNTR PDWN/FRES Gating...")
+    print("-" * 70)
+    out, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "str710-eval", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf", "-nographic"],
+        input_payload="u\n", timeout=5.0, wait_before_write=0.8, wait_after_write=0.8
+    )
+    require_in_stdout("[NC-STR710-USB-ENABLE] STR710 USB PDWN/FRES Gating & DADDR/BTABLE Reset: [PASS]", out, "[NC-102 FAILED] STR710 USB PDWN/FRES gating failed!")
+    require_not_in_stdout("[FAIL]", out, "[NC-102 FAILED] Firmware reported FAIL!")
+    print("✅ [NC-102 PASS] ST STR710RZ USB PDWN/FRES Gating & DADDR/BTABLE Reset verified.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -2481,6 +2529,9 @@ def main():
         ("NC-97 (NXP FRDM-K66F DSPI0 4-Word HW FIFO & MDIS/HALT Gating)", test_nc97_k66f_dspi_fifo_hw),
         ("NC-98 (ATSAME70 MCAN0, RX66N QSPI & SAMD51/PIC32CX HW FIFO Management)", test_nc98_hw_fifo_management),
         ("NC-99 (Renesas RX66N & ST STR710RZ LIN/RS-485 Hardware Gating)", test_nc99_rx66n_str710_lin_rs485_hw),
+        ("NC-100 (Microchip SAM D20 TC0 NPWM + CTRLBSET.CMD=STOP)", test_nc100_samd20_tc_pwm_stop),
+        ("NC-101 (NXP FRDM-K66F USB0 Enable Gating & W1C Reset)", test_nc101_k66f_usb0_enable_gating),
+        ("NC-102 (ST STR710RZ USB_CNTR PDWN/FRES Gating & Reset)", test_nc102_str710_usb_pdwn_fres_gating),
     ]
 
     results = {}
