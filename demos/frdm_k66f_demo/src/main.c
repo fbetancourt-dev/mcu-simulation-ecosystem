@@ -1219,6 +1219,37 @@ static void test_ftfe_power_loss_journal(void)
     }
 }
 
+static void test_k66f_dspi_fifo_hw(void)
+{
+    volatile uint32_t *mcr   = (volatile uint32_t *)0x4002C000U;
+    volatile uint32_t *sr    = (volatile uint32_t *)0x4002C02CU;
+    volatile uint32_t *pushr = (volatile uint32_t *)0x4002C034U;
+    volatile uint32_t *popr  = (volatile uint32_t *)0x4002C038U;
+
+    uart0_puts(">>> [DSPI-FIFO-HW] K66F DSPI0 4-Word HW FIFO & MDIS/HALT Gating...\n");
+    *mcr = (1U << 31) | (1U << 14) | (1U << 0); /* MSTR | MDIS | HALT */
+    *pushr = 0x111100AAU;
+    uint32_t txctr_gated = (*sr >> 12) & 0x0FU;
+    if (txctr_gated != 0) {
+        uart0_puts("[DSPI-FIFO-HW] PUSHR not gated on MDIS=1/HALT=1 [FAIL]\n");
+        return;
+    }
+    *mcr = (1U << 31) | (1U << 11) | (1U << 10); /* MSTR | CLR_TXF | CLR_RXF, MDIS=0, HALT=0 */
+    *pushr = 0x00000011U;
+    *pushr = 0x00000022U;
+    *pushr = 0x00000033U;
+    *pushr = 0x00000044U;
+    uint32_t rxctr = (*sr >> 4) & 0x0FU;
+    bool rfdf_set = ((*sr & (1U << 17)) != 0);
+    (void)*popr; (void)*popr; (void)*popr; (void)*popr;
+    uint32_t rxctr_after = (*sr >> 4) & 0x0FU;
+    if (rxctr == 4 && rfdf_set && rxctr_after == 0) {
+        uart0_puts("[DSPI-FIFO-HW] K66F DSPI0 4-Word FIFO & MDIS Gating [PASS]\n");
+    } else {
+        uart0_puts("[DSPI-FIFO-HW] K66F DSPI0 FIFO Verification [FAIL]\n");
+    }
+}
+
 static void test_k66f_uart_overrun_fuzz(void)
 {
     volatile uint8_t *uart0_c1   = (volatile uint8_t *)0x4006A002U;
@@ -1486,6 +1517,9 @@ int main(void)
                 break;
             case '_':
                 test_k66f_uart_overrun_fuzz();
+                break;
+            case '#':
+                test_k66f_dspi_fifo_hw();
                 break;
             case 's':
             case 'S': {

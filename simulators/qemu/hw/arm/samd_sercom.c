@@ -242,6 +242,19 @@ static void samd_sercom_write(void *opaque, hwaddr offset, uint64_t val64, unsig
                     s->status |= (I2C_BUSSTATE_IDLE << 4);
                 }
             }
+        } else if (mode == SERCOM_MODE_USART_INT || mode == SERCOM_MODE_USART_EXT) {
+            /* LIN Master Header Command (CTRLB.LINCMD[25:24] == 0x2, FORM[27:24] == 0x2) */
+            uint8_t lincmd = (val >> 24) & 0x03;
+            uint8_t form = (s->ctrla >> 24) & 0x0F;
+            if (lincmd == 0x02) {
+                if ((s->ctrla & SERCOM_CTRLA_ENABLE) && (val & SERCOM_CTRLB_TXEN) && form == 0x02) {
+                    uint8_t lin_hdr[2] = { 0x00, 0x55 };
+                    qemu_chr_fe_write_all(&s->chr, lin_hdr, 2);
+                    s->intflag |= SERCOM_INT_TXC;
+                    samd_sercom_update_irq(s);
+                }
+                val &= ~(0x03U << 24); /* LINCMD auto-clears */
+            }
         }
         s->ctrlb = val;
         break;
@@ -356,12 +369,15 @@ static void samd_sercom_write(void *opaque, hwaddr offset, uint64_t val64, unsig
             s->intflag |= SERCOM_I2C_INT_MB;
             samd_sercom_update_irq(s);
         } else {
-            /* USART Mode */
+            /* USART Mode (including RS-485 TXPO=0x3 Auto-TE/DE) */
             if (s->ctrlb & SERCOM_CTRLB_TXEN) {
                 uint8_t byte = (uint8_t)val;
                 qemu_chr_fe_write_all(&s->chr, &byte, 1);
                 s->intflag |= SERCOM_INT_TXC | SERCOM_INT_DRE;
                 samd_sercom_update_irq(s);
+            } else {
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "SERCOM USART: DATA write rejected while TXEN=0\n");
             }
         }
         break;

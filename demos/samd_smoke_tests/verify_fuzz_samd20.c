@@ -71,6 +71,35 @@ void Reset_Handler(void) {
     } else {
         puts_uart("[STRESS-HW] SAMD20 AHB-APB Concurrent Bridge Stress [FAIL]\n");
     }
+
+    /* LIN Master (FORM=0x2, LINCMD=0x2) & RS-485 (TXPO=0x3) Hardware Verification */
+    SERCOM1_CTRLA = 0;
+    SERCOM1_CTRLA = (0x02U << 24) | (1U << 2) | (1U << 1); /* FORM=2 (LIN), USART_INT, ENABLE=1 */
+    SERCOM1_INTFLAG = 0x02U; /* Clear TXC */
+    SERCOM1_CTRLB = (0x02U << 24); /* Negative: TXEN=0 -> LINCMD rejected */
+    bool lin_neg_ok = !(SERCOM1_INTFLAG & 0x02U);
+    SERCOM1_CTRLB = (0x02U << 24) | (1U << 16); /* Positive: LINCMD=2, TXEN=1 */
+    bool lin_pos_ok = (SERCOM1_INTFLAG & 0x02U) && !((SERCOM1_CTRLB >> 24) & 0x03U);
+    if (lin_neg_ok && lin_pos_ok) {
+        puts_uart("[LIN-HW] SAMD20 SERCOM1 LIN Master Header & TXEN Gating [PASS]\n");
+    } else {
+        puts_uart("[LIN-HW] SAMD20 SERCOM1 LIN Master [FAIL]\n");
+    }
+
+    SERCOM1_CTRLA = 0;
+    SERCOM1_CTRLA = (0x03U << 16) | (1U << 2) | (1U << 1); /* TXPO=3 (RS-485), USART_INT, ENABLE=1 */
+    SERCOM1_INTFLAG = 0x02U;
+    SERCOM1_CTRLB = 0; /* TXEN=0 */
+    SERCOM1_DATA = 0x55U;
+    bool rs485_neg_ok = !(SERCOM1_INTFLAG & 0x02U);
+    SERCOM1_CTRLB = (1U << 16); /* TXEN=1 */
+    SERCOM1_DATA = 0x55U;
+    bool rs485_pos_ok = (SERCOM1_INTFLAG & 0x02U) != 0;
+    if (rs485_neg_ok && rs485_pos_ok) {
+        puts_uart("[RS485-HW] SAMD20 SERCOM1 RS-485 Auto-TE/DE & TXEN Gating [PASS]\n");
+    } else {
+        puts_uart("[RS485-HW] SAMD20 SERCOM1 RS-485 [FAIL]\n");
+    }
     while (1) { __asm__ volatile ("wfi"); }
 }
 

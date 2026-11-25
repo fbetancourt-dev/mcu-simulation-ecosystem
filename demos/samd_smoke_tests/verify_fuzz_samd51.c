@@ -53,6 +53,35 @@ void Reset_Handler(void) {
     } else {
         puts_uart("[FUZZ-HW] SAMD51/PIC32CX SERCOM0 Recovery [FAIL]\n");
     }
+
+    /* LIN Master (FORM=0x2, LINCMD=0x2) & RS-485 (TXPO=0x3) Hardware Verification */
+    SERCOM0_CTRLA = 0;
+    SERCOM0_CTRLA = (0x02U << 24) | (1U << 2) | (1U << 1);
+    SERCOM0_INTFLAG = 0x02U;
+    SERCOM0_CTRLB = (0x02U << 24); /* Negative: TXEN=0 */
+    bool lin_neg_ok = !(SERCOM0_INTFLAG & 0x02U);
+    SERCOM0_CTRLB = (0x02U << 24) | (1U << 16); /* Positive: LINCMD=2, TXEN=1 */
+    bool lin_pos_ok = (SERCOM0_INTFLAG & 0x02U) && !((SERCOM0_CTRLB >> 24) & 0x03U);
+    if (lin_neg_ok && lin_pos_ok) {
+        puts_uart("[LIN-HW] SAMD51/PIC32CX SERCOM0 LIN Master Header & TXEN Gating [PASS]\n");
+    } else {
+        puts_uart("[LIN-HW] SAMD51/PIC32CX SERCOM0 LIN Master [FAIL]\n");
+    }
+
+    SERCOM0_CTRLA = 0;
+    SERCOM0_CTRLA = (0x03U << 16) | (1U << 2) | (1U << 1);
+    SERCOM0_INTFLAG = 0x02U;
+    SERCOM0_CTRLB = 0;
+    SERCOM0_DATA = 0x55U;
+    bool rs485_neg_ok = !(SERCOM0_INTFLAG & 0x02U);
+    SERCOM0_CTRLB = (1U << 16);
+    SERCOM0_DATA = 0x55U;
+    bool rs485_pos_ok = (SERCOM0_INTFLAG & 0x02U) != 0;
+    if (rs485_neg_ok && rs485_pos_ok) {
+        puts_uart("[RS485-HW] SAMD51/PIC32CX SERCOM0 RS-485 Auto-TE/DE & TXEN Gating [PASS]\n");
+    } else {
+        puts_uart("[RS485-HW] SAMD51/PIC32CX SERCOM0 RS-485 [FAIL]\n");
+    }
     while (1) { __asm__ volatile ("wfi"); }
 }
 

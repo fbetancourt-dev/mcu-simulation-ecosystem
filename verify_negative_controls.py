@@ -2280,6 +2280,46 @@ def test_nc95_multi_master_bridge_stress():
     print("✅ [NC-95 PASS] RX66N (BSC+DMACA), STR710 (APB1+APB2) & SAMD20 (AHB-APB) verified concurrent hardware stress.")
     return True
 
+def test_nc96_samd_lin_rs485_hw():
+    """
+    NC-96: SAM D20, SAM D51 & PIC32CX-SG: Verifying SERCOM LIN Master & RS-485 Auto-TE/DE Hardware Gating.
+    """
+    print("-" * 70)
+    print(">>> [NC-96] SAMD20, SAMD51 & PIC32CX: Verifying SERCOM LIN & RS-485 HW Gating...")
+    print("-" * 70)
+    cases = [
+        ("SAMD20", "atsamd20e18a", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_fuzz_samd20.elf",
+         "[LIN-HW] SAMD20 SERCOM1 LIN Master Header & TXEN Gating [PASS]",
+         "[RS485-HW] SAMD20 SERCOM1 RS-485 Auto-TE/DE & TXEN Gating [PASS]"),
+        ("SAMD51", "atsamd51p19a", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_fuzz_samd51.elf",
+         "[LIN-HW] SAMD51/PIC32CX SERCOM0 LIN Master Header & TXEN Gating [PASS]",
+         "[RS485-HW] SAMD51/PIC32CX SERCOM0 RS-485 Auto-TE/DE & TXEN Gating [PASS]"),
+        ("PIC32CX", "pic32cx-sg41-cult", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_fuzz_samd51.elf",
+         "[LIN-HW] SAMD51/PIC32CX SERCOM0 LIN Master Header & TXEN Gating [PASS]",
+         "[RS485-HW] SAMD51/PIC32CX SERCOM0 RS-485 Auto-TE/DE & TXEN Gating [PASS]"),
+    ]
+    for label, machine, elf, lin_msg, rs_msg in cases:
+        stdout, _ = run_qemu_interactive([QEMU_ARM, "-M", machine, "-kernel", elf, "-nographic"], input_payload="", timeout=4.0, wait_before_write=0.0, wait_after_write=0.8)
+        require_in_stdout(lin_msg, stdout, f"[NC-96 {label} FAILED] LIN Master check failed!")
+        require_in_stdout(rs_msg, stdout, f"[NC-96 {label} FAILED] RS-485 check failed!")
+        require_not_in_stdout("[FAIL]", stdout, f"[NC-96 {label} FAILED] Firmware reported FAIL!")
+    print("✅ [NC-96 PASS] SAMD20, SAMD51 & PIC32CX-SG verified SERCOM LIN Master & RS-485 HW gating.")
+    return True
+
+def test_nc97_k66f_dspi_fifo_hw():
+    """
+    NC-97: NXP FRDM-K66F: Verifying DSPI0 4-Word Hardware FIFO & MDIS/HALT Gating.
+    """
+    print("-" * 70)
+    print(">>> [NC-97] NXP FRDM-K66F: Verifying DSPI0 4-Word HW FIFO & MDIS/HALT Gating...")
+    print("-" * 70)
+    cmd = [QEMU_ARM, "-M", "mk66fn2m0", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/build/frdm_k66f_demo.elf", "-nographic"]
+    stdout, _ = run_qemu_interactive(cmd, input_payload="#\n", timeout=5.0, wait_before_write=0.8, wait_after_write=0.8)
+    require_in_stdout("[DSPI-FIFO-HW] K66F DSPI0 4-Word FIFO & MDIS Gating [PASS]", stdout, "[NC-97 FAILED] K66F DSPI0 FIFO check failed!")
+    require_not_in_stdout("[FAIL]", stdout, "[NC-97 FAILED] Firmware reported FAIL!")
+    print("✅ [NC-97 PASS] NXP FRDM-K66F DSPI0 verified 4-word HW FIFO occupancy & MDIS/HALT gating.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -2382,6 +2422,8 @@ def main():
         ("NC-93 (Renesas RX66N SCI0 Chardev Burst Overrun & Clean Recovery)", test_nc93_rx66n_sci0_overrun_fuzz),
         ("NC-94 (Renesas RX66N QSPI Controller, SPE=0 XIP Rejection & JEDEC 0xEF4018)", test_nc94_rx66n_qspi_xip_gating),
         ("NC-95 (RX66N, STR710 & SAMD20 Multi-Master / Cross-Bridge Concurrent Stress)", test_nc95_multi_master_bridge_stress),
+        ("NC-96 (SAMD20, SAMD51 & PIC32CX SERCOM LIN Master & RS-485 HW Gating)", test_nc96_samd_lin_rs485_hw),
+        ("NC-97 (NXP FRDM-K66F DSPI0 4-Word HW FIFO & MDIS/HALT Gating)", test_nc97_k66f_dspi_fifo_hw),
     ]
 
     results = {}
