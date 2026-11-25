@@ -543,9 +543,12 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
                 s->bspi0_rx_head = 3;
                 s->bspi0_csr2 |= 0x10; /* RFNE */
             } else {
-                /* Loopback: push into RX FIFO */
+                bool sd_handled = false;
+                uint8_t sd_rx = virtual_sd_spi_transfer(&s->bspi0_sd_spi, (uint8_t)tx, &sd_handled);
+                uint16_t rx_word = (sd_handled || virtual_sd_spi_is_active(&s->bspi0_sd_spi)) ? sd_rx : tx;
+                /* Loopback or SD-SPI: push into RX FIFO */
                 if (s->bspi0_rx_count < 10) {
-                    s->bspi0_rx_fifo[s->bspi0_rx_head] = tx;
+                    s->bspi0_rx_fifo[s->bspi0_rx_head] = rx_word;
                     s->bspi0_rx_head = (s->bspi0_rx_head + 1) % 10;
                     s->bspi0_rx_count++;
                     s->bspi0_csr2 |= 0x10; /* RFNE */

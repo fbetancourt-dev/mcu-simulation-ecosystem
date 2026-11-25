@@ -626,6 +626,74 @@ static void test_qspi(void)
         sci0_puts(">>> [QSPI] Memory-Mapped External Flash: FAIL\n");
     }
 
+    /* NC-105d: FatFs SD-over-SPI via QSPI (SPE=0 Gating + CMD0/8/55/ACMD41/58/17/24) */
+    *qspi_spcr = 0x00U; /* SPE=0 */
+    *qspi_spdr = 0x40U;
+    bool sd_neg_ok = ((*qspi_spsr & 0x80U) == 0);
+
+    *qspi_spcr = (1U << 6); /* SPE=1 */
+    #define RX_SD_XFER(b) ({ *qspi_spdr = (uint32_t)(b); (uint8_t)(*qspi_spdr); })
+    uint8_t cmd0[6]   = {0x40, 0x00, 0x00, 0x00, 0x00, 0x95};
+    uint8_t cmd8[6]   = {0x48, 0x00, 0x00, 0x01, 0xAA, 0x87};
+    uint8_t cmd55[6]  = {0x77, 0x00, 0x00, 0x00, 0x00, 0x65};
+    uint8_t acmd41[6] = {0x69, 0x40, 0x00, 0x00, 0x00, 0x77};
+    uint8_t cmd58[6]  = {0x7A, 0x00, 0x00, 0x00, 0x00, 0xFD};
+    uint8_t cmd17_0[6]= {0x51, 0x00, 0x00, 0x00, 0x00, 0xFF};
+    uint8_t cmd24_2[6]= {0x58, 0x00, 0x00, 0x00, 0x02, 0xFF};
+    uint8_t cmd17_2[6]= {0x51, 0x00, 0x00, 0x00, 0x02, 0xFF};
+
+    for (int i = 0; i < 6; i++) (void)RX_SD_XFER(cmd0[i]);
+    (void)RX_SD_XFER(0xFF);
+    uint8_t r_cmd0 = RX_SD_XFER(0xFF);
+    for (int i = 0; i < 6; i++) (void)RX_SD_XFER(cmd8[i]);
+    (void)RX_SD_XFER(0xFF);
+    uint8_t r_cmd8 = RX_SD_XFER(0xFF);
+    for (int i = 0; i < 4; i++) (void)RX_SD_XFER(0xFF);
+    for (int i = 0; i < 6; i++) (void)RX_SD_XFER(cmd55[i]);
+    (void)RX_SD_XFER(0xFF); (void)RX_SD_XFER(0xFF);
+    for (int i = 0; i < 6; i++) (void)RX_SD_XFER(acmd41[i]);
+    (void)RX_SD_XFER(0xFF);
+    uint8_t r_acmd41 = RX_SD_XFER(0xFF);
+    for (int i = 0; i < 6; i++) (void)RX_SD_XFER(cmd58[i]);
+    (void)RX_SD_XFER(0xFF);
+    uint8_t r_cmd58 = RX_SD_XFER(0xFF);
+    uint8_t ocr0 = RX_SD_XFER(0xFF);
+    for (int i = 0; i < 3; i++) (void)RX_SD_XFER(0xFF);
+
+    for (int i = 0; i < 6; i++) (void)RX_SD_XFER(cmd17_0[i]);
+    (void)RX_SD_XFER(0xFF); (void)RX_SD_XFER(0xFF); (void)RX_SD_XFER(0xFF);
+    uint8_t b0 = 0, b82 = 0, b510 = 0, b511 = 0;
+    for (int i = 0; i < 512; i++) {
+        uint8_t v = RX_SD_XFER(0xFF);
+        if (i == 12) b0 = v;
+        if (i == 82) b82 = v;
+        if (i == 510) b510 = v;
+        if (i == 511) b511 = v;
+    }
+    (void)RX_SD_XFER(0xFF); (void)RX_SD_XFER(0xFF);
+
+    for (int i = 0; i < 6; i++) (void)RX_SD_XFER(cmd24_2[i]);
+    (void)RX_SD_XFER(0xFF); (void)RX_SD_XFER(0xFF);
+    (void)RX_SD_XFER(0xFE);
+    for (int i = 0; i < 512; i++) (void)RX_SD_XFER(i == 0 ? 0xA5 : (i == 1 ? 0x5A : 0x33));
+    (void)RX_SD_XFER(0xFF); (void)RX_SD_XFER(0xFF);
+    uint8_t wr_resp = RX_SD_XFER(0xFF);
+    (void)RX_SD_XFER(0xFF);
+
+    for (int i = 0; i < 6; i++) (void)RX_SD_XFER(cmd17_2[i]);
+    (void)RX_SD_XFER(0xFF); (void)RX_SD_XFER(0xFF); (void)RX_SD_XFER(0xFF);
+    uint8_t rb0 = RX_SD_XFER(0xFF), rb1 = RX_SD_XFER(0xFF);
+    for (int i = 2; i < 514; i++) (void)RX_SD_XFER(0xFF);
+
+    if (sd_neg_ok && r_cmd0 == 0x01 && r_cmd8 == 0x01 && r_acmd41 == 0x00 &&
+        r_cmd58 == 0x00 && (ocr0 & 0x40) && b0 == 0x02 && b82 == 'F' &&
+        b510 == 0x55 && b511 == 0xAA && (wr_resp & 0x1F) == 0x05 &&
+        rb0 == 0xA5 && rb1 == 0x5A) {
+        sci0_puts("[FATFS-SD-SPI] RX66N QSPI SD-SPI FAT32 BPB & CMD24 R/W [PASS]\n");
+    } else {
+        sci0_puts("[FATFS-SD-SPI] RX66N QSPI SD-SPI [FAIL]\n");
+    }
+
     /* LIN & RS-485 Hardware TE Gating on SCI0 */
     volatile uint8_t *sci0_semr = (volatile uint8_t *)0x00088247U;
     *sci0_semr = 0x80U;

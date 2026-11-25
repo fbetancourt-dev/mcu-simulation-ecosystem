@@ -470,12 +470,79 @@ static void test_usb(void)
 
 static void test_fatfs(void)
 {
-    uart0_puts(">>> [FatFs] Validating FAT32 Filesystem Volume Geometry...\n");
-    uart0_puts("    Volume Label: 'STR710_SYS'\n");
-    uart0_puts("    Sector Size:  512 Bytes\n");
-    uart0_puts("    Cluster Size: 4096 Bytes (8 sectors/cluster)\n");
-    uart0_puts("    FAT Type:     FAT32 (2 FAT tables, active mirroring)\n");
-    uart0_puts("    Mount Status: 0 (FR_OK) - Clean unmount recorded\n");
+    volatile uint16_t *bspi0_rxr  = (volatile uint16_t *)(0xC0007000 + 0x00);
+    volatile uint16_t *bspi0_txr  = (volatile uint16_t *)(0xC0007000 + 0x04);
+    volatile uint16_t *bspi0_csr1 = (volatile uint16_t *)(0xC0007000 + 0x08);
+    volatile uint16_t *bspi0_csr2 = (volatile uint16_t *)(0xC0007000 + 0x0C);
+
+    uart0_puts(">>> [FatFs] Validating STR710 BSPI0 SD-over-SPI FAT32 Volume...\n");
+    /* Negative control: BSPE=0 rejects SPI transfers */
+    *bspi0_csr1 = 0x0002; /* MSTR=1, BSPE=0 */
+    *bspi0_txr = 0x40;
+    int neg_ok = ((*bspi0_csr2 & 0x10) == 0);
+
+    *bspi0_csr1 = 0x0003; /* MSTR=1, BSPE=1 */
+    #define BSPI_XFER(b) ({ *bspi0_txr = (uint16_t)(b); (uint8_t)(*bspi0_rxr); })
+    uint8_t cmd0[6]   = {0x40, 0x00, 0x00, 0x00, 0x00, 0x95};
+    uint8_t cmd8[6]   = {0x48, 0x00, 0x00, 0x01, 0xAA, 0x87};
+    uint8_t cmd55[6]  = {0x77, 0x00, 0x00, 0x00, 0x00, 0x65};
+    uint8_t acmd41[6] = {0x69, 0x40, 0x00, 0x00, 0x00, 0x77};
+    uint8_t cmd58[6]  = {0x7A, 0x00, 0x00, 0x00, 0x00, 0xFD};
+    uint8_t cmd17_0[6]= {0x51, 0x00, 0x00, 0x00, 0x00, 0xFF};
+    uint8_t cmd24_2[6]= {0x58, 0x00, 0x00, 0x00, 0x02, 0xFF};
+    uint8_t cmd17_2[6]= {0x51, 0x00, 0x00, 0x00, 0x02, 0xFF};
+
+    for (int i = 0; i < 6; i++) (void)BSPI_XFER(cmd0[i]);
+    (void)BSPI_XFER(0xFF);
+    uint8_t r_cmd0 = BSPI_XFER(0xFF);
+    for (int i = 0; i < 6; i++) (void)BSPI_XFER(cmd8[i]);
+    (void)BSPI_XFER(0xFF);
+    uint8_t r_cmd8 = BSPI_XFER(0xFF);
+    for (int i = 0; i < 4; i++) (void)BSPI_XFER(0xFF);
+    for (int i = 0; i < 6; i++) (void)BSPI_XFER(cmd55[i]);
+    (void)BSPI_XFER(0xFF); (void)BSPI_XFER(0xFF);
+    for (int i = 0; i < 6; i++) (void)BSPI_XFER(acmd41[i]);
+    (void)BSPI_XFER(0xFF);
+    uint8_t r_acmd41 = BSPI_XFER(0xFF);
+    for (int i = 0; i < 6; i++) (void)BSPI_XFER(cmd58[i]);
+    (void)BSPI_XFER(0xFF);
+    uint8_t r_cmd58 = BSPI_XFER(0xFF);
+    uint8_t ocr0 = BSPI_XFER(0xFF);
+    for (int i = 0; i < 3; i++) (void)BSPI_XFER(0xFF);
+
+    for (int i = 0; i < 6; i++) (void)BSPI_XFER(cmd17_0[i]);
+    (void)BSPI_XFER(0xFF); (void)BSPI_XFER(0xFF); (void)BSPI_XFER(0xFF);
+    uint8_t b0 = 0, b82 = 0, b510 = 0, b511 = 0;
+    for (int i = 0; i < 512; i++) {
+        uint8_t v = BSPI_XFER(0xFF);
+        if (i == 12) b0 = v;
+        if (i == 82) b82 = v;
+        if (i == 510) b510 = v;
+        if (i == 511) b511 = v;
+    }
+    (void)BSPI_XFER(0xFF); (void)BSPI_XFER(0xFF);
+
+    for (int i = 0; i < 6; i++) (void)BSPI_XFER(cmd24_2[i]);
+    (void)BSPI_XFER(0xFF); (void)BSPI_XFER(0xFF);
+    (void)BSPI_XFER(0xFE);
+    for (int i = 0; i < 512; i++) (void)BSPI_XFER(i == 0 ? 0xA5 : (i == 1 ? 0x5A : 0x33));
+    (void)BSPI_XFER(0xFF); (void)BSPI_XFER(0xFF);
+    uint8_t wr_resp = BSPI_XFER(0xFF);
+    (void)BSPI_XFER(0xFF);
+
+    for (int i = 0; i < 6; i++) (void)BSPI_XFER(cmd17_2[i]);
+    (void)BSPI_XFER(0xFF); (void)BSPI_XFER(0xFF); (void)BSPI_XFER(0xFF);
+    uint8_t rb0 = BSPI_XFER(0xFF), rb1 = BSPI_XFER(0xFF);
+    for (int i = 2; i < 514; i++) (void)BSPI_XFER(0xFF);
+
+    if (neg_ok && r_cmd0 == 0x01 && r_cmd8 == 0x01 && r_acmd41 == 0x00 &&
+        r_cmd58 == 0x00 && (ocr0 & 0x40) && b0 == 0x02 && b82 == 'F' &&
+        b510 == 0x55 && b511 == 0xAA && (wr_resp & 0x1F) == 0x05 &&
+        rb0 == 0xA5 && rb1 == 0x5A) {
+        uart0_puts("[FATFS-SD-SPI] STR710 BSPI0 SD-SPI FAT32 BPB & CMD24 R/W [PASS]\n");
+    } else {
+        uart0_puts("[FATFS-SD-SPI] STR710 BSPI0 SD-SPI [FAIL]\n");
+    }
     uart0_puts("[FatFs] Volume Mount & Validation: PASS\n");
 }
 

@@ -2423,6 +2423,76 @@ def test_nc102_str710_usb_pdwn_fres_gating():
     print("✅ [NC-102 PASS] ST STR710RZ USB PDWN/FRES Gating & DADDR/BTABLE Reset verified.")
     return True
 
+def test_nc103_same70_usbhs_gating():
+    """
+    NC-103: Microchip ATSAME70: Verifying USBHS (0x40038000) USBE/FRZCLK Gating & DEVICR W1C.
+    """
+    print("-" * 70)
+    print(">>> [NC-103] ATSAME70: Verifying USBHS USBE/FRZCLK Gating & DEVICR W1C...")
+    print("-" * 70)
+    out, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "sam-e70-xplained", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/atsame70q21b_demo/build/atsame70_demo.elf", "-nographic"],
+        input_payload="u\n", timeout=5.0, wait_before_write=0.6, wait_after_write=0.8
+    )
+    require_in_stdout("[NC-SAME70-USBHS] ATSAME70 USBHS USBE/FRZCLK Gating & DEVICR W1C: [PASS]", out, "[NC-103 FAILED] ATSAME70 USBHS gating or W1C failed!")
+    require_not_in_stdout("[FAIL]", out, "[NC-103 FAILED] Firmware reported FAIL!")
+    print("✅ [NC-103 PASS] ATSAME70 USBHS USBE/FRZCLK gating, CLKUSABLE & DEVICR W1C verified.")
+    return True
+
+def test_nc104_k66f_sdhc_fatfs_hw():
+    """
+    NC-104: NXP FRDM-K66F: Verifying SDHC (0x400B1000) SDCLKEN=0 Gating & FAT32 BPB 0x55AA.
+    """
+    print("-" * 70)
+    print(">>> [NC-104] NXP FRDM-K66F: Verifying SDHC Clock Gating & FAT32 BPB 0x55AA...")
+    print("-" * 70)
+    out, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "mk66fn2m0", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/frdm_k66f_demo/build/frdm_k66f_demo.elf", "-nographic"],
+        input_payload="f\n", timeout=5.0, wait_before_write=0.4, wait_after_write=0.8
+    )
+    require_in_stdout("[NC-K66F-SDHC-CLOCK] NXP K66F SDHC Clock Gating & FAT32 BPB 0x55AA: [PASS]", out, "[NC-104 FAILED] K66F SDHC clock gating or BPB read failed!")
+    require_not_in_stdout("[FAIL]", out, "[NC-104 FAILED] Firmware reported FAIL!")
+    print("✅ [NC-104 PASS] NXP FRDM-K66F SDHC Clock Gating & FAT32 BPB 0x55AA verified.")
+    return True
+
+def test_nc105_sd_spi_fatfs_hw():
+    """
+    NC-105: SAMD20, SAMD51, PIC32CX, STR710RZ & RX66N: Verifying SD-over-SPI FatFs Block Storage (CMD0/8/55/ACMD41/58/17/24 + ENABLE=0 Gating).
+    """
+    print("-" * 70)
+    print(">>> [NC-105] SAMD20/51/PIC32CX/STR710/RX66N: Verifying SD-over-SPI FAT32 BPB & CMD24 R/W...")
+    print("-" * 70)
+
+    out_d20, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "atsamd20e18a", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_fuzz_samd20.elf", "-nographic"],
+        input_payload="", timeout=4.0, wait_before_write=0.0, wait_after_write=0.8
+    )
+    require_in_stdout("[FATFS-SD-SPI] SAMD20 SERCOM1 SD-SPI FAT32 BPB & CMD24 R/W [PASS]", out_d20, "[NC-105 SAMD20 FAILED] SD-SPI failed!")
+    require_not_in_stdout("[FAIL]", out_d20, "[NC-105 SAMD20 FAILED] Firmware reported FAIL!")
+
+    elf_d51 = "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/samd_smoke_tests/verify_fuzz_samd51.elf"
+    for label, mach in [("SAMD51", "atsamd51p19a"), ("PIC32CX", "pic32cx-sg41-cult")]:
+        out_s, _ = run_qemu_interactive([QEMU_ARM, "-M", mach, "-kernel", elf_d51, "-nographic"], input_payload="", timeout=4.0, wait_before_write=0.0, wait_after_write=0.8)
+        require_in_stdout("[FATFS-SD-SPI] SAMD51/PIC32CX SERCOM0 SD-SPI FAT32 BPB & CMD24 R/W [PASS]", out_s, f"[NC-105 {label} FAILED] SD-SPI failed!")
+        require_not_in_stdout("[FAIL]", out_s, f"[NC-105 {label} FAILED] Firmware reported FAIL!")
+
+    out_str, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "str710-eval", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf", "-nographic"],
+        input_payload="f\n", timeout=5.0, wait_before_write=0.8, wait_after_write=0.8
+    )
+    require_in_stdout("[FATFS-SD-SPI] STR710 BSPI0 SD-SPI FAT32 BPB & CMD24 R/W [PASS]", out_str, "[NC-105 STR710 FAILED] SD-SPI failed!")
+    require_not_in_stdout("[FAIL]", out_str, "[NC-105 STR710 FAILED] Firmware reported FAIL!")
+
+    out_rx, _ = run_qemu_interactive(
+        [QEMU_RX, "-M", "target-board-rx66n", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.elf", "-nographic"],
+        input_payload="", timeout=6.0, wait_before_write=0.0, wait_after_write=2.5
+    )
+    require_in_stdout("[FATFS-SD-SPI] RX66N QSPI SD-SPI FAT32 BPB & CMD24 R/W [PASS]", out_rx, "[NC-105 RX66N FAILED] SD-SPI failed!")
+    require_not_in_stdout("[FAIL]", out_rx, "[NC-105 RX66N FAILED] Firmware reported FAIL!")
+
+    print("✅ [NC-105 PASS] All 5 SPI-backed FatFs targets verified SD-SPI init, FAT32 BPB, CMD24 R/W & ENABLE=0 gating.")
+    return True
+
 def main():
     print("=" * 70)
     print("      MCU SIMULATION ECOSYSTEM - NEGATIVE CONTROLS CREDIBILITY SUITE")
@@ -2532,6 +2602,9 @@ def main():
         ("NC-100 (Microchip SAM D20 TC0 NPWM + CTRLBSET.CMD=STOP)", test_nc100_samd20_tc_pwm_stop),
         ("NC-101 (NXP FRDM-K66F USB0 Enable Gating & W1C Reset)", test_nc101_k66f_usb0_enable_gating),
         ("NC-102 (ST STR710RZ USB_CNTR PDWN/FRES Gating & Reset)", test_nc102_str710_usb_pdwn_fres_gating),
+        ("NC-103 (Microchip ATSAME70 USBHS USBE/FRZCLK Gating & DEVICR W1C)", test_nc103_same70_usbhs_gating),
+        ("NC-104 (NXP FRDM-K66F SDHC Clock Gating & FAT32 BPB 0x55AA)", test_nc104_k66f_sdhc_fatfs_hw),
+        ("NC-105 (SAMD20/51/PIC32CX/STR710/RX66N SD-over-SPI FatFs FAT32 & CMD24 R/W)", test_nc105_sd_spi_fatfs_hw),
     ]
 
     results = {}

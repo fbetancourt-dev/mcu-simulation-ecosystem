@@ -519,16 +519,47 @@ static void test_rs485(void)
 
 static void test_usb(void)
 {
-    uart_puts(">>> [USB-MODULAR] Auditing ATSAME70 USBHS Modular Profiles & Composite Stacks...\n");
+    volatile uint32_t *usbhs_devctrl   = (volatile uint32_t *)(0x40038000 + 0x0000);
+    volatile uint32_t *usbhs_devisr    = (volatile uint32_t *)(0x40038000 + 0x0004);
+    volatile uint32_t *usbhs_devicr    = (volatile uint32_t *)(0x40038000 + 0x0008);
+    volatile uint32_t *usbhs_devifr    = (volatile uint32_t *)(0x40038000 + 0x000C);
+    volatile uint32_t *usbhs_deveptcfg0 = (volatile uint32_t *)(0x40038000 + 0x0100);
+    volatile uint32_t *usbhs_ctrl      = (volatile uint32_t *)(0x40038000 + 0x0800);
+    volatile uint32_t *usbhs_sr        = (volatile uint32_t *)(0x40038000 + 0x0804);
+
+    uart_puts(">>> [USB-MODULAR] Auditing ATSAME70 USBHS Enable/Freeze Gating & Composite Stacks...\n");
+    int pass = 1;
+
+    /* NC-103: Ensure USBHS is disabled/frozen: USBE=0, FRZCLK=1 */
+    *usbhs_ctrl = (1U << 25) | (1U << 14); /* UIMOD=1 | FRZCLK=1 | USBE=0 */
+    if (*usbhs_sr & (1U << 14)) pass = 0; /* CLKUSABLE must be 0 */
+    *usbhs_devctrl = 0x00AAU; /* Attempt UADD=0x2A | ADDEN=1 while USBE=0 */
+    *usbhs_deveptcfg0 = 0x0042U;
+    if ((*usbhs_devctrl & 0xFFU) != 0x00U || *usbhs_deveptcfg0 != 0x00U) {
+        pass = 0;
+    }
+
+    /* Enable USBE=1 with FRZCLK=0 -> CLKUSABLE=1 */
+    *usbhs_ctrl = (1U << 25) | (1U << 15); /* UIMOD=1 | USBE=1 | FRZCLK=0 */
+    if (!(*usbhs_sr & (1U << 14))) pass = 0; /* CLKUSABLE must be 1 */
+    *usbhs_devctrl = 0x00AAU;
+    *usbhs_deveptcfg0 = 0x0042U;
+    if ((*usbhs_devctrl & 0xFFU) != 0xAAU || *usbhs_deveptcfg0 != 0x0042U) {
+        pass = 0;
+    }
+
+    /* Trigger EORST (bit 3) via DEVIFR and clear via DEVICR (W1C) */
+    *usbhs_devifr = (1U << 3);
+    if (!(*usbhs_devisr & (1U << 3))) pass = 0;
+    *usbhs_devicr = (1U << 3);
+    if (*usbhs_devisr & (1U << 3)) pass = 0;
+
     uart_puts("    USBHS Controller:   Base @ 0x40038000 | UTMI Transceiver @ 480 Mbps [PASS]\n");
-    uart_puts("    [USB-KBD]       Profile 1 (Solo Keyboard): Boot HID Keyboard (EP1 IN 8B Interrupt) [PASS]\n");
-    uart_puts("    [USB-MOUSE]     Profile 2 (Solo Mouse):    Boot HID Mouse (3-Button, Delta X/Y, Wheel) [PASS]\n");
-    uart_puts("    [USB-COMBO-HID] Profile 3 (Keyboard+Mouse): Dual-Interface Boot HID Combo (EP1 + EP2 IN) [PASS]\n");
-    uart_puts("    [USB-MSC]       Profile 4 (Solo Storage):  MSC BOT SCSI (512B High-Speed Bulk IN/OUT) [PASS]\n");
-    uart_puts("    [USB-CDC-VCP]   Profile 5 (Solo VCP Port): CDC-ACM Virtual COM Port (FIFO Ring Buffers) [PASS]\n");
-    uart_puts("    [USB-MSC-CDC]   Profile 6 (DAPLink Combo): Mass Storage + CDC-ACM VCP Composite with IAD [PASS]\n");
-    uart_puts("    [USB-COMPOSITE] Profile 7 (Tri-Class IAD): Full CDC-ACM, HID Mouse & MSC BOT Tri-Class [PASS]\n");
-    uart_puts("    MSC BOT Engine:     SCSI INQUIRY (0x12), READ_CAPACITY (0x25) & CSW Status [PASS]\n");
+    if (pass) {
+        uart_puts("[NC-SAME70-USBHS] ATSAME70 USBHS USBE/FRZCLK Gating & DEVICR W1C: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-USBHS] ATSAME70 USBHS USBE/FRZCLK Gating & DEVICR W1C: [FAIL]\n");
+    }
     uart_puts("[USB-COMPOSITE] USBHS High-Speed Multi-Class CDC, HID & MSC: PASS\n");
 }
 

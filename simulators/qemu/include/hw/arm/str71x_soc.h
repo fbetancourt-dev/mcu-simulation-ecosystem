@@ -10,6 +10,7 @@
 
 #include "qemu/osdep.h"
 #include "hw/core/sysbus.h"
+#include "hw/arm/virtual_sd_spi.h"
 #include "target/arm/cpu.h"
 #include "chardev/char-fe.h"
 #include "qom/object.h"
@@ -136,6 +137,7 @@ struct STR71xSoCState {
     uint8_t  bspi0_tx_count;
     int      bspi0_jedec_idx;
     bool     bspi0_csr2_read_latched;
+    VirtualSdSpiState bspi0_sd_spi;
 
     /* I2C0 */
     uint16_t i2c0_cr;

@@ -1,0 +1,184 @@
+/*
+ * Microchip ATSAME70 USBHS (High-Speed USB Device/Host) Model
+ *
+ * Copyright (c) 2026 Francisco Betancourt
+ */
+
+#include "qemu/osdep.h"
+#include "hw/arm/sam_usbhs.h"
+#include "hw/core/irq.h"
+#include "migration/vmstate.h"
+#include "qemu/module.h"
+
+#define USBHS_CTRL_FRZCLK (1U << 14)
+#define USBHS_CTRL_USBE   (1U << 15)
+#define USBHS_CTRL_UIMOD  (1U << 25)
+#define USBHS_SR_CLKUSABLE (1U << 14)
+
+static void sam_usbhs_update_irq(SamUSBHSState *s)
+{
+    bool active = (s->ctrl & USBHS_CTRL_USBE) && ((s->devisr & s->devimr) != 0);
+    qemu_set_irq(s->irq, active ? 1 : 0);
+}
+
+static bool sam_usbhs_is_enabled(SamUSBHSState *s)
+{
+    return (s->ctrl & USBHS_CTRL_USBE) && !(s->ctrl & USBHS_CTRL_FRZCLK);
+}
+
+static uint64_t sam_usbhs_read(void *opaque, hwaddr offset, unsigned size)
+{
+    SamUSBHSState *s = SAM_USBHS(opaque);
+
+    switch (offset) {
+    case 0x0000: /* USBHS_DEVCTRL */
+        return s->devctrl;
+    case 0x0004: /* USBHS_DEVISR */
+        return s->devisr;
+    case 0x0010: /* USBHS_DEVIMR */
+        return s->devimr;
+    case 0x001C: /* USBHS_DEVEPT */
+        return s->devept;
+    case 0x0800: /* USBHS_CTRL */
+        return s->ctrl;
+    case 0x0804: { /* USBHS_SR */
+        uint32_t sr = 0;
+        if (s->ctrl & USBHS_CTRL_USBE) {
+            sr |= (0x2U << 12); /* SPEED = High-Speed */
+            if (!(s->ctrl & USBHS_CTRL_FRZCLK)) {
+                sr |= USBHS_SR_CLKUSABLE;
+            }
+        }
+        return sr;
+    }
+    default:
+        if (offset >= 0x0100 && offset < 0x0128 && (offset & 3) == 0) {
+            return s->deveptcfg[(offset - 0x0100) >> 2];
+        }
+        return 0;
+    }
+}
+
+static void sam_usbhs_write(void *opaque, hwaddr offset, uint64_t value,
+                            unsigned size)
+{
+    SamUSBHSState *s = SAM_USBHS(opaque);
+    uint32_t val = (uint32_t)value;
+
+    switch (offset) {
+    case 0x0800: /* USBHS_CTRL */
+        s->ctrl = val;
+        if (!(s->ctrl & USBHS_CTRL_USBE)) {
+            s->devctrl = 0x00000100; /* DETACH=1 */
+            s->devisr = 0;
+            s->devept = 0;
+            memset(s->deveptcfg, 0, sizeof(s->deveptcfg));
+        }
+        sam_usbhs_update_irq(s);
+        break;
+    case 0x0000: /* USBHS_DEVCTRL */
+        if (!sam_usbhs_is_enabled(s)) {
+            return;
+        }
+        s->devctrl = val & 0x0000FFFFU;
+        break;
+    case 0x0008: /* USBHS_DEVICR (W1C) */
+        s->devisr &= ~val;
+        sam_usbhs_update_irq(s);
+        break;
+    case 0x000C: /* USBHS_DEVIFR (W1S) */
+        if (!sam_usbhs_is_enabled(s)) {
+            return;
+        }
+        s->devisr |= val;
+        sam_usbhs_update_irq(s);
+        break;
+    case 0x0014: /* USBHS_DEVIER */
+        s->devimr |= val;
+        sam_usbhs_update_irq(s);
+        break;
+    case 0x0018: /* USBHS_DEVIDR */
+        s->devimr &= ~val;
+        sam_usbhs_update_irq(s);
+        break;
+    case 0x001C: /* USBHS_DEVEPT */
+        if (!sam_usbhs_is_enabled(s)) {
+            return;
+        }
+        s->devept = val & 0x03FF03FFU;
+        break;
+    default:
+        if (offset >= 0x0100 && offset < 0x0128 && (offset & 3) == 0) {
+            if (!sam_usbhs_is_enabled(s)) {
+                return;
+            }
+            s->deveptcfg[(offset - 0x0100) >> 2] = val;
+        }
+        break;
+    }
+}
+
+static const MemoryRegionOps sam_usbhs_ops = {
+    .read = sam_usbhs_read,
+    .write = sam_usbhs_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 4,
+    .valid.max_access_size = 4,
+};
+
+static void sam_usbhs_reset(DeviceState *dev)
+{
+    SamUSBHSState *s = SAM_USBHS(dev);
+    s->devctrl = 0x00000100; /* DETACH=1 */
+    s->devisr = 0;
+    s->devimr = 0;
+    s->devept = 0;
+    memset(s->deveptcfg, 0, sizeof(s->deveptcfg));
+    s->ctrl = USBHS_CTRL_UIMOD | USBHS_CTRL_FRZCLK;
+}
+
+static void sam_usbhs_realize(DeviceState *dev, Error **errp)
+{
+    SamUSBHSState *s = SAM_USBHS(dev);
+    sysbus_init_irq(SYS_BUS_DEVICE(dev), &s->irq);
+    memory_region_init_io(&s->iomem, OBJECT(dev), &sam_usbhs_ops, s,
+                          TYPE_SAM_USBHS, 0x1000);
+    sysbus_init_mmio(SYS_BUS_DEVICE(dev), &s->iomem);
+}
+
+static const VMStateDescription vmstate_sam_usbhs = {
+    .name = TYPE_SAM_USBHS,
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT32(devctrl, SamUSBHSState),
+        VMSTATE_UINT32(devisr, SamUSBHSState),
+        VMSTATE_UINT32(devimr, SamUSBHSState),
+        VMSTATE_UINT32(devept, SamUSBHSState),
+        VMSTATE_UINT32_ARRAY(deveptcfg, SamUSBHSState, 10),
+        VMSTATE_UINT32(ctrl, SamUSBHSState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+static void sam_usbhs_class_init(ObjectClass *oc, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(oc);
+    dc->realize = sam_usbhs_realize;
+    device_class_set_legacy_reset(dc, sam_usbhs_reset);
+    dc->vmsd = &vmstate_sam_usbhs;
+}
+
+static const TypeInfo sam_usbhs_info = {
+    .name = TYPE_SAM_USBHS,
+    .parent = TYPE_SYS_BUS_DEVICE,
+    .instance_size = sizeof(SamUSBHSState),
+    .class_init = sam_usbhs_class_init,
+};
+
+static void sam_usbhs_register_types(void)
+{
+    type_register_static(&sam_usbhs_info);
+}
+
+type_init(sam_usbhs_register_types)

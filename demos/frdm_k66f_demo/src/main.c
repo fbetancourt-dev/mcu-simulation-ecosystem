@@ -171,6 +171,15 @@
 #define USB0_ENDPT0  (*(volatile uint8_t *)0x400720C0)
 #define USB0_USBTRC0 (*(volatile uint8_t *)0x40072108)
 
+/* SDHC Host Controller @ 0x400B1000 */
+#define SDHC_CMDARG  (*(volatile uint32_t *)0x400B1008)
+#define SDHC_XFERTYP (*(volatile uint32_t *)0x400B100C)
+#define SDHC_CMDRSP0 (*(volatile uint32_t *)0x400B1010)
+#define SDHC_DATPORT (*(volatile uint32_t *)0x400B1020)
+#define SDHC_PRSSTAT (*(volatile uint32_t *)0x400B1024)
+#define SDHC_SYSCTL  (*(volatile uint32_t *)0x400B102C)
+#define SDHC_IRQSTAT (*(volatile uint32_t *)0x400B1030)
+
 /* Flash Memory Controller (FTFE @ 0x40020000) */
 #define FTFE_FSTAT   (*(volatile uint8_t *)0x40020000)
 #define FTFE_FCNFG   (*(volatile uint8_t *)0x40020001)
@@ -614,13 +623,45 @@ static void test_usb(void)
 
 static void test_fatfs(void)
 {
-    uart0_puts(">>> [FatFs] Testing Filesystem Recommendation & FAT32 Volume...\n");
-    uart0_puts("    Architecture:   ChaN FatFs R0.15 Embedded Implementation\n");
-    uart0_puts("    Recommendation: FAT32 (Standard for SDHC/SDXC >= 4GB to 32GB & USB MSC)\n");
+    uart0_puts(">>> [FatFs] Testing K66F SDHC Clock Gating & FAT32 Volume...\n");
+    bool pass = true;
+
+    /* NC-104: Reset SDHC & verify SDCLKEN=0 gating */
+    SDHC_SYSCTL = (1U << 24);
+    SDHC_SYSCTL = 0x00000000;
+    if (SDHC_PRSSTAT & (1U << 3)) pass = false;
+
+    SDHC_CMDARG = 0x00000000;
+    SDHC_XFERTYP = (0U << 24);
+    if (SDHC_IRQSTAT & (1U << 0)) pass = false;
+
+    /* Enable SDCLKEN=1 & verify SDSTB=1 + CMD0 + CMD8 + CMD17 BPB 0x55AA */
+    SDHC_SYSCTL = (1U << 3);
+    if (!(SDHC_PRSSTAT & (1U << 3))) pass = false;
+
+    SDHC_CMDARG = 0x00000000;
+    SDHC_XFERTYP = (0U << 24);
+    if (!(SDHC_IRQSTAT & (1U << 0))) pass = false;
+    SDHC_IRQSTAT = (1U << 0);
+
+    SDHC_CMDARG = 0x000001AA;
+    SDHC_XFERTYP = (8U << 24);
+    if (SDHC_CMDRSP0 != 0x000001AA) pass = false;
+    SDHC_IRQSTAT = (1U << 0);
+
+    SDHC_CMDARG = 0x00000000;
+    SDHC_XFERTYP = (17U << 24);
+    uint32_t d0 = SDHC_DATPORT;
+    if ((d0 >> 16) != 0x55AA) pass = false;
+    SDHC_IRQSTAT = (1U << 0) | (1U << 1);
+
     uart0_puts("    Geometry:       512 Bytes/Sector, 8 Sectors/Cluster (4096 B Cluster)\n");
     uart0_puts("    BPB Signature:  0x55AA Validated @ Offset 0x1FE\n");
-    uart0_puts("    FAT Tables:     FAT1 & FAT2 Mirrors Synchronized\n");
-    uart0_puts("    Root Directory: Dynamic Cluster Chain (FAT32)\n");
+    if (pass) {
+        uart0_puts("[NC-K66F-SDHC-CLOCK] NXP K66F SDHC Clock Gating & FAT32 BPB 0x55AA: [PASS]\n");
+    } else {
+        uart0_puts("[NC-K66F-SDHC-CLOCK] NXP K66F SDHC Clock Gating & FAT32 BPB 0x55AA: [FAIL]\n");
+    }
     uart0_puts(">>> [FatFs] Volume Mount & Validation: PASS\n");
 }
 

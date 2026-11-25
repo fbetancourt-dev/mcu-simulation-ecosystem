@@ -13,6 +13,7 @@
 #include "hw/core/sysbus.h"
 #include "chardev/char-fe.h"
 #include "hw/ssi/ssi.h"
+#include "hw/arm/virtual_sd_spi.h"
 #include "qom/object.h"
 
 #define TYPE_SAMD_SERCOM "samd-sercom"
@@ -107,6 +108,7 @@ struct SAMDSercomState {
     /* Configuration flags */
     bool is_samd51;
     bool spi_loopback_enabled;
+    VirtualSdSpiState sd_spi;
 };
 
 #endif /* HW_ARM_SAMD_SERCOM_H */

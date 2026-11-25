@@ -344,10 +344,16 @@ static void samd_sercom_write(void *opaque, hwaddr offset, uint64_t val64, unsig
             uint32_t tx_val = val;
             uint32_t rx_val = 0;
 
-            if (s->ssi && !s->spi_loopback_enabled) {
-                rx_val = ssi_transfer(s->ssi, tx_val);
+            bool sd_handled = false;
+            uint8_t sd_rx = virtual_sd_spi_transfer(&s->sd_spi, (uint8_t)tx_val, &sd_handled);
+            if (sd_handled || virtual_sd_spi_is_active(&s->sd_spi)) {
+                rx_val = sd_rx;
             } else if (s->spi_loopback_enabled) {
                 rx_val = tx_val; /* Internal loopback */
+            } else if (s->ssi) {
+                rx_val = ssi_transfer(s->ssi, tx_val);
+            } else {
+                rx_val = 0xFF;
             }
 
             s->intflag |= SERCOM_INT_TXC | SERCOM_INT_DRE;

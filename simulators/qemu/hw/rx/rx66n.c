@@ -9,6 +9,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/arm/virtual_sd_spi.h"
 #include "qemu/log.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
@@ -508,6 +509,7 @@ static struct {
     MemoryRegion qspi_iomem;
     MemoryRegion qspi_xip_iomem;
     MemoryRegion bsc_iomem;
+    VirtualSdSpiState sd_spi;
 } rx66n_ext;
 
 static uint64_t rx_qspi_read(void *opaque, hwaddr offset, unsigned size)
@@ -555,6 +557,11 @@ static void rx_qspi_write(void *opaque, hwaddr offset, uint64_t val, unsigned si
             rx66n_ext.rx_len = 3;
         } else if (rx66n_ext.sppcr & 0x01U) {
             rx66n_ext.rx_fifo[0] = v & 0xFFU;
+            rx66n_ext.rx_len = 1;
+        } else {
+            bool sd_handled = false;
+            uint8_t sd_rx = virtual_sd_spi_transfer(&rx66n_ext.sd_spi, (uint8_t)v, &sd_handled);
+            rx66n_ext.rx_fifo[0] = sd_rx;
             rx66n_ext.rx_len = 1;
         }
         break;
