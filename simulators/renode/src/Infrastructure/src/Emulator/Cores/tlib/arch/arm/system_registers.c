@@ -1158,6 +1158,9 @@ inline static int count_extra_registers(const CPUState *env)
 //  Seed ttable with registers
 inline static void populate_ttable(CPUState *env)
 {
+    if(ARM_CPUID(env) == ARM_CPUID_ARM7TDMI) {
+        return; /* Physical ARM7TDMI has no CP15 coprocessor */
+    }
     //  Generate dummy registers
     if(arm_feature(env, ARM_FEATURE_OMAPCP)) {
         //  Seed dummy r/w NOP register on c0

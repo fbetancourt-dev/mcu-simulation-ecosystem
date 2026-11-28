@@ -59,6 +59,16 @@ elif request.IsWrite:
             if ((epr[ep] & 0x0030) == 0x0030) and (daddr & 0x0080):
                 epr[ep] = (epr[ep] & ~0x0030) | 0x00A0
                 istr = (istr & ~0x001F) | 0x8000 | ep
+            else:
+                active_ep = -1
+                for i in range(8):
+                    if epr[i] & 0x8080:
+                        active_ep = i
+                        break
+                if active_ep >= 0:
+                    istr = (istr & ~0x000F) | 0x8000 | active_ep
+                else:
+                    istr &= ~0x8000
         elif off == 0x84C:
             daddr = val & 0x00FF
         elif off == 0x850:

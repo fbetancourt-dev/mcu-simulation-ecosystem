@@ -10,6 +10,9 @@ if request.IsInit:
     eic_ier = 0
     eic_ipr = 0
     eic_sir = [0] * 32
+    eic_prio_stack = [0] * 16
+    eic_cicr_stack = [0] * 16
+    eic_sp = 0
     bspi_rx = 0
     jedec_state = 0
     i2c_dr = 0xC7
@@ -31,10 +34,14 @@ elif request.IsRead:
         for ch in range(32):
             if active & (1 << ch):
                 prio = eic_sir[ch] & 0xF
-                if prio > best_prio:
+                if prio > best_prio or (prio == best_prio and ch > best_ch):
                     best_prio = prio
                     best_ch = ch
-        if best_ch >= 0:
+        if (eic_icr & 1) and best_ch >= 0 and best_prio > (eic_cipr & 0xF):
+            if eic_sp < 16:
+                eic_prio_stack[eic_sp] = eic_cipr & 0xF
+                eic_cicr_stack[eic_sp] = eic_cicr & 0x1F
+                eic_sp += 1
             eic_cicr = best_ch
             eic_cipr = best_prio
             offset_val = (eic_sir[best_ch] >> 16) & 0xFFFF
@@ -62,14 +69,21 @@ elif request.IsWrite:
         eic_icr = val
     elif request.Offset == 0x08:
         eic_cipr = val & 0xF
+        if eic_cipr == 0:
+            eic_sp = 0
     elif request.Offset == 0x18:
         eic_ivr = val
     elif request.Offset == 0x1C:
-        eic_fir = val
+        eic_fir = (eic_fir & ~0xC) | (val & 0xC)
+        eic_fir &= ~(val & 0x3)
     elif request.Offset == 0x20:
         eic_ier = val
     elif request.Offset == 0x40:
         eic_ipr &= ~val # W1C
+        if (eic_icr & 1) and eic_sp > 0 and (val & (1 << (eic_cicr & 0x1F))):
+            eic_sp -= 1
+            eic_cipr = eic_prio_stack[eic_sp]
+            eic_cicr = eic_cicr_stack[eic_sp]
     elif 0x60 <= request.Offset <= 0xDC:
         ch = (request.Offset - 0x60) // 4
         if ch < 32:

@@ -27,6 +27,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(STR71xSoCState, STR71X_SOC)
 #define STR71X_SRAM_SIZE        (64 * 1024)
 
 #define STR71X_PRCCU_BASE       0xA0000000
+#define STR71X_EMI_MEM_BASE     0x60000000
+#define STR71X_EMI_BOOT_SIZE    (2 * 1024 * 1024)
 #define STR71X_EMI_BASE         0x6C000000
 #define STR71X_APB1_BASE        0xC0000000
 #define STR71X_APB2_BASE        0xE0000000
@@ -204,10 +206,13 @@ struct STR71xSoCState {
     SysBusDevice parent_obj;
 
     ARMCPU cpu;
+    bool has_internal_flash;
     MemoryRegion flash;
     MemoryRegion flash_alias;
     MemoryRegion sram;
     MemoryRegion sram_alias;
+    MemoryRegion emi_boot_mem;
+    MemoryRegion emi_boot_alias;
 
     MemoryRegion prccu_iomem;
     MemoryRegion emi_iomem;
@@ -251,10 +256,15 @@ struct STR71xSoCState {
     uint32_t eic_ier;
     uint32_t eic_ipr;
     uint32_t eic_sir[STR71X_NUM_EIC_IRQS];
+    uint8_t  eic_prio_stack[16];
+    uint8_t  eic_cicr_stack[16];
+    uint8_t  eic_sp;
     uint8_t  xti_sr;
-    uint8_t  xti_mr;
-    uint8_t  xti_tr;
-    uint8_t  xti_pr;
+    uint8_t  xti_ctrl;
+    uint16_t xti_mr;
+    uint16_t xti_tr;
+    uint16_t xti_pr;
+    uint16_t xti_pin_state;
     qemu_irq irq;
     qemu_irq fiq;
 

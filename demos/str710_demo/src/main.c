@@ -972,8 +972,8 @@ static void test_str710_rtc_standby_wakeup(void)
     uint32_t cnt = ((uint32_t)RTC_CNTH << 16) | RTC_CNTL;
     RTC_ALRH = (uint16_t)(cnt >> 16);
     RTC_ALRL = (uint16_t)(cnt & 0xFFFF);
-    uart0_puts("    Entering STANDBY Mode (PCU_PWRCR bit 15)...\n");
-    PRCCU_PCU_PWRCR |= (1U << 15);
+    uart0_puts("    Entering STANDBY Mode (PCU_PWRCR WREN + PWRDWN)...\n");
+    PRCCU_PCU_PWRCR |= (1U << 15) | (1U << 6);
 }
 
 static void test_str710_flash_remap(void)
@@ -1504,7 +1504,7 @@ static void test_str710_multi_instance_and_partial_mmio(void)
         uart0_puts("[NC-107] Dynamic BOOTCR Remap: [FAIL]\n");
     }
 
-    /* NC-108: EMI_BCON0..3, TIM1 Output Compare (OCFA), UART1 TX IRQ & WDG Key Sequence */
+    /* NC-108: EMI_BCON0..3, TIM1 Output Compare (OCFA & OCFB), UART1 TX IRQ & WDG Timer Mode + KR */
     bool nc108_ok = true;
     volatile uint16_t *emi_bcon0 = (volatile uint16_t *)0x6C000000U;
     *emi_bcon0 = 0x0015;
@@ -1514,16 +1514,20 @@ static void test_str710_multi_instance_and_partial_mmio(void)
     TIM_CR1(TIM1_BASE) = 0;
     TIM_SR(TIM1_BASE) = 0;
     TIM_OCAR(TIM1_BASE) = 0xFFFE;
+    TIM_OCBR(TIM1_BASE) = 0xFFFF;
     TIM_CNTR(TIM1_BASE) = 0; /* Resets to 0xFFFC */
-    TIM_CR2(TIM1_BASE) = 0x4000; /* OC1IE */
+    TIM_CR2(TIM1_BASE) = 0x4800; /* OC1IE (bit 14) | OC2IE (bit 11) */
     TIM_CR1(TIM1_BASE) = 0x8000; /* EN */
-    for (int d = 0; d < 2000; d++) {
+    for (int d = 0; d < 4000; d++) {
         (void)TIM_CNTR(TIM1_BASE);
-        if (TIM_SR(TIM1_BASE) & 0x4000) {
+        if ((TIM_SR(TIM1_BASE) & 0x4800) == 0x4800) {
             break;
         }
     }
-    if (!(TIM_SR(TIM1_BASE) & 0x4000) || !(EIC_IPR & (1U << 19))) { uart0_puts("  [NC-108 DBG] TIM1 OCFA fail\n"); nc108_ok = false; }
+    if (((TIM_SR(TIM1_BASE) & 0x4800) != 0x4800) || !(EIC_IPR & (1U << 19))) {
+        uart0_puts("  [NC-108 DBG] TIM1 OCFA/OCFB fail\n");
+        nc108_ok = false;
+    }
     TIM_CR1(TIM1_BASE) = 0;
     TIM_CR2(TIM1_BASE) = 0;
     TIM_SR(TIM1_BASE) = 0;
@@ -1534,14 +1538,37 @@ static void test_str710_multi_instance_and_partial_mmio(void)
     UART_IER(UART1_BASE) = 0x0002; /* TxEmptyIE */
     UART_TxBUFR(UART1_BASE) = 'T';
     if (!(EIC_IPR & (1U << 10))) { uart0_puts("  [NC-108 DBG] UART1 TX IRQ fail\n"); nc108_ok = false; }
+    (void)UART_RxBUFR(UART1_BASE); /* Empty RX read must NOT clear TX IRQ when TxEmptyIE=1 */
+    if (!(EIC_IPR & (1U << 10))) { uart0_puts("  [NC-108 DBG] UART1 TX IRQ cleared by empty RX!\n"); nc108_ok = false; }
     UART_IER(UART1_BASE) = 0;
-    (void)UART_RxBUFR(UART1_BASE);
     EIC_IPR = (1U << 10);
 
-    WDG_VR = 0x0200;
+    /* WDG Free-running Timer Mode (WE=0, SC=1, ECM=1) + WDG_KR write-only check */
+    EIC_IPR = (1U << 4);
+    *(volatile uint16_t *)0xE000E004U = 0x0000; /* WDG_PR = 0 */
+    WDG_VR = 0x0002;
+    *(volatile uint16_t *)0xE000E010U = 0x0000; /* Clear WDG_SR */
+    *(volatile uint16_t *)0xE000E014U = 0x0001; /* WDG_MR.ECM = 1 */
+    *(volatile uint16_t *)0xE000E000U = 0x0002; /* SC=1, WE=0 */
+    for (int d = 0; d < 20000; d++) {
+        (void)WDG_CNT;
+        if ((*(volatile uint16_t *)0xE000E010U & 0x0001) && (EIC_IPR & (1U << 4))) {
+            break;
+        }
+    }
+    if (!(*(volatile uint16_t *)0xE000E010U & 0x0001) || !(EIC_IPR & (1U << 4))) {
+        uart0_puts("  [NC-108 DBG] WDG Timer Mode fail\n");
+        nc108_ok = false;
+    }
+    *(volatile uint16_t *)0xE000E000U = 0x0000; /* Stop timer mode */
+    *(volatile uint16_t *)0xE000E014U = 0x0000;
+    *(volatile uint16_t *)0xE000E010U = 0x0000;
+    EIC_IPR = (1U << 4);
     *(volatile uint16_t *)0xE000E018U = 0xA55A;
-    *(volatile uint16_t *)0xE000E018U = 0x5AA5;
-    if (WDG_CNT != 0x0200) { uart0_puts("  [NC-108 DBG] WDG KR fail\n"); nc108_ok = false; }
+    if (*(volatile uint16_t *)0xE000E018U != 0x0000) {
+        uart0_puts("  [NC-108 DBG] WDG_KR not write-only\n");
+        nc108_ok = false;
+    }
 
     if (nc108_ok) {
         uart0_puts("[NC-108] EMI, TIM OCFA, UART TX IRQ & WDG Key Sequence: [PASS]\n");
@@ -1549,7 +1576,7 @@ static void test_str710_multi_instance_and_partial_mmio(void)
         uart0_puts("[NC-108] EMI, TIM OCFA, UART TX IRQ & WDG Key Sequence: [FAIL]\n");
     }
 
-    /* NC-109: USB PMA (512B 4-byte strided) + EP0R Toggle/rc_w0 + USBLP IRQ (26) */
+    /* NC-109: USB PMA (512B 4-byte strided) + EP0R Toggle/rc_w0 + ISTR.CTR auto-clear + USBLP IRQ (26) */
     bool nc109_ok = true;
     volatile uint16_t *usb_pma0 = (volatile uint16_t *)0xC0008000U;
     volatile uint16_t *usb_pma0_pad = (volatile uint16_t *)0xC0008002U;
@@ -1569,8 +1596,8 @@ static void test_str710_multi_instance_and_partial_mmio(void)
     USB_DADDR = 0x0080; /* EF=1 */
     *usb_ep0r = 0x0230; /* CONTROL + STAT_TX=VALID (0b11) -> completes TX, sets CTR_TX */
     if (!(*usb_ep0r & 0x0080) || !(USB_ISTR & 0x8000) || !(EIC_IPR & (1U << 26))) nc109_ok = false;
-    *usb_ep0r = 0x0000; /* Clear CTR_TX (rc_w0) */
-    if (*usb_ep0r & 0x0080) nc109_ok = false;
+    *usb_ep0r = 0x0000; /* Clear CTR_TX (rc_w0) -> must auto-clear ISTR.CTR */
+    if ((*usb_ep0r & 0x0080) || (USB_ISTR & 0x8000)) nc109_ok = false;
     USB_ISTR = 0x0000;
     USB_CNTR = 0x0003;
     EIC_IPR = (1U << 26);
@@ -1579,6 +1606,63 @@ static void test_str710_multi_instance_and_partial_mmio(void)
         uart0_puts("[NC-109] USB PMA (512B) & EP0R Toggle/rc_w0/USBLP: [PASS]\n");
     } else {
         uart0_puts("[NC-109] USB PMA & EP0R: [FAIL]\n");
+    }
+
+    /* NC-110: EIC Priority Stack EOI Pop, PCU PDIVR APB2 / PLL2CR LOCK15 & XTI RM0002 Map */
+    bool nc110_ok = true;
+    uint32_t orig_icr110 = EIC_ICR;
+    uint32_t orig_ier110 = EIC_IER;
+    uint32_t orig_sir5 = EIC_SIR(5);
+    uint32_t orig_sir18 = EIC_SIR(18);
+    uint32_t cpsr110;
+    __asm__ volatile ("mrs %0, cpsr" : "=r" (cpsr110));
+    __asm__ volatile ("msr cpsr_c, %0" :: "r" (cpsr110 | 0x80U));
+    EIC_ICR = 0x0001;
+    EIC_CIPR = 0;
+    EIC_SIR(5) = (0x0050U << 16) | 3U;
+    EIC_SIR(18) = (0x0120U << 16) | 8U;
+    EIC_IER = (1U << 5) | (1U << 18);
+    XTI_SR = 0x01; /* ch 5 pending */
+    (void)EIC_IVR; /* pushes 0, CIPR becomes 3 */
+    if ((EIC_CIPR & 0x0F) != 3U) { nc110_ok = false; }
+    ADC_CSR = 0x00A0; /* ch 18 pending */
+    (void)EIC_IVR; /* pushes 3, CIPR becomes 8 */
+    if ((EIC_CIPR & 0x0F) != 8U) { nc110_ok = false; }
+    ADC_CSR = 0x0000;
+    EIC_IPR = (1U << 18); /* EOI ch 18 -> must pop CIPR=3 and CICR=5 automatically */
+    if ((EIC_CIPR & 0x0F) != 3U || (EIC_CICR & 0x1F) != 5U) { nc110_ok = false; }
+    XTI_SR = 0x00;
+    EIC_IPR = (1U << 5); /* EOI ch 5 -> must pop CIPR back to 0 automatically */
+    if ((EIC_CIPR & 0x0F) != 0U) { nc110_ok = false; }
+    EIC_SIR(5) = orig_sir5;
+    EIC_SIR(18) = orig_sir18;
+    EIC_IER = orig_ier110;
+    EIC_ICR = orig_icr110;
+    __asm__ volatile ("msr cpsr_c, %0" :: "r" (cpsr110));
+
+    uint32_t orig_pdivr = PRCCU_PCU_PDIVR;
+    PRCCU_PCU_PDIVR = 0x0303U;
+    if (PRCCU_PCU_PDIVR != 0x0303U) { nc110_ok = false; }
+    PRCCU_PCU_PDIVR = orig_pdivr;
+
+    volatile uint32_t *pll2cr = (volatile uint32_t *)0xA000004CU;
+    uint32_t orig_pll2 = *pll2cr;
+    *pll2cr = 0x0080U; /* PLLEN = bit 7 -> LOCK = bit 15 */
+    if ((*pll2cr & 0x8080U) != 0x8080U) { nc110_ok = false; }
+    *pll2cr = orig_pll2;
+
+    *(volatile uint8_t *)0xE0001028U = 0x5AU; /* XTI_MRH */
+    *(volatile uint8_t *)0xE000102CU = 0xA5U; /* XTI_MRL */
+    if (*(volatile uint8_t *)0xE0001028U != 0x5AU || *(volatile uint8_t *)0xE000102CU != 0xA5U) {
+        nc110_ok = false;
+    }
+    *(volatile uint8_t *)0xE0001028U = 0x00U;
+    *(volatile uint8_t *)0xE000102CU = 0x00U;
+
+    if (nc110_ok) {
+        uart0_puts("[NC-110] EIC Prio Stack, PCU PDIVR/PLL2CR & XTI Map: [PASS]\n");
+    } else {
+        uart0_puts("[NC-110] EIC/PCU/XTI: [FAIL]\n");
     }
 }
 

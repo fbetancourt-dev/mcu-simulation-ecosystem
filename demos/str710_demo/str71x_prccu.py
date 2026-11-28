@@ -8,7 +8,10 @@ if request.IsInit:
     rccu_pll1cr = 0x00000007
     rccu_per = 0x0000001F
     rccu_smr = 0x00000001
+    pcu_mdivr = 0x00000000
     pcu_pdivr = 0x00000000
+    pcu_rstr = 0x00000000
+    pcu_pll2cr = 0x00000000
     pcu_pwrcr = 0x00000000
 elif request.IsRead:
     off = request.Offset
@@ -22,8 +25,14 @@ elif request.IsRead:
         request.Value = rccu_per
     elif off == 0x20:
         request.Value = rccu_smr
+    elif off == 0x40:
+        request.Value = pcu_mdivr
     elif off == 0x44:
         request.Value = pcu_pdivr
+    elif off == 0x48:
+        request.Value = pcu_rstr
+    elif off == 0x4C:
+        request.Value = pcu_pll2cr
     elif off == 0x50:
         request.Value = bootcr
     elif off == 0x54:
@@ -48,10 +57,19 @@ elif request.IsWrite:
     elif off == 0x1C:
         rccu_per = val
     elif off == 0x20:
-        rccu_smr = val
+        rccu_smr = val & 0x0003
+    elif off == 0x40:
+        pcu_mdivr = val & 0x0003
     elif off == 0x44:
-        pcu_pdivr = val
+        pcu_pdivr = val & 0x0303
+    elif off == 0x48:
+        pcu_rstr = val & 0x0004
+    elif off == 0x4C:
+        pcu_pll2cr = val & 0x07FF
+        if pcu_pll2cr & (1 << 7):
+            pcu_pll2cr |= (1 << 15)
     elif off == 0x50:
-        bootcr = val
+        ro_bits = bootcr & 0x0070
+        bootcr = (val & 0xFF8F) | ro_bits
     elif off == 0x54:
-        pcu_pwrcr = val
+        pcu_pwrcr = val & 0xFFFF

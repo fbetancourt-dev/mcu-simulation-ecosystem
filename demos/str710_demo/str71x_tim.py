@@ -22,7 +22,14 @@ elif request.IsRead:
         request.Value = ocbr
     elif off == 0x10:
         if cr1 & 0x8000:
+            prev = cntr
             cntr = (cntr + 17) & 0xFFFF
+            if ((ocar - prev) & 0xFFFF) <= 17:
+                sr |= (1 << 14)
+            if ((ocbr - prev) & 0xFFFF) <= 17:
+                sr |= (1 << 11)
+            if cntr < prev:
+                sr |= (1 << 13)
         request.Value = cntr
     elif off == 0x14:
         request.Value = cr1

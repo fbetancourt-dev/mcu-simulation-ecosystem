@@ -6,36 +6,50 @@ if request.IsInit:
     cr = 0x0003
     ier = 0x0001
     sr = 0x0182
+    gtr = 0x0000
+    tor = 0x0000
     rx_fifo = []
 elif request.IsRead:
     off = request.Offset
-    if off == 0x00:
-        request.Value = br
-    elif off == 0x08:
+    reg = off & ~0x3
+    length = getattr(request, 'Length', 4)
+    val = 0
+    if off & 0x2:
+        val = 0
+    elif reg == 0x00:
+        val = br
+    elif reg == 0x08:
         if len(rx_fifo) > 0:
-            request.Value = rx_fifo.pop(0)
-        else:
-            request.Value = 0
+            val = rx_fifo.pop(0)
         sr &= ~0x0800
         if len(rx_fifo) == 0:
             sr &= ~0x0001
-    elif off == 0x0C:
-        request.Value = cr
-    elif off == 0x10:
-        request.Value = ier
-    elif off == 0x14:
-        val_sr = sr | 0x0182
+    elif reg == 0x0C:
+        val = cr
+    elif reg == 0x10:
+        val = ier
+    elif reg == 0x14:
+        val = sr | 0x0182
         if len(rx_fifo) > 0:
-            val_sr |= 0x0001
-        request.Value = val_sr
-    else:
-        request.Value = 0
+            val |= 0x0001
+    elif reg == 0x18:
+        val = gtr
+    elif reg == 0x1C:
+        val = tor
+    request.Value = ((val >> 8) & 0xFF) if (length == 1 and (off & 1)) else (val & 0xFF if length == 1 else val)
 elif request.IsWrite:
     off = request.Offset
+    reg = off & ~0x3
+    length = getattr(request, 'Length', 4)
     val = request.Value & 0xFFFF
-    if off == 0x00:
-        br = val
-    elif off == 0x04:
+    if off & 0x2:
+        pass
+    elif reg == 0x00:
+        if length == 1:
+            br = (br & 0x00FF) | ((val & 0xFF) << 8) if (off & 1) else (br & 0xFF00) | (val & 0xFF)
+        else:
+            br = val
+    elif reg == 0x04:
         if cr & 0x0080:
             ch = val & 0xFF
             if cr & 0x0400:
@@ -47,12 +61,16 @@ elif request.IsWrite:
             else:
                 sys.stdout.write(chr(ch))
                 sys.stdout.flush()
-    elif off == 0x0C:
-        cr = val
-    elif off == 0x10:
-        ier = val
-    elif off == 0x20:
+    elif reg == 0x0C:
+        cr = ((cr & 0x00FF) | ((val & 0xFF) << 8) if (off & 1) else (cr & 0xFF00) | (val & 0xFF)) if length == 1 else val
+    elif reg == 0x10:
+        ier = ((ier & 0x00FF) | ((val & 0xFF) << 8) if (off & 1) else (ier & 0xFF00) | (val & 0xFF)) if length == 1 else val
+    elif reg == 0x18:
+        gtr = val & 0x00FF
+    elif reg == 0x1C:
+        tor = val & 0x00FF
+    elif reg == 0x20:
         sr |= 0x0182
-    elif off == 0x24:
+    elif reg == 0x24:
         rx_fifo = []
         sr &= ~0x0801

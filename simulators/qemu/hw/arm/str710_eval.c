@@ -20,13 +20,14 @@ static struct arm_boot_info str710_boot_info = {
     .ram_size     = STR71X_SRAM_SIZE,
 };
 
-static void str710_eval_init(MachineState *machine)
+static void str710_eval_common_init(MachineState *machine, bool has_internal_flash)
 {
     DeviceState *dev;
     STR71xSoCState *soc;
 
     dev = qdev_new(TYPE_STR71X_SOC);
     soc = STR71X_SOC(dev);
+    qdev_prop_set_bit(dev, "has-internal-flash", has_internal_flash);
 
     /* Connect serial consoles to UART0..3 */
     if (serial_hd(0)) {
@@ -48,13 +49,32 @@ static void str710_eval_init(MachineState *machine)
     arm_load_kernel(ARM_CPU(&soc->cpu), machine, &str710_boot_info);
 }
 
+static void str710_eval_init(MachineState *machine)
+{
+    str710_eval_common_init(machine, true);
+}
+
+static void str710rz_eval_init(MachineState *machine)
+{
+    str710_eval_common_init(machine, false);
+}
+
 static void str710_eval_machine_init(MachineClass *mc)
 {
-    mc->desc = "STMicroelectronics STR710-EVAL (ARM7TDMI / STR710RZ @ 66MHz)";
+    mc->desc = "STMicroelectronics STR710FZ2 / STR710-EVAL (ARM7TDMI, 256+16KB Flash, 64KB SRAM)";
     mc->init = str710_eval_init;
     mc->default_cpu_type = ARM_CPU_TYPE_NAME("arm7tdmi");
     mc->default_ram_size = STR71X_SRAM_SIZE;
 }
 
+static void str710rz_eval_machine_init(MachineClass *mc)
+{
+    mc->desc = "STMicroelectronics STR710RZ ROMless (ARM7TDMI, 0KB Internal Flash, 64KB SRAM, EMI Boot)";
+    mc->init = str710rz_eval_init;
+    mc->default_cpu_type = ARM_CPU_TYPE_NAME("arm7tdmi");
+    mc->default_ram_size = STR71X_SRAM_SIZE;
+}
+
 DEFINE_MACHINE_ARM("str710-eval", str710_eval_machine_init)
+DEFINE_MACHINE_ARM("str710rz-eval", str710rz_eval_machine_init)
 
