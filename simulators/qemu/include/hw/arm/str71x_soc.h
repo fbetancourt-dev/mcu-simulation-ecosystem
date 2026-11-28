@@ -130,6 +130,8 @@ typedef struct STR71xUARTState {
     uint16_t cr;
     uint16_t ier;
     uint16_t sr;
+    uint16_t gtr;
+    uint16_t tor;
     uint8_t  rx_buf[64];
     uint8_t  rx_head;
     uint8_t  rx_tail;
@@ -220,7 +222,10 @@ struct STR71xSoCState {
     uint32_t rccu_pll1cr;
     uint32_t rccu_per;
     uint32_t rccu_smr;
+    uint32_t pcu_mdivr;
     uint32_t pcu_pdivr;
+    uint32_t pcu_rstr;
+    uint32_t pcu_pll2cr;
     uint32_t pcu_pwrcr;
 
     /* APB Bridge Clock Gating & Software Reset Registers (@ +0x10 / +0x14) */
@@ -264,13 +269,14 @@ struct STR71xSoCState {
     CCanIF   can_if[2];
     CCanMsgObj can_msg_ram[32];
 
-    /* USB @ 0xC0008800 */
+    /* USB @ 0xC0008800 (regs) & 0xC0008000 (packet RAM 512B) */
     uint16_t usb_cntr;
     uint16_t usb_istr;
     uint16_t usb_fnr;
     uint16_t usb_daddr;
     uint16_t usb_btable;
     uint16_t usb_epr[8];
+    uint16_t usb_packet_ram[256];
 
     /* RTC @ 0xE000D000 */
     uint16_t rtc_crh;

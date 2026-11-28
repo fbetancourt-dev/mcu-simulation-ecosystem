@@ -164,6 +164,8 @@ static void str71x_uart_reset(STR71xUARTState *u)
     u->cr = 0;
     u->ier = 0;
     u->sr = 0x0182; /* TXE, TxEmpty, TxHalfEmpty */
+    u->gtr = 0;
+    u->tor = 0;
     u->rx_head = 0;
     u->rx_tail = 0;
     memset(u->rx_buf, 0, sizeof(u->rx_buf));
@@ -243,7 +245,10 @@ static uint64_t str71x_prccu_read(void *opaque, hwaddr offset, unsigned size)
     case 0x18: return s->rccu_pll1cr;
     case 0x1C: return s->rccu_per;
     case 0x20: return s->rccu_smr;
+    case 0x40: return s->pcu_mdivr;
     case 0x44: return s->pcu_pdivr;
+    case 0x48: return s->pcu_rstr;
+    case 0x4C: return s->pcu_pll2cr;
     case 0x50: return s->bootcr;
     case 0x54: return s->pcu_pwrcr;
     default:   return 0;
@@ -289,12 +294,27 @@ static void str71x_prccu_write(void *opaque, hwaddr offset, uint64_t value, unsi
     case 0x20: /* RCCU_SMR */
         s->rccu_smr = val;
         break;
-    case 0x44: /* PCU_PDIVR */
-        s->pcu_pdivr = val;
+    case 0x40: /* PCU_MDIVR: only bits [1:0] FACT are writable */
+        s->pcu_mdivr = val & 0x0003U;
         break;
-    case 0x50: /* PCU_BOOTCR */
-        s->bootcr = val;
-        str71x_apply_bootcr(s);
+    case 0x44: /* PCU_PDIVR */
+        s->pcu_pdivr = val & 0x0003U;
+        break;
+    case 0x48: /* PCU_RSTR: EMIRST bit 2 */
+        s->pcu_rstr = val & 0x0004U;
+        break;
+    case 0x4C: /* PCU_PLL2CR: bits [5:0] mult/div, bit 6 PLL2_EN, bit 7 LOCK (Read-Only) */
+        s->pcu_pll2cr = (val & 0x007FU);
+        if (s->pcu_pll2cr & (1U << 6)) {
+            s->pcu_pll2cr |= (1U << 7); /* LOCK = 1 */
+        }
+        break;
+    case 0x50: /* PCU_BOOTCR: PKG64 (bit 4), CAN (bit 5), HDLC (bit 6) are read-only */
+        {
+            uint32_t ro_bits = s->bootcr & ~0x0003U;
+            s->bootcr = (val & 0x0003U) | ro_bits;
+            str71x_apply_bootcr(s);
+        }
         break;
     case 0x54: /* PCU_PWRCR */
         s->pcu_pwrcr = val;
@@ -498,6 +518,12 @@ static uint64_t str71x_uart_read(STR71xSoCState *s, int idx, hwaddr uoff, unsign
         }
         return str71x_reg16_read(sr, uoff, size);
     }
+    if (reg == 0x18) { /* UART_GTR: Guard Time */
+        return str71x_reg16_read(u->gtr, uoff, size);
+    }
+    if (reg == 0x1C) { /* UART_TOR: Timeout */
+        return str71x_reg16_read(u->tor, uoff, size);
+    }
     return 0;
 }
 
@@ -570,6 +596,14 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
         qemu_log_mask(LOG_GUEST_ERROR,
                       "STR710 UART%d: Direct write to read-only UART_SR ignored (val=0x%04x)\n",
                       idx, (uint16_t)val64);
+        return;
+    }
+    if (reg == 0x18) { /* UART_GTR: bits [7:0] GuardTime, upper byte reserved (0) */
+        u->gtr = str71x_reg16_merge(u->gtr, val64 & 0x00FFU, uoff, size) & 0x00FFU;
+        return;
+    }
+    if (reg == 0x1C) { /* UART_TOR: bits [7:0] Timeout, upper byte reserved (0) */
+        u->tor = str71x_reg16_merge(u->tor, val64 & 0x00FFU, uoff, size) & 0x00FFU;
         return;
     }
     if (reg == 0x20) { /* TxRSTR */
@@ -1843,6 +1877,8 @@ static const VMStateDescription vmstate_str71x_uart = {
         VMSTATE_UINT16(cr, STR71xUARTState),
         VMSTATE_UINT16(ier, STR71xUARTState),
         VMSTATE_UINT16(sr, STR71xUARTState),
+        VMSTATE_UINT16(gtr, STR71xUARTState),
+        VMSTATE_UINT16(tor, STR71xUARTState),
         VMSTATE_UINT8_ARRAY(rx_buf, STR71xUARTState, 64),
         VMSTATE_UINT8(rx_head, STR71xUARTState),
         VMSTATE_UINT8(rx_tail, STR71xUARTState),
@@ -2014,7 +2050,10 @@ static const VMStateDescription vmstate_str71x_soc = {
         VMSTATE_UINT32(rccu_pll1cr, STR71xSoCState),
         VMSTATE_UINT32(rccu_per, STR71xSoCState),
         VMSTATE_UINT32(rccu_smr, STR71xSoCState),
+        VMSTATE_UINT32(pcu_mdivr, STR71xSoCState),
         VMSTATE_UINT32(pcu_pdivr, STR71xSoCState),
+        VMSTATE_UINT32(pcu_rstr, STR71xSoCState),
+        VMSTATE_UINT32(pcu_pll2cr, STR71xSoCState),
         VMSTATE_UINT32(pcu_pwrcr, STR71xSoCState),
         VMSTATE_UINT32(apb1_ckdis, STR71xSoCState),
         VMSTATE_UINT32(apb1_swres, STR71xSoCState),
@@ -2201,6 +2240,10 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
         s->rccu_cfr = 0x00008008;
     }
     s->pcu_pdivr = 0x00000000;
+    s->pcu_mdivr = 0x00000000;
+    s->pcu_pdivr = 0x00000000;
+    s->pcu_rstr = 0x00000000;
+    s->pcu_pll2cr = 0x00000000;
     s->pcu_pwrcr = 0x00000000;
     s->bootcr = 0x00000000;
     str71x_apply_bootcr(s);
@@ -2223,6 +2266,10 @@ static void str71x_soc_reset(DeviceState *dev)
     s->rccu_pll1cr = 0x00000007;
     s->rccu_per = 0x0000001F;
     s->rccu_smr = 0x00000001;
+    s->pcu_mdivr = 0x00000000;
+    s->pcu_pdivr = 0x00000000;
+    s->pcu_rstr = 0x00000000;
+    s->pcu_pll2cr = 0x00000000;
     s->pcu_pwrcr = 0x00000000;
     s->bootcr = 0x00000000;
     str71x_apply_bootcr(s);
