@@ -6338,8 +6338,9 @@ void register_cp_regs_for_features(ARMCPU *cpu)
     CPUARMState *env = &cpu->env;
     ARMISARegisters *isar = &cpu->isar;
 
-    if (arm_feature(env, ARM_FEATURE_M)) {
-        /* M profile has no coprocessor registers */
+    if (arm_feature(env, ARM_FEATURE_M) ||
+        (cpu->midr == 0x41007700 && !arm_feature(env, ARM_FEATURE_V5))) {
+        /* M profile and plain ARM7TDMI have no CP15 coprocessor registers */
         return;
     }
 

@@ -113,10 +113,11 @@ def test_renode():
     print("=" * 70)
 
     port = 12385
+    repo_root = os.path.dirname(os.path.dirname(DEMO_DIR))
     proc = subprocess.Popen([
         RENODE_BIN,
         "--disable-gui", "--plain", "--port", str(port)
-    ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    ], cwd=repo_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
     try:
         s = None
@@ -172,7 +173,7 @@ def test_renode():
         print(f"[*] Initial PC: {pc.strip()}")
         print(f"[*] Initial SP: {sp.strip()}")
 
-        assert "0x" in pc or "cpu" in pc, "Invalid PC register readout"
+        assert "No such command" not in pc and "0x" in pc, f"Invalid PC register readout: {pc}"
 
         send_cmd("start", 0.5)
         time.sleep(1.0)
@@ -181,9 +182,20 @@ def test_renode():
         pc_after = send_cmd("sysbus.cpu PC", 0.2)
         print(f"[*] PC after execution: {pc_after.strip()}")
 
-        # Verify memory mapping and registers
-        prccu_bootcr = send_cmd("sysbus ReadDoubleWord 0xA0000000", 0.2)
+        # Verify memory mapping and peripheral register contracts in Renode
+        prccu_bootcr = send_cmd("sysbus ReadDoubleWord 0xA0000050", 0.2)
+        can_cr = send_cmd("sysbus ReadWord 0xC0009000", 0.2)
+        i2c0_dr = send_cmd("sysbus ReadWord 0xC0001018", 0.2)
+        send_cmd("sysbus WriteWord 0xE0009014 0x0000", 0.2)
+        send_cmd("sysbus WriteWord 0xE0009010 0x1234", 0.2)
+        tim0_cntr = send_cmd("sysbus ReadWord 0xE0009010", 0.2)
+        send_cmd("sysbus WriteWord 0xE0007000 0x0020", 0.2)
+        adc_csr = send_cmd("sysbus ReadWord 0xE0007000", 0.2)
         print(f"[*] PRCCU BOOTCR: {prccu_bootcr.strip()}")
+        assert "0x0001" in can_cr, f"Unexpected Renode CAN_CR reset: {can_cr}"
+        assert "0x00C7" in i2c0_dr, f"Unexpected Renode I2C0_DR: {i2c0_dr}"
+        assert "0xFFFC" in tim0_cntr, f"Unexpected Renode TIM0_CNTR reset on write: {tim0_cntr}"
+        assert "0x0060" in adc_csr or "0x0040" in adc_csr, f"Unexpected Renode ADC_CSR EOC: {adc_csr}"
 
         print("[PASS] Renode v1.17.0 Simulation: ARM7TDMI, Flash, SRAM, APB1/APB2 Peripherals validated successfully!\n")
     finally:

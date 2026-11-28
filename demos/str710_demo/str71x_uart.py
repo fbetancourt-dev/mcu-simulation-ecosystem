@@ -1,42 +1,58 @@
-# STMicroelectronics STR71x UART0 PythonPeripheral for Renode v1.17.0
-# Base: 0xC0004000
-# Registers: BR (0x00), TxBUFR (0x04), RxBUFR (0x08), CR (0x0C), IER (0x10), SR (0x14)
+# STMicroelectronics STR71x UART0..3 PythonPeripheral for Renode v1.17.0
+# Bases: 0xC0004000, 0xC0005000, 0xC0006000, 0xC0007000
 
 if request.IsInit:
     br = 0x0024
     cr = 0x0003
     ier = 0x0001
-    sr = 0x0002 # TXE = 1 (Transmit Empty)
-    rx_char = 0
+    sr = 0x0182
+    rx_fifo = []
 elif request.IsRead:
-    if request.Offset == 0x00:
+    off = request.Offset
+    if off == 0x00:
         request.Value = br
-    elif request.Offset == 0x04:
-        request.Value = 0
-    elif request.Offset == 0x08:
-        request.Value = rx_char
-        sr &= ~0x0001 # Clear RXNE upon reading RxBUFR
-    elif request.Offset == 0x0C:
+    elif off == 0x08:
+        if len(rx_fifo) > 0:
+            request.Value = rx_fifo.pop(0)
+        else:
+            request.Value = 0
+        sr &= ~0x0800
+        if len(rx_fifo) == 0:
+            sr &= ~0x0001
+    elif off == 0x0C:
         request.Value = cr
-    elif request.Offset == 0x10:
+    elif off == 0x10:
         request.Value = ier
-    elif request.Offset == 0x14:
-        request.Value = sr
+    elif off == 0x14:
+        val_sr = sr | 0x0182
+        if len(rx_fifo) > 0:
+            val_sr |= 0x0001
+        request.Value = val_sr
     else:
         request.Value = 0
 elif request.IsWrite:
+    off = request.Offset
     val = request.Value & 0xFFFF
-    if request.Offset == 0x00:
+    if off == 0x00:
         br = val
-    elif request.Offset == 0x04:
-        # Transmit Character
-        ch = chr(val & 0xFF)
-        sys.stdout.write(ch)
-        sys.stdout.flush()
-        sr |= 0x0002 # TXE = 1
-    elif request.Offset == 0x0C:
+    elif off == 0x04:
+        if cr & 0x0080:
+            ch = val & 0xFF
+            if cr & 0x0400:
+                if len(rx_fifo) < 64:
+                    rx_fifo.append(ch)
+                    sr |= 0x0001
+                else:
+                    sr |= 0x0800
+            else:
+                sys.stdout.write(chr(ch))
+                sys.stdout.flush()
+    elif off == 0x0C:
         cr = val
-    elif request.Offset == 0x10:
+    elif off == 0x10:
         ier = val
-    elif request.Offset == 0x14:
-        sr = val
+    elif off == 0x20:
+        sr |= 0x0182
+    elif off == 0x24:
+        rx_fifo = []
+        sr &= ~0x0801

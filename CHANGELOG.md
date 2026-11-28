@@ -5,6 +5,21 @@ All notable changes to the **MCU Simulation Ecosystem** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.28] - 2026-11-28
+
+### Added
+- **ST STR710RZ (`STR710RZT6`) Native ARM7TDMI Core & Full RM0002 Silicon Parity:**
+  - Added native `arm7tdmi` CPU type (`ARM_FEATURE_V4T`, `midr=0x41007700`) in QEMU `target/arm/tcg/cpu32.c` and skipped CP15 coprocessor registration in `target/arm/helper.c`.
+  - Expanded QEMU `str71x_soc.c`/`.h` and `str710_eval.c` to full multi-instance parity: `UART0..3` (`chardev-uart0..3`), `I2C0..1`, `BSPI0..1`, `TIM0..3`, `IOPORT0..2`, `HDLC`, dynamic `PCU_BOOTCR` SRAM/Flash remapping at `0x00000000`, partial 8/16-bit MMIO lane guards, and complete `VMStateDescription` (with Data Flash dirty tracking and `post_load` remap/IRQ restore).
+  - Created dedicated Renode `PythonPeripheral` modules (`str71x_prccu.py`, `str71x_can.py`, `str71x_usb.py`, `str71x_adc.py`, `str71x_tim.py`, `str71x_i2c.py`, `str71x_bspi.py`, `str71x_apb_ctrl.py`, `str71x_misc.py`) and updated `str710_demo.repl` / `targets/st_arm/str710/str710.repl`.
+  - Added `NC-106` / `NC-107` in `verify_negative_controls.py` and `demos/str710_demo/src/main.c` validating multi-instance isolation, partial MMIO, and dynamic `BOOTCR` remapping.
+
+### Fixed
+- **STR710RM0002 Memory Map, Register Offsets & Interrupt Semantics:**
+  - Corrected APB1/APB2 base addresses (`APB1/2_CKDIS` @ `+0x10`, `BSPI0` @ `0xC000A000`, `ADC` @ `0xE0007000`, `RTC` @ `0xE000D000`, `WDG` @ `0xE000E000`, `PCU_BOOTCR` @ `0xA0000050`, `PCU_PWRCR` @ `0xA0000054`) and EIC channels (`UART0=9`, `CAN=17`, `ADC=18`, `T0TOI=29`).
+  - Aligned `TIM0..3` (`ICAR..SR` at `+00..+1C`, `CR1.EN` bit 15, `CR2[7:0]` prescaler), `I2C0..1` (`OAR2` `+14`, `DR` `+18`, `ECCR` `+1C`, `STOP` auto-clear, `ENDAD`/IRQ progression), and `CAN` (`ERR/BTR/IDR/TESTR/BRPR` at `+08..+18`, `IntPnd=0x2000`, `TxIE` completion, `CAN_IDR` arbitration, `CAN_CR.IE` gating).
+  - Fixed `BSPI0` SD-SPI state isolation vs 16-bit FIFO loopback and `0x9F` JEDEC guard during active SD transfers.
+
 ## [1.4.27] - 2026-11-16
 
 ### Added

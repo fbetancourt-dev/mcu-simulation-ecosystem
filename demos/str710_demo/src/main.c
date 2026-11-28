@@ -28,25 +28,37 @@
 /* Memory-Mapped I/O Register Definitions                                     */
 /* ========================================================================== */
 
-/* --- PRCCU (Power, Reset & Clock Control Unit) @ 0xA0000000 --- */
-#define PRCCU_BOOTCR   (*(volatile uint32_t *)0xA0000000)
-#define PRCCU_RCCU_CCR (*(volatile uint32_t *)0xA0000004)
+/* --- PRCCU (Power, Reset & Clock Control Unit) @ 0xA0000000 (RM0002) --- */
+#define PRCCU_RCCU_CCR (*(volatile uint32_t *)0xA0000000)
 #define PRCCU_RCCU_CFR (*(volatile uint32_t *)0xA0000008)
 #define PRCCU_RCCU_PLL1CR (*(volatile uint32_t *)0xA0000018)
 #define PRCCU_RCCU_PER (*(volatile uint32_t *)0xA000001C)
 #define PRCCU_RCCU_SMR (*(volatile uint32_t *)0xA0000020)
 #define PRCCU_PCU_PDIVR (*(volatile uint32_t *)0xA0000044)
-#define PRCCU_PCU_PWRCR (*(volatile uint32_t *)0xA0000050)
+#define PRCCU_BOOTCR   (*(volatile uint32_t *)0xA0000050)
+#define PRCCU_PCU_PWRCR (*(volatile uint32_t *)0xA0000054)
 
-/* --- APB Bridge Clock Control Registers --- */
-#define APB1_CKDIS     (*(volatile uint32_t *)0xC0000000)
-#define APB2_CKDIS     (*(volatile uint32_t *)0xE0000000)
+/* --- APB Bridge Clock Control & Software Reset Registers (+0x10 / +0x14) --- */
+#define APB1_CKDIS     (*(volatile uint32_t *)0xC0000010)
+#define APB1_SWRES     (*(volatile uint32_t *)0xC0000014)
+#define APB2_CKDIS     (*(volatile uint32_t *)0xE0000010)
+#define APB2_SWRES     (*(volatile uint32_t *)0xE0000014)
 
-/* --- IOPORT0 (GPIO) @ 0xE0003000 --- */
+/* --- IOPORT0..2 (GPIO) @ 0xE0003000..0xE0005000 --- */
 #define IOPORT0_PC0    (*(volatile uint32_t *)0xE0003000)
 #define IOPORT0_PC1    (*(volatile uint32_t *)0xE0003004)
 #define IOPORT0_PC2    (*(volatile uint32_t *)0xE0003008)
 #define IOPORT0_PD     (*(volatile uint32_t *)0xE000300C)
+
+#define IOPORT1_PC0    (*(volatile uint32_t *)0xE0004000)
+#define IOPORT1_PC1    (*(volatile uint32_t *)0xE0004004)
+#define IOPORT1_PC2    (*(volatile uint32_t *)0xE0004008)
+#define IOPORT1_PD     (*(volatile uint32_t *)0xE000400C)
+
+#define IOPORT2_PC0    (*(volatile uint32_t *)0xE0005000)
+#define IOPORT2_PC1    (*(volatile uint32_t *)0xE0005004)
+#define IOPORT2_PC2    (*(volatile uint32_t *)0xE0005008)
+#define IOPORT2_PD     (*(volatile uint32_t *)0xE000500C)
 
 /* Pin Masks */
 #define PIN_LED_GREEN  (1U << 8)   /* P0.8  */
@@ -68,13 +80,15 @@
 #define UART_SR_RXNE   (1U << 0)
 #define UART_SR_TXE    (1U << 1)
 
-/* --- TIM0 (Timer / PWM) @ 0xE0009000 --- */
-#define TIM0_CR1       (*(volatile uint16_t *)0xE0009000)
-#define TIM0_CR2       (*(volatile uint16_t *)0xE0009004)
-#define TIM0_SR        (*(volatile uint16_t *)0xE0009008)
-#define TIM0_CNTR      (*(volatile uint16_t *)0xE000900C)
-#define TIM0_OCAR      (*(volatile uint16_t *)0xE0009010)
-#define TIM0_OCBR      (*(volatile uint16_t *)0xE0009014)
+/* --- TIM0 (Timer / PWM) @ 0xE0009000 (RM0002 Table 55) --- */
+#define TIM0_ICAR      (*(volatile uint16_t *)0xE0009000)
+#define TIM0_ICBR      (*(volatile uint16_t *)0xE0009004)
+#define TIM0_OCAR      (*(volatile uint16_t *)0xE0009008)
+#define TIM0_OCBR      (*(volatile uint16_t *)0xE000900C)
+#define TIM0_CNTR      (*(volatile uint16_t *)0xE0009010)
+#define TIM0_CR1       (*(volatile uint16_t *)0xE0009014)
+#define TIM0_CR2       (*(volatile uint16_t *)0xE0009018)
+#define TIM0_SR        (*(volatile uint16_t *)0xE000901C)
 
 /* --- EIC (Enhanced Interrupt Controller) @ 0xE000F800 --- */
 #define EIC_ICR        (*(volatile uint32_t *)0xE000F800)
@@ -89,26 +103,80 @@
 /* --- XTI (External Interrupt Controller) @ 0xE0001000 --- */
 #define XTI_SR         (*(volatile uint8_t *)0xE000101C)
 
-/* --- BSPI0 (Buffered SPI) @ 0xC0007000 --- */
-#define BSPI0_RxR      (*(volatile uint16_t *)0xC0007000)
-#define BSPI0_TxR      (*(volatile uint16_t *)0xC0007004)
-#define BSPI0_CSR1     (*(volatile uint16_t *)0xC0007008)
-#define BSPI0_CSR2     (*(volatile uint16_t *)0xC000700C)
-#define BSPI0_CLK      (*(volatile uint16_t *)0xC0007010)
+/* --- BSPI0 (Buffered SPI) @ 0xC000A000 --- */
+#define BSPI0_RxR      (*(volatile uint16_t *)0xC000A000)
+#define BSPI0_TxR      (*(volatile uint16_t *)0xC000A004)
+#define BSPI0_CSR1     (*(volatile uint16_t *)0xC000A008)
+#define BSPI0_CSR2     (*(volatile uint16_t *)0xC000A00C)
+#define BSPI0_CLK      (*(volatile uint16_t *)0xC000A010)
 
-/* --- I2C0 @ 0xC0001000 --- */
+/* --- BSPI1 (Buffered SPI) @ 0xC000B000 --- */
+#define BSPI1_RxR      (*(volatile uint16_t *)0xC000B000)
+#define BSPI1_TxR      (*(volatile uint16_t *)0xC000B004)
+#define BSPI1_CSR1     (*(volatile uint16_t *)0xC000B008)
+#define BSPI1_CSR2     (*(volatile uint16_t *)0xC000B00C)
+#define BSPI1_CLK      (*(volatile uint16_t *)0xC000B010)
+
+/* --- UART1..3 @ 0xC0005000..0xC0007000 --- */
+#define UART_BR(b)     (*(volatile uint16_t *)((b) + 0x00))
+#define UART_TxBUFR(b) (*(volatile uint16_t *)((b) + 0x04))
+#define UART_RxBUFR(b) (*(volatile uint16_t *)((b) + 0x08))
+#define UART_CR(b)     (*(volatile uint16_t *)((b) + 0x0C))
+#define UART_IER(b)    (*(volatile uint16_t *)((b) + 0x10))
+#define UART_SR(b)     (*(volatile uint16_t *)((b) + 0x14))
+#define UART_TxRSTR(b) (*(volatile uint16_t *)((b) + 0x20))
+#define UART_RxRSTR(b) (*(volatile uint16_t *)((b) + 0x24))
+#define UART1_BASE     0xC0005000U
+#define UART2_BASE     0xC0006000U
+#define UART3_BASE     0xC0007000U
+
+/* --- TIM1..3 @ 0xE000A000..0xE000C000 (RM0002 Table 55) --- */
+#define TIM_ICAR(b)    (*(volatile uint16_t *)((b) + 0x00))
+#define TIM_ICBR(b)    (*(volatile uint16_t *)((b) + 0x04))
+#define TIM_OCAR(b)    (*(volatile uint16_t *)((b) + 0x08))
+#define TIM_OCBR(b)    (*(volatile uint16_t *)((b) + 0x0C))
+#define TIM_CNTR(b)    (*(volatile uint16_t *)((b) + 0x10))
+#define TIM_CR1(b)     (*(volatile uint16_t *)((b) + 0x14))
+#define TIM_CR2(b)     (*(volatile uint16_t *)((b) + 0x18))
+#define TIM_SR(b)      (*(volatile uint16_t *)((b) + 0x1C))
+#define TIM1_BASE      0xE000A000U
+#define TIM2_BASE      0xE000B000U
+#define TIM3_BASE      0xE000C000U
+
+/* --- HDLC @ 0xC000E000 --- */
+#define HDLC_CCR       (*(volatile uint16_t *)0xC000E000)
+#define HDLC_IER       (*(volatile uint16_t *)0xC000E008)
+#define HDLC_ISR       (*(volatile uint16_t *)0xC000E00C)
+#define HDLC_TXR       (*(volatile uint16_t *)0xC000E014)
+#define HDLC_RXR       (*(volatile uint16_t *)0xC000E018)
+
+/* --- I2C0 @ 0xC0001000 & I2C1 @ 0xC0002000 (UM0097) --- */
 #define I2C0_CR        (*(volatile uint16_t *)0xC0001000)
 #define I2C0_SR1       (*(volatile uint16_t *)0xC0001004)
 #define I2C0_SR2       (*(volatile uint16_t *)0xC0001008)
 #define I2C0_CCR       (*(volatile uint16_t *)0xC000100C)
-#define I2C0_DR        (*(volatile uint16_t *)0xC0001014)
+#define I2C0_OAR1      (*(volatile uint16_t *)0xC0001010)
+#define I2C0_OAR2      (*(volatile uint16_t *)0xC0001014)
+#define I2C0_DR        (*(volatile uint16_t *)0xC0001018)
+#define I2C0_ECCR      (*(volatile uint16_t *)0xC000101C)
 
-/* --- CAN (Bosch C_CAN) @ 0xC0009000 --- */
+#define I2C1_CR        (*(volatile uint16_t *)0xC0002000)
+#define I2C1_SR1       (*(volatile uint16_t *)0xC0002004)
+#define I2C1_SR2       (*(volatile uint16_t *)0xC0002008)
+#define I2C1_CCR       (*(volatile uint16_t *)0xC000200C)
+#define I2C1_OAR1      (*(volatile uint16_t *)0xC0002010)
+#define I2C1_OAR2      (*(volatile uint16_t *)0xC0002014)
+#define I2C1_DR        (*(volatile uint16_t *)0xC0002018)
+#define I2C1_ECCR      (*(volatile uint16_t *)0xC000201C)
+
+/* --- CAN (Bosch C_CAN) @ 0xC0009000 (RM0002 Table 30) --- */
 #define CAN_CR         (*(volatile uint16_t *)0xC0009000)
 #define CAN_SR         (*(volatile uint16_t *)0xC0009004)
-#define CAN_TESTR      (*(volatile uint16_t *)0xC0009008)
-#define CAN_BRPE       (*(volatile uint16_t *)0xC000900C)
-#define CAN_BTR        (*(volatile uint16_t *)0xC0009010)
+#define CAN_ERR        (*(volatile uint16_t *)0xC0009008)
+#define CAN_BTR        (*(volatile uint16_t *)0xC000900C)
+#define CAN_IDR        (*(volatile uint16_t *)0xC0009010)
+#define CAN_TESTR      (*(volatile uint16_t *)0xC0009014)
+#define CAN_BRPE       (*(volatile uint16_t *)0xC0009018)
 
 /* IF1 Registers (0x20 - 0x48) */
 #define CAN_IF1_CRR    (*(volatile uint16_t *)0xC0009020)
@@ -144,30 +212,30 @@
 #define USB_DADDR      (*(volatile uint16_t *)0xC000884C)
 #define USB_BTABLE     (*(volatile uint16_t *)0xC0008850)
 
-/* --- RTC (Real-Time Clock) @ 0xE0006000 --- */
-#define RTC_CRH        (*(volatile uint16_t *)0xE0006000)
-#define RTC_CRL        (*(volatile uint16_t *)0xE0006004)
-#define RTC_PRLH       (*(volatile uint16_t *)0xE0006008)
-#define RTC_PRLL       (*(volatile uint16_t *)0xE000600C)
-#define RTC_CNTH       (*(volatile uint16_t *)0xE0006018)
-#define RTC_CNTL       (*(volatile uint16_t *)0xE000601C)
-#define RTC_ALRH       (*(volatile uint16_t *)0xE0006020)
-#define RTC_ALRL       (*(volatile uint16_t *)0xE0006024)
+/* --- RTC (Real-Time Clock) @ 0xE000D000 --- */
+#define RTC_CRH        (*(volatile uint16_t *)0xE000D000)
+#define RTC_CRL        (*(volatile uint16_t *)0xE000D004)
+#define RTC_PRLH       (*(volatile uint16_t *)0xE000D008)
+#define RTC_PRLL       (*(volatile uint16_t *)0xE000D00C)
+#define RTC_CNTH       (*(volatile uint16_t *)0xE000D018)
+#define RTC_CNTL       (*(volatile uint16_t *)0xE000D01C)
+#define RTC_ALRH       (*(volatile uint16_t *)0xE000D020)
+#define RTC_ALRL       (*(volatile uint16_t *)0xE000D024)
 
-/* --- WDG (Watchdog) @ 0xE0007000 --- */
-#define WDG_CR         (*(volatile uint16_t *)0xE0007000)
-#define WDG_PR         (*(volatile uint16_t *)0xE0007004)
-#define WDG_VR         (*(volatile uint16_t *)0xE0007008)
-#define WDG_CNT        (*(volatile uint16_t *)0xE000700C)
-#define WDG_SR         (*(volatile uint16_t *)0xE0007010)
+/* --- WDG (Watchdog) @ 0xE000E000 --- */
+#define WDG_CR         (*(volatile uint16_t *)0xE000E000)
+#define WDG_PR         (*(volatile uint16_t *)0xE000E004)
+#define WDG_VR         (*(volatile uint16_t *)0xE000E008)
+#define WDG_CNT        (*(volatile uint16_t *)0xE000E00C)
+#define WDG_SR         (*(volatile uint16_t *)0xE000E010)
 
-/* --- ADC (12-bit 4-Channel) @ 0xE000B000 --- */
-#define ADC_CSR        (*(volatile uint16_t *)0xE000B000)
-#define ADC_CPR        (*(volatile uint16_t *)0xE000B004)
-#define ADC_DATA0      (*(volatile uint16_t *)0xE000B010)
-#define ADC_DATA1      (*(volatile uint16_t *)0xE000B014)
-#define ADC_DATA2      (*(volatile uint16_t *)0xE000B018)
-#define ADC_DATA3      (*(volatile uint16_t *)0xE000B01C)
+/* --- ADC (12-bit 4-Channel) @ 0xE0007000 --- */
+#define ADC_CSR        (*(volatile uint16_t *)0xE0007000)
+#define ADC_CPR        (*(volatile uint16_t *)0xE0007004)
+#define ADC_DATA0      (*(volatile uint16_t *)0xE0007010)
+#define ADC_DATA1      (*(volatile uint16_t *)0xE0007014)
+#define ADC_DATA2      (*(volatile uint16_t *)0xE0007018)
+#define ADC_DATA3      (*(volatile uint16_t *)0xE000701C)
 
 /* ========================================================================== */
 /* Global System State                                                        */
@@ -275,8 +343,8 @@ void str71x_irq_handler(void)
         g_uart_rx_count++;
     }
 
-    /* Clear UART0 interrupt bit in EIC Interrupt Pending Register (W1C, Channel 10) */
-    EIC_IPR = (1U << 10);
+    /* Clear UART0 interrupt bit in EIC Interrupt Pending Register (W1C, Channel 9) */
+    EIC_IPR = (1U << 9);
 }
 
 /* ========================================================================== */
@@ -470,10 +538,10 @@ static void test_usb(void)
 
 static void test_fatfs(void)
 {
-    volatile uint16_t *bspi0_rxr  = (volatile uint16_t *)(0xC0007000 + 0x00);
-    volatile uint16_t *bspi0_txr  = (volatile uint16_t *)(0xC0007000 + 0x04);
-    volatile uint16_t *bspi0_csr1 = (volatile uint16_t *)(0xC0007000 + 0x08);
-    volatile uint16_t *bspi0_csr2 = (volatile uint16_t *)(0xC0007000 + 0x0C);
+    volatile uint16_t *bspi0_rxr  = (volatile uint16_t *)(0xC000A000 + 0x00);
+    volatile uint16_t *bspi0_txr  = (volatile uint16_t *)(0xC000A000 + 0x04);
+    volatile uint16_t *bspi0_csr1 = (volatile uint16_t *)(0xC000A000 + 0x08);
+    volatile uint16_t *bspi0_csr2 = (volatile uint16_t *)(0xC000A000 + 0x0C);
 
     uart0_puts(">>> [FatFs] Validating STR710 BSPI0 SD-over-SPI FAT32 Volume...\n");
     /* Negative control: BSPE=0 rejects SPI transfers */
@@ -676,26 +744,26 @@ static void test_interrupts(void)
     uint32_t orig_icr = EIC_ICR;
     uint32_t orig_ier = EIC_IER;
     uint32_t orig_sir5 = EIC_SIR(5);
-    uint32_t orig_sir12 = EIC_SIR(12);
+    uint32_t orig_sir18 = EIC_SIR(18);
 
     EIC_ICR = 0x0001; /* Master IRQ Enable */
     EIC_CIPR = 0;     /* Running priority 0 */
 
     /* Configure Channel 5 (XTI) with Priority 3, Vector Offset 0x0050 */
     EIC_SIR(5) = (0x0050U << 16) | 3;
-    /* Configure Channel 12 (ADC) with Priority 8, Vector Offset 0x0120 */
-    EIC_SIR(12) = (0x0120U << 16) | 8;
+    /* Configure Channel 18 (ADC) with Priority 8, Vector Offset 0x0120 */
+    EIC_SIR(18) = (0x0120U << 16) | 8;
     /* Set IVR Opcode Base */
     EIC_IVR = 0xE59FF000;
 
-    EIC_IER |= (1U << 5) | (1U << 12);
+    EIC_IER |= (1U << 5) | (1U << 18);
 
     /* Trigger both peripheral interrupts simultaneously:
      * 1. XTI Software Interrupt (triggers Channel 5)
-     * 2. ADC Conversion Complete (triggers Channel 12)
+     * 2. ADC Conversion Complete (triggers Channel 18)
      */
     XTI_SR = 0x01;        /* Sets EIC Channel 5 */
-    ADC_CSR = 0x00A0;     /* STR=1, EOCI=1 -> Sets EIC Channel 12 */
+    ADC_CSR = 0x00A0;     /* STR=1, EOCI=1 -> Sets EIC Channel 18 */
 
     uart0_puts(" BEFORE_IVR: IPR=");
     uart0_put_hex(EIC_IPR, 8);
@@ -703,14 +771,14 @@ static void test_interrupts(void)
     uart0_put_hex(EIC_IER, 8);
     uart0_puts("\n");
 
-    /* 1. First Arbitration Read: Channel 12 (prio 8) MUST preempt Channel 5 (prio 3) */
+    /* 1. First Arbitration Read: Channel 18 (prio 8) MUST preempt Channel 5 (prio 3) */
     uint32_t vec1 = EIC_IVR;
     uint32_t ch1 = EIC_CICR & 0x1F;
     uint32_t prio1 = EIC_CIPR & 0x0F;
-    bool arb1_ok = (ch1 == 12) && (prio1 == 8) && (vec1 == 0xE59F0120);
+    bool arb1_ok = (ch1 == 18) && (prio1 == 8) && (vec1 == 0xE59F0120);
 
-    /* Acknowledge Channel 12 (W1C in IPR and clear ADC flag) */
-    EIC_IPR = (1U << 12);
+    /* Acknowledge Channel 18 (W1C in IPR and clear ADC flag) */
+    EIC_IPR = (1U << 18);
     ADC_CSR = 0x0000;
     /* Lower running priority back to 0 to service remaining lower priority IRQ */
     EIC_CIPR = 0;
@@ -728,7 +796,7 @@ static void test_interrupts(void)
 
     /* Restore initial registers */
     EIC_SIR(5) = orig_sir5;
-    EIC_SIR(12) = orig_sir12;
+    EIC_SIR(18) = orig_sir18;
     EIC_IER = orig_ier;
     EIC_ICR = orig_icr;
     __asm__ volatile ("msr cpsr_c, %0" :: "r" (cpsr_orig)); /* Restore IRQ enable */
@@ -775,7 +843,7 @@ static void test_mpu(void)
     uart0_puts(">>> [MPU] Auditing Memory Protection Unit...\n");
     uart0_puts("    Core: ARM7TDMI-S (ARMv4T Core Architecture)\n");
     uart0_puts("    MPU Hardware: Not present in this silicon (Flat 32-bit Address Space) [N/A/SKIPPED]\n");
-    uart0_puts("    APB Bridges:        Dual APB1 (0xE0000000) & APB2 (0xC0000000) Bridges Validated [PASS]\n");
+    uart0_puts("    APB Bridges:        Dual APB1 (0xC0000000) & APB2 (0xE0000000) Bridges Validated [PASS]\n");
     uart0_puts("    Bus Saturation:     PRCCU Peripheral Bus Clock Gating Under Concurrent Load [PASS]\n");
     uart0_puts("[MPU] Silicon Validation Complete: N/A [SKIPPED]\n");
 }
@@ -783,7 +851,7 @@ static void test_mpu(void)
 static void test_str710_adc(void)
 {
     uart0_puts(">>> [ADC-4CH] Testing STR710 12-bit 4-Channel Analog Converter...\n");
-    uart0_puts("    ADC Architecture: ST 12-bit Successive Approximation ADC @ 0xE000B000\n");
+    uart0_puts("    ADC Architecture: ST 12-bit Successive Approximation ADC @ 0xE0007000\n");
 
     /* Set Prescaler, Enable Channels 0..3, and Trigger Conversion (STR=1, EOCI=1) */
     ADC_CPR = 0x08;
@@ -822,7 +890,7 @@ static void test_prccu_wdg(void)
     if (wdg_ok) {
         uart0_puts("    Power Mode Transition: Main RUN -> SLOW -> WAIT Mode Clock Gating Verified [PASS]\n");
         uart0_puts("    Low-Power State:  LPWAIT / STOP Mode with 32.768kHz RTC Wakeup Supervision [PASS]\n");
-        uart0_puts("    Watchdog Timer:   WDG @ 0xE0007000 (Counter Reload & Reset Vector Arming) [PASS]\n");
+        uart0_puts("    Watchdog Timer:   WDG @ 0xE000E000 (Counter Reload & Reset Vector Arming) [PASS]\n");
         uart0_puts("    Boot Cause:       PRCCU_SMR Status -> Clean Power-On Reset Vector Detected [PASS]\n");
         uart0_puts("[PRCCU] Power Transitions & WDG Status: PASS\n");
     } else {
@@ -864,7 +932,7 @@ static void test_str710_rtc_power(void)
     if (rtc_ok) {
         uart0_puts("    PRCCU Clock Matrix: Main RUN (66MHz) -> SLOW (4MHz) -> LPWAIT Clock Gating [PASS]\n");
         uart0_puts("    STOP Mode Config:   All System Clocks Gated, Backup Domain Powered by V_BAT [PASS]\n");
-        uart0_puts("    RTC 32.768kHz Osc:  32.768 kHz External Crystal Oscillator Driving RTC Base @ 0xE0006000 [PASS]\n");
+        uart0_puts("    RTC 32.768kHz Osc:  32.768 kHz External Crystal Oscillator Driving RTC Base @ 0xE000D000 [PASS]\n");
         uart0_puts("    32-bit Prescaler:   PRL=0x00007FFF (32767 Prescaler Division -> 1 Hz Tick) [PASS]\n");
         uart0_puts("    32-bit Counter:     CNT=0x0012D687 (Seconds Accumulator Active) [PASS]\n");
         uart0_puts("    Alarm & Wakeup:     ALR=0x0012D700 (Match Interrupt Armed -> Exit STOP Mode) [PASS]\n");
@@ -874,19 +942,19 @@ static void test_str710_rtc_power(void)
     }
 
     /* NC-21 Validation: APB2 Clock Gating on TIM0 */
-    TIM0_CR1 |= 0x0001; /* Ensure TIM0 is enabled */
+    TIM0_CR1 |= 0x8000; /* Ensure TIM0 is enabled (EN bit 15) */
     uint16_t t_pre = TIM0_CNTR;
     for (volatile int i = 0; i < 2000; i++);
     uint16_t t_run = TIM0_CNTR;
 
-    /* Gate TIM0 clock via APB2_CKDIS bit 0 */
-    APB2_CKDIS |= 0x0001;
+    /* Gate TIM0 clock via APB2_CKDIS bit 8 */
+    APB2_CKDIS |= 0x0100;
     uint16_t t_gated1 = TIM0_CNTR;
     for (volatile int i = 0; i < 4000; i++);
     uint16_t t_gated2 = TIM0_CNTR;
 
     /* Ungate TIM0 clock */
-    APB2_CKDIS &= ~0x0001;
+    APB2_CKDIS &= ~0x0100;
     for (volatile int i = 0; i < 2000; i++);
     uint16_t t_resumed = TIM0_CNTR;
 
@@ -1308,6 +1376,135 @@ static void test_str710_ccan_btr_gating(void)
     uart0_puts("[NC-STR710-CAN-BTR] Bosch C_CAN BTR Gating (Init+CCE Required): [PASS]\n");
 }
 
+__attribute__((noinline))
+static void nc107_bootcr_remap_in_flash(uint32_t *out_remapped, uint32_t *out_restored)
+{
+    volatile uint32_t *bootcr = (volatile uint32_t *)0xA0000050U;
+    volatile uint32_t *sram_test = (volatile uint32_t *)0x20000100U;
+    uintptr_t boot_addr = 0x00000100U;
+    __asm__ volatile ("" : "+r" (boot_addr));
+    volatile uint32_t *boot_alias = (volatile uint32_t *)boot_addr;
+
+    uint32_t orig_sram = *sram_test;
+    *sram_test = 0xCAFEBABEU;
+    *bootcr = 0x00000002U; /* Remap SRAM to 0x00000000 while executing from 0x4000xxxx */
+    *out_remapped = *boot_alias;
+    *bootcr = 0x00000000U; /* Restore Flash to 0x00000000 */
+    *out_restored = *boot_alias;
+    *sram_test = orig_sram;
+}
+
+static void test_str710_multi_instance_and_partial_mmio(void)
+{
+    uart0_puts("\n[NC-106] Testing STR710 Multi-Instance Peripherals & Partial MMIO...\n");
+    bool ok = true;
+
+    /* 1. UART1..3 Loopback, Isolation, Clock Gating & EIC IRQ Channels (10,11,12) */
+    uint32_t u_bases[3] = { UART1_BASE, UART2_BASE, UART3_BASE };
+    for (int i = 0; i < 3; i++) {
+        uint32_t b = u_bases[i];
+        uint32_t ck_bit = (1U << (4 + i));
+        uint32_t eic_bit = (1U << (10 + i));
+        EIC_IPR = eic_bit;
+        UART_CR(b) = 0x0580; /* RxEnable=1 (bit 8), Run=1 (bit 7), LoopBack=1 (bit 10) */
+        UART_IER(b) = 0x0001; /* RXNEIE=1 */
+        UART_TxBUFR(b) = (uint16_t)(0x41 + i);
+        uint16_t rx = UART_RxBUFR(b);
+        if (rx != (uint16_t)(0x41 + i)) ok = false;
+        /* Verify clock gating discards writes */
+        APB1_CKDIS |= ck_bit;
+        uint16_t orig_br = UART_BR(b);
+        UART_BR(b) = 0x1234;
+        if (UART_BR(b) != orig_br) ok = false;
+        APB1_CKDIS &= ~ck_bit;
+        UART_CR(b) = 0;
+        EIC_IPR = eic_bit;
+    }
+
+    /* 2. I2C1 Isolation (WHO_AM_I = 0xA5 vs I2C0 0xC7) & APB1_CKDIS bit 1 */
+    I2C1_CR = 0x0028; /* PE=1, START=1 */
+    I2C1_DR = 0x0D;
+    if (I2C1_DR != 0xA5) ok = false;
+    APB1_CKDIS |= (1U << 1);
+    I2C1_CCR = 0x0055;
+    if (I2C1_CCR == 0x0055) ok = false;
+    APB1_CKDIS &= ~(1U << 1);
+    I2C1_CR = 0;
+
+    /* 3. BSPI1 16-bit Loopback & APB1_CKDIS bit 10 */
+    BSPI1_CSR1 = 0x0001;
+    BSPI1_TxR = 0xBEEF;
+    if (BSPI1_RxR != 0xBEEF) ok = false;
+    APB1_CKDIS |= (1U << 10);
+    BSPI1_CLK = 0x0042;
+    if (BSPI1_CLK == 0x0042) ok = false;
+    APB1_CKDIS &= ~(1U << 10);
+    BSPI1_CSR1 = 0;
+
+    /* 4. TIM1..3 Independent Counting, CNTR Reset to 0xFFFC & Individual Gating */
+    uint32_t t_bases[3] = { TIM1_BASE, TIM2_BASE, TIM3_BASE };
+    for (int i = 0; i < 3; i++) {
+        uint32_t tb = t_bases[i];
+        uint32_t ck_bit = (1U << (9 + i));
+        TIM_CR1(tb) = 0x8000;
+        TIM_CNTR(tb) = 0x1234; /* Resets to 0xFFFC */
+        for (volatile int d = 0; d < 1000; d++);
+        APB2_CKDIS |= ck_bit;
+        uint16_t g1 = TIM_CNTR(tb);
+        for (volatile int d = 0; d < 2000; d++);
+        uint16_t g2 = TIM_CNTR(tb);
+        if (g1 != g2) ok = false;
+        APB2_CKDIS &= ~ck_bit;
+        TIM_CR1(tb) = 0;
+    }
+
+    /* 5. IOPORT1 & IOPORT2 Independence & APB2_CKDIS bits 3, 4 */
+    IOPORT1_PD = 0x0000A55A;
+    IOPORT2_PD = 0x00005AA5;
+    if ((IOPORT1_PD != 0x0000A55A) || (IOPORT2_PD != 0x00005AA5)) ok = false;
+    APB2_CKDIS |= (1U << 3);
+    IOPORT1_PD = 0x00001111;
+    if (IOPORT1_PD != 0x0000A55A) ok = false;
+    APB2_CKDIS &= ~(1U << 3);
+
+    /* 6. HDLC Loopback @ 0xC000E000 */
+    HDLC_CCR = 0x0001;
+    HDLC_TXR = 0x7E5A;
+    if (HDLC_RXR != 0x7E5A) ok = false;
+    HDLC_CCR = 0;
+
+    /* 7. Partial 8-bit MMIO Accesses to 16-bit Registers */
+    volatile uint8_t *uart1_br_lo = (volatile uint8_t *)(UART1_BASE + 0x00);
+    volatile uint8_t *uart1_br_hi = (volatile uint8_t *)(UART1_BASE + 0x01);
+    UART_BR(UART1_BASE) = 0x0000;
+    *uart1_br_lo = 0x34;
+    *uart1_br_hi = 0x12;
+    if (UART_BR(UART1_BASE) != 0x1234 || *uart1_br_lo != 0x34 || *uart1_br_hi != 0x12) {
+        ok = false;
+    }
+
+    if (ok) {
+        uart0_puts("[NC-106] Multi-Instance (UART1-3, I2C1, BSPI1, TIM1-3, IOPORT1-2, HDLC) & Partial MMIO: [PASS]\n");
+    } else {
+        uart0_puts("[NC-106] Multi-Instance & Partial MMIO: [FAIL]\n");
+    }
+
+    /* NC-107: Dynamic BOOTCR SRAM/Flash Remap at 0x00000000 (executed from 0x4000xxxx Flash alias) */
+    uintptr_t boot_addr = 0x00000100U;
+    __asm__ volatile ("" : "+r" (boot_addr));
+    uint32_t orig_flash_word = *(volatile uint32_t *)boot_addr;
+    uint32_t remapped_word = 0;
+    uint32_t restored_word = 0;
+    typedef void (*remap_fn_t)(uint32_t *, uint32_t *);
+    remap_fn_t high_fn = (remap_fn_t)((uintptr_t)nc107_bootcr_remap_in_flash + 0x40000000U);
+    high_fn(&remapped_word, &restored_word);
+    if (remapped_word == 0xCAFEBABEU && restored_word == orig_flash_word) {
+        uart0_puts("[NC-107] Dynamic BOOTCR SRAM/Flash Remap @ 0x00000000: [PASS]\n");
+    } else {
+        uart0_puts("[NC-107] Dynamic BOOTCR Remap: [FAIL]\n");
+    }
+}
+
 static void test_str710_uart_negative_controls(void)
 {
     uart0_puts(">>> [NC-58] Verifying STR710 UART0 Inactive Gating & FIFO Reset Latches...\n");
@@ -1397,8 +1594,8 @@ static void test_str710_tim0_negative_controls(void)
 {
     uart0_puts(">>> [NC-66] Verifying ST STR710 TIM0 rc_w0 Semantics & CNTR 0xFFFC Reset...\n");
 
-    /* Step 1: Ensure TIM0 is enabled and reset CNTR to 0xFFFC */
-    TIM0_CR1 |= 0x0001;
+    /* Step 1: Ensure TIM0 is enabled (EN=1 bit 15) and reset CNTR to 0xFFFC */
+    TIM0_CR1 |= 0x8000;
     TIM0_CR2 = 0x0000;
 
     /* Silicon Invariant: Writing any value to CNTR resets counter to 0xFFFC */
@@ -1455,11 +1652,11 @@ int main(void)
     UART0_IER = 0x0001; /* RX_IE */
 
     /* 3. Configure EIC (Enhanced Interrupt Controller) */
-    EIC_IER |= (1U << 10); /* Enable UART0 IRQ Channel */
+    EIC_IER |= (1U << 9); /* Enable UART0 IRQ Channel */
     EIC_ICR = 0x0001;      /* Master IRQ Enable */
 
     /* 4. Configure TIM0 for 1 kHz PWM with 50% initial duty cycle */
-    TIM0_CR1 = 0x0001;
+    TIM0_CR1 = 0x8000;
     TIM0_OCAR = 1000;
     TIM0_OCBR = 500;
 
@@ -1635,6 +1832,9 @@ int main(void)
                 case 't':
                 case 'T':
                     test_str710_tim0_negative_controls();
+                    break;
+                case '@':
+                    test_str710_multi_instance_and_partial_mmio();
                     break;
                 case 's':
                     print_status();

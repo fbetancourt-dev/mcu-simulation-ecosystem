@@ -1,5 +1,5 @@
 // STMicroelectronics STR710RZ Platform Description (ARM7TDMI / ARMv4T @ 66MHz)
-// 256KB Flash, 64KB SRAM, APB1 / APB2 Peripherals
+// 256KB Flash + 16KB Data Flash, 64KB SRAM, Full APB1 / APB2 Peripherals (RM0002)
 
 cpu: CPU.ARMv7R @ sysbus
     cpuType: "arm7tdmi"
@@ -11,53 +11,151 @@ flash_alias: Memory.MappedMemory @ sysbus 0x00000000
 flash: Memory.MappedMemory @ sysbus 0x40000000
     size: 0x00040000
 
+// Bank 1 Data Flash: 16KB @ 0x400C0000 & Flash Registers @ 0x40100000
+dflash: Memory.MappedMemory @ sysbus 0x400C0000
+    size: 0x00004000
+
+flash_regs: Memory.MappedMemory @ sysbus 0x40100000
+    size: 0x00001000
+
 // SRAM: 64KB @ 0x20000000
 sram: Memory.MappedMemory @ sysbus 0x20000000
     size: 0x00010000
 
-// PRCCU / BOOTCR: 4KB @ 0xA0000000
-prccu: Memory.MappedMemory @ sysbus 0xA0000000
+// PRCCU / BOOTCR @ 0xA0000000
+prccu: Python.PythonPeripheral @ sysbus 0xA0000000
     size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_prccu.py"
 
-// APB1 Bus Peripherals
+// APB1 Bus Bridge & Peripherals (0xC0000000)
+apb1_ctrl: Python.PythonPeripheral @ sysbus 0xC0000000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_apb_ctrl.py"
+
+i2c0: Python.PythonPeripheral @ sysbus 0xC0001000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_i2c.py"
+
+i2c1: Python.PythonPeripheral @ sysbus 0xC0002000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_i2c.py"
+
 uart0: Python.PythonPeripheral @ sysbus 0xC0004000
     size: 0x1000
     initable: true
     filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_uart.py"
 
-bspi0: Python.PythonPeripheral @ sysbus 0xC0007000
+uart1: Python.PythonPeripheral @ sysbus 0xC0005000
     size: 0x1000
     initable: true
-    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_periphs.py"
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_uart.py"
 
-i2c0: Memory.MappedMemory @ sysbus 0xC0001000
+uart2: Python.PythonPeripheral @ sysbus 0xC0006000
     size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_uart.py"
 
-can: Memory.MappedMemory @ sysbus 0xC0009000
+uart3: Python.PythonPeripheral @ sysbus 0xC0007000
     size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_uart.py"
 
-usb: Memory.MappedMemory @ sysbus 0xC0008000
+usb: Python.PythonPeripheral @ sysbus 0xC0008000
     size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_usb.py"
 
-// APB2 Bus Peripherals
+can: Python.PythonPeripheral @ sysbus 0xC0009000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_can.py"
+
+bspi0: Python.PythonPeripheral @ sysbus 0xC000A000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_bspi.py"
+
+bspi1: Python.PythonPeripheral @ sysbus 0xC000B000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_bspi.py"
+
+hdlc: Python.PythonPeripheral @ sysbus 0xC000E000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_misc.py"
+
+// APB2 Bus Bridge & Peripherals (0xE0000000)
+apb2_ctrl: Python.PythonPeripheral @ sysbus 0xE0000000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_apb_ctrl.py"
+
+xti: Python.PythonPeripheral @ sysbus 0xE0001000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_misc.py"
+
 ioport0: Python.PythonPeripheral @ sysbus 0xE0003000
     size: 0x1000
     initable: true
     filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_ioport.py"
 
-ioport1: Memory.MappedMemory @ sysbus 0xE0004000
+ioport1: Python.PythonPeripheral @ sysbus 0xE0004000
     size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_ioport.py"
 
-ioport2: Memory.MappedMemory @ sysbus 0xE0005000
+ioport2: Python.PythonPeripheral @ sysbus 0xE0005000
     size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_ioport.py"
 
-tim0: Memory.MappedMemory @ sysbus 0xE0009000
+adc: Python.PythonPeripheral @ sysbus 0xE0007000
     size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_adc.py"
+
+tim0: Python.PythonPeripheral @ sysbus 0xE0009000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_tim.py"
+
+tim1: Python.PythonPeripheral @ sysbus 0xE000A000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_tim.py"
+
+tim2: Python.PythonPeripheral @ sysbus 0xE000B000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_tim.py"
+
+tim3: Python.PythonPeripheral @ sysbus 0xE000C000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_tim.py"
+
+rtc: Python.PythonPeripheral @ sysbus 0xE000D000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_misc.py"
+
+wdg: Python.PythonPeripheral @ sysbus 0xE000E000
+    size: 0x1000
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_misc.py"
 
 eic: Python.PythonPeripheral @ sysbus 0xE000F800
     size: 0x800
     initable: true
     filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_periphs.py"
 
-eic_alias: Memory.MappedMemory @ sysbus 0xFFFFF800
+eic_alias: Python.PythonPeripheral @ sysbus 0xFFFFF800
     size: 0x800
+    initable: true
+    filename: "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/str71x_periphs.py"

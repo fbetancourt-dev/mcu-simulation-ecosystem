@@ -711,7 +711,18 @@ static void sa1110_initfn(Object *obj)
     cpu->reset_sctlr = 0x00000070;
 }
 
+static void arm7tdmi_initfn(Object *obj)
+{
+    ARMCPU *cpu = ARM_CPU(obj);
+
+    cpu->dtb_compatible = "arm,arm7tdmi";
+    set_feature(&cpu->env, ARM_FEATURE_V4T);
+    cpu->midr = 0x41007700;
+    cpu->reset_sctlr = 0x00000070;
+}
+
 static const ARMCPUInfo arm_tcg_cpus[] = {
+    { .name = "arm7tdmi",    .initfn = arm7tdmi_initfn },
     { .name = "arm926",      .initfn = arm926_initfn },
     { .name = "arm946",      .initfn = arm946_initfn },
     { .name = "arm1026",     .initfn = arm1026_initfn },

@@ -2423,6 +2423,24 @@ def test_nc102_str710_usb_pdwn_fres_gating():
     print("✅ [NC-102 PASS] ST STR710RZ USB PDWN/FRES Gating & DADDR/BTABLE Reset verified.")
     return True
 
+def test_nc106_str710_multi_instance_and_partial_mmio():
+    """
+    NC-106: ST STR710RZ: Verifying Multi-Instance Peripherals (UART1-3, I2C1, BSPI1, TIM1-3, IOPORT1-2, HDLC),
+    independent APB1/APB2 clock gating, and partial 8-bit MMIO accesses to 16-bit registers.
+    """
+    print("-" * 70)
+    print(">>> [NC-106] ST STR710RZ: Verifying Multi-Instance Peripherals & Partial MMIO...")
+    print("-" * 70)
+    out, _ = run_qemu_interactive(
+        [QEMU_ARM, "-M", "str710-eval", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/str710_demo/build/str710_demo.elf", "-nographic"],
+        input_payload="@\n", timeout=5.0, wait_before_write=0.8, wait_after_write=0.8
+    )
+    require_in_stdout("[NC-106] Multi-Instance (UART1-3, I2C1, BSPI1, TIM1-3, IOPORT1-2, HDLC) & Partial MMIO: [PASS]", out, "[NC-106 FAILED] STR710 multi-instance or partial MMIO failed!")
+    require_in_stdout("[NC-107] Dynamic BOOTCR SRAM/Flash Remap @ 0x00000000: [PASS]", out, "[NC-107 FAILED] Dynamic BOOTCR remap failed!")
+    require_not_in_stdout("[FAIL]", out, "[NC-106 FAILED] Firmware reported FAIL!")
+    print("✅ [NC-106/NC-107 PASS] ST STR710RZ Multi-Instance Peripherals, Partial MMIO & Dynamic BOOTCR Remap verified.")
+    return True
+
 def test_nc103_same70_usbhs_gating():
     """
     NC-103: Microchip ATSAME70: Verifying USBHS (0x40038000) USBE/FRZCLK Gating & DEVICR W1C.
@@ -2605,6 +2623,7 @@ def main():
         ("NC-103 (Microchip ATSAME70 USBHS USBE/FRZCLK Gating & DEVICR W1C)", test_nc103_same70_usbhs_gating),
         ("NC-104 (NXP FRDM-K66F SDHC Clock Gating & FAT32 BPB 0x55AA)", test_nc104_k66f_sdhc_fatfs_hw),
         ("NC-105 (SAMD20/51/PIC32CX/STR710/RX66N SD-over-SPI FatFs FAT32 & CMD24 R/W)", test_nc105_sd_spi_fatfs_hw),
+        ("NC-106 (ST STR710RZ Multi-Instance Peripherals, Clock Gating & Partial MMIO)", test_nc106_str710_multi_instance_and_partial_mmio),
     ]
 
     results = {}
