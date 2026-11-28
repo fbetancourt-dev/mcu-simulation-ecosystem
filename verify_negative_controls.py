@@ -2438,6 +2438,7 @@ def test_nc106_str710_multi_instance_and_partial_mmio():
     require_in_stdout("[NC-106] Multi-Instance (UART1-3, I2C1, BSPI1, TIM1-3, IOPORT1-2, HDLC) & Partial MMIO: [PASS]", out, "[NC-106 FAILED] STR710 multi-instance or partial MMIO failed!")
     require_in_stdout("[NC-107] Dynamic BOOTCR SRAM/Flash Remap @ 0x00000000: [PASS]", out, "[NC-107 FAILED] Dynamic BOOTCR remap failed!")
     require_in_stdout("[NC-108] EMI, TIM OCFA, UART TX IRQ & WDG Key Sequence: [PASS]", out, "[NC-108 FAILED] EMI/TIM OC/UART TX IRQ/WDG failed!")
+    require_in_stdout("[NC-109] USB PMA (512B) & EP0R Toggle/rc_w0/USBLP: [PASS]", out, "[NC-109 FAILED] USB PMA/EP0R failed!")
     require_not_in_stdout("[FAIL]", out, "[NC-106 FAILED] Firmware reported FAIL!")
     print("✅ [NC-106/NC-107 PASS] ST STR710RZ Multi-Instance Peripherals, Partial MMIO & Dynamic BOOTCR Remap verified.")
     return True

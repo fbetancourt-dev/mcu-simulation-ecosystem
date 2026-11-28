@@ -917,9 +917,14 @@ static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
         return str71x_uart_read(s, idx, offset & 0xFFFU, size);
     }
 
+    if (offset >= 0x8000 && offset < 0x8400) { /* USB PMA (256 x 16-bit words) */
+        hwaddr poff = offset - 0x8000;
+        return str71x_reg16_read(s->usb_packet_ram[poff >> 2], poff, size);
+    }
+
     if (offset >= 0x8800 && offset < 0x9000) {
         hwaddr uoff = offset - 0x8800;
-        if (uoff < 0x20 && (uoff & 0x03) == 0) return s->usb_epr[uoff >> 2];
+        if (uoff < 0x20) return str71x_reg16_read(s->usb_epr[uoff >> 2], uoff, size);
         if (uoff == 0x40) return s->usb_cntr;
         if (uoff == 0x44) return s->usb_istr;
         if (uoff == 0x48) return s->usb_fnr;
@@ -1017,6 +1022,15 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
         return;
     }
 
+    if (offset >= 0x8000 && offset < 0x8400) { /* USB PMA (512B, 4-byte strided) */
+        if (s->apb1_ckdis & STR71X_APB1_CK_USB) {
+            return;
+        }
+        hwaddr poff = offset - 0x8000;
+        s->usb_packet_ram[poff >> 2] = str71x_reg16_merge(s->usb_packet_ram[poff >> 2], value, poff, size);
+        return;
+    }
+
     if (offset >= 0x8800 && offset < 0x9000) {
         if (s->apb1_ckdis & STR71X_APB1_CK_USB) {
             return;
@@ -1024,24 +1038,47 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
         hwaddr uoff = offset - 0x8800;
         bool usb_gated = (s->usb_cntr & 0x0003) != 0;
         if (uoff == 0x40) {
+            uint16_t old_cntr = s->usb_cntr;
             s->usb_cntr = (uint16_t)val32;
             if (s->usb_cntr & 0x0001) {
                 s->usb_istr = 0;
                 s->usb_daddr = 0;
                 s->usb_btable = 0;
                 memset(s->usb_epr, 0, sizeof(s->usb_epr));
+            } else if ((old_cntr & 0x0001) && (s->usb_cntr & 0x0400)) { /* FRES cleared with RESETM */
+                s->usb_istr |= 0x0400; /* RESET */
+                str71x_eic_raise(s, STR71X_IRQ_USBLP);
             }
             return;
         }
         if (uoff == 0x44) {
             s->usb_istr &= (uint16_t)val32;
+            if (!(s->usb_istr & 0x8400)) {
+                s->eic_ipr &= ~(1U << STR71X_IRQ_USBLP);
+                str71x_update_irq(s);
+            }
             return;
         }
         if (usb_gated) {
             return;
         }
-        if (uoff < 0x20 && (uoff & 0x03) == 0) {
-            s->usb_epr[uoff >> 2] = (uint16_t)val32;
+        if (uoff < 0x20 && !(uoff & 2U)) {
+            int ep = uoff >> 2;
+            uint16_t cur = s->usb_epr[ep];
+            uint16_t v = (uint16_t)val32;
+            /* ST USB FS EPnR: [15,7]=rc_w0, [14:12,6:4]=toggle, [10:8,3:0]=rw */
+            uint16_t rw = v & 0x070FU;
+            uint16_t toggle = (cur ^ v) & 0x7070U;
+            uint16_t rc_w0 = (cur & v) & 0x8080U;
+            s->usb_epr[ep] = rw | toggle | rc_w0;
+            /* If STAT_TX == VALID (0x0030) and DADDR.EF is set, complete virtual TX */
+            if (((s->usb_epr[ep] & 0x0030U) == 0x0030U) && (s->usb_daddr & 0x0080U)) {
+                s->usb_epr[ep] = (s->usb_epr[ep] & ~0x0030U) | 0x0020U | 0x0080U; /* NAK + CTR_TX */
+                s->usb_istr = (s->usb_istr & ~0x001FU) | 0x8000U | (uint16_t)ep; /* CTR + EP_ID */
+                if (s->usb_cntr & 0x8000U) { /* CTRM */
+                    str71x_eic_raise(s, STR71X_IRQ_USBLP);
+                }
+            }
         } else if (uoff == 0x4C) {
             s->usb_daddr = (uint16_t)(val32 & 0x00FF);
         } else if (uoff == 0x50) {
@@ -2093,6 +2130,7 @@ static const VMStateDescription vmstate_str71x_soc = {
                              vmstate_str71x_ccan_if, CCanIF),
         VMSTATE_STRUCT_ARRAY(can_msg_ram, STR71xSoCState, 32, 1,
                              vmstate_str71x_ccan_obj, CCanMsgObj),
+        VMSTATE_UINT16_ARRAY(usb_packet_ram, STR71xSoCState, 256),
         VMSTATE_UINT16(usb_cntr, STR71xSoCState),
         VMSTATE_UINT16(usb_istr, STR71xSoCState),
         VMSTATE_UINT16(usb_fnr, STR71xSoCState),
@@ -2326,6 +2364,7 @@ static void str71x_soc_reset(DeviceState *dev)
     s->usb_daddr = 0x0000;
     s->usb_btable = 0x0000;
     memset(s->usb_epr, 0, sizeof(s->usb_epr));
+    memset(s->usb_packet_ram, 0, sizeof(s->usb_packet_ram));
     s->xti_sr = 0;
     s->xti_mr = 0;
     s->xti_tr = 0;

@@ -1548,6 +1548,38 @@ static void test_str710_multi_instance_and_partial_mmio(void)
     } else {
         uart0_puts("[NC-108] EMI, TIM OCFA, UART TX IRQ & WDG Key Sequence: [FAIL]\n");
     }
+
+    /* NC-109: USB PMA (512B 4-byte strided) + EP0R Toggle/rc_w0 + USBLP IRQ (26) */
+    bool nc109_ok = true;
+    volatile uint16_t *usb_pma0 = (volatile uint16_t *)0xC0008000U;
+    volatile uint16_t *usb_pma0_pad = (volatile uint16_t *)0xC0008002U;
+    volatile uint16_t *usb_ep0r = (volatile uint16_t *)0xC0008800U;
+
+    *usb_pma0 = 0x1234;
+    *usb_pma0_pad = 0xDEAD; /* Must be ignored (+0x02 padding lane) */
+    if (*usb_pma0 != 0x1234 || *usb_pma0_pad != 0) nc109_ok = false;
+
+    EIC_IPR = (1U << 26);
+    USB_CNTR = 0x0001; /* FRES=1 */
+    USB_CNTR = 0x8400; /* CTRM | RESETM, clear FRES -> sets ISTR.RESET */
+    if (!(USB_ISTR & 0x0400) || !(EIC_IPR & (1U << 26))) nc109_ok = false;
+    USB_ISTR = 0x0000;
+    EIC_IPR = (1U << 26);
+
+    USB_DADDR = 0x0080; /* EF=1 */
+    *usb_ep0r = 0x0230; /* CONTROL + STAT_TX=VALID (0b11) -> completes TX, sets CTR_TX */
+    if (!(*usb_ep0r & 0x0080) || !(USB_ISTR & 0x8000) || !(EIC_IPR & (1U << 26))) nc109_ok = false;
+    *usb_ep0r = 0x0000; /* Clear CTR_TX (rc_w0) */
+    if (*usb_ep0r & 0x0080) nc109_ok = false;
+    USB_ISTR = 0x0000;
+    USB_CNTR = 0x0003;
+    EIC_IPR = (1U << 26);
+
+    if (nc109_ok) {
+        uart0_puts("[NC-109] USB PMA (512B) & EP0R Toggle/rc_w0/USBLP: [PASS]\n");
+    } else {
+        uart0_puts("[NC-109] USB PMA & EP0R: [FAIL]\n");
+    }
 }
 
 static void test_str710_uart_negative_controls(void)
