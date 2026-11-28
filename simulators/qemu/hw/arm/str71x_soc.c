@@ -543,6 +543,9 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
         } else if (qemu_chr_fe_backend_connected(&u->chr)) {
             qemu_chr_fe_write_all(&u->chr, &ch, 1);
         }
+        if (u->ier & 0x0006) { /* TxEmptyIE (bit 1) | TxHalfEmptyIE (bit 2) */
+            str71x_eic_raise(s, str71x_uart_irqs[idx]);
+        }
         return;
     }
     if (reg == 0x0C) {
@@ -554,8 +557,12 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
     }
     if (reg == 0x10) {
         u->ier = str71x_reg16_merge(u->ier, val64, uoff, size);
-        if ((u->ier & 0x0001) && (u->rx_head != u->rx_tail)) {
+        if (((u->ier & 0x0001) && (u->rx_head != u->rx_tail)) ||
+            (u->ier & 0x0006)) {
             str71x_eic_raise(s, str71x_uart_irqs[idx]);
+        } else {
+            s->eic_ipr &= ~(1U << str71x_uart_irqs[idx]);
+            str71x_update_irq(s);
         }
         return;
     }
@@ -1083,6 +1090,15 @@ static const MemoryRegionOps str71x_apb1_ops = {
 /* RTC 32-bit Virtual Time & Alarm Scheduling                                 */
 /* ========================================================================== */
 
+static uint64_t str71x_rtc_tick_ns(STR71xSoCState *s)
+{
+    uint32_t prl = (((uint32_t)s->rtc_prlh & 0x0FU) << 16) | s->rtc_prll;
+    if (prl == 0x7FFFU || prl == 0U) {
+        return 1000000000ULL;
+    }
+    return ((uint64_t)prl + 1ULL) * 30518ULL;
+}
+
 static uint32_t str71x_rtc_get_cnt(STR71xSoCState *s)
 {
     int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -1090,7 +1106,8 @@ static uint32_t str71x_rtc_get_cnt(STR71xSoCState *s)
     if (elapsed_ns <= 0) {
         return s->rtc_epoch_cnt;
     }
-    return (uint32_t)(s->rtc_epoch_cnt + (elapsed_ns / 1000000000ULL));
+    uint64_t sec_ns = str71x_rtc_tick_ns(s);
+    return (uint32_t)(s->rtc_epoch_cnt + (elapsed_ns / sec_ns));
 }
 
 static void str71x_rtc_check_alarm(STR71xSoCState *s)
@@ -1109,9 +1126,9 @@ static void str71x_rtc_check_alarm(STR71xSoCState *s)
             qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
         }
     } else {
-        uint64_t diff_sec = alr - cnt;
+        uint64_t diff_ticks = alr - cnt;
         int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-        timer_mod_ns(s->rtc_timer, now_ns + (int64_t)(diff_sec * 1000000000ULL));
+        timer_mod_ns(s->rtc_timer, now_ns + (int64_t)(diff_ticks * str71x_rtc_tick_ns(s)));
     }
 }
 
@@ -1148,27 +1165,52 @@ static void str71x_tim_reschedule(STR71xTIMState *t)
         return;
     }
     uint16_t cntr = str71x_tim_get_cntr(t);
-    uint32_t ticks_to_overflow = (0x10000 - cntr) & 0xFFFF;
-    if (ticks_to_overflow == 0) {
-        ticks_to_overflow = 0x10000;
+    uint32_t next_ticks = 0x10000U - cntr;
+
+    if ((t->cr2 & 0x4000) && t->ocar != cntr) { /* OC1IE */
+        uint32_t d = (uint16_t)(t->ocar - cntr);
+        if (d > 0 && d < next_ticks) {
+            next_ticks = d;
+        }
+    }
+    if ((t->cr2 & 0x8000) && t->ocbr != cntr) { /* OC2IE */
+        uint32_t d = (uint16_t)(t->ocbr - cntr);
+        if (d > 0 && d < next_ticks) {
+            next_ticks = d;
+        }
+    }
+    if (next_ticks == 0) {
+        next_ticks = 0x10000U;
     }
     uint64_t period_ns = 30ULL * ((t->cr2 & 0x00FFU) + 1U);
     int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    timer_mod_ns(t->timer, now_ns + (int64_t)(ticks_to_overflow * period_ns));
+    timer_mod_ns(t->timer, now_ns + (int64_t)(next_ticks * period_ns));
 }
 
 static void str71x_tim_tick(void *opaque)
 {
     STR71xTIMState *t = opaque;
     STR71xSoCState *s = t->soc;
+    uint16_t cntr = str71x_tim_get_cntr(t);
 
-    t->sr |= (1U << 13); /* TOF (RM0002 bit 13) */
-    t->epoch_val = 0;
-    t->epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-
-    if (t->cr2 & (1U << 13)) { /* TOIE (bit 13) */
-        str71x_eic_raise(s, str71x_tim_irqs[t->index]);
+    if ((t->cr2 & 0x4000) && ((uint16_t)(cntr - t->ocar) < 0x8000U)) {
+        t->sr |= (1U << 14); /* OCFA */
+        str71x_eic_raise(s, (t->index == 0) ? STR71X_IRQ_T0OC1 : str71x_tim_irqs[t->index]);
     }
+    if ((t->cr2 & 0x8000) && ((uint16_t)(cntr - t->ocbr) < 0x8000U)) {
+        t->sr |= (1U << 11); /* OCFB */
+        str71x_eic_raise(s, (t->index == 0) ? STR71X_IRQ_T0OC2 : str71x_tim_irqs[t->index]);
+    }
+    if (cntr == 0 || cntr < t->epoch_val) {
+        t->sr |= (1U << 13); /* TOF */
+        t->epoch_val = 0;
+        if (t->cr2 & (1U << 13)) {
+            str71x_eic_raise(s, str71x_tim_irqs[t->index]);
+        }
+    } else {
+        t->epoch_val = cntr;
+    }
+    t->epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     str71x_tim_reschedule(t);
 }
 
@@ -1306,6 +1348,11 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
         return 0;
     }
 
+    /* CKOUT @ 0x8000 */
+    if (offset >= 0x8000 && offset < 0x9000) {
+        return (offset == 0x8000) ? s->ckout_ctrl : 0;
+    }
+
     /* TIM0..3 @ 0x9000..0xCFFF */
     if (offset >= 0x9000 && offset < 0xD000) {
         int idx = (offset - 0x9000) / 0x1000;
@@ -1334,8 +1381,19 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
         if (woff == 0x00) return s->wdg_cr;
         if (woff == 0x04) return s->wdg_pr;
         if (woff == 0x08) return s->wdg_vr;
-        if (woff == 0x0C) return s->wdg_cnt;
+        if (woff == 0x0C) {
+            if (s->wdg_cr & 0x0001) {
+                int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                int64_t elapsed_ns = now_ns - s->wdg_epoch_ns;
+                uint64_t step_ns = 30ULL * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+                uint64_t dec = (elapsed_ns > 0) ? ((uint64_t)elapsed_ns / step_ns) : 0;
+                return (dec >= s->wdg_epoch_cnt) ? 0 : (uint16_t)(s->wdg_epoch_cnt - dec);
+            }
+            return s->wdg_cnt;
+        }
         if (woff == 0x10) return s->wdg_sr;
+        if (woff == 0x14) return s->wdg_mr;
+        if (woff == 0x18) return s->wdg_kr;
         return 0;
     }
 
@@ -1457,6 +1515,14 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         return;
     }
 
+    /* CKOUT @ 0x8000 */
+    if (offset >= 0x8000 && offset < 0x9000) {
+        if (offset == 0x8000) {
+            s->ckout_ctrl = val32;
+        }
+        return;
+    }
+
     /* TIM0..3 @ 0x9000..0xCFFF */
     if (offset >= 0x9000 && offset < 0xD000) {
         int idx = (offset - 0x9000) / 0x1000;
@@ -1469,7 +1535,7 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         if (s->apb2_ckdis & STR71X_APB2_CK_RTC) return;
         hwaddr roff = offset - 0xD000;
         if (roff == 0x00) { s->rtc_crh = (uint16_t)val32; return; }
-        if (roff == 0x04) { s->rtc_crl = (uint16_t)val32; return; }
+        if (roff == 0x04) { s->rtc_crl &= (uint16_t)val32; return; } /* rc_w0 */
         if (roff == 0x08) { s->rtc_prlh = (uint16_t)val32; return; }
         if (roff == 0x0C) { s->rtc_prll = (uint16_t)val32; return; }
         if (roff == 0x18) {
@@ -1496,9 +1562,46 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         hwaddr woff = offset - 0xE000;
         if (woff == 0x00) {
             s->wdg_cr = (uint16_t)val32;
-            if (val32 & 0x0002) s->wdg_cnt = s->wdg_vr;
+            if (val32 & 0x0002) {
+                s->wdg_cnt = s->wdg_vr;
+                s->wdg_epoch_cnt = s->wdg_vr;
+                s->wdg_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+            }
+            if ((s->wdg_cr & 0x0001) && s->wdg_timer) {
+                uint64_t step_ns = 30ULL * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+                s->wdg_epoch_cnt = s->wdg_cnt;
+                s->wdg_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                timer_mod_ns(s->wdg_timer, s->wdg_epoch_ns + (int64_t)(s->wdg_cnt * step_ns));
+            } else if (s->wdg_timer) {
+                timer_del(s->wdg_timer);
+            }
         } else if (woff == 0x04) { s->wdg_pr = (uint16_t)val32;
-        } else if (woff == 0x08) { s->wdg_vr = (uint16_t)val32; s->wdg_cnt = (uint16_t)val32;
+        } else if (woff == 0x08) {
+            s->wdg_vr = (uint16_t)val32;
+            s->wdg_cnt = (uint16_t)val32;
+            s->wdg_epoch_cnt = (uint16_t)val32;
+            s->wdg_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        } else if (woff == 0x10) {
+            s->wdg_sr &= (uint16_t)val32; /* rc_w0 */
+        } else if (woff == 0x14) {
+            s->wdg_mr = (uint16_t)val32;
+        } else if (woff == 0x18) { /* WDOG_KR */
+            uint16_t k = (uint16_t)val32;
+            s->wdg_kr = k;
+            if (k == 0xA55A) {
+                s->wdg_armed = true;
+            } else if (k == 0x5AA5 && s->wdg_armed) {
+                s->wdg_armed = false;
+                s->wdg_cnt = s->wdg_vr;
+                s->wdg_epoch_cnt = s->wdg_vr;
+                s->wdg_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                if ((s->wdg_cr & 0x0001) && s->wdg_timer) {
+                    uint64_t step_ns = 30ULL * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+                    timer_mod_ns(s->wdg_timer, s->wdg_epoch_ns + (int64_t)(s->wdg_cnt * step_ns));
+                }
+            } else {
+                s->wdg_armed = false;
+            }
         }
         return;
     }
@@ -1678,6 +1781,45 @@ static void str71x_flash_regs_write(void *opaque, hwaddr offset, uint64_t value,
     case 0x10: s->flash_ar = v; break;
     case 0x14: s->flash_er = 0; break;
     default: break;
+    }
+}
+
+static uint64_t str71x_emi_read(void *opaque, hwaddr offset, unsigned size)
+{
+    STR71xSoCState *s = opaque;
+    hwaddr reg = offset & ~3U;
+    if (reg <= 0x0C) {
+        return str71x_reg16_read(s->emi_bcon[reg >> 2], offset, size);
+    }
+    return 0;
+}
+
+static void str71x_emi_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    STR71xSoCState *s = opaque;
+    hwaddr reg = offset & ~3U;
+    if (reg <= 0x0C) {
+        s->emi_bcon[reg >> 2] = str71x_reg16_merge(s->emi_bcon[reg >> 2], value, offset, size);
+    }
+}
+
+static const MemoryRegionOps str71x_emi_ops = {
+    .read = str71x_emi_read,
+    .write = str71x_emi_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+static void str71x_wdg_tick(void *opaque)
+{
+    STR71xSoCState *s = STR71X_SOC(opaque);
+    s->wdg_cnt = 0;
+    s->wdg_epoch_cnt = 0;
+    s->wdg_sr |= 0x0001; /* EC */
+    if (s->wdg_mr & 0x0001) { /* End-of-count interrupt mode */
+        str71x_eic_raise(s, STR71X_IRQ_WDG);
+    } else if (s->wdg_cr & 0x0001) { /* Watchdog reset mode */
+        qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
     }
 }
 
@@ -1927,11 +2069,19 @@ static const VMStateDescription vmstate_str71x_soc = {
         VMSTATE_TIMER_PTR(rtc_timer, STR71xSoCState),
         VMSTATE_INT64(rtc_epoch_ns, STR71xSoCState),
         VMSTATE_UINT32(rtc_epoch_cnt, STR71xSoCState),
+        VMSTATE_UINT16_ARRAY(emi_bcon, STR71xSoCState, 4),
+        VMSTATE_UINT32(ckout_ctrl, STR71xSoCState),
         VMSTATE_UINT16(wdg_cr, STR71xSoCState),
         VMSTATE_UINT16(wdg_pr, STR71xSoCState),
         VMSTATE_UINT16(wdg_vr, STR71xSoCState),
         VMSTATE_UINT16(wdg_cnt, STR71xSoCState),
         VMSTATE_UINT16(wdg_sr, STR71xSoCState),
+        VMSTATE_UINT16(wdg_mr, STR71xSoCState),
+        VMSTATE_UINT16(wdg_kr, STR71xSoCState),
+        VMSTATE_BOOL(wdg_armed, STR71xSoCState),
+        VMSTATE_TIMER_PTR(wdg_timer, STR71xSoCState),
+        VMSTATE_INT64(wdg_epoch_ns, STR71xSoCState),
+        VMSTATE_UINT16(wdg_epoch_cnt, STR71xSoCState),
         VMSTATE_UINT16(adc_csr, STR71xSoCState),
         VMSTATE_UINT16(adc_cpr, STR71xSoCState),
         VMSTATE_UINT16(adc_data0, STR71xSoCState),
@@ -1999,6 +2149,9 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->prccu_iomem, OBJECT(dev), &str71x_prccu_ops, s, "str71x.prccu", 0x1000);
     memory_region_add_subregion(system_memory, STR71X_PRCCU_BASE, &s->prccu_iomem);
 
+    memory_region_init_io(&s->emi_iomem, OBJECT(dev), &str71x_emi_ops, s, "str71x.emi", 0x100);
+    memory_region_add_subregion(system_memory, STR71X_EMI_BASE, &s->emi_iomem);
+
     memory_region_init_io(&s->apb1_iomem, OBJECT(dev), &str71x_apb1_ops, s, "str71x.apb1", 0x10000);
     memory_region_add_subregion(system_memory, STR71X_APB1_BASE, &s->apb1_iomem);
 
@@ -2018,6 +2171,10 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     s->rtc_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, str71x_rtc_tick, s);
     s->rtc_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->rtc_epoch_cnt = 0;
+
+    s->wdg_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, str71x_wdg_tick, s);
+    s->wdg_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    s->wdg_epoch_cnt = 0x00FF;
 
     for (int i = 0; i < STR71X_NUM_UART; i++) {
         s->uart[i].soc = s;
@@ -2096,6 +2253,16 @@ static void str71x_soc_reset(DeviceState *dev)
     s->wdg_vr = 0x00FF;
     s->wdg_cnt = 0x00FF;
     s->wdg_sr = 0x0000;
+    s->wdg_mr = 0x0000;
+    s->wdg_kr = 0x0000;
+    s->wdg_armed = false;
+    s->wdg_epoch_cnt = 0x00FF;
+    s->wdg_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    if (s->wdg_timer) {
+        timer_del(s->wdg_timer);
+    }
+    memset(s->emi_bcon, 0, sizeof(s->emi_bcon));
+    s->ckout_ctrl = 0;
     s->adc_csr = 0x0000;
     s->can_cr = 0x0001;
     s->can_sr = 0x0000;

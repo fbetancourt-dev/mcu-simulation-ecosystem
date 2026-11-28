@@ -1503,6 +1503,51 @@ static void test_str710_multi_instance_and_partial_mmio(void)
     } else {
         uart0_puts("[NC-107] Dynamic BOOTCR Remap: [FAIL]\n");
     }
+
+    /* NC-108: EMI_BCON0..3, TIM1 Output Compare (OCFA), UART1 TX IRQ & WDG Key Sequence */
+    bool nc108_ok = true;
+    volatile uint16_t *emi_bcon0 = (volatile uint16_t *)0x6C000000U;
+    *emi_bcon0 = 0x0015;
+    if (*emi_bcon0 != 0x0015) { uart0_puts("  [NC-108 DBG] EMI fail\n"); nc108_ok = false; }
+
+    EIC_IPR = (1U << 19);
+    TIM_CR1(TIM1_BASE) = 0;
+    TIM_SR(TIM1_BASE) = 0;
+    TIM_OCAR(TIM1_BASE) = 0xFFFE;
+    TIM_CNTR(TIM1_BASE) = 0; /* Resets to 0xFFFC */
+    TIM_CR2(TIM1_BASE) = 0x4000; /* OC1IE */
+    TIM_CR1(TIM1_BASE) = 0x8000; /* EN */
+    for (int d = 0; d < 2000; d++) {
+        (void)TIM_CNTR(TIM1_BASE);
+        if (TIM_SR(TIM1_BASE) & 0x4000) {
+            break;
+        }
+    }
+    if (!(TIM_SR(TIM1_BASE) & 0x4000) || !(EIC_IPR & (1U << 19))) { uart0_puts("  [NC-108 DBG] TIM1 OCFA fail\n"); nc108_ok = false; }
+    TIM_CR1(TIM1_BASE) = 0;
+    TIM_CR2(TIM1_BASE) = 0;
+    TIM_SR(TIM1_BASE) = 0;
+    EIC_IPR = (1U << 19);
+
+    EIC_IPR = (1U << 10);
+    UART_CR(UART1_BASE) = 0x0580;
+    UART_IER(UART1_BASE) = 0x0002; /* TxEmptyIE */
+    UART_TxBUFR(UART1_BASE) = 'T';
+    if (!(EIC_IPR & (1U << 10))) { uart0_puts("  [NC-108 DBG] UART1 TX IRQ fail\n"); nc108_ok = false; }
+    UART_IER(UART1_BASE) = 0;
+    (void)UART_RxBUFR(UART1_BASE);
+    EIC_IPR = (1U << 10);
+
+    WDG_VR = 0x0200;
+    *(volatile uint16_t *)0xE000E018U = 0xA55A;
+    *(volatile uint16_t *)0xE000E018U = 0x5AA5;
+    if (WDG_CNT != 0x0200) { uart0_puts("  [NC-108 DBG] WDG KR fail\n"); nc108_ok = false; }
+
+    if (nc108_ok) {
+        uart0_puts("[NC-108] EMI, TIM OCFA, UART TX IRQ & WDG Key Sequence: [PASS]\n");
+    } else {
+        uart0_puts("[NC-108] EMI, TIM OCFA, UART TX IRQ & WDG Key Sequence: [FAIL]\n");
+    }
 }
 
 static void test_str710_uart_negative_controls(void)

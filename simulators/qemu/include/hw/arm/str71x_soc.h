@@ -27,6 +27,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(STR71xSoCState, STR71X_SOC)
 #define STR71X_SRAM_SIZE        (64 * 1024)
 
 #define STR71X_PRCCU_BASE       0xA0000000
+#define STR71X_EMI_BASE         0x6C000000
 #define STR71X_APB1_BASE        0xC0000000
 #define STR71X_APB2_BASE        0xE0000000
 #define STR71X_EIC_ALIAS_BASE   0xFFFFF800
@@ -207,6 +208,7 @@ struct STR71xSoCState {
     MemoryRegion sram_alias;
 
     MemoryRegion prccu_iomem;
+    MemoryRegion emi_iomem;
     MemoryRegion apb1_iomem;
     MemoryRegion apb2_iomem;
     MemoryRegion eic_alias_iomem;
@@ -285,12 +287,24 @@ struct STR71xSoCState {
     int64_t  rtc_epoch_ns;
     uint32_t rtc_epoch_cnt;
 
+    /* EMI @ 0x6C000000 */
+    uint16_t emi_bcon[4];
+
+    /* CKOUT @ 0xE0008000 */
+    uint32_t ckout_ctrl;
+
     /* WDG @ 0xE000E000 */
     uint16_t wdg_cr;
     uint16_t wdg_pr;
     uint16_t wdg_vr;
     uint16_t wdg_cnt;
     uint16_t wdg_sr;
+    uint16_t wdg_mr;
+    uint16_t wdg_kr;
+    bool     wdg_armed;
+    QEMUTimer *wdg_timer;
+    int64_t  wdg_epoch_ns;
+    uint16_t wdg_epoch_cnt;
 
     /* ADC @ 0xE0007000 */
     uint16_t adc_csr;
