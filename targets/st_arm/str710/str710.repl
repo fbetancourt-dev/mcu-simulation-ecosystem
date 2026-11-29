@@ -24,17 +24,22 @@ flash_regs: MemoryControllers.STR71x_FMI @ sysbus 0x40100000
 sram: Memory.MappedMemory @ sysbus 0x20000000
     size: 0x00010000
 
-// External Memory Interface (EMI) @ 0x6C000000
+// External Memory Interface (EMI) @ 0x60000000 (1MB Bank 0) & Controller @ 0x6C000000
+emi_mem: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x00100000
+
 emi: MemoryControllers.STR71x_EMI @ sysbus 0x6C000000
 
 // PRCCU / PCU / BOOTCR @ 0xA0000000
 prccu: Miscellaneous.STR71x_PRCCU @ sysbus 0xA0000000
     flash: flash
     sram: sram
+    emi: emi_mem
     IRQ -> eic@2
 
 // APB1 Bus Bridge & Peripherals (0xC0000000)
 apb1_ctrl: Miscellaneous.STR71x_APBBridge @ sysbus 0xC0000000
+    busBaseAddress: 0xC0000000
 
 i2c0: I2C.STR71x_I2C @ sysbus 0xC0001000
     ErrorIRQ -> eic@7
@@ -75,6 +80,7 @@ hdlc: Miscellaneous.STR71x_HDLC @ sysbus 0xC000E000
 
 // APB2 Bus Bridge & Peripherals (0xE0000000)
 apb2_ctrl: Miscellaneous.STR71x_APBBridge @ sysbus 0xE0000000
+    busBaseAddress: 0xE0000000
 
 xti: IRQControllers.STR71x_XTI @ sysbus 0xE0001000
     IRQ -> eic@5
@@ -93,6 +99,8 @@ adc: Analog.STR71x_ADC @ sysbus 0xE0007000
 
 tim0: Timers.STR71x_TIM @ sysbus 0xE0009000
     frequency: 48000000
+    prccu: prccu
+    hasDedicatedOutputs: true
     IRQ -> eic@0
     OverflowIRQ -> eic@29
     OutputCompare1IRQ -> eic@30
@@ -100,14 +108,17 @@ tim0: Timers.STR71x_TIM @ sysbus 0xE0009000
 
 tim1: Timers.STR71x_TIM @ sysbus 0xE000A000
     frequency: 48000000
+    prccu: prccu
     IRQ -> eic@19
 
 tim2: Timers.STR71x_TIM @ sysbus 0xE000B000
     frequency: 48000000
+    prccu: prccu
     IRQ -> eic@20
 
 tim3: Timers.STR71x_TIM @ sysbus 0xE000C000
     frequency: 48000000
+    prccu: prccu
     IRQ -> eic@21
 
 rtc: Timers.STR71x_RTC @ sysbus 0xE000D000
@@ -116,6 +127,7 @@ rtc: Timers.STR71x_RTC @ sysbus 0xE000D000
 
 wdg: Timers.STR71x_WDG @ sysbus 0xE000E000
     frequency: 48000000
+    prccu: prccu
     IRQ -> eic@4
 
 // Enhanced Interrupt Controller (EIC) @ 0xE000F800 + ARM high-vector alias @ 0xFFFFF800

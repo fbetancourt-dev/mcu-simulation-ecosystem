@@ -4,6 +4,8 @@
 // This file is licensed under the MIT License.
 // Full license text is available in 'licenses/MIT.txt'.
 //
+using System;
+
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Logging;
@@ -15,13 +17,24 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_PRCCU : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_PRCCU(IMachine machine, MappedMemory flash = null, MappedMemory sram = null) : base(machine)
+        public STR71x_PRCCU(IMachine machine, MappedMemory flash = null, MappedMemory sram = null, MappedMemory emi = null, ulong baseOscillatorHz = 16000000) : base(machine)
         {
             this.flash = flash;
             this.sram = sram;
+            this.emi = emi;
+            this.baseOscillatorHz = baseOscillatorHz;
             IRQ = new GPIO();
             DefineRegisters();
             Reset();
+        }
+
+        public event Action<ulong> PeripheralClockChanged;
+
+        public ulong CurrentApb2ClockHz { get; private set; }
+
+        public void RecordResetCause(uint rstrMask)
+        {
+            rstr |= (rstrMask & 0x0007u);
         }
 
         public override void Reset()
@@ -34,16 +47,99 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             smr = 0x00000001;
             mdivr = 0x00000000;
             pdivr = 0x00000000;
-            rstr = 0x00000000;
+            // Preserve WDG/SW reset cause bits if already latched, default POR
             pll2cr = 0x00000000;
             bootcr = 0x00000000;
             pwrcr = 0x00000000;
+            if(currentBootMode != 0x0u)
+            {
+                ApplyBootRemap(0x0u);
+            }
+            RecalculateClocks();
             IRQ.Unset();
         }
 
         public GPIO IRQ { get; }
 
         public long Size => 0x1000;
+
+        private void RecalculateClocks()
+        {
+            var rclk = baseOscillatorHz;
+            if((cfr & (1u << 15)) != 0) // DIV2
+            {
+                rclk /= 2;
+            }
+            var clk2 = rclk;
+            if((cfr & (1u << 3)) == 0) // CK2_16 = 0 -> RCLK
+            {
+                clk2 = rclk;
+            }
+            var sysClk = clk2;
+            if((cfr & 0x1u) != 0 && (cfr & 0x2u) != 0) // CSU_CKSEL & LOCK
+            {
+                var mulIdx = (pll1cr >> 4) & 0x3u;
+                uint[] mulTable = { 20, 12, 24, 16 };
+                var div = (pll1cr & 0x7u) + 1u;
+                if((pll1cr & 0x7u) != 0x7u)
+                {
+                    sysClk = (clk2 * mulTable[mulIdx]) / div;
+                }
+            }
+            var mdiv = 1u << (int)(mdivr & 0x3u);
+            var pdiv2 = 1u << (int)((pdivr >> 8) & 0x3u);
+            var apb2 = Math.Max(1000000ul, (sysClk / mdiv) / pdiv2);
+            if(apb2 != CurrentApb2ClockHz)
+            {
+                CurrentApb2ClockHz = apb2;
+                PeripheralClockChanged?.Invoke(apb2);
+            }
+        }
+
+        private void ApplyBootRemap(uint bootMode)
+        {
+            if(bootMode == currentBootMode)
+            {
+                return;
+            }
+            var sysbus = machine.GetSystemBus(this);
+            MappedMemory target = null;
+            if(bootMode == 0x2u && sram != null)
+            {
+                target = sram;
+            }
+            else if(bootMode == 0x3u && emi != null)
+            {
+                target = emi;
+            }
+            else if(flash != null)
+            {
+                target = flash;
+            }
+            if(target == null)
+            {
+                return;
+            }
+
+            if(sysbus.WhatIsAt(0x00000000) != null)
+            {
+                sysbus.UnregisterFromAddress(0x00000000);
+            }
+            sysbus.Register(target, new BusPointRegistration(0x00000000));
+            if(flash != null && sysbus.WhatIsAt(0x40000000) == null)
+            {
+                sysbus.Register(flash, new BusPointRegistration(0x40000000));
+            }
+            if(sram != null && sysbus.WhatIsAt(0x20000000) == null)
+            {
+                sysbus.Register(sram, new BusPointRegistration(0x20000000));
+            }
+            if(emi != null && sysbus.WhatIsAt(0x60000000) == null)
+            {
+                sysbus.Register(emi, new BusPointRegistration(0x60000000));
+            }
+            currentBootMode = bootMode;
+        }
 
         private void DefineRegisters()
         {
@@ -64,6 +160,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             v &= ~0x1u;
                         }
                         cfr = (cfr & 0x0000800Au) | (v & ~0x0000800Au);
+                        RecalculateClocks();
                     }, name: "RCCU_CFR");
 
             Registers.RCCU_PLL1CR.Define(this)
@@ -80,6 +177,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         {
                             cfr &= ~0x3u;
                         }
+                        RecalculateClocks();
                     }, name: "RCCU_PLL1CR");
 
             Registers.RCCU_PER.Define(this)
@@ -97,19 +195,25 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Registers.PCU_MDIVR.Define(this)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => mdivr,
-                    writeCallback: (_, val) => mdivr = (uint)val & 0x0003u,
-                    name: "PCU_MDIVR");
+                    writeCallback: (_, val) =>
+                    {
+                        mdivr = (uint)val & 0x0003u;
+                        RecalculateClocks();
+                    }, name: "PCU_MDIVR");
 
             Registers.PCU_PDIVR.Define(this)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => pdivr,
-                    writeCallback: (_, val) => pdivr = (uint)val & 0x0303u,
-                    name: "PCU_PDIVR");
+                    writeCallback: (_, val) =>
+                    {
+                        pdivr = (uint)val & 0x0303u;
+                        RecalculateClocks();
+                    }, name: "PCU_PDIVR");
 
             Registers.PCU_RSTR.Define(this)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => rstr,
-                    writeCallback: (_, val) => rstr = (uint)val & 0x0004u,
+                    writeCallback: (_, val) => rstr = (uint)val & 0x0007u,
                     name: "PCU_RSTR");
 
             Registers.PCU_PLL2CR.Define(this)
@@ -132,7 +236,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         var roBits = bootcr & 0x0070u;
                         var next = ((uint)val & 0xFF8Fu) | roBits;
                         var nextBm = next & 0x3u;
-                        if(nextBm != (bootcr & 0x3u))
+                        if(nextBm != currentBootMode)
                         {
                             this.Log(LogLevel.Info, "BOOTCR boot mode changed to 0x{0:X}", nextBm);
                             ApplyBootRemap(nextBm);
@@ -147,32 +251,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     name: "PCU_PWRCR");
         }
 
-        private void ApplyBootRemap(uint bootMode)
-        {
-            var sysbus = machine.GetSystemBus(this);
-            MappedMemory target = null;
-            if(bootMode == 0x2u && sram != null)
-            {
-                target = sram;
-            }
-            else if(bootMode != 0x3u && flash != null)
-            {
-                target = flash;
-            }
-            if(target == null)
-            {
-                return;
-            }
-
-            if(sysbus.WhatIsAt(0x00000000) != null)
-            {
-                sysbus.UnregisterFromAddress(0x00000000);
-            }
-            sysbus.Register(target, new BusPointRegistration(0x00000000));
-        }
-
         private readonly MappedMemory flash;
         private readonly MappedMemory sram;
+        private readonly MappedMemory emi;
+        private readonly ulong baseOscillatorHz;
+        private uint currentBootMode = 0x0u;
 
         private uint ccr;
         private uint cfr;

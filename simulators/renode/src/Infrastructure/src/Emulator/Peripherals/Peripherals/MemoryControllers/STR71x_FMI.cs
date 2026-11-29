@@ -54,11 +54,25 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                 {
                     if((cr1 & (1u << 16)) != 0)
                     {
-                        EraseRange(dflash, 0x0000, 0x2000);
+                        if((nvwpr1 & (1u << 0)) == 0)
+                        {
+                            er |= BitWPERR | BitERR;
+                        }
+                        else
+                        {
+                            EraseRange(dflash, 0x0000, 0x2000);
+                        }
                     }
                     if((cr1 & (1u << 17)) != 0)
                     {
-                        EraseRange(dflash, 0x2000, 0x2000);
+                        if((nvwpr1 & (1u << 1)) == 0)
+                        {
+                            er |= BitWPERR | BitERR;
+                        }
+                        else
+                        {
+                            EraseRange(dflash, 0x2000, 0x2000);
+                        }
                     }
                 }
                 if(flash != null && (cr1 & 0xFFu) != 0)
@@ -104,7 +118,7 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                 }
             }
 
-            if((cr0 & BitINTM) != 0 || (er & BitERR) != 0)
+            if((cr0 & BitINTM) != 0)
             {
                 IRQ.Set(true);
             }
@@ -132,6 +146,12 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
             {
                 target = dflash;
                 rel = addr - 0x400C0000u;
+                var dsec = rel < 0x2000u ? 0 : 1;
+                if((nvwpr1 & (1u << dsec)) == 0)
+                {
+                    er |= BitWPERR | BitERR;
+                    return;
+                }
             }
             else if(flash != null && addr >= 0x40000000u && addr < 0x40040000u)
             {

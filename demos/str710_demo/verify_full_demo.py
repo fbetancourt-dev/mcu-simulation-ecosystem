@@ -49,8 +49,11 @@ def test_qemu():
 
     stdout_buf = []
     def reader():
-        for line in p.stdout:
-            stdout_buf.append(line)
+        while True:
+            ch = p.stdout.read(1)
+            if not ch:
+                break
+            stdout_buf.append(ch)
 
     t = threading.Thread(target=reader, daemon=True)
     t.start()
@@ -58,28 +61,28 @@ def test_qemu():
     # Wait until banner and prompt are ready
     start_t = time.time()
     while time.time() - start_t < 5.0:
-        if any("Commands:" in l or "STR710>" in l for l in stdout_buf):
+        if "STR710>" in "".join(stdout_buf):
             break
         time.sleep(0.05)
 
-    # Send commands: 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, j, n, z, 4, 5, s
-    commands = ["1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "4", "5", "s"]
+    # Send commands: o, 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, g, e, j, n, z, 4, 5, s
+    commands = ["o", "1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "g", "e", "j", "n", "z", "4", "5", "s"]
     for c in commands:
         prev_len = len(stdout_buf)
         p.stdin.write(c + "\n")
         p.stdin.flush()
         cmd_t = time.time()
-        while time.time() - cmd_t < 1.5:
-            if any("STR710>" in l for l in stdout_buf[prev_len:]):
+        while time.time() - cmd_t < 2.0:
+            if "STR710>" in "".join(stdout_buf[prev_len:]):
                 break
-            time.sleep(0.02)
+            time.sleep(0.01)
 
     # Wait until the final telemetry command ("s") finishes printing "Total IRQs:"
     wait_start = time.time()
-    while time.time() - wait_start < 8.0:
-        if any("Total IRQs:" in l for l in stdout_buf):
+    while time.time() - wait_start < 5.0:
+        if "Total IRQs:" in "".join(stdout_buf):
             break
-        time.sleep(0.1)
+        time.sleep(0.05)
     p.kill()
     p.wait()
     stdout = "".join(stdout_buf)
@@ -193,14 +196,14 @@ def test_renode():
         print(f"[*] PC after execution: {pc_after.strip()}")
 
         # Verify memory mapping and peripheral register contracts in Renode
-        prccu_bootcr = send_cmd("sysbus ReadDoubleWord 0xA0000050", 0.2)
-        can_cr = send_cmd("sysbus ReadWord 0xC0009000", 0.2)
-        i2c0_dr = send_cmd("sysbus ReadWord 0xC0001018", 0.2)
-        send_cmd("sysbus WriteWord 0xE0009014 0x0000", 0.2)
-        send_cmd("sysbus WriteWord 0xE0009010 0x1234", 0.2)
-        tim0_cntr = send_cmd("sysbus ReadWord 0xE0009010", 0.2)
-        send_cmd("sysbus WriteWord 0xE0007000 0x0020", 0.2)
-        adc_csr = send_cmd("sysbus ReadWord 0xE0007000", 0.2)
+        prccu_bootcr = send_cmd("sysbus ReadDoubleWord 0xA0000050", 1.5)
+        can_cr = send_cmd("sysbus ReadWord 0xC0009000", 1.5)
+        i2c0_dr = send_cmd("sysbus ReadWord 0xC0001018", 1.5)
+        send_cmd("sysbus WriteWord 0xE0009014 0x0000", 1.5)
+        send_cmd("sysbus WriteWord 0xE0009010 0x1234", 1.5)
+        tim0_cntr = send_cmd("sysbus ReadWord 0xE0009010", 1.5)
+        send_cmd("sysbus WriteWord 0xE0007000 0x0020", 1.5)
+        adc_csr = send_cmd("sysbus ReadWord 0xE0007000", 1.5)
         print(f"[*] PRCCU BOOTCR: {prccu_bootcr.strip()}")
         assert "0x0001" in can_cr, f"Unexpected Renode CAN_CR reset: {can_cr}"
         assert "0x00C7" in i2c0_dr, f"Unexpected Renode I2C0_DR: {i2c0_dr}"
@@ -217,29 +220,45 @@ def test_renode():
         send_cmd("sysbus WriteWord 0xE0009014 0x8000", 0.3)  # TIM0_CR1: EN=1
         send_cmd("emulation RunFor \"0.002\"", 0.8)
         eic_ipr = send_cmd("sysbus ReadDoubleWord 0xE000F840", 0.3)
-        assert "0x20000001" in eic_ipr, f"TIM0 physical IRQ not delivered to EIC_IPR: {eic_ipr}"
+        assert "0x20000000" in eic_ipr, f"TIM0 T0TOI physical IRQ not delivered to EIC_IPR ch29: {eic_ipr}"
 
-        # Verify P0/P1 fixes: EIC_ICR reset=0, I2C1 ID=0xA5, FMI DFLASH erase/program, BOOTCR SRAM remap
-        i2c1_dr = send_cmd("sysbus ReadWord 0xC0002018", 0.3)
+        # Verify P0/P1 fixes: EIC_ICR reset=0, I2C1 ID=0xA5, FMI DFLASH erase/program, BOOTCR SRAM/EMI remap
+        i2c1_dr = send_cmd("sysbus ReadWord 0xC0002018", 1.5)
         assert "0x00A5" in i2c1_dr, f"Unexpected Renode I2C1_DR: {i2c1_dr}"
 
         # FMI: Erase DFLASH B1F0 (0x400C0000) and program 0xCAFEBABE via WPG
-        send_cmd("sysbus WriteDoubleWord 0x40100004 0x00010000", 0.2)  # CR1 = B1F0
-        send_cmd("sysbus WriteDoubleWord 0x40100000 0x88000000", 0.2)  # CR0 = WMS | SER
-        dflash_erased = send_cmd("sysbus ReadDoubleWord 0x400C0000", 0.2)
+        send_cmd("sysbus WriteDoubleWord 0x40100004 0x00010000", 1.5)  # CR1 = B1F0
+        send_cmd("sysbus WriteDoubleWord 0x40100000 0x88000000", 1.5)  # CR0 = WMS | SER
+        dflash_erased = send_cmd("sysbus ReadDoubleWord 0x400C0000", 1.5)
         assert "0xFFFFFFFF" in dflash_erased, f"FMI DFLASH erase failed: {dflash_erased}"
-        send_cmd("sysbus WriteDoubleWord 0x40100010 0x400C0000", 0.2)  # AR
-        send_cmd("sysbus WriteDoubleWord 0x40100008 0xCAFEBABE", 0.2)  # DR0
-        send_cmd("sysbus WriteDoubleWord 0x40100000 0xA0000000", 0.2)  # CR0 = WMS | WPG
-        dflash_prog = send_cmd("sysbus ReadDoubleWord 0x400C0000", 0.2)
+        send_cmd("sysbus WriteDoubleWord 0x40100010 0x400C0000", 1.5)  # AR
+        send_cmd("sysbus WriteDoubleWord 0x40100008 0xCAFEBABE", 1.5)  # DR0
+        send_cmd("sysbus WriteDoubleWord 0x40100000 0xA0000000", 1.5)  # CR0 = WMS | WPG
+        dflash_prog = send_cmd("sysbus ReadDoubleWord 0x400C0000", 1.5)
         assert "0xCAFEBABE" in dflash_prog, f"FMI DFLASH program failed: {dflash_prog}"
 
-        # BOOTCR dynamic remap to SRAM (BM=0x2) at 0x00000000 and restore to Flash (BM=0x0)
-        send_cmd("sysbus WriteDoubleWord 0x20000100 0x12345678", 0.2)
-        send_cmd("sysbus WriteDoubleWord 0xA0000050 0x00000002", 0.3)
-        remapped_word = send_cmd("sysbus ReadDoubleWord 0x00000100", 0.2)
+        # Negative control: FMI unaligned WPG sets SEQER|ERR (0x81)
+        send_cmd("sysbus WriteDoubleWord 0x40100010 0x400C0001", 1.5)
+        send_cmd("sysbus WriteDoubleWord 0x40100000 0xA0000000", 1.5)
+        fmi_er = send_cmd("sysbus ReadDoubleWord 0x40100014", 1.5)
+        assert "0x00000081" in fmi_er, f"FMI unaligned SEQER|ERR failed: {fmi_er}"
+        send_cmd("sysbus WriteDoubleWord 0x40100014 0x00000081", 1.5)  # W1C
+
+        # BOOTCR dynamic remap to SRAM (BM=0x2) & EMI (BM=0x3), plus restore on Reset
+        send_cmd("sysbus WriteDoubleWord 0x20000100 0x12345678", 1.5)
+        send_cmd("sysbus WriteDoubleWord 0xA0000050 0x00000002", 1.5)
+        remapped_word = send_cmd("sysbus ReadDoubleWord 0x00000100", 1.5)
         assert "0x12345678" in remapped_word, f"BOOTCR dynamic SRAM remap failed: {remapped_word}"
-        send_cmd("sysbus WriteDoubleWord 0xA0000050 0x00000000", 0.3)
+        send_cmd("sysbus WriteDoubleWord 0x60000100 0xDEADBEEF", 1.5)
+        send_cmd("sysbus WriteDoubleWord 0xA0000050 0x00000003", 1.5)
+        emi_word = send_cmd("sysbus ReadDoubleWord 0x00000100", 1.5)
+        assert "0xDEADBEEF" in emi_word, f"BOOTCR dynamic EMI remap failed: {emi_word}"
+        send_cmd("sysbus WriteDoubleWord 0xA0000050 0x00000000", 1.5)
+
+        # APB2_SWRES: reset ADC (bit 7 -> 0xE0007000) clears CSR
+        send_cmd("sysbus WriteDoubleWord 0xE0000014 0x00000080", 1.5)
+        adc_csr_reset = send_cmd("sysbus ReadWord 0xE0007000", 1.5)
+        assert "0x0000" in adc_csr_reset, f"APB2 SWRES did not reset ADC: {adc_csr_reset}"
 
         print("[PASS] Renode v1.17.0 Simulation: ARM7TDMI, Flash/FMI, BOOTCR Remap, SRAM, Native C# APB1/APB2 & EIC Physical IRQ validated successfully!\n")
     finally:

@@ -45,6 +45,20 @@ namespace Antmicro.Renode.Peripherals.CAN
 
         public long Size => 0x1000;
 
+        private void RefreshInterruptStatus()
+        {
+            idr = 0;
+            for(var i = 0; i < 32; i++)
+            {
+                if((msgRam[i][4] & 0x2000) != 0)
+                {
+                    idr = (ushort)(i + 1);
+                    break;
+                }
+            }
+            IRQ.Set((cr & 0x0002) != 0 && idr != 0);
+        }
+
         private void ExecuteIfTransfer(int ifIdx)
         {
             var regs = ifIdx == 0 ? if1Regs : if2Regs;
@@ -68,17 +82,39 @@ namespace Antmicro.Renode.Peripherals.CAN
                     {
                         obj[4] &= unchecked((ushort)~0x0100); // Clear TxRqst
                         sr |= 0x0008; // TxOk
-                        if((testr & 0x0010) != 0) // Loopback mode
+                        if((cr & 0x0080) != 0 && (testr & 0x0010) != 0) // CR.Test & LBack
                         {
-                            sr |= 0x0010; // RxOk
-                            obj[4] |= 0x8000; // NewDat
+                            // Find a valid RX mailbox matching arbitration or first RX MsgVal object
+                            for(var rxIdx = 0; rxIdx < 32; rxIdx++)
+                            {
+                                if(rxIdx == (msgNum - 1))
+                                {
+                                    continue;
+                                }
+                                var rxObj = msgRam[rxIdx];
+                                var isMsgVal = (rxObj[3] & 0x8000) != 0;
+                                var isTxDir = (rxObj[3] & 0x2000) != 0;
+                                if(isMsgVal && !isTxDir)
+                                {
+                                    rxObj[5] = obj[5];
+                                    rxObj[6] = obj[6];
+                                    rxObj[7] = obj[7];
+                                    rxObj[8] = obj[8];
+                                    rxObj[4] = (ushort)((rxObj[4] & ~0x000F) | (obj[4] & 0x000F) | 0x8000); // DLC + NewDat
+                                    sr |= 0x0010; // RxOk
+                                    if((rxObj[4] & 0x0400) != 0) // RxIE
+                                    {
+                                        rxObj[4] |= 0x2000; // IntPnd
+                                    }
+                                    break;
+                                }
+                            }
                         }
-                        if((obj[4] & 0x0C00) != 0) // TxIE / RxIE
+                        if((obj[4] & 0x0800) != 0) // TxIE
                         {
                             obj[4] |= 0x2000; // IntPnd
-                            idr = (ushort)msgNum;
-                            IRQ.Set((cr & 0x0002) != 0);
                         }
+                        RefreshInterruptStatus();
                     }
                 }
                 else
@@ -91,11 +127,7 @@ namespace Antmicro.Renode.Peripherals.CAN
                     if((cmr & 0x0008) != 0) // ClrIntPnd
                     {
                         obj[4] &= unchecked((ushort)~0x2000);
-                        if(idr == msgNum)
-                        {
-                            idr = 0;
-                            IRQ.Unset();
-                        }
+                        RefreshInterruptStatus();
                     }
                     if((cmr & 0x0004) != 0) // NewDat clear on read
                     {

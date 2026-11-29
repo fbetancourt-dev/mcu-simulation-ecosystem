@@ -7,19 +7,23 @@
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Miscellaneous;
 using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Timers
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
-    public class STR71x_TIM : BasicDoubleWordPeripheral, IKnownSize
+    public class STR71x_TIM : BasicDoubleWordPeripheral, IGPIOReceiver, IKnownSize
     {
-        public STR71x_TIM(IMachine machine, ulong frequency = 48000000) : base(machine)
+        public STR71x_TIM(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, bool hasDedicatedOutputs = false) : base(machine)
         {
+            this.hasDedicatedOutputs = hasDedicatedOutputs;
             IRQ = new GPIO();
             OverflowIRQ = new GPIO();
             OutputCompare1IRQ = new GPIO();
             OutputCompare2IRQ = new GPIO();
+            PwmA = new GPIO();
+            PwmB = new GPIO();
 
             timer = new LimitTimer(
                 machine.ClockSource,
@@ -47,6 +51,10 @@ namespace Antmicro.Renode.Peripherals.Timers
             compareTimerA.LimitReached += () =>
             {
                 sr |= BitOCFA;
+                if((cr1 & BitOCAE) != 0)
+                {
+                    PwmA.Set((cr1 & BitOLVLA) != 0);
+                }
                 UpdateInterrupts();
             };
 
@@ -64,11 +72,40 @@ namespace Antmicro.Renode.Peripherals.Timers
             compareTimerB.LimitReached += () =>
             {
                 sr |= BitOCFB;
+                if((cr1 & BitOCBE) != 0)
+                {
+                    PwmB.Set((cr1 & BitOLVLB) != 0);
+                }
                 UpdateInterrupts();
             };
 
+            if(prccu != null)
+            {
+                prccu.PeripheralClockChanged += UpdateFrequency;
+            }
+
             DefineRegisters();
             Reset();
+        }
+
+        public void OnGPIO(int number, bool value)
+        {
+            if(!value || (cr1 & BitEN) == 0)
+            {
+                return;
+            }
+            if(number == 0)
+            {
+                icar = (ushort)timer.Value;
+                sr |= BitICFA;
+                UpdateInterrupts();
+            }
+            else if(number == 1)
+            {
+                icbr = (ushort)timer.Value;
+                sr |= BitICFB;
+                UpdateInterrupts();
+            }
         }
 
         public override void Reset()
@@ -87,6 +124,8 @@ namespace Antmicro.Renode.Peripherals.Timers
             cr1 = 0;
             cr2 = 0;
             sr = 0;
+            PwmA.Unset();
+            PwmB.Unset();
             UpdateInterrupts();
         }
 
@@ -94,12 +133,26 @@ namespace Antmicro.Renode.Peripherals.Timers
         public GPIO OverflowIRQ { get; }
         public GPIO OutputCompare1IRQ { get; }
         public GPIO OutputCompare2IRQ { get; }
+        public GPIO PwmA { get; }
+        public GPIO PwmB { get; }
 
         public long Size => 0x1000;
+
+        private void UpdateFrequency(ulong newFrequency)
+        {
+            timer.Frequency = newFrequency;
+            compareTimerA.Frequency = newFrequency;
+            compareTimerB.Frequency = newFrequency;
+        }
 
         private void OnLimitReached()
         {
             sr |= BitTOF;
+            if((cr1 & BitPWM) != 0)
+            {
+                PwmA.Set((cr1 & BitOLVLA) == 0);
+                PwmB.Set((cr1 & BitOLVLB) == 0);
+            }
             ScheduleCompareTimers();
             UpdateInterrupts();
         }
@@ -111,7 +164,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             var divider = (ulong)((cr2 & 0xFF) + 1);
 
             compareTimerA.Enabled = false;
-            if(running && ((cr1 & BitOCAE) != 0 || (cr2 & BitOC1IE) != 0))
+            if(running)
             {
                 var deltaA = (ushort)((ocar - cur) & 0xFFFF);
                 if(deltaA == 0)
@@ -125,7 +178,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             }
 
             compareTimerB.Enabled = false;
-            if(running && ((cr1 & BitOCBE) != 0 || (cr2 & BitOC2IE) != 0))
+            if(running)
             {
                 var deltaB = (ushort)((ocbr - cur) & 0xFFFF);
                 if(deltaB == 0)
@@ -144,11 +197,13 @@ namespace Antmicro.Renode.Peripherals.Timers
             var tofPending = (sr & BitTOF) != 0 && (cr2 & BitTOIE) != 0;
             var oc1Pending = (sr & BitOCFA) != 0 && (cr2 & BitOC1IE) != 0;
             var oc2Pending = (sr & BitOCFB) != 0 && (cr2 & BitOC2IE) != 0;
+            var ic1Pending = (sr & BitICFA) != 0 && (cr2 & BitIC1IE) != 0;
+            var ic2Pending = (sr & BitICFB) != 0 && (cr2 & BitIC2IE) != 0;
 
             OverflowIRQ.Set(tofPending);
             OutputCompare1IRQ.Set(oc1Pending);
             OutputCompare2IRQ.Set(oc2Pending);
-            IRQ.Set(tofPending || oc1Pending || oc2Pending);
+            IRQ.Set(hasDedicatedOutputs ? (ic1Pending || ic2Pending) : (tofPending || oc1Pending || oc2Pending || ic1Pending || ic2Pending));
         }
 
         private void DefineRegisters()
@@ -225,6 +280,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                 .WithReservedBits(16, 16);
         }
 
+        private readonly bool hasDedicatedOutputs;
         private readonly LimitTimer timer;
         private readonly LimitTimer compareTimerA;
         private readonly LimitTimer compareTimerB;
@@ -238,13 +294,20 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         private const ushort BitOCAE  = 1 << 6;
         private const ushort BitOCBE  = 1 << 7;
+        private const ushort BitOLVLA = 1 << 8;
+        private const ushort BitOLVLB = 1 << 9;
+        private const ushort BitPWM   = 1 << 4;
         private const ushort BitEN    = 1 << 15;
         private const ushort BitOC2IE = 1 << 11;
+        private const ushort BitIC2IE = 1 << 12;
         private const ushort BitTOIE  = 1 << 13;
         private const ushort BitOC1IE = 1 << 14;
+        private const ushort BitIC1IE = 1 << 15;
         private const ushort BitOCFB  = 1 << 11;
+        private const ushort BitICFB  = 1 << 12;
         private const ushort BitTOF   = 1 << 13;
         private const ushort BitOCFA  = 1 << 14;
+        private const ushort BitICFA  = 1 << 15;
 
         private enum Registers : long
         {

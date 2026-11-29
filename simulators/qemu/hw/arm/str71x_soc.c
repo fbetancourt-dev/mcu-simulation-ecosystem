@@ -770,7 +770,7 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
             } else {
                 u->sr |= 0x0800; /* OE */
             }
-            if (u->ier & 0x0001) {
+            if ((u->ier & 0x0001) || ((u->sr & 0x0800) && (u->ier & 0x0020))) {
                 str71x_eic_raise(s, str71x_uart_irqs[idx]);
             }
         } else if (qemu_chr_fe_backend_connected(&u->chr)) {
@@ -791,6 +791,7 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
     if (reg == 0x10) {
         u->ier = str71x_reg16_merge(u->ier, val64, uoff, size);
         if (((u->ier & 0x0001) && (u->rx_head != u->rx_tail)) ||
+            ((u->ier & 0x0020) && (u->sr & 0x0800)) ||
             (u->ier & 0x0006)) {
             str71x_eic_raise(s, str71x_uart_irqs[idx]);
         } else {
@@ -1586,18 +1587,21 @@ static void str71x_tim_write(STR71xSoCState *s, int idx, hwaddr toff, uint64_t v
         break;
     case 0x1C: /* rc_w0 */
         t->sr &= str71x_reg16_merge(0xFFFF, val64, toff, size);
+        if (idx == 0) {
+            if (!(t->sr & t->cr2 & (1U << 13))) {
+                s->eic_ipr &= ~(1U << STR71X_IRQ_T0TOI);
+            }
+            if (!(t->sr & t->cr2 & (1U << 14))) {
+                s->eic_ipr &= ~(1U << STR71X_IRQ_T0OC1);
+            }
+            if (!(t->sr & t->cr2 & (1U << 11))) {
+                s->eic_ipr &= ~(1U << STR71X_IRQ_T0OC2);
+            }
+        }
         if (!(t->sr & t->cr2 & ((1U << 14) | (1U << 11) | (1U << 13)))) {
             s->eic_ipr &= ~(1U << str71x_tim_irqs[idx]);
-            if (idx == 0) {
-                if (!(t->sr & t->cr2 & (1U << 14))) {
-                    s->eic_ipr &= ~(1U << STR71X_IRQ_T0OC1);
-                }
-                if (!(t->sr & t->cr2 & (1U << 11))) {
-                    s->eic_ipr &= ~(1U << STR71X_IRQ_T0OC2);
-                }
-            }
-            str71x_update_irq(s);
         }
+        str71x_update_irq(s);
         break;
     default:
         break;
@@ -2196,7 +2200,7 @@ static void str71x_flash_regs_write(void *opaque, hwaddr offset, uint64_t value,
             } else if (v & (1U << 29)) { /* WPG: Single-word (4B) NOR 1->0 program */
                 uint32_t addr = s->flash_ar;
                 if (addr & 3U) {
-                    s->flash_er |= (1U << 7); /* SEQER / unaligned */
+                    s->flash_er |= (1U << 7) | (1U << 0); /* SEQER | ERR */
                 } else if (addr >= 0x400C0000 && addr < 0x400C4000) {
                     uint32_t phr = addr - 0x400C0000;
                     uint8_t buf[4];
@@ -2219,7 +2223,7 @@ static void str71x_flash_regs_write(void *opaque, hwaddr offset, uint64_t value,
             } else if (v & (1U << 28)) { /* DWPG: Double-word (8B) NOR 1->0 program */
                 uint32_t addr = s->flash_ar;
                 if (addr & 7U) {
-                    s->flash_er |= (1U << 7); /* SEQER / unaligned */
+                    s->flash_er |= (1U << 7) | (1U << 0); /* SEQER | ERR */
                 } else if (addr >= 0x400C0000 && addr < 0x400C4000) {
                     uint32_t phr = addr - 0x400C0000;
                     uint8_t buf[8];
@@ -2265,7 +2269,7 @@ static void str71x_flash_regs_write(void *opaque, hwaddr offset, uint64_t value,
     case 0x08: s->flash_dr0 = v; break;
     case 0x0C: s->flash_dr1 = v; break;
     case 0x10: s->flash_ar = v; break;
-    case 0x14: s->flash_er = 0; break;
+    case 0x14: s->flash_er &= ~v; break;
     default: break;
     }
 }

@@ -8,6 +8,7 @@ using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Miscellaneous;
 using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Timers
@@ -15,8 +16,9 @@ namespace Antmicro.Renode.Peripherals.Timers
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_WDG : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_WDG(IMachine machine, ulong frequency = 48000000) : base(machine)
+        public STR71x_WDG(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null) : base(machine)
         {
+            this.prccu = prccu;
             IRQ = new GPIO();
             timer = new LimitTimer(
                 machine.ClockSource,
@@ -30,6 +32,10 @@ namespace Antmicro.Renode.Peripherals.Timers
                 autoUpdate: true,
                 divider: 16);
             timer.LimitReached += OnLimitReached;
+            if(prccu != null)
+            {
+                prccu.PeripheralClockChanged += f => timer.Frequency = f;
+            }
             DefineRegisters();
             Reset();
         }
@@ -60,6 +66,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             if((cr & 0x0001) != 0)
             {
                 this.Log(LogLevel.Warning, "STR71x_WDG expired in watchdog mode, requesting machine reset");
+                prccu?.RecordResetCause(0x0004u);
                 machine.RequestReset();
                 return;
             }
@@ -165,6 +172,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                 .WithReservedBits(16, 16);
         }
 
+        private readonly STR71x_PRCCU prccu;
         private readonly LimitTimer timer;
         private ushort cr;
         private ushort pr;
