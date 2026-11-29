@@ -24,6 +24,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                 "STR71x_RTC",
                 limit: 1,
                 direction: Direction.Ascending,
+                workMode: WorkMode.Periodic,
                 enabled: true,
                 eventEnabled: true,
                 autoUpdate: true,

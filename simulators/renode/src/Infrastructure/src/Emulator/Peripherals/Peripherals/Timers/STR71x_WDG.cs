@@ -27,6 +27,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                 "STR71x_WDG",
                 limit: 0xFFFF,
                 direction: Direction.Descending,
+                workMode: WorkMode.Periodic,
                 enabled: false,
                 eventEnabled: true,
                 autoUpdate: true,
