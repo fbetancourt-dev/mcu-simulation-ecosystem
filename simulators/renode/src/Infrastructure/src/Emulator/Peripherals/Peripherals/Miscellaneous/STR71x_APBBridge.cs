@@ -4,6 +4,14 @@
 // This file is licensed under the MIT License.
 // Full license text is available in 'licenses/MIT.txt'.
 //
+// Silicon Limitations & Errata Notes (STR71xF Datasheet Rev 12 / RM0002):
+// - No standalone Errata Sheet: STMicroelectronics integrated STR71x silicon
+//   limitations into RM0002, the STR71xF Datasheet, and AN1782 / AN2100 / Flash manual.
+// - HDLC: removed from later RM0002 revisions due to silicon issues (inverted REN/TEN, FM0/Manchester).
+// - I2C/BSPI/HDLC Mux (Datasheet Sec. 3.1): I2C0 shares pins with HDLC (P1.13/P1.14);
+//   I2C1 is muxed with BSPI (at most 2x SPI + 1x I2C or 1x SPI + 2x I2C active at once).
+// - JTAG Recovery: if firmware repurposes JTAG pins, recovery requires an alternate BOOT mode or holding RESET.
+//
 using System;
 
 using Antmicro.Renode.Core;
@@ -62,9 +70,22 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
             if(busBaseAddress == 0xE0000000)
             {
-                return (bit == 15)
-                    ? 0xE000F800ul // EIC (contract)
-                    : (busBaseAddress + ((ulong)bit * 0x1000ul));
+                switch(bit)
+                {
+                case 0: return 0xE0001000ul;  // XTI
+                case 2: return 0xE0003000ul;  // IOPORT0
+                case 3: return 0xE0004000ul;  // IOPORT1
+                case 4: return 0xE0005000ul;  // IOPORT2
+                case 6: return 0xE0007000ul;  // ADC
+                case 7: return 0xE0008000ul;  // CKOUT
+                case 8: return 0xE0009000ul;  // TIM0
+                case 9: return 0xE000A000ul;  // TIM1
+                case 10: return 0xE000B000ul; // TIM2
+                case 11: return 0xE000C000ul; // TIM3
+                case 12: return 0xE000D000ul; // RTC
+                case 14: return 0xFFFFF800ul; // EIC (RM0002 Table 55)
+                default: return null;
+                }
             }
             return busBaseAddress + ((ulong)bit * 0x1000ul);
         }

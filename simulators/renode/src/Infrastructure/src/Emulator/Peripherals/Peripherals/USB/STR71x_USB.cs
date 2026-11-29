@@ -9,6 +9,7 @@ using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Miscellaneous;
 using Antmicro.Renode.Peripherals.Timers;
 using Antmicro.Renode.Time;
 
@@ -17,8 +18,10 @@ namespace Antmicro.Renode.Peripherals.USB
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_USB : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_USB(IMachine machine) : base(machine)
+        public STR71x_USB(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
         {
+            this.apb = apb;
+            this.apbBit = apbBit;
             IRQ = new GPIO();
             LowPriorityIRQ = new GPIO();
             sofTimer = new LimitTimer(
@@ -36,6 +39,18 @@ namespace Antmicro.Renode.Peripherals.USB
             DefineRegisters();
             Reset();
         }
+
+        public override void WriteDoubleWord(long offset, uint value)
+        {
+            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
+            {
+                return;
+            }
+            base.WriteDoubleWord(offset, value);
+        }
+
+        private readonly STR71x_APBBridge apb;
+        private readonly int apbBit;
 
         public override void Reset()
         {

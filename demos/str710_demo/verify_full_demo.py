@@ -264,13 +264,24 @@ def test_renode():
         bootcr_after_reset = send_cmd("sysbus ReadDoubleWord 0xA0000050", 1.5)
         assert "0x00000000" in bootcr_after_reset, f"BOOTCR not 0 after Reset: {bootcr_after_reset}"
 
-        # APB2_SWRES: set ADC non-zero first, then reset ADC (bit 7 -> 0xE0007020) and verify CSR clears
+        # APB2_SWRES: set ADC non-zero first, then reset ADC (bit 6 -> 0xE0007020) and verify CSR clears
         send_cmd("sysbus WriteWord 0xE0007020 0x0020", 1.5)
         adc_csr_active = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
         assert "0x0060" in adc_csr_active or "0x0040" in adc_csr_active, f"ADC_CSR not non-zero before SWRES: {adc_csr_active}"
-        send_cmd("sysbus WriteDoubleWord 0xE0000014 0x00000080", 1.5)
+        send_cmd("sysbus WriteDoubleWord 0xE0000014 0x00000040", 1.5)
         adc_csr_reset = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
         assert "0x0000" in adc_csr_reset, f"APB2 SWRES did not reset ADC: {adc_csr_reset}"
+
+        # APB1 CKDIS clock gating on UART0 (bit 3) + EMI 64MB Bank 3 accessibility
+        uart0_br_before = send_cmd("sysbus ReadWord 0xC0004000", 1.5)
+        send_cmd("sysbus WriteDoubleWord 0xC0000010 0x00000008", 1.5)  # Gate UART0 clock
+        send_cmd("sysbus WriteWord 0xC0004000 0x1234", 1.5)            # Must be ignored
+        uart0_br_gated = send_cmd("sysbus ReadWord 0xC0004000", 1.5)
+        assert "0x0024" in uart0_br_before and "0x0024" in uart0_br_gated, f"APB1 CKDIS failed to gate UART0: {uart0_br_gated} vs {uart0_br_before}"
+        send_cmd("sysbus WriteDoubleWord 0xC0000010 0x00000000", 1.5)  # Re-enable UART0 clock
+        send_cmd("sysbus WriteDoubleWord 0x63000000 0xDEADBEEF", 1.5)  # EMI Bank 3 (64MB)
+        emi_b3 = send_cmd("sysbus ReadDoubleWord 0x63000000", 1.5)
+        assert "0xdeadbeef" in emi_b3.lower(), f"EMI 64MB Bank 3 readback failed: {emi_b3}"
 
         # USB: FRES=1 lockout NC + 1ms SOF FNR progression when enabled
         send_cmd("sysbus WriteWord 0xC000884C 0x0085", 1.5)  # DADDR while FRES=1
@@ -337,14 +348,14 @@ def test_renode():
         i2c_sr2_cleared = send_cmd("sysbus ReadWord 0xC0001008", 1.5)
         assert "0x0000" in i2c_sr2_cleared, f"I2C0 ENDAD not cleared after SR2 read + CR write: {i2c_sr2_cleared}"
 
-        # APB2_SWRES bit 15: resets EIC at 0xE000F800
+        # APB2_SWRES bit 14: resets EIC at 0xE000F800 (RM0002 Table 55)
         send_cmd("sysbus WriteDoubleWord 0xE000F820 0x00001234", 1.5)
-        send_cmd("sysbus WriteDoubleWord 0xE0000014 0x00008000", 1.5)
+        send_cmd("sysbus WriteDoubleWord 0xE0000014 0x00004000", 1.5)
         eic_ier_after_swres = send_cmd("sysbus ReadDoubleWord 0xE000F820", 1.5)
-        assert "0x00000000" in eic_ier_after_swres, f"APB2 SWRES bit 15 did not reset EIC: {eic_ier_after_swres}"
+        assert "0x00000000" in eic_ier_after_swres, f"APB2 SWRES bit 14 did not reset EIC: {eic_ier_after_swres}"
 
-        # APB2_CKDIS bit 9: gate TIM0, reset CNTR->0xFFFC, set EN=1, verify counter stays frozen at 0xFFFC
-        send_cmd("sysbus WriteDoubleWord 0xE0000010 0x00000200", 1.5)  # Gate TIM0
+        # APB2_CKDIS bit 8: gate TIM0, reset CNTR->0xFFFC, set EN=1, verify counter stays frozen at 0xFFFC
+        send_cmd("sysbus WriteDoubleWord 0xE0000010 0x00000100", 1.5)  # Gate TIM0
         send_cmd("sysbus WriteWord 0xE0009010 0x0000", 1.5)  # CNTR -> 0xFFFC
         send_cmd("sysbus WriteWord 0xE0009014 0x8000", 1.5)  # TIM0 EN=1 while gated
         t0_gated_1 = send_cmd("sysbus ReadWord 0xE0009010", 1.5)

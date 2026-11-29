@@ -143,12 +143,12 @@
 #define TIM2_BASE      0xE000B000U
 #define TIM3_BASE      0xE000C000U
 
-/* --- HDLC @ 0xC000E000 --- */
-#define HDLC_CCR       (*(volatile uint16_t *)0xC000E000)
-#define HDLC_IER       (*(volatile uint16_t *)0xC000E008)
-#define HDLC_ISR       (*(volatile uint16_t *)0xC000E00C)
-#define HDLC_TXR       (*(volatile uint16_t *)0xC000E014)
-#define HDLC_RXR       (*(volatile uint16_t *)0xC000E018)
+/* --- HDLC @ 0xC000E000 (RM0002 Table 61) --- */
+#define HDLC_TX        (*(volatile uint16_t *)0xC000E038)
+#define HDLC_RX        (*(volatile uint16_t *)0xC000E03C)
+#define HDLC_PCR       (*(volatile uint16_t *)0xC000E048)
+#define HDLC_ISR       (*(volatile uint16_t *)0xC000E04C)
+#define HDLC_IMR       (*(volatile uint16_t *)0xC000E050)
 
 /* --- I2C0 @ 0xC0001000 & I2C1 @ 0xC0002000 (UM0097) --- */
 #define I2C0_CR        (*(volatile uint16_t *)0xC0001000)
@@ -1000,7 +1000,7 @@ static void test_str710_ethernet(void)
 static void test_multi_master_stress(void)
 {
     uart0_puts(">>> [MULTI-MASTER-STRESS] Testing Concurrent APB1 & APB2 Bridge Saturation...\n");
-    UART0_CR = (1U << 7) | (1U << 8) | (1U << 10); /* Run | RxEnable | LoopBackEnable */
+    UART0_CR = (1U << 6) | (1U << 7) | (1U << 8); /* LoopBackEnable (bit 6) | Run | RxEnable */
     while (UART0_SR & 0x0001U) { (void)UART0_RxBUFR; }
 
     bool ok = true;
@@ -1149,11 +1149,11 @@ static void test_str710_flash_power_loss_journal(void)
 static void test_str710_lin_rs485_hw(void)
 {
     uart0_puts(">>> [LIN-RS485-HW] STR710 UART0 Run=0 Gating & Sync 0x55...\n");
-    UART0_CR = (1U << 8) | (1U << 10); /* Run=0, RxEnable=1, LoopBack=1 */
+    UART0_CR = (1U << 6) | (1U << 8); /* Run=0, RxEnable=1, LoopBack=1 (bit 6) */
     while (UART0_SR & 0x0001U) { (void)UART0_RxBUFR; }
     UART0_TxBUFR = 0x55U;
     bool gated = !(UART0_SR & 0x0001U);
-    UART0_CR = (1U << 7) | (1U << 8) | (1U << 10); /* Run=1 */
+    UART0_CR = (1U << 6) | (1U << 7) | (1U << 8); /* Run=1 */
     UART0_TxBUFR = 0x55U;
     uint8_t rx = (uint8_t)(UART0_RxBUFR & 0xFFU);
     UART0_CR = (1U << 7) | (1U << 8);
@@ -1167,7 +1167,7 @@ static void test_str710_lin_rs485_hw(void)
 static void test_str710_uart_overrun_fuzz(void)
 {
     uart0_puts(">>> [FUZZ-HW] STR710 UART0 Loopback Overrun & Recovery...\n");
-    UART0_CR = (1U << 7) | (1U << 8) | (1U << 10); /* Run | RxEnable | LoopBackEnable */
+    UART0_CR = (1U << 6) | (1U << 7) | (1U << 8); /* LoopBackEnable (bit 6) | Run | RxEnable */
     while (UART0_SR & 0x0001U) { (void)UART0_RxBUFR; }
 
     if (UART0_SR & 0x0020U) {
@@ -1408,7 +1408,7 @@ static void test_str710_multi_instance_and_partial_mmio(void)
         uint32_t ck_bit = (1U << (4 + i));
         uint32_t eic_bit = (1U << (10 + i));
         EIC_IPR = eic_bit;
-        UART_CR(b) = 0x0580; /* RxEnable=1 (bit 8), Run=1 (bit 7), LoopBack=1 (bit 10) */
+        UART_CR(b) = 0x01C0; /* RxEnable=1 (bit 8), Run=1 (bit 7), LoopBack=1 (bit 6) */
         UART_IER(b) = 0x0001; /* RXNEIE=1 */
         UART_TxBUFR(b) = (uint16_t)(0x41 + i);
         uint16_t rx = UART_RxBUFR(b);
@@ -1469,11 +1469,11 @@ static void test_str710_multi_instance_and_partial_mmio(void)
     if (IOPORT1_PD != 0x0000A55A) ok = false;
     APB2_CKDIS &= ~(1U << 3);
 
-    /* 6. HDLC Loopback @ 0xC000E000 */
-    HDLC_CCR = 0x0001;
-    HDLC_TXR = 0x7E5A;
-    if (HDLC_RXR != 0x7E5A) ok = false;
-    HDLC_CCR = 0;
+    /* 6. HDLC Loopback @ 0xC000E000 (RM0002 Table 61) */
+    HDLC_PCR = 0x0001;
+    HDLC_TX = 0x7E5A;
+    if (HDLC_RX != 0x7E5A) ok = false;
+    HDLC_PCR = 0;
 
     /* 7. Partial 8-bit MMIO Accesses to 16-bit Registers */
     volatile uint8_t *uart1_br_lo = (volatile uint8_t *)(UART1_BASE + 0x00);
