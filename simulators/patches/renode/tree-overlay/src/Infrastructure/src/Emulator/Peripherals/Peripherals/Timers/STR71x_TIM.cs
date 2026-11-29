@@ -213,10 +213,10 @@ namespace Antmicro.Renode.Peripherals.Timers
             compareTimerA.Enabled = false;
             if(running)
             {
-                var deltaA = (ushort)((ocar - cur) & 0xFFFF);
+                var deltaA = (uint)((ocar - cur) & 0xFFFF);
                 if(deltaA == 0)
                 {
-                    deltaA = 0xFFFF;
+                    deltaA = 0x10000u;
                 }
                 compareTimerA.Divider = divider;
                 compareTimerA.Limit = deltaA;
@@ -227,10 +227,10 @@ namespace Antmicro.Renode.Peripherals.Timers
             compareTimerB.Enabled = false;
             if(running)
             {
-                var deltaB = (ushort)((ocbr - cur) & 0xFFFF);
+                var deltaB = (uint)((ocbr - cur) & 0xFFFF);
                 if(deltaB == 0)
                 {
-                    deltaB = 0xFFFF;
+                    deltaB = 0x10000u;
                 }
                 compareTimerB.Divider = divider;
                 compareTimerB.Limit = deltaB;
@@ -344,13 +344,13 @@ namespace Antmicro.Renode.Peripherals.Timers
         private readonly int apbBit;
         private readonly bool[] lastCaptureState = new bool[2];
 
-        private const ushort BitIEDGA = 1 << 2;
+        private const ushort BitOLVLA = 1 << 0;
+        private const ushort BitIEDGA = 1 << 1;
+        private const ushort BitOLVLB = 1 << 2;
         private const ushort BitIEDGB = 1 << 3;
+        private const ushort BitPWM   = 1 << 4;
         private const ushort BitOCAE  = 1 << 6;
         private const ushort BitOCBE  = 1 << 7;
-        private const ushort BitOLVLA = 1 << 8;
-        private const ushort BitOLVLB = 1 << 9;
-        private const ushort BitPWM   = 1 << 4;
         private const ushort BitEN    = 1 << 15;
         private const ushort BitOC2IE = 1 << 11;
         private const ushort BitIC2IE = 1 << 12;

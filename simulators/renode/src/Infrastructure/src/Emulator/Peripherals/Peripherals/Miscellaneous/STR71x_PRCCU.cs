@@ -170,6 +170,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     writeCallback: (_, val) =>
                     {
                         var v = (uint)val;
+                        if((v & (1u << 3)) == 0) // CK2_16 = 0 selects CK/16 bypass (forces CSU_CKSEL = 0)
+                        {
+                            v &= ~0x1u;
+                        }
                         if((v & 0x1u) != 0 && ((cfr & 0x2u) == 0 || (pll1cr & 0x7u) == 0x7u))
                         {
                             v &= ~0x1u;

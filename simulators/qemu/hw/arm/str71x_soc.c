@@ -221,7 +221,7 @@ static void str71x_tim_reset(STR71xTIMState *t)
 
 static void str71x_ioport_reset(STR71xIOPortState *p, int idx)
 {
-    p->pc0 = 0;
+    p->pc0 = 0xFFFF;
     p->pc1 = 0;
     p->pc2 = 0;
     p->pd = (idx == 0) ? ((1U << 12) | (1U << 13)) : 0; /* SW0 & SW1 released on P0 */
@@ -505,7 +505,10 @@ static void str71x_prccu_write(void *opaque, hwaddr offset, uint64_t value, unsi
     case 0x48: /* PCU_RSTR: EMIRST bit 2 */
         s->pcu_rstr = val & 0x0004U;
         if (s->pcu_rstr & 0x0004U) {
-            memset(s->emi_bcon, 0, sizeof(s->emi_bcon));
+            s->emi_bcon[0] = 0x803D;
+            s->emi_bcon[1] = 0x003D;
+            s->emi_bcon[2] = 0x003E;
+            s->emi_bcon[3] = 0x003C;
         }
         break;
     case 0x4C: /* PCU_PLL2CR: [3:0] DX, [5:4] MX, [6] FRQRNG, [7] PLLEN, [8] USBEN, [10:9] IRQ, [15] LOCK (RO) */
@@ -1597,17 +1600,15 @@ static void str71x_tim_tick(void *opaque)
     }
     if ((uint64_t)prev + ticks >= 0x10000ULL) {
         t->sr |= (1U << 13); /* TOF */
-        t->epoch_val = 0;
         if (t->cr2 & (1U << 13)) { /* TOIE */
             str71x_eic_raise(s, str71x_tim_irqs[t->index]);
             if (t->index == 0) {
                 str71x_eic_raise(s, STR71X_IRQ_T0TOI);
             }
         }
-    } else {
-        t->epoch_val = cntr;
     }
-    t->epoch_ns = now_ns;
+    t->epoch_val = cntr;
+    t->epoch_ns += (int64_t)(ticks * period_ns);
     str71x_tim_reschedule(t);
 }
 
@@ -2137,7 +2138,7 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         if (eoff == 0x20) { s->eic_ier = val32; str71x_update_irq(s); return; }
         if (eoff == 0x40) {
             s->eic_ipr &= ~val32;
-            if ((s->eic_icr & 0x0001U) && s->eic_sp > 0 && (val32 & (1U << s->eic_cicr))) {
+            if (s->eic_sp > 0 && (val32 & (1U << s->eic_cicr))) {
                 s->eic_sp--;
                 s->eic_cipr = s->eic_prio_stack[s->eic_sp];
                 s->eic_cicr = s->eic_cicr_stack[s->eic_sp];
@@ -2389,7 +2390,7 @@ static void str71x_emi_write(void *opaque, hwaddr offset, uint64_t value, unsign
     STR71xSoCState *s = opaque;
     hwaddr reg = offset & ~3U;
     if (reg <= 0x0C) {
-        s->emi_bcon[reg >> 2] = str71x_reg16_merge(s->emi_bcon[reg >> 2], value, offset, size);
+        s->emi_bcon[reg >> 2] = str71x_reg16_merge(s->emi_bcon[reg >> 2], value, offset, size) & 0x803FU;
     }
 }
 
@@ -2848,8 +2849,10 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
 static void str71x_soc_reset(DeviceState *dev)
 {
     STR71xSoCState *s = STR71X_SOC(dev);
+    bool standby_wake = (s->rccu_cfr == 0x00008088);
 
-    if (s->rccu_cfr != 0x00008088) {
+    s->rccu_ccr = 0x00000000;
+    if (!standby_wake) {
         s->rccu_cfr = 0x00008008;
     }
     s->rccu_pll1cr = 0x00000007;
@@ -2898,13 +2901,18 @@ static void str71x_soc_reset(DeviceState *dev)
     if (s->wdg_timer) {
         timer_del(s->wdg_timer);
     }
-    memset(s->emi_bcon, 0, sizeof(s->emi_bcon));
+    s->emi_bcon[0] = 0x803D;
+    s->emi_bcon[1] = 0x003D;
+    s->emi_bcon[2] = 0x003E;
+    s->emi_bcon[3] = 0x003C;
     s->ckout_ctrl = 0;
     str71x_adc_reset(s);
     str71x_can_reset(s);
     str71x_usb_reset(s);
     str71x_xti_reset(s);
-    str71x_rtc_reset(s);
+    if (!standby_wake) {
+        str71x_rtc_reset(s);
+    }
     str71x_eic_reset(s);
     s->flash_cr0 = 0;
     s->flash_cr1 = 0;

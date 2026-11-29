@@ -2048,10 +2048,10 @@ index 000000000..d04a66298
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs
 new file mode 100644
-index 000000000..b05a43bae
+index 000000000..a448dfb49
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,77 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -2087,6 +2087,11 @@ index 000000000..b05a43bae
 +
 +        public long Size => 0x800;
 +
++        private void UpdateInterrupt()
++        {
++            IRQ.Set((regs[3] & 0x0001) != 0 && (regs[2] & 0x0001) != 0); // ISR & IER
++        }
++
 +        private void DefineRegisters()
 +        {
 +            for(var i = 0; i < 16; i++)
@@ -2095,7 +2100,27 @@ index 000000000..b05a43bae
 +                RegistersCollection.DefineRegister(idx * 4)
 +                    .WithValueField(0, 16,
 +                        valueProviderCallback: _ => regs[idx],
-+                        writeCallback: (_, val) => regs[idx] = (ushort)val,
++                        writeCallback: (_, val) =>
++                        {
++                            var v = (ushort)val;
++                            if(idx == 3) // ISR (0x0C): rc_w0
++                            {
++                                regs[3] &= v;
++                                UpdateInterrupt();
++                                return;
++                            }
++                            regs[idx] = v;
++                            if(idx == 2) // IER (0x08)
++                            {
++                                UpdateInterrupt();
++                            }
++                            else if(idx == 5 && (regs[0] & 0x0001) != 0) // TXR (0x14) with CCR.0 loopback
++                            {
++                                regs[6] = v; // RXR (0x18)
++                                regs[3] |= 0x0001; // ISR
++                                UpdateInterrupt();
++                            }
++                        },
 +                        name: $"HDLC_REG_{idx}")
 +                    .WithReservedBits(16, 16);
 +            }
@@ -2106,10 +2131,10 @@ index 000000000..b05a43bae
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_PRCCU.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_PRCCU.cs
 new file mode 100644
-index 000000000..7ecc25888
+index 000000000..cdccaad40
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_PRCCU.cs
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,313 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -2282,6 +2307,10 @@ index 000000000..7ecc25888
 +                    writeCallback: (_, val) =>
 +                    {
 +                        var v = (uint)val;
++                        if((v & (1u << 3)) == 0) // CK2_16 = 0 selects CK/16 bypass (forces CSU_CKSEL = 0)
++                        {
++                            v &= ~0x1u;
++                        }
 +                        if((v & 0x1u) != 0 && ((cfr & 0x2u) == 0 || (pll1cr & 0x7u) == 0x7u))
 +                        {
 +                            v &= ~0x1u;
@@ -2619,10 +2648,10 @@ index 000000000..79bb26e2f
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs
 new file mode 100644
-index 000000000..1809576f2
+index 000000000..ca6566f94
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,200 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -2776,9 +2805,6 @@ index 000000000..1809576f2
 +                    writeCallback: (_, val) =>
 +                    {
 +                        counter = (counter & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16);
-+                        timer.Enabled = false;
-+                        timer.Value = 0;
-+                        timer.Enabled = true;
 +                    }, name: "RTC_CNTH")
 +                .WithReservedBits(16, 16);
 +
@@ -2788,9 +2814,6 @@ index 000000000..1809576f2
 +                    writeCallback: (_, val) =>
 +                    {
 +                        counter = (counter & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
-+                        timer.Enabled = false;
-+                        timer.Value = 0;
-+                        timer.Enabled = true;
 +                    }, name: "RTC_CNTL")
 +                .WithReservedBits(16, 16);
 +
@@ -2831,7 +2854,7 @@ index 000000000..1809576f2
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs
 new file mode 100644
-index 000000000..fe508dca6
+index 000000000..2cd837ae5
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs
 @@ -0,0 +1,378 @@
@@ -3050,10 +3073,10 @@ index 000000000..fe508dca6
 +            compareTimerA.Enabled = false;
 +            if(running)
 +            {
-+                var deltaA = (ushort)((ocar - cur) & 0xFFFF);
++                var deltaA = (uint)((ocar - cur) & 0xFFFF);
 +                if(deltaA == 0)
 +                {
-+                    deltaA = 0xFFFF;
++                    deltaA = 0x10000u;
 +                }
 +                compareTimerA.Divider = divider;
 +                compareTimerA.Limit = deltaA;
@@ -3064,10 +3087,10 @@ index 000000000..fe508dca6
 +            compareTimerB.Enabled = false;
 +            if(running)
 +            {
-+                var deltaB = (ushort)((ocbr - cur) & 0xFFFF);
++                var deltaB = (uint)((ocbr - cur) & 0xFFFF);
 +                if(deltaB == 0)
 +                {
-+                    deltaB = 0xFFFF;
++                    deltaB = 0x10000u;
 +                }
 +                compareTimerB.Divider = divider;
 +                compareTimerB.Limit = deltaB;
@@ -3181,13 +3204,13 @@ index 000000000..fe508dca6
 +        private readonly int apbBit;
 +        private readonly bool[] lastCaptureState = new bool[2];
 +
-+        private const ushort BitIEDGA = 1 << 2;
++        private const ushort BitOLVLA = 1 << 0;
++        private const ushort BitIEDGA = 1 << 1;
++        private const ushort BitOLVLB = 1 << 2;
 +        private const ushort BitIEDGB = 1 << 3;
++        private const ushort BitPWM   = 1 << 4;
 +        private const ushort BitOCAE  = 1 << 6;
 +        private const ushort BitOCBE  = 1 << 7;
-+        private const ushort BitOLVLA = 1 << 8;
-+        private const ushort BitOLVLB = 1 << 9;
-+        private const ushort BitPWM   = 1 << 4;
 +        private const ushort BitEN    = 1 << 15;
 +        private const ushort BitOC2IE = 1 << 11;
 +        private const ushort BitIC2IE = 1 << 12;
@@ -3434,7 +3457,7 @@ index 000000000..41cedebf8
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/STR71x_UART.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/STR71x_UART.cs
 new file mode 100644
-index 000000000..603df26e7
+index 000000000..ef7a313ad
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/STR71x_UART.cs
 @@ -0,0 +1,279 @@
@@ -3699,8 +3722,8 @@ index 000000000..603df26e7
 +        private const ushort BitTxFull        = 0x0200;
 +        private const ushort BitRun           = 0x0080;
 +        private const ushort BitRxEnable      = 0x0100;
-+        private const ushort BitLoopBack      = 0x0040;
-+        private const ushort BitFifoEnable    = 0x0400;
++        private const ushort BitLoopBack      = 0x0400;
++        private const ushort BitFifoEnable    = 0x0040;
 +
 +        private enum Registers : long
 +        {

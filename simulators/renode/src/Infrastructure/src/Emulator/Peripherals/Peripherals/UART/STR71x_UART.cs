@@ -259,8 +259,8 @@ namespace Antmicro.Renode.Peripherals.UART
         private const ushort BitTxFull        = 0x0200;
         private const ushort BitRun           = 0x0080;
         private const ushort BitRxEnable      = 0x0100;
-        private const ushort BitLoopBack      = 0x0040;
-        private const ushort BitFifoEnable    = 0x0400;
+        private const ushort BitLoopBack      = 0x0400;
+        private const ushort BitFifoEnable    = 0x0040;
 
         private enum Registers : long
         {

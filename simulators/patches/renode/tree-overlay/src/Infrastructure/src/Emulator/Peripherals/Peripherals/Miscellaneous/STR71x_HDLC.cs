@@ -33,6 +33,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public long Size => 0x800;
 
+        private void UpdateInterrupt()
+        {
+            IRQ.Set((regs[3] & 0x0001) != 0 && (regs[2] & 0x0001) != 0); // ISR & IER
+        }
+
         private void DefineRegisters()
         {
             for(var i = 0; i < 16; i++)
@@ -41,7 +46,27 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 RegistersCollection.DefineRegister(idx * 4)
                     .WithValueField(0, 16,
                         valueProviderCallback: _ => regs[idx],
-                        writeCallback: (_, val) => regs[idx] = (ushort)val,
+                        writeCallback: (_, val) =>
+                        {
+                            var v = (ushort)val;
+                            if(idx == 3) // ISR (0x0C): rc_w0
+                            {
+                                regs[3] &= v;
+                                UpdateInterrupt();
+                                return;
+                            }
+                            regs[idx] = v;
+                            if(idx == 2) // IER (0x08)
+                            {
+                                UpdateInterrupt();
+                            }
+                            else if(idx == 5 && (regs[0] & 0x0001) != 0) // TXR (0x14) with CCR.0 loopback
+                            {
+                                regs[6] = v; // RXR (0x18)
+                                regs[3] |= 0x0001; // ISR
+                                UpdateInterrupt();
+                            }
+                        },
                         name: $"HDLC_REG_{idx}")
                     .WithReservedBits(16, 16);
             }
