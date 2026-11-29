@@ -52,7 +52,10 @@ namespace Antmicro.Renode.Peripherals.Timers
                 autoUpdate: false);
             compareTimerA.LimitReached += () =>
             {
-                sr |= BitOCFA;
+                if((cr1 & BitPWM) == 0)
+                {
+                    sr |= BitOCFA;
+                }
                 if((cr1 & BitOCAE) != 0)
                 {
                     PwmA.Set((cr1 & BitOLVLA) != 0);
@@ -143,13 +146,15 @@ namespace Antmicro.Renode.Peripherals.Timers
             {
                 UpdateFrequency(prccu.CurrentApb2ClockHz);
             }
+            timer.Value = 0xFFFC;
             timer.Divider = 1;
             compareTimerA.Divider = 1;
             compareTimerB.Divider = 1;
+            clockGated = false;
             icar = 0;
             icbr = 0;
-            ocar = 0;
-            ocbr = 0;
+            ocar = 0x8000;
+            ocbr = 0x8000;
             cr1 = 0;
             cr2 = 0;
             sr = 0;
@@ -181,8 +186,14 @@ namespace Antmicro.Renode.Peripherals.Timers
             sr |= BitTOF;
             if((cr1 & BitPWM) != 0)
             {
-                PwmA.Set((cr1 & BitOLVLA) == 0);
-                PwmB.Set((cr1 & BitOLVLB) == 0);
+                if((cr1 & BitOCAE) != 0)
+                {
+                    PwmA.Set((cr1 & BitOLVLA) == 0);
+                }
+                if((cr1 & BitOCBE) != 0)
+                {
+                    PwmB.Set((cr1 & BitOLVLB) == 0);
+                }
             }
             ScheduleCompareTimers();
             UpdateInterrupts();

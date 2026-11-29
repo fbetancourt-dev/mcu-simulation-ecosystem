@@ -201,6 +201,10 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                     {
                         var v = (uint)val;
                         cr0 = v & ~BitWMS;
+                        if((cr0 & BitINTM) == 0)
+                        {
+                            IRQ.Unset();
+                        }
                         if((v & BitWMS) != 0)
                         {
                             ExecuteCommand(v);

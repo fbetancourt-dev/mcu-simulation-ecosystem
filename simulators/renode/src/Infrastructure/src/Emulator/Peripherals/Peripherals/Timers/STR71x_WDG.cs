@@ -66,6 +66,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             sr = 0x0000;
             mr = 0x0000;
             armed = false;
+            clockGated = false;
             UpdateInterrupt();
         }
 
@@ -103,7 +104,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         var stickyWe = (ushort)(cr & 0x0001);
-                        cr = (ushort)(((ushort)val & 0x0007) | stickyWe);
+                        cr = (ushort)(((ushort)val & 0x0003) | stickyWe);
                         if((val & 0x0002) != 0)
                         {
                             timer.Value = vr;
@@ -128,7 +129,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         vr = (ushort)val;
-                        timer.Limit = vr;
+                        timer.Limit = System.Math.Max(1u, vr);
                         timer.Value = vr;
                     }, name: "WDG_VR")
                 .WithReservedBits(16, 16);
@@ -154,7 +155,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     valueProviderCallback: _ => mr,
                     writeCallback: (_, val) =>
                     {
-                        mr = (ushort)val;
+                        mr = (ushort)(val & 0x0001);
                         UpdateInterrupt();
                     }, name: "WDG_MR")
                 .WithReservedBits(16, 16);

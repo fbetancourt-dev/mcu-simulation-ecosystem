@@ -99,7 +99,7 @@ namespace Antmicro.Renode.Peripherals.UART
             {
                 irqPending = true;
             }
-            if((Count >= 8 || loopbackQueue.Count >= 8) && (ier & 0x0100) != 0) // RxHalfFull (IER bit 8)
+            if((cr & BitFifoEnable) != 0 && (Count >= 9 || loopbackQueue.Count >= 9) && (ier & 0x0100) != 0) // RxHalfFull (IER bit 8)
             {
                 irqPending = true;
             }
@@ -124,14 +124,18 @@ namespace Antmicro.Renode.Peripherals.UART
                             var ch = (byte)(val & 0xFF);
                             if((cr & BitLoopBack) != 0)
                             {
-                                if(loopbackQueue.Count < 64)
+                                if((cr & BitRxEnable) != 0)
                                 {
-                                    loopbackQueue.Enqueue(ch);
-                                    sr |= BitRxBufNotEmpty;
-                                }
-                                else
-                                {
-                                    sr |= BitOverrun;
+                                    var maxDepth = (cr & BitFifoEnable) != 0 ? 16 : 1;
+                                    if(loopbackQueue.Count < maxDepth)
+                                    {
+                                        loopbackQueue.Enqueue(ch);
+                                        sr |= BitRxBufNotEmpty;
+                                    }
+                                    else
+                                    {
+                                        sr |= BitOverrun;
+                                    }
                                 }
                             }
                             else
@@ -169,7 +173,11 @@ namespace Antmicro.Renode.Peripherals.UART
             Registers.CR.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => cr,
-                    writeCallback: (_, val) => cr = (ushort)(val & 0x07FF),
+                    writeCallback: (_, val) =>
+                    {
+                        cr = (ushort)(val & 0x07FF);
+                        UpdateInterrupt();
+                    },
                     name: "UART_CR")
                 .WithReservedBits(16, 16);
 
@@ -192,7 +200,7 @@ namespace Antmicro.Renode.Peripherals.UART
                         {
                             effective |= BitRxBufNotEmpty;
                         }
-                        if(Count >= 8 || loopbackQueue.Count >= 8)
+                        if((cr & BitFifoEnable) != 0 && (Count >= 9 || loopbackQueue.Count >= 9))
                         {
                             effective |= BitRxHalfFull;
                         }
@@ -252,6 +260,7 @@ namespace Antmicro.Renode.Peripherals.UART
         private const ushort BitRun           = 0x0080;
         private const ushort BitRxEnable      = 0x0100;
         private const ushort BitLoopBack      = 0x0040;
+        private const ushort BitFifoEnable    = 0x0400;
 
         private enum Registers : long
         {

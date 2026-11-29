@@ -60,7 +60,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             mdivr = 0x00000000;
             pdivr = 0x00000000;
             // Preserve WDG/SW reset cause bits if already latched, default POR
-            pll2cr = 0x00000000;
+            pll2cr = 0x00000007;
             bootcr = 0x00000000;
             pwrcr = 0x00000000;
             IsInLowPowerMode = false;
@@ -84,7 +84,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 rclk /= 2;
             }
             var clk2 = rclk;
-            if((cfr & (1u << 3)) == 0) // CK2_16 = 0 -> RCLK / 16
+            if((cfr & (1u << 3)) != 0) // CK2_16 = 1 -> CLK2 / 16
             {
                 clk2 = Math.Max(1ul, rclk / 16ul);
             }
@@ -96,7 +96,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 var div = (pll1cr & 0x7u) + 1u;
                 if((pll1cr & 0x7u) != 0x7u)
                 {
-                    sysClk = (clk2 * mulTable[mulIdx]) / div;
+                    sysClk = (rclk * mulTable[mulIdx]) / div;
                 }
             }
             var mdiv = 1u << (int)(mdivr & 0x3u);
@@ -162,7 +162,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     writeCallback: (_, val) =>
                     {
                         ccr = (uint)val;
-                        IsInLowPowerMode = (ccr & 0x000Eu) != 0;
+                        IsInLowPowerMode = (ccr & 0x000Eu) != 0 || (pwrcr & (1u << 6)) != 0;
                     }, name: "RCCU_CCR");
 
             Registers.RCCU_CFR.Define(this)
@@ -175,7 +175,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         {
                             v &= ~0x1u;
                         }
-                        cfr = (cfr & 0x0000800Au) | (v & ~0x0000800Au);
+                        cfr = (cfr & 0x00000002u) | (v & ~0x00000002u);
                         RecalculateClocks();
                     }, name: "RCCU_CFR");
 
@@ -184,7 +184,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => pll1cr,
                     writeCallback: (_, val) =>
                     {
-                        pll1cr = (uint)val;
+                        pll1cr = (uint)val & 0x00FFu;
                         if((pll1cr & 0x7u) != 0x7u)
                         {
                             cfr |= 0x2u;
@@ -237,8 +237,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => pll2cr,
                     writeCallback: (_, val) =>
                     {
-                        pll2cr = (uint)val & 0x07FFu;
-                        if((pll2cr & (1u << 7)) != 0)
+                        pll2cr = (uint)val & 0x00FFu;
+                        if((pll2cr & (1u << 7)) != 0 && (pll2cr & 0x7u) != 0x7u)
                         {
                             pll2cr |= (1u << 15);
                         }
@@ -269,10 +269,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         if((v & (1u << 15)) != 0) // WREN
                         {
                             pwrcr = v;
-                            if((pwrcr & (1u << 6)) != 0)
-                            {
-                                IsInLowPowerMode = true;
-                            }
+                            IsInLowPowerMode = (ccr & 0x000Eu) != 0 || (pwrcr & (1u << 6)) != 0;
                         }
                     }, name: "PCU_PWRCR");
         }

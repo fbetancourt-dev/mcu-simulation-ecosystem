@@ -61,26 +61,59 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
 
         public long Size => 0x1000;
 
+        private ushort GetOutputMask()
+        {
+            return (ushort)((pc2 & ~pc1) | 0x0700);
+        }
+
+        private void UpdateConnections(ushort oldMask, ushort oldPd)
+        {
+            var outputMask = GetOutputMask();
+            for(var i = 0; i < NumberOfPins; i++)
+            {
+                var bit = (ushort)(1 << i);
+                if((outputMask & bit) != 0 && (((oldMask ^ outputMask) & bit) != 0 || ((oldPd ^ pd) & bit) != 0))
+                {
+                    Connections[i].Set((pd & bit) != 0);
+                }
+            }
+        }
+
         private void DefineRegisters()
         {
             Registers.PC0.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => pc0,
-                    writeCallback: (_, val) => pc0 = (ushort)val,
+                    writeCallback: (_, val) =>
+                    {
+                        var oldMask = GetOutputMask();
+                        pc0 = (ushort)val;
+                        UpdateConnections(oldMask, pd);
+                    },
                     name: "IOPORT_PC0")
                 .WithReservedBits(16, 16);
 
             Registers.PC1.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => pc1,
-                    writeCallback: (_, val) => pc1 = (ushort)val,
+                    writeCallback: (_, val) =>
+                    {
+                        var oldMask = GetOutputMask();
+                        pc1 = (ushort)val;
+                        UpdateConnections(oldMask, pd);
+                    },
                     name: "IOPORT_PC1")
                 .WithReservedBits(16, 16);
 
             Registers.PC2.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => pc2,
-                    writeCallback: (_, val) => pc2 = (ushort)val,
+                    writeCallback: (_, val) =>
+                    {
+                        var oldMask = GetOutputMask();
+                        pc2 = (ushort)val;
+                        UpdateConnections(oldMask, pd);
+                    },
                     name: "IOPORT_PC2")
                 .WithReservedBits(16, 16);
 
@@ -88,13 +121,13 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 .WithValueField(0, 16,
                     valueProviderCallback: _ =>
                     {
-                        var outputMask = (ushort)(pc0 | pc1 | pc2 | 0x0700);
+                        var outputMask = GetOutputMask();
                         var result = (ushort)(pd & outputMask);
                         for(var i = 0; i < NumberOfPins; i++)
                         {
                             if((outputMask & (1 << i)) == 0)
                             {
-                                var pinHigh = externalDriven[i] ? State[i] : ((pd & (1 << i)) != 0);
+                                var pinHigh = externalDriven[i] ? State[i] : (((pd | defaultPd) & (1 << i)) != 0);
                                 if(pinHigh)
                                 {
                                     result |= (ushort)(1 << i);
@@ -106,18 +139,9 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                     writeCallback: (_, val) =>
                     {
                         var oldPd = pd;
-                        var v = (ushort)val;
-                        // Preserve input pull-ups (bits 12..13) when defaultPd has them, update output pins
-                        var outputMask = (ushort)(pc0 | pc1 | pc2 | 0x0700);
-                        pd = (ushort)((v & outputMask) | (pd & ~outputMask));
-                        for(var i = 0; i < NumberOfPins; i++)
-                        {
-                            var state = (pd & (1 << i)) != 0;
-                            if(((oldPd ^ pd) & (1 << i)) != 0)
-                            {
-                                Connections[i].Set(state);
-                            }
-                        }
+                        var outputMask = GetOutputMask();
+                        pd = (ushort)val;
+                        UpdateConnections(outputMask, oldPd);
                         if(defaultPd != 0)
                         {
                             if(((oldPd ^ pd) & (1 << 8)) != 0)

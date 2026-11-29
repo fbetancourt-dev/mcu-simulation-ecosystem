@@ -48,6 +48,7 @@ namespace Antmicro.Renode.Peripherals.I2C
             dr = defaultDeviceId;
             eccr = 0;
             sr2Read = false;
+            activeSlave?.FinishTransmission();
             activeSlave = null;
             activeReadMode = false;
             txBuffer.Clear();
@@ -82,7 +83,7 @@ namespace Antmicro.Renode.Peripherals.I2C
         private void UpdateInterrupts()
         {
             var ite = (cr & 0x0001) != 0;
-            var eventPending = (sr1 & 0x009B) != 0;
+            var eventPending = (sr1 & 0x0080) != 0; // EVF (bit 7)
             var errorPending = (sr2 & 0x0016) != 0; // BERR (0x02) | ARLO (0x04) | AF (0x10)
             IRQ.Set(ite && eventPending);
             ErrorIRQ.Set(ite && errorPending);
@@ -95,34 +96,33 @@ namespace Antmicro.Renode.Peripherals.I2C
                     valueProviderCallback: _ => cr,
                     writeCallback: (_, val) =>
                     {
-                        cr = (ushort)val;
+                        cr = (ushort)(val & 0x003F);
                         if(sr2Read)
                         {
-                            sr2 &= unchecked((ushort)~0x0020); // ENDAD cleared after SR2 read + CR write
+                            sr2 &= unchecked((ushort)~0x003E); // ENDAD | AF | STOPF | ARLO | BERR cleared after SR2 read + CR write
+                            sr1 &= unchecked((ushort)~0x0080); // EVF
                             sr2Read = false;
                         }
-                        if((cr & 0x0020) == 0)
+                        if((cr & 0x0020) == 0) // PE=0
                         {
                             FlushActiveTransfer(true);
                             sr1 = 0;
                             sr2 = 0;
                         }
-                        else if((cr & 0x0002) != 0)
+                        else
                         {
-                            FlushActiveTransfer(true);
-                            cr &= unchecked((ushort)~0x0002);
-                            sr1 = 0;
-                            sr2 = 0;
-                        }
-                        else if((cr & 0x0010) != 0) // STOP
-                        {
-                            FlushActiveTransfer(true);
-                            cr &= unchecked((ushort)~0x0010);
-                        }
-                        else if((cr & 0x0008) != 0) // START
-                        {
-                            FlushActiveTransfer(false);
-                            sr1 |= 0x0093; // SB | EVF | BTF | M/SL
+                            if((cr & 0x0002) != 0) // STOP (bit 1)
+                            {
+                                FlushActiveTransfer(true);
+                                cr &= unchecked((ushort)~0x0002);
+                                sr1 &= unchecked((ushort)~0x0032); // Clear M/SL, BUSY, TRA
+                            }
+                            if((cr & 0x0008) != 0) // START (bit 3)
+                            {
+                                FlushActiveTransfer(false);
+                                cr &= unchecked((ushort)~0x0008);
+                                sr1 |= 0x0093; // SB | EVF | BUSY | M/SL
+                            }
                         }
                         UpdateInterrupts();
                     }, name: "I2C_CR")
@@ -143,21 +143,21 @@ namespace Antmicro.Renode.Peripherals.I2C
             Registers.CCR.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => ccr,
-                    writeCallback: (_, val) => ccr = (ushort)val,
+                    writeCallback: (_, val) => ccr = (ushort)(val & 0x00FF),
                     name: "I2C_CCR")
                 .WithReservedBits(16, 16);
 
             Registers.OAR1.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => oar1,
-                    writeCallback: (_, val) => oar1 = (ushort)val,
+                    writeCallback: (_, val) => oar1 = (ushort)(val & 0x00FF),
                     name: "I2C_OAR1")
                 .WithReservedBits(16, 16);
 
             Registers.OAR2.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => oar2,
-                    writeCallback: (_, val) => oar2 = (ushort)val,
+                    writeCallback: (_, val) => oar2 = (ushort)(val & 0x00E6),
                     name: "I2C_OAR2")
                 .WithReservedBits(16, 16);
 
@@ -169,6 +169,11 @@ namespace Antmicro.Renode.Peripherals.I2C
                         {
                             var bytes = activeSlave.Read(1);
                             dr = (bytes != null && bytes.Length > 0) ? bytes[0] : (ushort)0xFF;
+                        }
+                        if((sr1 & 0x0088) != 0)
+                        {
+                            sr1 &= unchecked((ushort)~0x0088); // Clear BTF & EVF on DR read
+                            UpdateInterrupts();
                         }
                         return dr;
                     },
@@ -191,14 +196,19 @@ namespace Antmicro.Renode.Peripherals.I2C
                             {
                                 if(TryGetByAddress(addr7, out var slave))
                                 {
+                                    if(activeSlave != null && activeSlave != slave)
+                                    {
+                                        FlushActiveTransfer(true);
+                                    }
                                     activeSlave = slave;
-                                    sr1 = (ushort)((sr1 & ~0x0001) | 0x009A);
+                                    var traBit = activeReadMode ? (ushort)0x0000 : (ushort)0x0020;
+                                    sr1 = (ushort)((sr1 & ~0x0021) | 0x0092 | traBit);
                                     sr2 |= 0x0020; // ENDAD
                                 }
                                 else
                                 {
                                     activeSlave = null;
-                                    sr1 = (ushort)(sr1 & ~0x0001);
+                                    sr1 = (ushort)(sr1 & ~0x0081); // Clear SB and EVF on NACK
                                     sr2 |= 0x0010; // AF (NACK on unaddressed slave)
                                 }
                             }
@@ -229,7 +239,7 @@ namespace Antmicro.Renode.Peripherals.I2C
             Registers.ECCR.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => eccr,
-                    writeCallback: (_, val) => eccr = (ushort)val,
+                    writeCallback: (_, val) => eccr = (ushort)(val & 0x001F),
                     name: "I2C_ECCR")
                 .WithReservedBits(16, 16);
         }

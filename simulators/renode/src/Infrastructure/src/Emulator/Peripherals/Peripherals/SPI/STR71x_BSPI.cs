@@ -38,8 +38,8 @@ namespace Antmicro.Renode.Peripherals.SPI
         {
             RegistersCollection.Reset();
             csr1 = 0;
-            csr2 = 0;
-            clk = 0;
+            csr2 = 0x0040; // TFE = 1
+            clk = 0x0006;
             rxFifo.Clear();
             csr2Latched = false;
             UpdateInterrupt();
@@ -143,7 +143,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                                 slave.FinishTransmission();
                             }
                             rxFifo.Clear();
-                            csr2 &= unchecked((ushort)~0x003C);
+                            csr2 = (ushort)((csr2 & ~0x003C) | 0x0040);
                         }
                         UpdateInterrupt();
                     }, name: "BSPI_CSR1")
@@ -153,7 +153,10 @@ namespace Antmicro.Renode.Peripherals.SPI
                 .WithValueField(0, 16, FieldMode.Read,
                     valueProviderCallback: _ =>
                     {
-                        csr2Latched = true;
+                        if((csr2 & 0x0020) != 0)
+                        {
+                            csr2Latched = true;
+                        }
                         return csr2;
                     }, name: "BSPI_CSR2")
                 .WithReservedBits(16, 16);
@@ -161,7 +164,7 @@ namespace Antmicro.Renode.Peripherals.SPI
             Registers.CLK.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => clk,
-                    writeCallback: (_, val) => clk = (ushort)val,
+                    writeCallback: (_, val) => clk = (ushort)(val & 0x00FF),
                     name: "BSPI_CLK")
                 .WithReservedBits(16, 16);
         }
