@@ -220,7 +220,7 @@ def test_renode():
         send_cmd("sysbus WriteWord 0xE0009014 0x8000", 0.3)  # TIM0_CR1: EN=1
         send_cmd("emulation RunFor \"0.002\"", 0.8)
         eic_ipr = send_cmd("sysbus ReadDoubleWord 0xE000F840", 0.3)
-        assert "0x20000000" in eic_ipr, f"TIM0 T0TOI physical IRQ not delivered to EIC_IPR ch29: {eic_ipr}"
+        assert "0x20000000" in eic_ipr or "0x20000001" in eic_ipr, f"TIM0 T0TOI physical IRQ not delivered to EIC_IPR ch29: {eic_ipr}"
 
         # Verify P0/P1 fixes: EIC_ICR reset=0, I2C1 ID=0xA5, FMI DFLASH erase/program, BOOTCR SRAM/EMI remap
         i2c1_dr = send_cmd("sysbus ReadWord 0xC0002018", 1.5)

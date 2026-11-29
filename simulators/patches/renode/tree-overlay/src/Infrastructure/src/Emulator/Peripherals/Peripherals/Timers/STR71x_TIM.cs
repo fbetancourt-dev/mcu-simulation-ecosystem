@@ -208,7 +208,7 @@ namespace Antmicro.Renode.Peripherals.Timers
         {
             var running = !clockGated && (cr1 & BitEN) != 0;
             var cur = (ushort)timer.Value;
-            var divider = (ulong)((cr2 & 0xFF) + 1);
+            var divider = (ulong)((cr2 & 0x7F) + 1);
 
             compareTimerA.Enabled = false;
             if(running)
@@ -250,7 +250,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             OverflowIRQ.Set(tofPending);
             OutputCompare1IRQ.Set(oc1Pending);
             OutputCompare2IRQ.Set(oc2Pending);
-            IRQ.Set(hasDedicatedOutputs ? (ic1Pending || ic2Pending) : (tofPending || oc1Pending || oc2Pending || ic1Pending || ic2Pending));
+            IRQ.Set(tofPending || oc1Pending || oc2Pending || ic1Pending || ic2Pending);
         }
 
         private void DefineRegisters()
@@ -298,7 +298,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     valueProviderCallback: _ => cr1,
                     writeCallback: (_, val) =>
                     {
-                        cr1 = (ushort)val;
+                        cr1 = (ushort)(val & 0xCFFF);
                         timer.Enabled = !clockGated && (cr1 & BitEN) != 0;
                         ScheduleCompareTimers();
                     }, name: "CR1")
@@ -309,8 +309,8 @@ namespace Antmicro.Renode.Peripherals.Timers
                     valueProviderCallback: _ => cr2,
                     writeCallback: (_, val) =>
                     {
-                        cr2 = (ushort)val;
-                        timer.Divider = (ulong)((cr2 & 0xFF) + 1);
+                        cr2 = (ushort)(val & 0xF87F);
+                        timer.Divider = (ulong)((cr2 & 0x7F) + 1);
                         ScheduleCompareTimers();
                         UpdateInterrupts();
                     }, name: "CR2")

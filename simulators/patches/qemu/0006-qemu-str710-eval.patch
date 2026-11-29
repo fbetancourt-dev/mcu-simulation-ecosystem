@@ -429,7 +429,7 @@ index 000000000..82d1a2483
 +
 diff --git a/simulators/qemu/hw/arm/str71x_soc.c b/simulators/qemu/hw/arm/str71x_soc.c
 new file mode 100644
-index 000000000..c4621118e
+index 000000000..e776762c3
 --- /dev/null
 +++ b/simulators/qemu/hw/arm/str71x_soc.c
 @@ -0,0 +1,2976 @@
@@ -1982,7 +1982,7 @@ index 000000000..c4621118e
 +    if (elapsed_ns <= 0) {
 +        return t->epoch_val;
 +    }
-+    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x00FFU) + 1U);
++    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x007FU) + 1U);
 +    uint64_t ticks = elapsed_ns / period_ns;
 +    return (uint16_t)((t->epoch_val + ticks) & 0xFFFF);
 +}
@@ -2012,7 +2012,7 @@ index 000000000..c4621118e
 +    if (next_ticks == 0) {
 +        next_ticks = 0x10000U;
 +    }
-+    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x00FFU) + 1U);
++    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x007FU) + 1U);
 +    int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 +    timer_mod_ns(t->timer, now_ns + (int64_t)(next_ticks * period_ns));
 +}
@@ -2023,7 +2023,7 @@ index 000000000..c4621118e
 +    STR71xSoCState *s = t->soc;
 +    int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 +    int64_t elapsed_ns = now_ns - t->epoch_ns;
-+    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x00FFU) + 1U);
++    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x007FU) + 1U);
 +    uint64_t ticks = (elapsed_ns > 0) ? ((uint64_t)elapsed_ns / period_ns) : 0;
 +    uint16_t prev = t->epoch_val;
 +    uint16_t cntr = (uint16_t)((prev + ticks) & 0xFFFFU);
@@ -2109,13 +2109,13 @@ index 000000000..c4621118e
 +    case 0x14:
 +        t->epoch_val = str71x_tim_get_cntr(t);
 +        t->epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-+        t->cr1 = str71x_reg16_merge(t->cr1, val64, toff, size);
++        t->cr1 = str71x_reg16_merge(t->cr1, val64, toff, size) & 0xCFFFU;
 +        str71x_tim_reschedule(t);
 +        break;
 +    case 0x18:
 +        t->epoch_val = str71x_tim_get_cntr(t);
 +        t->epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-+        t->cr2 = str71x_reg16_merge(t->cr2, val64, toff, size);
++        t->cr2 = str71x_reg16_merge(t->cr2, val64, toff, size) & 0xF87FU;
 +        str71x_tim_reschedule(t);
 +        if (t->sr & t->cr2 & ((1U << 14) | (1U << 11) | (1U << 13))) {
 +            str71x_eic_raise(s, str71x_tim_irqs[idx]);

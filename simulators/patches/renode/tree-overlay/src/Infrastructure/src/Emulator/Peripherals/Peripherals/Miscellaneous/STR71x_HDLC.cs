@@ -48,6 +48,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         valueProviderCallback: _ => regs[idx],
                         writeCallback: (_, val) =>
                         {
+                            if(idx == 6) // RXR (0x18) is read-only
+                            {
+                                return;
+                            }
                             var v = (ushort)val;
                             if(idx == 3) // ISR (0x0C): rc_w0
                             {

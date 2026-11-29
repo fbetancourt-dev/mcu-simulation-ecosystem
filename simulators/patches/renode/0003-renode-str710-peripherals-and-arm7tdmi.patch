@@ -1,3 +1,28 @@
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/arm/cpu.h b/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/arm/cpu.h
+index 4be9ee076..1e57c2a8b 100644
+--- a/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/arm/cpu.h
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/arm/cpu.h
+@@ -1072,7 +1072,8 @@ static inline bool is_cpu_event_pending(CPUState *env)
+     bool event_pending = env->event_register;
+ #ifdef TARGET_PROTO_ARM_M
+     //  Any exception entering the Pending state if SEVONPEND in the System Control Register is set.
+-    event_pending |= env->sev_on_pending && tlib_nvic_get_pending_masked_irq();
++    //  Per ARMv7-M architecture, pending state triggers WFE wakeup even if masked by PRIMASK/BASEPRI.
++    event_pending |= env->sev_on_pending && (tlib_nvic_find_pending_irq() != 0);
+     //  An asynchronous exception at a priority that preempts any currently active exceptions.
+     event_pending |= is_interrupt_pending(env, CPU_INTERRUPT_HARD);
+ #else
+@@ -1103,7 +1104,9 @@ static inline bool cpu_has_work(CPUState *env)
+ #ifndef TARGET_PROTO_ARM_M
+         has_work = is_interrupt_pending(env, CPU_INTERRUPT_FIQ | CPU_INTERRUPT_HARD | CPU_INTERRUPT_EXITTB);
+ #else
+-        has_work = tlib_nvic_get_pending_masked_irq() != 0;
++        /* In ARM Cortex-M, WFI wakes up if any enabled exception is pending in NVIC,
++         * even when masked by PRIMASK or BASEPRI (PRIMASK only inhibits taking the ISR vector). */
++        has_work = (tlib_nvic_find_pending_irq() != 0) || is_interrupt_pending(env, CPU_INTERRUPT_HARD);
+ #endif
+         if(has_work) {
+             env->wfi = 0;
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/arm/system_registers.c b/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/arm/system_registers.c
 index a8332fe0a..4f5a8d168 100644
 --- a/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/arm/system_registers.c
@@ -12,12 +37,58 @@ index a8332fe0a..4f5a8d168 100644
      //  Generate dummy registers
      if(arm_feature(env, ARM_FEATURE_OMAPCP)) {
          //  Seed dummy r/w NOP register on c0
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/rx/cpu.h b/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/rx/cpu.h
+index 080d2a0b3..a8e14baa3 100644
+--- a/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/rx/cpu.h
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/rx/cpu.h
+@@ -103,6 +103,8 @@ void rx_cpu_do_interrupt(CPUState *env);
+ #include "cpu-all.h"
+ #include "exec-all.h"
+ 
++#define CPU_INTERRUPT_FIR CPU_INTERRUPT_TGT_INT_1
++
+ static inline void cpu_get_tb_cpu_state(CPUState *env, target_ulong *pc, target_ulong *cs_base, int *flags)
+ {
+     *pc = env->pc;
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/rx/helper.c b/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/rx/helper.c
+index a15909e07..26476949b 100644
+--- a/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/rx/helper.c
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/rx/helper.c
+@@ -53,7 +53,14 @@ void do_interrupt(CPUState *env)
+     save_psw = rx_cpu_pack_psw(env);
+     env->psw_pm = env->psw_i = env->psw_u = 0;
+ 
+-    if (env->interrupt_request & CPU_INTERRUPT_HARD) {
++    if (env->interrupt_request & CPU_INTERRUPT_FIR) {
++        env->bpc = env->pc;
++        env->bpsw = save_psw;
++        env->pc = env->fintv;
++        env->psw_ipl = 15;
++        env->interrupt_request &= ~CPU_INTERRUPT_FIR;
++        tlib_acknowledge_interrupt(env->ack_irq);
++    } else if (env->interrupt_request & CPU_INTERRUPT_HARD) {
+         env->isp -= 4;
+         tlib_write_double_word(env->isp, save_psw, 0);
+         env->isp -= 4;
+@@ -147,6 +154,12 @@ void restore_state_to_opc(CPUState *env, struct TranslationBlock *tb, target_ulo
+ 
+ int process_interrupt(int interrupt_request, CPUState *env)
+ {
++    if (interrupt_request & CPU_INTERRUPT_FIR) {
++        if (env->psw_ipl < 15) {
++            do_interrupt(env);
++            return 1;
++        }
++    }
+     if (interrupt_request & CPU_INTERRUPT_HARD) {
+         if (env->psw_i && (env->psw_ipl < env->ack_ipl)) {
+             do_interrupt(env);
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs
 new file mode 100644
-index 000000000..d8ff23307
+index 000000000..34fa15f7c
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,96 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -86,7 +157,8 @@ index 000000000..d8ff23307
 +                .WithReservedBits(16, 16);
 +
 +            Registers.CPR.Define(this)
-+                .WithValueField(0, 16, FieldMode.Write,
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => cpr,
 +                    writeCallback: (_, val) => cpr = (ushort)(val & 0x0FFF),
 +                    name: "ADC_CPR")
 +                .WithReservedBits(16, 16);
@@ -534,6 +606,129 @@ index 000000000..5d88a71ec
 +            IDR   = 0x10,
 +            TESTR = 0x14,
 +            BRPE  = 0x18,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/RX66N_Port.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/RX66N_Port.cs
+new file mode 100644
+index 000000000..74cebe8d5
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/RX66N_Port.cs
+@@ -0,0 +1,117 @@
++//
++// Copyright (c) 2026 Francisco Betancourt & Sam
++//
++// Renesas RX Family I/O Port Peripheral Model for Renode
++//
++// Registers:
++//   0x00 - 0x1F: PDR  (Port Direction Register)
++//   0x20 - 0x3F: PODR (Port Output Data Register)
++//   0x40 - 0x5F: PIDR (Port Input Data Register)
++//   0x60 - 0x7F: PMR  (Port Mode Register)
++//
++
++using System;
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Logging;
++
++namespace Antmicro.Renode.Peripherals.GPIOPort
++{
++    [AllowedTranslations(AllowedTranslation.DoubleWordToByte | AllowedTranslation.WordToByte)]
++    public class RX66N_Port : IBytePeripheral, IGPIOReceiver, IKnownSize
++    {
++        private const int NumPorts = 32;
++        private readonly byte[] pdr = new byte[NumPorts];
++        private readonly byte[] podr = new byte[NumPorts];
++        private readonly byte[] pidr = new byte[NumPorts];
++        private readonly byte[] pmr = new byte[NumPorts];
++
++        public readonly GPIO[] Connections;
++
++        public long Size => 0x1000;
++
++        public RX66N_Port()
++        {
++            Connections = new GPIO[8];
++            for (int i = 0; i < Connections.Length; i++)
++            {
++                Connections[i] = new GPIO();
++            }
++        }
++
++        public byte ReadByte(long offset)
++        {
++            if (offset < 0x20)
++                return pdr[offset];
++            if (offset >= 0x20 && offset < 0x40)
++                return podr[offset - 0x20];
++            if (offset >= 0x40 && offset < 0x60)
++                return pidr[offset - 0x40];
++            if (offset >= 0x60 && offset < 0x80)
++                return pmr[offset - 0x60];
++
++            return 0;
++        }
++
++        public void WriteByte(long offset, byte value)
++        {
++            if (offset < 0x20)
++            {
++                pdr[offset] = value;
++            }
++            else if (offset >= 0x20 && offset < 0x40)
++            {
++                int port = (int)(offset - 0x20);
++                byte oldVal = podr[port];
++                podr[port] = value;
++
++                // Port 3 connections (P32 = LED0, P33 = LED1)
++                if (port == 3)
++                {
++                    for (int bit = 0; bit < 8; bit++)
++                    {
++                        bool oldState = (oldVal & (1 << bit)) != 0;
++                        bool newState = (value & (1 << bit)) != 0;
++                        if (oldState != newState && bit < Connections.Length)
++                        {
++                            Connections[bit].Set(newState);
++                            this.Log(LogLevel.Info, "Port3 Pin P3{0} changed to: {1}", bit, newState ? "HIGH" : "LOW");
++                        }
++                    }
++                }
++            }
++            else if (offset >= 0x40 && offset < 0x60)
++            {
++                pidr[offset - 0x40] = value;
++            }
++            else if (offset >= 0x60 && offset < 0x80)
++            {
++                pmr[offset - 0x60] = value;
++            }
++        }
++
++        public void OnGPIO(int number, bool value)
++        {
++            if (number >= 0 && number < 8)
++            {
++                if (value)
++                    pidr[3] |= (byte)(1 << number);
++                else
++                    pidr[3] &= (byte)~(1 << number);
++            }
++        }
++
++        public void Reset()
++        {
++            Array.Clear(pdr, 0, pdr.Length);
++            Array.Clear(podr, 0, podr.Length);
++            Array.Clear(pidr, 0, pidr.Length);
++            Array.Clear(pmr, 0, pmr.Length);
++            for (int i = 0; i < Connections.Length; i++)
++            {
++                Connections[i].Set(false);
++            }
 +        }
 +    }
 +}
@@ -1910,7 +2105,7 @@ index 000000000..18464eac9
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs
 new file mode 100644
-index 000000000..d04a66298
+index 000000000..29815846a
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs
 @@ -0,0 +1,132 @@
@@ -2020,7 +2215,7 @@ index 000000000..d04a66298
 +                    valueProviderCallback: _ => ckdis,
 +                    writeCallback: (_, val) =>
 +                    {
-+                        ckdis = (uint)val;
++                        ckdis = (uint)val & 0xFFFFu;
 +                        ClockGatingChanged?.Invoke(ckdis);
 +                    }, name: "APB_CKDIS");
 +
@@ -2029,7 +2224,7 @@ index 000000000..d04a66298
 +                    valueProviderCallback: _ => swres,
 +                    writeCallback: (_, val) =>
 +                    {
-+                        var v = (uint)val;
++                        var v = (uint)val & 0xFFFFu;
 +                        ApplySoftwareResets(v);
 +                        swres = v;
 +                    }, name: "APB_SWRES");
@@ -2048,10 +2243,10 @@ index 000000000..d04a66298
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs
 new file mode 100644
-index 000000000..a448dfb49
+index 000000000..f7b90b11d
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,81 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -2102,6 +2297,10 @@ index 000000000..a448dfb49
 +                        valueProviderCallback: _ => regs[idx],
 +                        writeCallback: (_, val) =>
 +                        {
++                            if(idx == 6) // RXR (0x18) is read-only
++                            {
++                                return;
++                            }
 +                            var v = (ushort)val;
 +                            if(idx == 3) // ISR (0x0C): rc_w0
 +                            {
@@ -2854,7 +3053,7 @@ index 000000000..ca6566f94
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs
 new file mode 100644
-index 000000000..8aa2dcd05
+index 000000000..71882db09
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs
 @@ -0,0 +1,378 @@
@@ -3068,7 +3267,7 @@ index 000000000..8aa2dcd05
 +        {
 +            var running = !clockGated && (cr1 & BitEN) != 0;
 +            var cur = (ushort)timer.Value;
-+            var divider = (ulong)((cr2 & 0xFF) + 1);
++            var divider = (ulong)((cr2 & 0x7F) + 1);
 +
 +            compareTimerA.Enabled = false;
 +            if(running)
@@ -3110,7 +3309,7 @@ index 000000000..8aa2dcd05
 +            OverflowIRQ.Set(tofPending);
 +            OutputCompare1IRQ.Set(oc1Pending);
 +            OutputCompare2IRQ.Set(oc2Pending);
-+            IRQ.Set(hasDedicatedOutputs ? (ic1Pending || ic2Pending) : (tofPending || oc1Pending || oc2Pending || ic1Pending || ic2Pending));
++            IRQ.Set(tofPending || oc1Pending || oc2Pending || ic1Pending || ic2Pending);
 +        }
 +
 +        private void DefineRegisters()
@@ -3158,7 +3357,7 @@ index 000000000..8aa2dcd05
 +                    valueProviderCallback: _ => cr1,
 +                    writeCallback: (_, val) =>
 +                    {
-+                        cr1 = (ushort)val;
++                        cr1 = (ushort)(val & 0xCFFF);
 +                        timer.Enabled = !clockGated && (cr1 & BitEN) != 0;
 +                        ScheduleCompareTimers();
 +                    }, name: "CR1")
@@ -3169,8 +3368,8 @@ index 000000000..8aa2dcd05
 +                    valueProviderCallback: _ => cr2,
 +                    writeCallback: (_, val) =>
 +                    {
-+                        cr2 = (ushort)val;
-+                        timer.Divider = (ulong)((cr2 & 0xFF) + 1);
++                        cr2 = (ushort)(val & 0xF87F);
++                        timer.Divider = (ulong)((cr2 & 0x7F) + 1);
 +                        ScheduleCompareTimers();
 +                        UpdateInterrupts();
 +                    }, name: "CR2")
@@ -3455,6 +3654,84 @@ index 000000000..41cedebf8
 +        }
 +    }
 +}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/K6xF_UART.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/K6xF_UART.cs
+index 7c5633e92..5695bc5d5 100644
+--- a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/K6xF_UART.cs
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/K6xF_UART.cs
+@@ -1,4 +1,4 @@
+-﻿//
++//
+ // Copyright (c) 2010-2025 Antmicro
+ //
+ // This file is licensed under the MIT License.
+@@ -14,6 +14,7 @@
+ 
+ namespace Antmicro.Renode.Peripherals.UART
+ {
++    [AllowedTranslations(AllowedTranslation.DoubleWordToByte | AllowedTranslation.WordToByte)]
+     public class K6xF_UART : UARTBase, IBytePeripheral, IKnownSize
+     {
+         public K6xF_UART(IMachine machine) : base(machine)
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/SAMD5_UART.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/SAMD5_UART.cs
+index 821877018..eaea61269 100644
+--- a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/SAMD5_UART.cs
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/SAMD5_UART.cs
+@@ -18,6 +18,10 @@ public SAMD5_UART(IMachine machine) : base(machine)
+         {
+             RegistersCollection = new ByteRegisterCollection(this);
+             IRQ = new GPIO();
++            DRE_IRQ = new GPIO();
++            TXC_IRQ = new GPIO();
++            RXC_IRQ = new GPIO();
++            ERR_IRQ = new GPIO();
+             DefineRegisters();
+             Reset();
+         }
+@@ -36,9 +40,17 @@ public override void Reset()
+         {
+             base.Reset();
+             RegistersCollection.Reset();
++            DRE_IRQ.Unset();
++            TXC_IRQ.Unset();
++            RXC_IRQ.Unset();
++            ERR_IRQ.Unset();
+         }
+ 
+         public GPIO IRQ { get; }
++        public GPIO DRE_IRQ { get; }
++        public GPIO TXC_IRQ { get; }
++        public GPIO RXC_IRQ { get; }
++        public GPIO ERR_IRQ { get; }
+ 
+         public ByteRegisterCollection RegistersCollection { get; }
+ 
+@@ -125,13 +137,21 @@ private void DefineRegisters()
+ 
+         private void UpdateInterrupt()
+         {
+-            var flag = (dataRegisterEmptyInterruptEnable.Value && Count == 0)
+-                || (transmitCompleteInterruptEnable.Value && transmitComplete.Value)
+-                || (receiveCompleteInterruptEnable.Value && receiveComplete.Value)
+-                || (receiveStartInterruptEnable.Value && receiveStart.Value);
++            var dre = dataRegisterEmptyInterruptEnable.Value && (Count == 0);
++            var txc = transmitCompleteInterruptEnable.Value && transmitComplete.Value;
++            var rxc = receiveCompleteInterruptEnable.Value && receiveComplete.Value;
++            var rxs = receiveStartInterruptEnable.Value && receiveStart.Value;
++            var err = false;
+ 
+-            this.Log(LogLevel.Debug, "IRQ set to: {0}", flag);
++            var flag = dre || txc || rxc || rxs || err;
++
++            this.Log(LogLevel.Debug, "IRQ set to: {0} (DRE:{1}, TXC:{2}, RXC:{3})", flag, dre, txc, rxc);
+             IRQ.Set(flag);
++
++            DRE_IRQ.Set(dre);
++            TXC_IRQ.Set(txc);
++            RXC_IRQ.Set(rxc || rxs);
++            ERR_IRQ.Set(err);
+         }
+ 
+         private IFlagRegisterField transmitComplete;
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/STR71x_UART.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/STR71x_UART.cs
 new file mode 100644
 index 000000000..ef7a313ad

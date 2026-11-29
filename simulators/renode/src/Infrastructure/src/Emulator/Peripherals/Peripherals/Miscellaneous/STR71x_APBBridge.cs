@@ -104,7 +104,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => ckdis,
                     writeCallback: (_, val) =>
                     {
-                        ckdis = (uint)val;
+                        ckdis = (uint)val & 0xFFFFu;
                         ClockGatingChanged?.Invoke(ckdis);
                     }, name: "APB_CKDIS");
 
@@ -113,7 +113,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => swres,
                     writeCallback: (_, val) =>
                     {
-                        var v = (uint)val;
+                        var v = (uint)val & 0xFFFFu;
                         ApplySoftwareResets(v);
                         swres = v;
                     }, name: "APB_SWRES");
