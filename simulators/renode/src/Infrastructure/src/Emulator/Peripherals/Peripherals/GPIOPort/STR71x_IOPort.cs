@@ -71,7 +71,23 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
 
             Registers.PD.Define(this)
                 .WithValueField(0, 16,
-                    valueProviderCallback: _ => pd,
+                    valueProviderCallback: _ =>
+                    {
+                        var outputMask = (ushort)(pc0 | pc1 | pc2 | 0x0700);
+                        var result = (ushort)(pd & outputMask);
+                        for(var i = 0; i < NumberOfPins; i++)
+                        {
+                            if((outputMask & (1 << i)) == 0)
+                            {
+                                var pinHigh = State[i] || ((pd & (1 << i)) != 0);
+                                if(pinHigh)
+                                {
+                                    result |= (ushort)(1 << i);
+                                }
+                            }
+                        }
+                        return result;
+                    },
                     writeCallback: (_, val) =>
                     {
                         var oldPd = pd;
@@ -87,17 +103,20 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                                 Connections[i].Set(state);
                             }
                         }
-                        if(((oldPd ^ pd) & (1 << 8)) != 0)
+                        if(defaultPd != 0)
                         {
-                            this.Log(LogLevel.Info, "P0.8 LED: {0}", (pd & (1 << 8)) != 0 ? "ON" : "OFF");
-                        }
-                        if(((oldPd ^ pd) & (1 << 9)) != 0)
-                        {
-                            this.Log(LogLevel.Info, "P0.9 LED: {0}", (pd & (1 << 9)) != 0 ? "ON" : "OFF");
-                        }
-                        if(((oldPd ^ pd) & (1 << 10)) != 0)
-                        {
-                            this.Log(LogLevel.Info, "P0.10 LED: {0}", (pd & (1 << 10)) != 0 ? "ON" : "OFF");
+                            if(((oldPd ^ pd) & (1 << 8)) != 0)
+                            {
+                                this.Log(LogLevel.Info, "P0.8 LED: {0}", (pd & (1 << 8)) != 0 ? "ON" : "OFF");
+                            }
+                            if(((oldPd ^ pd) & (1 << 9)) != 0)
+                            {
+                                this.Log(LogLevel.Info, "P0.9 LED: {0}", (pd & (1 << 9)) != 0 ? "ON" : "OFF");
+                            }
+                            if(((oldPd ^ pd) & (1 << 10)) != 0)
+                            {
+                                this.Log(LogLevel.Info, "P0.10 LED: {0}", (pd & (1 << 10)) != 0 ? "ON" : "OFF");
+                            }
                         }
                     }, name: "IOPORT_PD")
                 .WithReservedBits(16, 16);

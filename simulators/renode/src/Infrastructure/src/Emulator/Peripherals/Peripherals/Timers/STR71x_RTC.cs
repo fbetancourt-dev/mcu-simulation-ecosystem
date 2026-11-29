@@ -91,7 +91,8 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         var v = (ushort)val;
-                        crl = (ushort)((crl & 0x0020) | (v & 0x001F));
+                        // SECF/ALRF/OWF (bits 2:0) are rc_w0 (write 0 clears, write 1 has no effect)
+                        crl = (ushort)((crl & 0x0020) | (crl & (v & 0x0007)) | (v & 0x0018));
                         UpdateInterrupt();
                     }, name: "RTC_CRL")
                 .WithReservedBits(16, 16);

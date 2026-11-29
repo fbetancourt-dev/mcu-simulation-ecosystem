@@ -28,6 +28,7 @@ namespace Antmicro.Renode.Peripherals.USB
                 "STR71x_USB_SOF",
                 limit: 1,
                 direction: Direction.Ascending,
+                workMode: WorkMode.Periodic,
                 enabled: false,
                 eventEnabled: true,
                 autoUpdate: true);
@@ -163,7 +164,8 @@ namespace Antmicro.Renode.Peripherals.USB
                     valueProviderCallback: _ => istr,
                     writeCallback: (_, val) =>
                     {
-                        istr &= (ushort)val; // rc_w0
+                        // CTR (bit 15), DIR (bit 4), and EP_ID (bits 3:0) are read-only; bits 14:8 are rc_w0
+                        istr = (ushort)((istr & 0x801Fu) | (istr & (ushort)val & 0x7F00u));
                         UpdateInterrupts();
                     }, name: "USB_ISTR")
                 .WithReservedBits(16, 16);

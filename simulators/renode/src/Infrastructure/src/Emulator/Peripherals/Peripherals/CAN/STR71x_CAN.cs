@@ -77,8 +77,8 @@ namespace Antmicro.Renode.Peripherals.CAN
                     if((cmr & 0x0002) != 0) { obj[5] = regs[7]; obj[6] = regs[8]; } // DataA1/2
                     if((cmr & 0x0001) != 0) { obj[7] = regs[9]; obj[8] = regs[10]; }// DataB1/2
 
-                    // Handle TxRqst (CMR bit 2 or MCTRL TxRqst bit 8)
-                    if(((cmr & 0x0004) != 0) || ((obj[4] & 0x0100) != 0))
+                    // Handle TxRqst (CMR bit 2 or MCTRL TxRqst bit 8) on valid TX object
+                    if((((cmr & 0x0004) != 0) || ((obj[4] & 0x0100) != 0)) && ((obj[3] & 0xA000) == 0xA000))
                     {
                         obj[4] &= unchecked((ushort)~0x0100); // Clear TxRqst
                         sr |= 0x0008; // TxOk
@@ -98,16 +98,16 @@ namespace Antmicro.Renode.Peripherals.CAN
                                 var isTxDir = (rxObj[3] & 0x2000) != 0;
                                 if(isMsgVal && !isTxDir)
                                 {
+                                    var rxXtd = (rxObj[3] & 0x4000) != 0;
+                                    var rxId = ((uint)(rxObj[3] & 0x1FFF) << 16) | rxObj[2];
                                     var useMask = (rxObj[4] & 0x1000) != 0; // UMask
                                     if(useMask)
                                     {
-                                        var rxXtd = (rxObj[3] & 0x4000) != 0;
                                         var mXtd = (rxObj[1] & 0x8000) != 0;
                                         if(mXtd && (txXtd != rxXtd))
                                         {
                                             continue;
                                         }
-                                        var rxId = ((uint)(rxObj[3] & 0x1FFF) << 16) | rxObj[2];
                                         var mask = ((uint)(rxObj[1] & 0x1FFF) << 16) | rxObj[0];
                                         if(!txXtd && !rxXtd)
                                         {
@@ -119,11 +119,24 @@ namespace Antmicro.Renode.Peripherals.CAN
                                             continue;
                                         }
                                     }
+                                    else
+                                    {
+                                        if(txXtd != rxXtd)
+                                        {
+                                            continue;
+                                        }
+                                        var idMask = txXtd ? 0x1FFFFFFFu : 0x1FFC0000u;
+                                        if(((txId ^ rxId) & idMask) != 0)
+                                        {
+                                            continue;
+                                        }
+                                    }
+                                    var msgLst = (rxObj[4] & 0x8000) != 0 ? (ushort)0x4000 : (ushort)0x0000;
                                     rxObj[5] = obj[5];
                                     rxObj[6] = obj[6];
                                     rxObj[7] = obj[7];
                                     rxObj[8] = obj[8];
-                                    rxObj[4] = (ushort)((rxObj[4] & ~0x000F) | (obj[4] & 0x000F) | 0x8000); // DLC + NewDat
+                                    rxObj[4] = (ushort)((rxObj[4] & ~0x000F) | (obj[4] & 0x000F) | 0x8000 | msgLst); // DLC + NewDat (+ MsgLst)
                                     sr |= 0x0010; // RxOk
                                     if((rxObj[4] & 0x0400) != 0) // RxIE
                                     {
@@ -137,6 +150,10 @@ namespace Antmicro.Renode.Peripherals.CAN
                         {
                             obj[4] |= 0x2000; // IntPnd
                         }
+                        RefreshInterruptStatus();
+                    }
+                    else if((cmr & 0x0010) != 0)
+                    {
                         RefreshInterruptStatus();
                     }
                 }
@@ -201,7 +218,14 @@ namespace Antmicro.Renode.Peripherals.CAN
                 .WithReservedBits(16, 16);
 
             Registers.SR.Define(this)
-                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => sr, name: "CAN_SR")
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => sr,
+                    writeCallback: (_, val) =>
+                    {
+                        // TXOK (bit 3) and RXOK (bit 4) are rc_w0; LEC (bits 2:0) is writable; status bits [7:5] are read-only
+                        var v = (ushort)val;
+                        sr = (ushort)((sr & 0xFFE0u) | (sr & v & 0x0018u) | (v & 0x0007u));
+                    }, name: "CAN_SR")
                 .WithReservedBits(16, 16);
 
             Registers.ERR.Define(this)

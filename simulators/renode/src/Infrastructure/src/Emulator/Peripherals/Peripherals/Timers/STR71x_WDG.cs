@@ -25,7 +25,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                 frequency,
                 this,
                 "STR71x_WDG",
-                limit: 0x00FF,
+                limit: 0xFFFF,
                 direction: Direction.Descending,
                 enabled: false,
                 eventEnabled: true,
@@ -56,12 +56,12 @@ namespace Antmicro.Renode.Peripherals.Timers
             {
                 timer.Frequency = prccu.CurrentApb2ClockHz;
             }
-            timer.Limit = 0x00FF;
-            timer.Value = 0x00FF;
+            timer.Limit = 0xFFFF;
+            timer.Value = 0xFFFF;
             timer.Divider = 16;
             cr = 0x0000;
-            pr = 0x0000;
-            vr = 0x00FF;
+            pr = 0x00FF;
+            vr = 0xFFFF;
             sr = 0x0000;
             mr = 0x0000;
             armed = false;
@@ -102,7 +102,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         var stickyWe = (ushort)(cr & 0x0001);
-                        cr = (ushort)(((ushort)val & 0x0003) | stickyWe);
+                        cr = (ushort)(((ushort)val & 0x0007) | stickyWe);
                         if((val & 0x0002) != 0)
                         {
                             timer.Value = vr;
