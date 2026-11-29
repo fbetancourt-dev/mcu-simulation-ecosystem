@@ -7,24 +7,36 @@
 using System.Collections.Generic;
 
 using Antmicro.Renode.Core;
+using Antmicro.Renode.Core.Structure;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
 
 namespace Antmicro.Renode.Peripherals.SPI
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
-    public class STR71x_BSPI : BasicDoubleWordPeripheral, IKnownSize
+    public class STR71x_BSPI : SimpleContainer<ISPIPeripheral>, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
     {
         public STR71x_BSPI(IMachine machine) : base(machine)
         {
             IRQ = new GPIO();
+            RegistersCollection = new DoubleWordRegisterCollection(this);
             DefineRegisters();
             Reset();
         }
 
+        public uint ReadDoubleWord(long offset)
+        {
+            return RegistersCollection.Read(offset);
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            RegistersCollection.Write(offset, value);
+        }
+
         public override void Reset()
         {
-            base.Reset();
+            RegistersCollection.Reset();
             csr1 = 0;
             csr2 = 0;
             clk = 0;
@@ -35,6 +47,8 @@ namespace Antmicro.Renode.Peripherals.SPI
 
         public GPIO IRQ { get; }
 
+        public DoubleWordRegisterCollection RegistersCollection { get; }
+
         public long Size => 0x1000;
 
         private void UpdateInterrupt()
@@ -42,6 +56,23 @@ namespace Antmicro.Renode.Peripherals.SPI
             var rfe = (csr1 & 0x000C) != 0; // RIE[3:2]
             var rxNotEmpty = (csr2 & 0x0010) != 0;
             IRQ.Set(rfe && rxNotEmpty);
+        }
+
+        private void EnqueueRx(ushort word)
+        {
+            if(rxFifo.Count < 10)
+            {
+                rxFifo.Enqueue(word);
+                csr2 |= 0x0010;
+                if(rxFifo.Count == 10)
+                {
+                    csr2 |= 0x000C; // RFF
+                }
+            }
+            else
+            {
+                csr2 |= 0x0020; // ROFL
+            }
         }
 
         private void DefineRegisters()
@@ -77,7 +108,12 @@ namespace Antmicro.Renode.Peripherals.SPI
                         if((csr1 & 0x0001) != 0)
                         {
                             var v = (ushort)val;
-                            if(v == 0x9F)
+                            if(TryGetByAddress(0, out var slave))
+                            {
+                                var rxByte = slave.Transmit((byte)(v & 0xFF));
+                                EnqueueRx(rxByte);
+                            }
+                            else if(v == 0x9F)
                             {
                                 rxFifo.Clear();
                                 rxFifo.Enqueue(0xEF);
@@ -85,18 +121,9 @@ namespace Antmicro.Renode.Peripherals.SPI
                                 rxFifo.Enqueue(0x18);
                                 csr2 |= 0x0010;
                             }
-                            else if(rxFifo.Count < 10)
-                            {
-                                rxFifo.Enqueue(v);
-                                csr2 |= 0x0010;
-                                if(rxFifo.Count == 10)
-                                {
-                                    csr2 |= 0x000C; // RFF
-                                }
-                            }
                             else
                             {
-                                csr2 |= 0x0020; // ROFL
+                                EnqueueRx(v);
                             }
                             UpdateInterrupt();
                         }
@@ -111,6 +138,10 @@ namespace Antmicro.Renode.Peripherals.SPI
                         csr1 = (ushort)val;
                         if((csr1 & 0x0001) == 0)
                         {
+                            if(TryGetByAddress(0, out var slave))
+                            {
+                                slave.FinishTransmission();
+                            }
                             rxFifo.Clear();
                             csr2 &= unchecked((ushort)~0x003C);
                         }

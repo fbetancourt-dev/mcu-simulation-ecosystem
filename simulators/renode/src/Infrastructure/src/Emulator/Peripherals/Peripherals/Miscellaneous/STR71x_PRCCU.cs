@@ -32,9 +32,21 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public ulong CurrentApb2ClockHz { get; private set; }
 
+        public bool IsInLowPowerMode { get; private set; }
+
         public void RecordResetCause(uint rstrMask)
         {
             rstr |= (rstrMask & 0x0007u);
+        }
+
+        public void WakeupFromLowPower()
+        {
+            if(IsInLowPowerMode)
+            {
+                IsInLowPowerMode = false;
+                ccr &= ~0x000Eu;
+                pwrcr &= ~(1u << 6);
+            }
         }
 
         public override void Reset()
@@ -146,8 +158,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Registers.RCCU_CCR.Define(this)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => ccr,
-                    writeCallback: (_, val) => ccr = (uint)val,
-                    name: "RCCU_CCR");
+                    writeCallback: (_, val) =>
+                    {
+                        ccr = (uint)val;
+                        IsInLowPowerMode = (ccr & 0x000Eu) != 0;
+                    }, name: "RCCU_CCR");
 
             Registers.RCCU_CFR.Define(this)
                 .WithValueField(0, 32,
@@ -247,8 +262,18 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Registers.PCU_PWRCR.Define(this)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => pwrcr,
-                    writeCallback: (_, val) => pwrcr = (uint)val & 0xFFFFu,
-                    name: "PCU_PWRCR");
+                    writeCallback: (_, val) =>
+                    {
+                        var v = (uint)val & 0xFFFFu;
+                        if((v & (1u << 15)) != 0) // WREN
+                        {
+                            pwrcr = v;
+                            if((pwrcr & (1u << 6)) != 0)
+                            {
+                                IsInLowPowerMode = true;
+                            }
+                        }
+                    }, name: "PCU_PWRCR");
         }
 
         private readonly MappedMemory flash;

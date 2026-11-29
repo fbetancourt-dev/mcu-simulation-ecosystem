@@ -29,6 +29,12 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
 
         public long Size => 0x1000;
 
+        public bool IsBankEnabled(int bank) => bank >= 0 && bank < 4 && (bcon[bank] & 0x8000) != 0;
+
+        public int GetWaitStates(int bank) => (bank >= 0 && bank < 4) ? ((bcon[bank] >> 2) & 0x0F) : 0;
+
+        public int GetBusWidthBits(int bank) => (bank >= 0 && bank < 4) ? ((bcon[bank] & 0x03) == 1 ? 16 : 8) : 16;
+
         private void DefineRegisters()
         {
             for(var i = 0; i < 4; i++)

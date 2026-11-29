@@ -4,27 +4,41 @@
 // This file is licensed under the MIT License.
 // Full license text is available in 'licenses/MIT.txt'.
 //
+using System.Collections.Generic;
+
 using Antmicro.Renode.Core;
+using Antmicro.Renode.Core.Structure;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
 
 namespace Antmicro.Renode.Peripherals.I2C
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
-    public class STR71x_I2C : BasicDoubleWordPeripheral, IKnownSize
+    public class STR71x_I2C : SimpleContainer<II2CPeripheral>, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
     {
         public STR71x_I2C(IMachine machine, ushort defaultDeviceId = 0x00C7) : base(machine)
         {
             this.defaultDeviceId = defaultDeviceId;
             IRQ = new GPIO();
             ErrorIRQ = new GPIO();
+            RegistersCollection = new DoubleWordRegisterCollection(this);
             DefineRegisters();
             Reset();
         }
 
+        public uint ReadDoubleWord(long offset)
+        {
+            return RegistersCollection.Read(offset);
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            RegistersCollection.Write(offset, value);
+        }
+
         public override void Reset()
         {
-            base.Reset();
+            RegistersCollection.Reset();
             cr = 0;
             sr1 = 0;
             sr2 = 0;
@@ -34,13 +48,36 @@ namespace Antmicro.Renode.Peripherals.I2C
             dr = defaultDeviceId;
             eccr = 0;
             sr2Read = false;
+            activeSlave = null;
+            activeReadMode = false;
+            txBuffer.Clear();
             UpdateInterrupts();
         }
 
         public GPIO IRQ { get; }
         public GPIO ErrorIRQ { get; }
 
+        public DoubleWordRegisterCollection RegistersCollection { get; }
+
         public long Size => 0x1000;
+
+        private void FlushActiveTransfer(bool finish)
+        {
+            if(activeSlave == null)
+            {
+                return;
+            }
+            if(!activeReadMode && txBuffer.Count > 0)
+            {
+                activeSlave.Write(txBuffer.ToArray());
+                txBuffer.Clear();
+            }
+            if(finish)
+            {
+                activeSlave.FinishTransmission();
+                activeSlave = null;
+            }
+        }
 
         private void UpdateInterrupts()
         {
@@ -66,17 +103,25 @@ namespace Antmicro.Renode.Peripherals.I2C
                         }
                         if((cr & 0x0020) == 0)
                         {
+                            FlushActiveTransfer(true);
                             sr1 = 0;
                             sr2 = 0;
                         }
                         else if((cr & 0x0002) != 0)
                         {
+                            FlushActiveTransfer(true);
                             cr &= unchecked((ushort)~0x0002);
                             sr1 = 0;
                             sr2 = 0;
                         }
-                        else if((cr & 0x0008) != 0)
+                        else if((cr & 0x0010) != 0) // STOP
                         {
+                            FlushActiveTransfer(true);
+                            cr &= unchecked((ushort)~0x0010);
+                        }
+                        else if((cr & 0x0008) != 0) // START
+                        {
+                            FlushActiveTransfer(false);
                             sr1 |= 0x0093; // SB | EVF | BTF | M/SL
                         }
                         UpdateInterrupts();
@@ -118,29 +163,66 @@ namespace Antmicro.Renode.Peripherals.I2C
 
             Registers.DR.Define(this)
                 .WithValueField(0, 16,
-                    valueProviderCallback: _ => dr,
+                    valueProviderCallback: _ =>
+                    {
+                        if(activeSlave != null && activeReadMode)
+                        {
+                            var bytes = activeSlave.Read(1);
+                            dr = (bytes != null && bytes.Length > 0) ? bytes[0] : (ushort)0xFF;
+                        }
+                        return dr;
+                    },
                     writeCallback: (_, val) =>
                     {
                         var v = (ushort)val;
-                        if((cr & 0x0020) != 0)
+                        if((cr & 0x0020) == 0)
                         {
-                            if((sr1 & 0x0001) != 0)
+                            return;
+                        }
+
+                        if((sr1 & 0x0001) != 0) // SB set -> Address phase
+                        {
+                            cr &= unchecked((ushort)~0x0008);
+                            var addr7 = (v >> 1) & 0x7F;
+                            activeReadMode = (v & 0x01) != 0;
+                            txBuffer.Clear();
+
+                            if(ChildCollection.Count > 0)
                             {
-                                cr &= unchecked((ushort)~0x0008);
+                                if(TryGetByAddress(addr7, out var slave))
+                                {
+                                    activeSlave = slave;
+                                    sr1 = (ushort)((sr1 & ~0x0001) | 0x009A);
+                                    sr2 |= 0x0020; // ENDAD
+                                }
+                                else
+                                {
+                                    activeSlave = null;
+                                    sr1 = (ushort)(sr1 & ~0x0001);
+                                    sr2 |= 0x0010; // AF (NACK on unaddressed slave)
+                                }
+                            }
+                            else
+                            {
                                 sr1 = (ushort)((sr1 & ~0x0001) | 0x009A);
                                 sr2 |= 0x0020; // ENDAD
                                 dr = defaultDeviceId;
                             }
-                            else if((v & 0xFF) == 0x0D)
-                            {
-                                dr = defaultDeviceId;
-                            }
-                            else if((v & 0x01) == 0)
-                            {
-                                dr = v;
-                            }
-                            UpdateInterrupts();
                         }
+                        else if(activeSlave != null && !activeReadMode)
+                        {
+                            txBuffer.Add((byte)(v & 0xFF));
+                            sr1 |= 0x0088; // EVF | BTF
+                        }
+                        else if((v & 0xFF) == 0x0D)
+                        {
+                            dr = defaultDeviceId;
+                        }
+                        else if((v & 0x01) == 0)
+                        {
+                            dr = v;
+                        }
+                        UpdateInterrupts();
                     }, name: "I2C_DR")
                 .WithReservedBits(16, 16);
 
@@ -153,6 +235,9 @@ namespace Antmicro.Renode.Peripherals.I2C
         }
 
         private readonly ushort defaultDeviceId;
+        private readonly List<byte> txBuffer = new List<byte>();
+        private II2CPeripheral activeSlave;
+        private bool activeReadMode;
         private bool sr2Read;
         private ushort cr;
         private ushort sr1;
