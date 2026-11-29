@@ -24,7 +24,10 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
         public override void Reset()
         {
             base.Reset();
-            Array.Clear(bcon, 0, bcon.Length);
+            bcon[0] = 0x803D;
+            bcon[1] = 0x003D;
+            bcon[2] = 0x003E;
+            bcon[3] = 0x003C;
         }
 
         public long Size => 0x1000;
@@ -43,7 +46,7 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                 RegistersCollection.DefineRegister(idx * 4)
                     .WithValueField(0, 16,
                         valueProviderCallback: _ => bcon[idx],
-                        writeCallback: (_, val) => bcon[idx] = (ushort)val,
+                        writeCallback: (_, val) => bcon[idx] = (ushort)(val & 0x803F),
                         name: $"EMI_BCON{idx}")
                     .WithReservedBits(16, 16);
             }

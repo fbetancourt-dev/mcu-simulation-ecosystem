@@ -58,7 +58,7 @@ namespace Antmicro.Renode.Peripherals.USB
 
         private void OnSofTick()
         {
-            if((cntr & 0x0003) != 0)
+            if((cntr & 0x000B) != 0)
             {
                 return;
             }
@@ -70,8 +70,18 @@ namespace Antmicro.Renode.Peripherals.USB
         private void UpdateInterrupts()
         {
             var active = (istr & (cntr & 0xFF00)) != 0;
-            LowPriorityIRQ.Set(active);
-            IRQ.Set(false);
+            var hpCtr = false;
+            if((istr & 0x8000) != 0 && (cntr & 0x8000) != 0)
+            {
+                var epId = istr & 0x000F;
+                var epReg = epr[epId];
+                var epType = (epReg >> 9) & 0x03;
+                var epKind = (epReg & 0x0100) != 0;
+                // High-priority IRQ for CTR on isochronous (EP_TYPE == 2) or double-buffered bulk (EP_TYPE == 0 && EP_KIND == 1)
+                hpCtr = (epType == 2) || (epType == 0 && epKind);
+            }
+            IRQ.Set(hpCtr);
+            LowPriorityIRQ.Set(active && !hpCtr);
         }
 
         private void DefineRegisters()
@@ -87,7 +97,7 @@ namespace Antmicro.Renode.Peripherals.USB
                     .WithReservedBits(16, 16);
             }
 
-            for(var i = 0; i < 8; i++)
+            for(var i = 0; i < 16; i++)
             {
                 var ep = i;
                 RegistersCollection.DefineRegister(0x800 + (ep * 4))
@@ -102,19 +112,21 @@ namespace Antmicro.Renode.Peripherals.USB
                             var v = (ushort)val;
                             var cur = epr[ep];
                             var rw = (ushort)(v & 0x070F);
+                            var ro = (ushort)(cur & 0x0800); // SETUP is read-only
                             var toggle = (ushort)((cur ^ v) & 0x7070);
                             var rcW0 = (ushort)((cur & v) & 0x8080);
-                            epr[ep] = (ushort)(rw | toggle | rcW0);
+                            epr[ep] = (ushort)(ro | rw | toggle | rcW0);
 
                             if(((epr[ep] & 0x0030) == 0x0030) && ((daddr & 0x0080) != 0))
                             {
-                                epr[ep] = (ushort)((epr[ep] & ~0x0030) | 0x00A0);
-                                istr = (ushort)((istr & ~0x001F) | 0x8000 | ep);
+                                // STAT_TX VALID -> NAK, toggle DTOG_TX (bit 6), assert CTR_TX (bit 7)
+                                epr[ep] = (ushort)(((epr[ep] & ~0x0030) ^ 0x0040) | 0x00A0);
+                                istr = (ushort)((istr & ~0x001F) | 0x8000 | ep); // DIR=0 (TX)
                             }
                             else
                             {
                                 var activeEp = -1;
-                                for(var j = 0; j < 8; j++)
+                                for(var j = 0; j < 16; j++)
                                 {
                                     if((epr[j] & 0x8080) != 0)
                                     {
@@ -124,11 +136,12 @@ namespace Antmicro.Renode.Peripherals.USB
                                 }
                                 if(activeEp >= 0)
                                 {
-                                    istr = (ushort)((istr & ~0x000F) | 0x8000 | activeEp);
+                                    var dirBit = (epr[activeEp] & 0x8000) != 0 ? (ushort)0x0010 : (ushort)0x0000;
+                                    istr = (ushort)((istr & ~0x001F) | 0x8000 | dirBit | activeEp);
                                 }
                                 else
                                 {
-                                    istr &= unchecked((ushort)~0x8000);
+                                    istr &= unchecked((ushort)~0x801F);
                                 }
                             }
                             UpdateInterrupts();
@@ -142,7 +155,7 @@ namespace Antmicro.Renode.Peripherals.USB
                     writeCallback: (_, val) =>
                     {
                         var oldCntr = cntr;
-                        cntr = (ushort)val;
+                        cntr = (ushort)(val & 0xFF1F);
                         if((cntr & 0x0001) != 0)
                         {
                             istr = 0;
@@ -150,11 +163,11 @@ namespace Antmicro.Renode.Peripherals.USB
                             btable = 0;
                             Array.Clear(epr, 0, epr.Length);
                         }
-                        else if(((oldCntr & 0x0001) != 0) && ((cntr & 0x0400) != 0))
+                        else if((oldCntr & 0x0001) != 0)
                         {
                             istr |= 0x0400; // RESET
                         }
-                        sofTimer.Enabled = (cntr & 0x0003) == 0;
+                        sofTimer.Enabled = (cntr & 0x000B) == 0;
                         UpdateInterrupts();
                     }, name: "USB_CNTR")
                 .WithReservedBits(16, 16);
@@ -200,7 +213,7 @@ namespace Antmicro.Renode.Peripherals.USB
         }
 
         private readonly LimitTimer sofTimer;
-        private readonly ushort[] epr = new ushort[8];
+        private readonly ushort[] epr = new ushort[16];
         private readonly ushort[] pma = new ushort[256];
         private ushort cntr;
         private ushort istr;

@@ -39,7 +39,7 @@ namespace Antmicro.Renode.Peripherals.UART
             RegistersCollection.Reset();
             br = 0x0024;
             cr = 0x0003;
-            ier = 0x0001;
+            ier = 0x0000;
             sr = (ushort)(BitTxEmpty | BitTxHalfEmpty);
             gtr = 0x0000;
             tor = 0x0000;
@@ -96,6 +96,10 @@ namespace Antmicro.Renode.Peripherals.UART
                 irqPending = true;
             }
             if((sr & BitOverrun) != 0 && (ier & 0x0020) != 0) // Overrun (IER bit 5)
+            {
+                irqPending = true;
+            }
+            if((Count >= 8 || loopbackQueue.Count >= 8) && (ier & 0x0100) != 0) // RxHalfFull (IER bit 8)
             {
                 irqPending = true;
             }
@@ -165,7 +169,7 @@ namespace Antmicro.Renode.Peripherals.UART
             Registers.CR.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => cr,
-                    writeCallback: (_, val) => cr = (ushort)val,
+                    writeCallback: (_, val) => cr = (ushort)(val & 0x07FF),
                     name: "UART_CR")
                 .WithReservedBits(16, 16);
 
@@ -174,7 +178,7 @@ namespace Antmicro.Renode.Peripherals.UART
                     valueProviderCallback: _ => ier,
                     writeCallback: (_, val) =>
                     {
-                        ier = (ushort)val;
+                        ier = (ushort)(val & 0x01FF);
                         UpdateInterrupt();
                     }, name: "UART_IER")
                 .WithReservedBits(16, 16);
@@ -187,6 +191,10 @@ namespace Antmicro.Renode.Peripherals.UART
                         if(Count > 0 || loopbackQueue.Count > 0)
                         {
                             effective |= BitRxBufNotEmpty;
+                        }
+                        if(Count >= 8 || loopbackQueue.Count >= 8)
+                        {
+                            effective |= BitRxHalfFull;
                         }
                         return effective;
                     }, name: "UART_SR")
@@ -239,10 +247,11 @@ namespace Antmicro.Renode.Peripherals.UART
         private const ushort BitTxEmpty       = 0x0002;
         private const ushort BitTxHalfEmpty   = 0x0004;
         private const ushort BitOverrun       = 0x0020;
+        private const ushort BitRxHalfFull    = 0x0100;
         private const ushort BitTxFull        = 0x0200;
         private const ushort BitRun           = 0x0080;
         private const ushort BitRxEnable      = 0x0100;
-        private const ushort BitLoopBack      = 0x0400;
+        private const ushort BitLoopBack      = 0x0040;
 
         private enum Registers : long
         {

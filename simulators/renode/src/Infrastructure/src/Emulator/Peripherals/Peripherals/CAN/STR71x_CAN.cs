@@ -34,10 +34,17 @@ namespace Antmicro.Renode.Peripherals.CAN
             brpe = 0x0000;
             Array.Clear(if1Regs, 0, if1Regs.Length);
             Array.Clear(if2Regs, 0, if2Regs.Length);
+            if1Regs[0] = 0x0001;
+            if2Regs[0] = 0x0001;
+            if1Regs[2] = 0xFFFF;
+            if1Regs[3] = 0xFFFF;
+            if2Regs[2] = 0xFFFF;
+            if2Regs[3] = 0xFFFF;
             for(var i = 0; i < msgRam.Length; i++)
             {
                 Array.Clear(msgRam[i], 0, msgRam[i].Length);
             }
+            statusInterruptPending = false;
             IRQ.Unset();
         }
 
@@ -48,131 +55,151 @@ namespace Antmicro.Renode.Peripherals.CAN
         private void RefreshInterruptStatus()
         {
             idr = 0;
-            for(var i = 0; i < 32; i++)
+            if((cr & 0x0004) != 0 && statusInterruptPending) // SIE
             {
-                if((msgRam[i][4] & 0x2000) != 0)
+                idr = 0x8000;
+            }
+            else
+            {
+                for(var i = 0; i < 32; i++)
                 {
-                    idr = (ushort)(i + 1);
-                    break;
+                    if((msgRam[i][4] & 0x2000) != 0)
+                    {
+                        idr = (ushort)(i + 1);
+                        break;
+                    }
                 }
             }
-            IRQ.Set((cr & 0x0002) != 0 && idr != 0);
+            var irqEnabled = (cr & 0x0002) != 0 || ((cr & 0x0004) != 0 && statusInterruptPending);
+            IRQ.Set(irqEnabled && idr != 0);
         }
 
         private void ExecuteIfTransfer(int ifIdx)
         {
             var regs = ifIdx == 0 ? if1Regs : if2Regs;
-            var msgNum = regs[0] & 0x3F;
-            if(msgNum >= 1 && msgNum <= 32)
+            var rawMsgNum = regs[0] & 0x3F;
+            // Per Bosch C_CAN, 0x00 maps to object 32; 0x21..0x3F map to 1..31
+            var msgNum = rawMsgNum == 0 ? 32 : (rawMsgNum > 32 ? rawMsgNum - 32 : rawMsgNum);
+            var obj = msgRam[msgNum - 1];
+            var cmr = regs[1];
+            var isWrite = (cmr & 0x0080) != 0;
+
+            if(isWrite)
             {
-                var obj = msgRam[msgNum - 1];
-                var cmr = regs[1];
-                var isWrite = (cmr & 0x0080) != 0;
+                if((cmr & 0x0040) != 0) { obj[0] = regs[2]; obj[1] = regs[3]; } // Mask1/2
+                if((cmr & 0x0020) != 0) { obj[2] = regs[4]; obj[3] = regs[5]; } // Arb1/2
+                if((cmr & 0x0010) != 0) { obj[4] = regs[6]; }                   // Control
+                if((cmr & 0x0002) != 0) { obj[5] = regs[7]; obj[6] = regs[8]; } // DataA1/2
+                if((cmr & 0x0001) != 0) { obj[7] = regs[9]; obj[8] = regs[10]; }// DataB1/2
 
-                if(isWrite)
+                // Handle TxRqst (CMR bit 2 or MCTRL TxRqst bit 8) on valid TX object (allow Test+LBack even during INIT)
+                var canTransmit = (cr & 0x0001) == 0 || ((cr & 0x0080) != 0 && (testr & 0x0010) != 0);
+                if(canTransmit && (((cmr & 0x0004) != 0) || ((obj[4] & 0x0100) != 0)) && ((obj[3] & 0xA000) == 0xA000))
                 {
-                    if((cmr & 0x0040) != 0) { obj[0] = regs[2]; obj[1] = regs[3]; } // Mask1/2
-                    if((cmr & 0x0020) != 0) { obj[2] = regs[4]; obj[3] = regs[5]; } // Arb1/2
-                    if((cmr & 0x0010) != 0) { obj[4] = regs[6]; }                   // Control
-                    if((cmr & 0x0002) != 0) { obj[5] = regs[7]; obj[6] = regs[8]; } // DataA1/2
-                    if((cmr & 0x0001) != 0) { obj[7] = regs[9]; obj[8] = regs[10]; }// DataB1/2
-
-                    // Handle TxRqst (CMR bit 2 or MCTRL TxRqst bit 8) on valid TX object
-                    if((((cmr & 0x0004) != 0) || ((obj[4] & 0x0100) != 0)) && ((obj[3] & 0xA000) == 0xA000))
+                    obj[4] &= unchecked((ushort)~0x0100); // Clear TxRqst
+                    sr |= 0x0008; // TxOk
+                    statusInterruptPending = true;
+                    if((cr & 0x0080) != 0 && (testr & 0x0010) != 0) // CR.Test & LBack
                     {
-                        obj[4] &= unchecked((ushort)~0x0100); // Clear TxRqst
-                        sr |= 0x0008; // TxOk
-                        if((cr & 0x0080) != 0 && (testr & 0x0010) != 0) // CR.Test & LBack
+                        // Deliver to all valid matching RX mailboxes
+                        var txId = ((uint)(obj[3] & 0x1FFF) << 16) | obj[2];
+                        var txXtd = (obj[3] & 0x4000) != 0;
+                        for(var rxIdx = 0; rxIdx < 32; rxIdx++)
                         {
-                            // Find a valid RX mailbox matching arbitration & acceptance mask
-                            var txId = ((uint)(obj[3] & 0x1FFF) << 16) | obj[2];
-                            var txXtd = (obj[3] & 0x4000) != 0;
-                            for(var rxIdx = 0; rxIdx < 32; rxIdx++)
+                            if(rxIdx == (msgNum - 1))
                             {
-                                if(rxIdx == (msgNum - 1))
+                                continue;
+                            }
+                            var rxObj = msgRam[rxIdx];
+                            var isMsgVal = (rxObj[3] & 0x8000) != 0;
+                            var isTxDir = (rxObj[3] & 0x2000) != 0;
+                            if(isMsgVal && !isTxDir)
+                            {
+                                var rxXtd = (rxObj[3] & 0x4000) != 0;
+                                var rxId = ((uint)(rxObj[3] & 0x1FFF) << 16) | rxObj[2];
+                                var useMask = (rxObj[4] & 0x1000) != 0; // UMask
+                                if(useMask)
                                 {
-                                    continue;
+                                    var mXtd = (rxObj[1] & 0x8000) != 0;
+                                    if(mXtd && (txXtd != rxXtd))
+                                    {
+                                        continue;
+                                    }
+                                    var mDir = (rxObj[1] & 0x4000) != 0;
+                                    if(mDir && isTxDir)
+                                    {
+                                        continue;
+                                    }
+                                    var mask = ((uint)(rxObj[1] & 0x1FFC) << 16) | rxObj[0];
+                                    if(!txXtd && !rxXtd)
+                                    {
+                                        // Standard 11-bit ID lives in bits [28:18] of 29-bit ID
+                                        mask &= 0x1FFC0000u;
+                                    }
+                                    if(((txId ^ rxId) & mask) != 0)
+                                    {
+                                        continue;
+                                    }
                                 }
-                                var rxObj = msgRam[rxIdx];
-                                var isMsgVal = (rxObj[3] & 0x8000) != 0;
-                                var isTxDir = (rxObj[3] & 0x2000) != 0;
-                                if(isMsgVal && !isTxDir)
+                                else
                                 {
-                                    var rxXtd = (rxObj[3] & 0x4000) != 0;
-                                    var rxId = ((uint)(rxObj[3] & 0x1FFF) << 16) | rxObj[2];
-                                    var useMask = (rxObj[4] & 0x1000) != 0; // UMask
-                                    if(useMask)
+                                    if(txXtd != rxXtd)
                                     {
-                                        var mXtd = (rxObj[1] & 0x8000) != 0;
-                                        if(mXtd && (txXtd != rxXtd))
-                                        {
-                                            continue;
-                                        }
-                                        var mask = ((uint)(rxObj[1] & 0x1FFF) << 16) | rxObj[0];
-                                        if(!txXtd && !rxXtd)
-                                        {
-                                            // Standard 11-bit ID lives in bits [28:18] of 29-bit ID
-                                            mask &= 0x1FFC0000u;
-                                        }
-                                        if(((txId ^ rxId) & mask) != 0)
-                                        {
-                                            continue;
-                                        }
+                                        continue;
                                     }
-                                    else
+                                    var idMask = txXtd ? 0x1FFFFFFFu : 0x1FFC0000u;
+                                    if(((txId ^ rxId) & idMask) != 0)
                                     {
-                                        if(txXtd != rxXtd)
-                                        {
-                                            continue;
-                                        }
-                                        var idMask = txXtd ? 0x1FFFFFFFu : 0x1FFC0000u;
-                                        if(((txId ^ rxId) & idMask) != 0)
-                                        {
-                                            continue;
-                                        }
+                                        continue;
                                     }
-                                    var msgLst = (rxObj[4] & 0x8000) != 0 ? (ushort)0x4000 : (ushort)0x0000;
-                                    rxObj[5] = obj[5];
-                                    rxObj[6] = obj[6];
-                                    rxObj[7] = obj[7];
-                                    rxObj[8] = obj[8];
-                                    rxObj[4] = (ushort)((rxObj[4] & ~0x000F) | (obj[4] & 0x000F) | 0x8000 | msgLst); // DLC + NewDat (+ MsgLst)
-                                    sr |= 0x0010; // RxOk
-                                    if((rxObj[4] & 0x0400) != 0) // RxIE
-                                    {
-                                        rxObj[4] |= 0x2000; // IntPnd
-                                    }
-                                    break;
+                                }
+                                var msgLst = (rxObj[4] & 0x8000) != 0 ? (ushort)0x4000 : (ushort)0x0000;
+                                rxObj[2] = obj[2]; // Store received Arb1
+                                rxObj[3] = (ushort)((rxObj[3] & ~0x5FFF) | (obj[3] & 0x5FFF)); // Store received Arb2 ID + Xtd
+                                rxObj[5] = obj[5];
+                                rxObj[6] = obj[6];
+                                rxObj[7] = obj[7];
+                                rxObj[8] = obj[8];
+                                rxObj[4] = (ushort)((rxObj[4] & ~0x000F) | (obj[4] & 0x000F) | 0x8000 | msgLst); // DLC + NewDat (+ MsgLst)
+                                sr |= 0x0010; // RxOk
+                                statusInterruptPending = true;
+                                if((rxObj[4] & 0x0400) != 0) // RxIE
+                                {
+                                    rxObj[4] |= 0x2000; // IntPnd
                                 }
                             }
                         }
-                        if((obj[4] & 0x0800) != 0) // TxIE
-                        {
-                            obj[4] |= 0x2000; // IntPnd
-                        }
-                        RefreshInterruptStatus();
                     }
-                    else if((cmr & 0x0010) != 0)
+                    if((obj[4] & 0x0800) != 0) // TxIE
                     {
-                        RefreshInterruptStatus();
+                        obj[4] |= 0x2000; // IntPnd
                     }
+                    RefreshInterruptStatus();
                 }
-                else
+                else if((cmr & 0x0010) != 0)
                 {
-                    if((cmr & 0x0040) != 0) { regs[2] = obj[0]; regs[3] = obj[1]; }
-                    if((cmr & 0x0020) != 0) { regs[4] = obj[2]; regs[5] = obj[3]; }
-                    if((cmr & 0x0010) != 0) { regs[6] = obj[4]; }
-                    if((cmr & 0x0002) != 0) { regs[7] = obj[5]; regs[8] = obj[6]; }
-                    if((cmr & 0x0001) != 0) { regs[9] = obj[7]; regs[10] = obj[8]; }
-                    if((cmr & 0x0008) != 0) // ClrIntPnd
-                    {
-                        obj[4] &= unchecked((ushort)~0x2000);
-                        RefreshInterruptStatus();
-                    }
-                    if((cmr & 0x0004) != 0) // NewDat clear on read
-                    {
-                        obj[4] &= unchecked((ushort)~0x8000);
-                    }
+                    RefreshInterruptStatus();
+                }
+            }
+            else
+            {
+                if((cmr & 0x0040) != 0) { regs[2] = obj[0]; regs[3] = obj[1]; }
+                if((cmr & 0x0020) != 0) { regs[4] = obj[2]; regs[5] = obj[3]; }
+                if((cmr & 0x0010) != 0) { regs[6] = obj[4]; }
+                if((cmr & 0x0002) != 0) { regs[7] = obj[5]; regs[8] = obj[6]; }
+                if((cmr & 0x0001) != 0) { regs[9] = obj[7]; regs[10] = obj[8]; }
+                if((cmr & 0x0008) != 0) // ClrIntPnd
+                {
+                    obj[4] &= unchecked((ushort)~0x2000);
+                    RefreshInterruptStatus();
+                }
+                if((cmr & 0x0004) != 0) // TxRqst/NewDat clear on read
+                {
+                    obj[4] &= unchecked((ushort)~0x8100);
+                }
+                else if((cmr & 0x0010) != 0)
+                {
+                    obj[4] &= unchecked((ushort)~0x8000);
                 }
             }
             regs[0] &= unchecked((ushort)~0x8000);
@@ -190,10 +217,14 @@ namespace Antmicro.Renode.Peripherals.CAN
                         valueProviderCallback: _ => regs[idx],
                         writeCallback: (_, val) =>
                         {
-                            regs[idx] = (ushort)val;
                             if(idx == 0)
                             {
+                                regs[0] = (ushort)(val & 0x003F);
                                 ExecuteIfTransfer(ifIdx);
+                            }
+                            else
+                            {
+                                regs[idx] = (ushort)val;
                             }
                         }, name: $"CAN_IF{ifIdx + 1}_0x{regOffset:X2}")
                     .WithReservedBits(16, 16);
@@ -207,19 +238,32 @@ namespace Antmicro.Renode.Peripherals.CAN
                     valueProviderCallback: _ => cr,
                     writeCallback: (_, val) =>
                     {
-                        var v = (ushort)val;
+                        var v = (ushort)(val & 0x00EF);
                         if((v & 0x0001) == 0)
                         {
                             v &= unchecked((ushort)~0x0040);
                         }
+                        if((v & 0x0080) == 0)
+                        {
+                            testr = 0;
+                        }
                         cr = v;
-                        IRQ.Set((cr & 0x0002) != 0 && idr != 0);
+                        RefreshInterruptStatus();
                     }, name: "CAN_CR")
                 .WithReservedBits(16, 16);
 
             Registers.SR.Define(this)
                 .WithValueField(0, 16,
-                    valueProviderCallback: _ => sr,
+                    valueProviderCallback: _ =>
+                    {
+                        var curSr = sr;
+                        if(statusInterruptPending)
+                        {
+                            statusInterruptPending = false;
+                            RefreshInterruptStatus();
+                        }
+                        return curSr;
+                    },
                     writeCallback: (_, val) =>
                     {
                         // TXOK (bit 3) and RXOK (bit 4) are rc_w0; LEC (bits 2:0) is writable; status bits [7:5] are read-only
@@ -239,7 +283,7 @@ namespace Antmicro.Renode.Peripherals.CAN
                     {
                         if((cr & 0x0041) == 0x0041)
                         {
-                            btr = (ushort)val;
+                            btr = (ushort)(val & 0x7FFF);
                         }
                     }, name: "CAN_BTR")
                 .WithReservedBits(16, 16);
@@ -255,7 +299,7 @@ namespace Antmicro.Renode.Peripherals.CAN
                     {
                         if((cr & 0x0080) != 0)
                         {
-                            testr = (ushort)val;
+                            testr = (ushort)(val & 0x007C);
                         }
                     }, name: "CAN_TESTR")
                 .WithReservedBits(16, 16);
@@ -267,13 +311,41 @@ namespace Antmicro.Renode.Peripherals.CAN
                     {
                         if((cr & 0x0041) == 0x0041)
                         {
-                            brpe = (ushort)val;
+                            brpe = (ushort)(val & 0x000F);
                         }
                     }, name: "CAN_BRPE")
                 .WithReservedBits(16, 16);
 
             DefineIfBlock(0, 0x20);
             DefineIfBlock(1, 0x80);
+
+            DefineSummaryRegisterPair(0x100, "TR", 4, 0x0100);
+            DefineSummaryRegisterPair(0x120, "ND", 4, 0x8000);
+            DefineSummaryRegisterPair(0x140, "IP", 4, 0x2000);
+            DefineSummaryRegisterPair(0x160, "MV", 3, 0x8000);
+        }
+
+        private void DefineSummaryRegisterPair(long baseOffset, string prefix, int wordIndex, ushort bitMask)
+        {
+            for(var half = 0; half < 2; half++)
+            {
+                var startObj = half * 16;
+                RegistersCollection.DefineRegister(baseOffset + (half * 4))
+                    .WithValueField(0, 16, FieldMode.Read,
+                        valueProviderCallback: _ =>
+                        {
+                            ushort mask = 0;
+                            for(var i = 0; i < 16; i++)
+                            {
+                                if((msgRam[startObj + i][wordIndex] & bitMask) != 0)
+                                {
+                                    mask |= (ushort)(1 << i);
+                                }
+                            }
+                            return mask;
+                        }, name: $"CAN_{prefix}{half + 1}R")
+                    .WithReservedBits(16, 16);
+            }
         }
 
         private readonly ushort[] if1Regs = new ushort[11];
@@ -287,6 +359,7 @@ namespace Antmicro.Renode.Peripherals.CAN
         private ushort idr;
         private ushort testr;
         private ushort brpe;
+        private bool statusInterruptPending;
 
         private static ushort[][] CreateMessageRam()
         {

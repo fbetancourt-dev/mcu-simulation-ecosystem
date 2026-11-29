@@ -28,6 +28,20 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
             }
 
             var mask = (ushort)(1 << number);
+            var prev = (lastPinState & mask) != 0;
+            if(value)
+            {
+                lastPinState |= mask;
+            }
+            else
+            {
+                lastPinState &= unchecked((ushort)~mask);
+            }
+            if(value == prev)
+            {
+                return;
+            }
+
             var rising = (tr & mask) != 0;
             if(value == rising)
             {
@@ -44,6 +58,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
             mr = 0;
             tr = 0;
             pr = 0;
+            lastPinState = 0;
             IRQ.Unset();
         }
 
@@ -54,7 +69,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
         private void UpdateInterrupt()
         {
             var id1 = (ctrl & 0x02) != 0;
-            var pending = (pr & mr) != 0;
+            var pending = ((pr & mr) != 0) || (sr != 0);
             IRQ.Set(id1 && pending);
         }
 
@@ -62,8 +77,12 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
         {
             Registers.SR.Define(this)
                 .WithValueField(0, 8,
-                    valueProviderCallback: _ => (byte)(sr | ((pr & mr) != 0 ? 0x01 : 0x00)),
-                    writeCallback: (_, val) => sr = (byte)val,
+                    valueProviderCallback: _ => sr,
+                    writeCallback: (_, val) =>
+                    {
+                        sr = (byte)val;
+                        UpdateInterrupt();
+                    },
                     name: "XTI_SR")
                 .WithReservedBits(8, 24);
 
@@ -72,7 +91,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                     valueProviderCallback: _ => ctrl,
                     writeCallback: (_, val) =>
                     {
-                        ctrl = (byte)(val & 0x03);
+                        ctrl = (byte)(val & 0x07);
                         UpdateInterrupt();
                     }, name: "XTI_CTRL")
                 .WithReservedBits(8, 24);
@@ -137,6 +156,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
         private ushort mr;
         private ushort tr;
         private ushort pr;
+        private ushort lastPinState;
 
         private enum Registers : long
         {

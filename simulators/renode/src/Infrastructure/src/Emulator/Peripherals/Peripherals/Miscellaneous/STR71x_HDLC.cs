@@ -31,7 +31,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public GPIO IRQ { get; }
 
-        public long Size => 0x1000;
+        public long Size => 0x800;
 
         private void DefineRegisters()
         {
