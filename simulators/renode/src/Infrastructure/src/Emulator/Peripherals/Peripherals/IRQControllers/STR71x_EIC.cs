@@ -186,7 +186,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                         {
                             var v = (uint)val;
                             ipr &= ~v;
-                            if((icr & 0x1u) != 0 && sp > 0 && (v & (1u << (int)(cicr & 0x1Fu))) != 0)
+                            if(sp > 0 && (v & (1u << (int)(cicr & 0x1Fu))) != 0)
                             {
                                 sp--;
                                 cipr = prioStack[sp];

@@ -101,7 +101,13 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         public void OnGPIO(int number, bool value)
         {
-            if(clockGated || (cr1 & BitEN) == 0)
+            if(number < 0 || number >= 2)
+            {
+                return;
+            }
+            var prev = lastCaptureState[number];
+            lastCaptureState[number] = value;
+            if(value == prev || clockGated || (cr1 & BitEN) == 0)
             {
                 return;
             }
@@ -115,7 +121,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     UpdateInterrupts();
                 }
             }
-            else if(number == 1)
+            else
             {
                 var risingEdge = (cr1 & BitIEDGB) != 0;
                 if(value == risingEdge)
@@ -147,6 +153,8 @@ namespace Antmicro.Renode.Peripherals.Timers
             cr1 = 0;
             cr2 = 0;
             sr = 0;
+            lastCaptureState[0] = false;
+            lastCaptureState[1] = false;
             PwmA.Unset();
             PwmB.Unset();
             UpdateInterrupts();
@@ -316,6 +324,7 @@ namespace Antmicro.Renode.Peripherals.Timers
         private ushort cr1;
         private ushort cr2;
         private ushort sr;
+        private readonly bool[] lastCaptureState = new bool[2];
 
         private const ushort BitIEDGA = 1 << 2;
         private const ushort BitIEDGB = 1 << 3;

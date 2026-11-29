@@ -93,96 +93,17 @@ namespace Antmicro.Renode.Peripherals.CAN
                 if((cmr & 0x0001) != 0) { obj[7] = regs[9]; obj[8] = regs[10]; }// DataB1/2
 
                 // Handle TxRqst (CMR bit 2 or MCTRL TxRqst bit 8) on valid TX object (allow Test+LBack even during INIT)
-                var canTransmit = (cr & 0x0001) == 0 || ((cr & 0x0080) != 0 && (testr & 0x0010) != 0);
-                if(canTransmit && (((cmr & 0x0004) != 0) || ((obj[4] & 0x0100) != 0)) && ((obj[3] & 0xA000) == 0xA000))
+                if((cmr & 0x0004) != 0)
                 {
-                    obj[4] &= unchecked((ushort)~0x8100); // Clear TxRqst & NewDat
-                    sr |= 0x0008; // TxOk
-                    if((cr & 0x0004) != 0)
-                    {
-                        statusInterruptPending = true;
-                    }
-                    if((cr & 0x0080) != 0 && (testr & 0x0010) != 0) // CR.Test & LBack
-                    {
-                        // Deliver to all valid matching RX mailboxes
-                        var txId = ((uint)(obj[3] & 0x1FFF) << 16) | obj[2];
-                        var txXtd = (obj[3] & 0x4000) != 0;
-                        for(var rxIdx = 0; rxIdx < 32; rxIdx++)
-                        {
-                            if(rxIdx == (msgNum - 1))
-                            {
-                                continue;
-                            }
-                            var rxObj = msgRam[rxIdx];
-                            var isMsgVal = (rxObj[3] & 0x8000) != 0;
-                            var isTxDir = (rxObj[3] & 0x2000) != 0;
-                            if(isMsgVal && !isTxDir)
-                            {
-                                var rxXtd = (rxObj[3] & 0x4000) != 0;
-                                var rxId = ((uint)(rxObj[3] & 0x1FFF) << 16) | rxObj[2];
-                                var useMask = (rxObj[4] & 0x1000) != 0; // UMask
-                                if(useMask)
-                                {
-                                    var mXtd = (rxObj[1] & 0x8000) != 0;
-                                    if(mXtd && (txXtd != rxXtd))
-                                    {
-                                        continue;
-                                    }
-                                    var mDir = (rxObj[1] & 0x4000) != 0;
-                                    if(mDir)
-                                    {
-                                        continue;
-                                    }
-                                    var mask = ((uint)(rxObj[1] & 0x1FFF) << 16) | rxObj[0];
-                                    if(!txXtd && !rxXtd)
-                                    {
-                                        // Standard 11-bit ID lives in bits [28:18] of 29-bit ID
-                                        mask &= 0x1FFC0000u;
-                                    }
-                                    if(((txId ^ rxId) & mask) != 0)
-                                    {
-                                        continue;
-                                    }
-                                }
-                                else
-                                {
-                                    if(txXtd != rxXtd)
-                                    {
-                                        continue;
-                                    }
-                                    var idMask = txXtd ? 0x1FFFFFFFu : 0x1FFC0000u;
-                                    if(((txId ^ rxId) & idMask) != 0)
-                                    {
-                                        continue;
-                                    }
-                                }
-                                var msgLst = (rxObj[4] & 0x8000) != 0 ? (ushort)0x4000 : (ushort)0x0000;
-                                rxObj[2] = obj[2]; // Store received Arb1
-                                rxObj[3] = (ushort)((rxObj[3] & ~0x5FFF) | (obj[3] & 0x5FFF)); // Store received Arb2 ID + Xtd
-                                rxObj[5] = obj[5];
-                                rxObj[6] = obj[6];
-                                rxObj[7] = obj[7];
-                                rxObj[8] = obj[8];
-                                rxObj[4] = (ushort)((rxObj[4] & ~0x000F) | (obj[4] & 0x000F) | 0x8000 | msgLst); // DLC + NewDat (+ MsgLst)
-                                sr |= 0x0010; // RxOk
-                                if((cr & 0x0004) != 0)
-                                {
-                                    statusInterruptPending = true;
-                                }
-                                if((rxObj[4] & 0x0400) != 0) // RxIE
-                                {
-                                    rxObj[4] |= 0x2000; // IntPnd
-                                }
-                            }
-                        }
-                    }
-                    if((obj[4] & 0x0800) != 0) // TxIE
-                    {
-                        obj[4] |= 0x2000; // IntPnd
-                    }
+                    obj[4] |= 0x0100;
+                }
+                var canTransmit = (cr & 0x0001) == 0 || ((cr & 0x0080) != 0 && (testr & 0x0010) != 0);
+                if(canTransmit && ((obj[4] & 0x0100) != 0) && ((obj[3] & 0xA000) == 0xA000))
+                {
+                    TransmitMessageObject(msgNum - 1);
                     RefreshInterruptStatus();
                 }
-                else if((cmr & 0x0010) != 0)
+                else if((cmr & 0x0010) != 0 || (cmr & 0x0004) != 0)
                 {
                     RefreshInterruptStatus();
                 }
@@ -205,6 +126,93 @@ namespace Antmicro.Renode.Peripherals.CAN
                 }
             }
             regs[0] &= unchecked((ushort)~0x8000);
+        }
+
+        private void TransmitMessageObject(int objIdx)
+        {
+            var obj = msgRam[objIdx];
+            obj[4] &= unchecked((ushort)~0x8100); // Clear TxRqst & NewDat
+            sr |= 0x0008; // TxOk
+            if((cr & 0x0004) != 0)
+            {
+                statusInterruptPending = true;
+            }
+            if((cr & 0x0080) != 0 && (testr & 0x0010) != 0) // CR.Test & LBack
+            {
+                var txId = ((uint)(obj[3] & 0x1FFF) << 16) | obj[2];
+                var txXtd = (obj[3] & 0x4000) != 0;
+                for(var rxIdx = 0; rxIdx < 32; rxIdx++)
+                {
+                    if(rxIdx == objIdx)
+                    {
+                        continue;
+                    }
+                    var rxObj = msgRam[rxIdx];
+                    var isMsgVal = (rxObj[3] & 0x8000) != 0;
+                    var isTxDir = (rxObj[3] & 0x2000) != 0;
+                    if(isMsgVal && !isTxDir)
+                    {
+                        var rxXtd = (rxObj[3] & 0x4000) != 0;
+                        var rxId = ((uint)(rxObj[3] & 0x1FFF) << 16) | rxObj[2];
+                        var useMask = (rxObj[4] & 0x1000) != 0; // UMask
+                        if(useMask)
+                        {
+                            var mXtd = (rxObj[1] & 0x8000) != 0;
+                            if(mXtd && (txXtd != rxXtd))
+                            {
+                                continue;
+                            }
+                            var mDir = (rxObj[1] & 0x4000) != 0;
+                            if(mDir)
+                            {
+                                continue;
+                            }
+                            var mask = ((uint)(rxObj[1] & 0x1FFF) << 16) | rxObj[0];
+                            if(!txXtd && !rxXtd)
+                            {
+                                mask &= 0x1FFC0000u;
+                            }
+                            if(((txId ^ rxId) & mask) != 0)
+                            {
+                                continue;
+                            }
+                        }
+                        else
+                        {
+                            if(txXtd != rxXtd)
+                            {
+                                continue;
+                            }
+                            var idMask = txXtd ? 0x1FFFFFFFu : 0x1FFC0000u;
+                            if(((txId ^ rxId) & idMask) != 0)
+                            {
+                                continue;
+                            }
+                        }
+                        var msgLst = (rxObj[4] & 0x8000) != 0 ? (ushort)0x4000 : (ushort)0x0000;
+                        rxObj[2] = obj[2];
+                        rxObj[3] = (ushort)((rxObj[3] & ~0x5FFF) | (obj[3] & 0x5FFF));
+                        rxObj[5] = obj[5];
+                        rxObj[6] = obj[6];
+                        rxObj[7] = obj[7];
+                        rxObj[8] = obj[8];
+                        rxObj[4] = (ushort)((rxObj[4] & ~0x000F) | (obj[4] & 0x000F) | 0x8000 | msgLst);
+                        sr |= 0x0010; // RxOk
+                        if((cr & 0x0004) != 0)
+                        {
+                            statusInterruptPending = true;
+                        }
+                        if((rxObj[4] & 0x0400) != 0) // RxIE
+                        {
+                            rxObj[4] |= 0x2000; // IntPnd
+                        }
+                    }
+                }
+            }
+            if((obj[4] & 0x0800) != 0) // TxIE
+            {
+                obj[4] |= 0x2000; // IntPnd
+            }
         }
 
         private void DefineIfBlock(int ifIdx, long baseOffset)
@@ -240,6 +248,7 @@ namespace Antmicro.Renode.Peripherals.CAN
                     valueProviderCallback: _ => cr,
                     writeCallback: (_, val) =>
                     {
+                        var oldCr = cr;
                         var v = (ushort)(val & 0x00EF);
                         if((v & 0x0001) == 0)
                         {
@@ -250,6 +259,16 @@ namespace Antmicro.Renode.Peripherals.CAN
                             testr = 0;
                         }
                         cr = v;
+                        if((oldCr & 0x0001) != 0 && (cr & 0x0001) == 0)
+                        {
+                            for(var i = 0; i < 32; i++)
+                            {
+                                if(((msgRam[i][4] & 0x0100) != 0) && ((msgRam[i][3] & 0xA000) == 0xA000))
+                                {
+                                    TransmitMessageObject(i);
+                                }
+                            }
+                        }
                         RefreshInterruptStatus();
                     }, name: "CAN_CR")
                 .WithReservedBits(16, 16);

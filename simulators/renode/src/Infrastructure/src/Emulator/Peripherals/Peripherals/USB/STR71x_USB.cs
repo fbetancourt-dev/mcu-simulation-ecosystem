@@ -70,19 +70,30 @@ namespace Antmicro.Renode.Peripherals.USB
         private void UpdateInterrupts()
         {
             var nonCtrActive = (istr & (cntr & 0x7F00)) != 0;
-            var ctrActive = (istr & 0x8000) != 0 && (cntr & 0x8000) != 0;
+            var ctrMaskEnabled = (cntr & 0x8000) != 0;
             var hpCtr = false;
-            if(ctrActive)
+            var lpCtr = false;
+            if(ctrMaskEnabled)
             {
-                var epId = istr & 0x000F;
-                var epReg = epr[epId];
-                var epType = (epReg >> 9) & 0x03;
-                var epKind = (epReg & 0x0100) != 0;
-                // High-priority IRQ for CTR on isochronous (EP_TYPE == 2) or double-buffered bulk (EP_TYPE == 0 && EP_KIND == 1)
-                hpCtr = (epType == 2) || (epType == 0 && epKind);
+                for(var i = 0; i < 16; i++)
+                {
+                    if((epr[i] & 0x8080) != 0)
+                    {
+                        var epType = (epr[i] >> 9) & 0x03;
+                        var epKind = (epr[i] & 0x0100) != 0;
+                        if((epType == 2) || (epType == 0 && epKind))
+                        {
+                            hpCtr = true;
+                        }
+                        else
+                        {
+                            lpCtr = true;
+                        }
+                    }
+                }
             }
             IRQ.Set(hpCtr);
-            LowPriorityIRQ.Set(nonCtrActive || (ctrActive && !hpCtr));
+            LowPriorityIRQ.Set(nonCtrActive || lpCtr);
         }
 
         private void DefineRegisters()
