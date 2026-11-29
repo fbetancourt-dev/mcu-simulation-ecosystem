@@ -22,13 +22,13 @@ namespace Antmicro.Renode.Peripherals.Timers
                 frequency,
                 this,
                 "STR71x_RTC",
-                limit: 1,
+                limit: 0x8000,
                 direction: Direction.Ascending,
                 workMode: WorkMode.Periodic,
                 enabled: true,
                 eventEnabled: true,
                 autoUpdate: true,
-                divider: 0x8000);
+                divider: 1);
             timer.LimitReached += OnSecondTick;
 
             DefineRegisters();
@@ -39,7 +39,8 @@ namespace Antmicro.Renode.Peripherals.Timers
         {
             base.Reset();
             timer.Reset();
-            timer.Divider = 0x8000;
+            timer.Limit = 0x8000;
+            timer.Divider = 1;
             timer.Enabled = true;
             counter = 0;
             crh = 0x0000;
@@ -106,7 +107,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     {
                         prl = (prl & 0x0000FFFFu) | (((uint)val & 0xFu) << 16);
                         timer.Enabled = false;
-                        timer.Divider = prl + 1;
+                        timer.Limit = prl + 1;
                         timer.Value = 0;
                         timer.Enabled = true;
                     }, name: "RTC_PRLH")
@@ -118,7 +119,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     {
                         prl = (prl & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
                         timer.Enabled = false;
-                        timer.Divider = prl + 1;
+                        timer.Limit = prl + 1;
                         timer.Value = 0;
                         timer.Enabled = true;
                     }, name: "RTC_PRLL")
@@ -126,13 +127,21 @@ namespace Antmicro.Renode.Peripherals.Timers
 
             Registers.DIVH.Define(this)
                 .WithValueField(0, 16, FieldMode.Read,
-                    valueProviderCallback: _ => (ushort)((prl >> 16) & 0xF),
+                    valueProviderCallback: _ =>
+                    {
+                        var div = prl >= (uint)timer.Value ? prl - (uint)timer.Value : 0u;
+                        return (ushort)((div >> 16) & 0xF);
+                    },
                     name: "RTC_DIVH")
                 .WithReservedBits(16, 16);
 
             Registers.DIVL.Define(this)
                 .WithValueField(0, 16, FieldMode.Read,
-                    valueProviderCallback: _ => (ushort)(prl & 0xFFFF),
+                    valueProviderCallback: _ =>
+                    {
+                        var div = prl >= (uint)timer.Value ? prl - (uint)timer.Value : 0u;
+                        return (ushort)(div & 0xFFFF);
+                    },
                     name: "RTC_DIVL")
                 .WithReservedBits(16, 16);
 

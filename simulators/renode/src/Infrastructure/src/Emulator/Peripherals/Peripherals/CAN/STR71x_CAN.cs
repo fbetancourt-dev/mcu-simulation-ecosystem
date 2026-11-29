@@ -163,7 +163,7 @@ namespace Antmicro.Renode.Peripherals.CAN
                                 continue;
                             }
                             var mDir = (rxObj[1] & 0x4000) != 0;
-                            if(mDir)
+                            if(mDir && isTxDir)
                             {
                                 continue;
                             }
@@ -189,7 +189,13 @@ namespace Antmicro.Renode.Peripherals.CAN
                                 continue;
                             }
                         }
-                        var msgLst = (rxObj[4] & 0x8000) != 0 ? (ushort)0x4000 : (ushort)0x0000;
+                        var isEob = (rxObj[4] & 0x0080) != 0;
+                        var alreadyNew = (rxObj[4] & 0x8000) != 0;
+                        if(!isEob && alreadyNew)
+                        {
+                            continue; // FIFO slot occupied, advance to next matching object
+                        }
+                        var msgLst = alreadyNew ? (ushort)0x4000 : (ushort)0x0000;
                         rxObj[2] = obj[2];
                         rxObj[3] = (ushort)((rxObj[3] & ~0x5FFF) | (obj[3] & 0x5FFF));
                         rxObj[5] = obj[5];
@@ -206,6 +212,7 @@ namespace Antmicro.Renode.Peripherals.CAN
                         {
                             rxObj[4] |= 0x2000; // IntPnd
                         }
+                        break;
                     }
                 }
             }
