@@ -168,7 +168,7 @@ namespace Antmicro.Renode.Peripherals.CAN
                                 continue;
                             }
                             var mask = ((uint)(rxObj[1] & 0x1FFF) << 16) | rxObj[0];
-                            if(!txXtd && !rxXtd)
+                            if(!txXtd || !rxXtd)
                             {
                                 mask &= 0x1FFC0000u;
                             }
