@@ -91,7 +91,7 @@ namespace Antmicro.Renode.Peripherals.UART
             {
                 irqPending = true;
             }
-            if((sr & BitTxHalfEmpty) != 0 && (ier & 0x0004) != 0) // TxHalfEmpty (IER bit 2 -> SR bit 8)
+            if((sr & BitTxHalfEmpty) != 0 && (ier & 0x0004) != 0) // TxHalfEmpty (IER bit 2 -> SR bit 2)
             {
                 irqPending = true;
             }

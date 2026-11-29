@@ -76,7 +76,10 @@ namespace Antmicro.Renode.Peripherals.Timers
                 autoUpdate: false);
             compareTimerB.LimitReached += () =>
             {
-                sr |= BitOCFB;
+                if((cr1 & BitPWM) == 0)
+                {
+                    sr |= BitOCFB;
+                }
                 if((cr1 & BitOCBE) != 0)
                 {
                     PwmB.Set((cr1 & BitOLVLB) != 0);

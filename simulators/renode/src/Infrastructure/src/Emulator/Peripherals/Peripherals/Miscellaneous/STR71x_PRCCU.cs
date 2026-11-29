@@ -44,7 +44,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(IsInLowPowerMode)
             {
                 IsInLowPowerMode = false;
-                ccr &= ~0x000Eu;
+                ccr &= ~0x0006u;
                 pwrcr &= ~(1u << 6);
             }
         }
@@ -162,7 +162,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     writeCallback: (_, val) =>
                     {
                         ccr = (uint)val;
-                        IsInLowPowerMode = (ccr & 0x000Eu) != 0 || (pwrcr & (1u << 6)) != 0;
+                        IsInLowPowerMode = (ccr & 0x0006u) != 0 || (pwrcr & (1u << 6)) != 0;
                     }, name: "RCCU_CCR");
 
             Registers.RCCU_CFR.Define(this)
@@ -269,7 +269,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         if((v & (1u << 15)) != 0) // WREN
                         {
                             pwrcr = v;
-                            IsInLowPowerMode = (ccr & 0x000Eu) != 0 || (pwrcr & (1u << 6)) != 0;
+                            IsInLowPowerMode = (ccr & 0x0006u) != 0 || (pwrcr & (1u << 6)) != 0;
                         }
                     }, name: "PCU_PWRCR");
         }
