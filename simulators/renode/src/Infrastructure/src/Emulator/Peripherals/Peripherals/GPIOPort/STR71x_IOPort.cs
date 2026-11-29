@@ -51,9 +51,13 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             pc1 = 0;
             pc2 = 0;
             pd = defaultPd;
+            var outputMask = GetOutputMask();
             for(var i = 0; i < NumberOfPins; i++)
             {
-                Connections[i].Set((pd & (1 << i)) != 0);
+                if((outputMask & (1 << i)) != 0)
+                {
+                    Connections[i].Set((pd & (1 << i)) != 0);
+                }
             }
         }
 

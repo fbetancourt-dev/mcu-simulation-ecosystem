@@ -169,8 +169,17 @@ namespace Antmicro.Renode.Peripherals.I2C
                         {
                             var bytes = activeSlave.Read(1);
                             dr = (bytes != null && bytes.Length > 0) ? bytes[0] : (ushort)0xFF;
+                            if((cr & 0x0004) != 0) // ACK=1 -> next byte ready
+                            {
+                                sr1 |= 0x0088; // BTF | EVF
+                            }
+                            else
+                            {
+                                sr1 &= unchecked((ushort)~0x0088);
+                            }
+                            UpdateInterrupts();
                         }
-                        if((sr1 & 0x0088) != 0)
+                        else if((sr1 & 0x0088) != 0)
                         {
                             sr1 &= unchecked((ushort)~0x0088); // Clear BTF & EVF on DR read
                             UpdateInterrupts();
