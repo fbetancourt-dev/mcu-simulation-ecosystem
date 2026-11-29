@@ -58,7 +58,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             }
             timer.Limit = 0xFFFF;
             timer.Value = 0xFFFF;
-            timer.Divider = 16;
+            timer.Divider = (0x00FF + 1) * 16;
             cr = 0x0000;
             pr = 0x00FF;
             vr = 0xFFFF;

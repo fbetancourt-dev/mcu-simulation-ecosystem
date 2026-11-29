@@ -1331,10 +1331,11 @@ static void test_str710_ccan_btr_gating(void)
 {
     uart0_puts("\n[NC-50] Testing Bosch C_CAN BTR & BRPE Gating (Init + CCE Required)...\n");
 
-    /* Step 1: Ensure CAN_CR has Init=0 and CCE=0 */
-    CAN_CR = 0x0000;
+    /* Step 1: Clear BTR/BRPE while Init+CCE active, then ensure Init=0 and CCE=0 */
+    CAN_CR = 0x0041;
     CAN_BTR = 0x0000;
     CAN_BRPE = 0x0000;
+    CAN_CR = 0x0000;
 
     /* Step 2: Attempt illegal write to BTR and BRPE while Init=0, CCE=0 */
     CAN_BTR = 0x1234;

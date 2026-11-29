@@ -49,7 +49,8 @@ namespace Antmicro.Renode.Peripherals.Analog
                     valueProviderCallback: _ => csr,
                     writeCallback: (_, val) =>
                     {
-                        csr = (ushort)val;
+                        var roEoc = (ushort)(csr & 0x0040);
+                        csr = (ushort)(((ushort)val & ~0x0040) | roEoc);
                         if((csr & 0x0020) != 0) // STR
                         {
                             data[0] = 0x07F8;

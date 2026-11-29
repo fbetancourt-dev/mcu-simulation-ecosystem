@@ -237,7 +237,7 @@ static void str71x_can_reset(STR71xSoCState *s)
     s->can_cr = 0x0001;
     s->can_sr = 0x0000;
     s->can_err = 0x0000;
-    s->can_btr = 0x0000;
+    s->can_btr = 0x2301;
     s->can_idr = 0x0000;
     s->can_testr = 0x0000;
     s->can_brpe = 0x0000;
@@ -609,8 +609,9 @@ static void str71x_ccan_execute_if(STR71xSoCState *s, int if_idx)
             obj->data[6] = cif->db2 & 0xFF;
             obj->data[7] = (cif->db2 >> 8) & 0xFF;
         }
-        if (cmr & 0x0004) { /* TxRqst (RM0002 bit 2) */
+        if ((cmr & 0x0004) && obj->valid && obj->dir) { /* TxRqst (RM0002 bit 2) on valid TX object */
             obj->mcr |= 0x0100;
+            s->can_sr |= 0x0008; /* TxOk */
             if ((s->can_cr & 0x0080) && (s->can_testr & 0x0010)) {
                 for (int i = 0; i < 32; i++) {
                     CCanMsgObj *rx_obj = &s->can_msg_ram[i];
@@ -618,23 +619,31 @@ static void str71x_ccan_execute_if(STR71xSoCState *s, int if_idx)
                         bool use_mask = (rx_obj->mcr & 0x1000) != 0; /* UMask */
                         bool m_xtd = (rx_obj->mask & 0x80000000U) != 0;
                         bool id_match = true;
+                        uint32_t tx_arb = obj->xtd ? (obj->id & 0x1FFFFFFFU) : ((obj->id & 0x7FFU) << 18);
+                        uint32_t rx_arb = rx_obj->xtd ? (rx_obj->id & 0x1FFFFFFFU) : ((rx_obj->id & 0x7FFU) << 18);
                         if (use_mask) {
                             if (m_xtd && (obj->xtd != rx_obj->xtd)) {
                                 id_match = false;
                             } else {
-                                uint32_t tx_arb = obj->xtd ? (obj->id & 0x1FFFFFFFU) : ((obj->id & 0x7FFU) << 18);
-                                uint32_t rx_arb = rx_obj->xtd ? (rx_obj->id & 0x1FFFFFFFU) : ((rx_obj->id & 0x7FFU) << 18);
                                 uint32_t eff_mask = rx_obj->mask & 0x1FFFFFFFU;
                                 if (!obj->xtd && !rx_obj->xtd) {
                                     eff_mask &= 0x1FFC0000U;
                                 }
                                 id_match = ((tx_arb ^ rx_arb) & eff_mask) == 0;
                             }
+                        } else {
+                            if (obj->xtd != rx_obj->xtd) {
+                                id_match = false;
+                            } else {
+                                uint32_t id_mask = obj->xtd ? 0x1FFFFFFFU : 0x1FFC0000U;
+                                id_match = ((tx_arb ^ rx_arb) & id_mask) == 0;
+                            }
                         }
                         if (id_match) {
+                            uint16_t msg_lst = (rx_obj->mcr & 0x8000) ? 0x4000 : 0x0000;
                             memcpy(rx_obj->data, obj->data, 8);
-                            rx_obj->mcr |= 0x8000;
-                            rx_obj->mcr = (rx_obj->mcr & ~0x000F) | (obj->mcr & 0x000F);
+                            rx_obj->mcr = (rx_obj->mcr & ~0x000F) | (obj->mcr & 0x000F) | 0x8000 | msg_lst;
+                            s->can_sr |= 0x0010; /* RxOk */
                             if (rx_obj->mcr & 0x0400) { /* RxIE */
                                 rx_obj->mcr |= 0x2000; /* IntPnd (RM0002 bit 13) */
                             }
@@ -647,6 +656,8 @@ static void str71x_ccan_execute_if(STR71xSoCState *s, int if_idx)
             if (obj->mcr & 0x0800) { /* TxIE */
                 obj->mcr |= 0x2000; /* IntPnd */
             }
+            str71x_ccan_update_irq(s);
+        } else if (cmr & 0x0010) {
             str71x_ccan_update_irq(s);
         }
     } else {
@@ -1287,7 +1298,8 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
             return;
         }
         if (uoff == 0x44) {
-            s->usb_istr &= (uint16_t)val32;
+            uint16_t v = (uint16_t)val32;
+            s->usb_istr = (s->usb_istr & 0x801FU) | (s->usb_istr & v & 0x7F00U);
             if (!(s->usb_istr & 0x8400)) {
                 s->eic_ipr &= ~(1U << STR71X_IRQ_USBLP);
                 str71x_update_irq(s);
@@ -1355,6 +1367,11 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
             if (!(cr & 0x0001)) cr &= ~0x0040;
             s->can_cr = cr;
             str71x_ccan_update_irq(s);
+            return;
+        }
+        if (coff == 0x04) {
+            uint16_t v = (uint16_t)val32;
+            s->can_sr = (s->can_sr & 0xFFE0U) | (s->can_sr & v & 0x0018U) | (v & 0x0007U);
             return;
         }
         if (coff == 0x0C) {
@@ -1900,7 +1917,8 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         hwaddr aoff = offset - 0x7000;
         hwaddr reg = aoff & ~3U;
         if (reg == 0x20) {
-            s->adc_csr = str71x_reg16_merge(s->adc_csr, value, aoff, size);
+            uint16_t ro_eoc = s->adc_csr & 0x0040U;
+            s->adc_csr = (str71x_reg16_merge(s->adc_csr, value, aoff, size) & ~0x0040U) | ro_eoc;
             if (s->adc_csr & 0x0020) {
                 s->adc_data0 = 0x07F8;
                 s->adc_data1 = 0x0C00;
@@ -2773,8 +2791,9 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     s->can_cr = 0x0001;
     s->rtc_crl = 0x0020;
     s->rtc_prll = 0x7FFF;
-    s->wdg_vr = 0x00FF;
-    s->wdg_cnt = 0x00FF;
+    s->wdg_pr = 0x00FF;
+    s->wdg_vr = 0xFFFF;
+    s->wdg_cnt = 0xFFFF;
 }
 
 static void str71x_soc_reset(DeviceState *dev)
@@ -2818,8 +2837,9 @@ static void str71x_soc_reset(DeviceState *dev)
 
     s->wdg_cr = 0x0000;
     s->wdg_pr = 0x0000;
-    s->wdg_vr = 0x00FF;
-    s->wdg_cnt = 0x00FF;
+    s->wdg_pr = 0x00FF;
+    s->wdg_vr = 0xFFFF;
+    s->wdg_cnt = 0xFFFF;
     s->wdg_sr = 0x0000;
     s->wdg_mr = 0x0000;
     s->wdg_kr = 0x0000;
