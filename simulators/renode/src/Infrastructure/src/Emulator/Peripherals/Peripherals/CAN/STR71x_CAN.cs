@@ -84,7 +84,9 @@ namespace Antmicro.Renode.Peripherals.CAN
                         sr |= 0x0008; // TxOk
                         if((cr & 0x0080) != 0 && (testr & 0x0010) != 0) // CR.Test & LBack
                         {
-                            // Find a valid RX mailbox matching arbitration or first RX MsgVal object
+                            // Find a valid RX mailbox matching arbitration & acceptance mask
+                            var txId = ((uint)(obj[3] & 0x1FFF) << 16) | obj[2];
+                            var txXtd = (obj[3] & 0x4000) != 0;
                             for(var rxIdx = 0; rxIdx < 32; rxIdx++)
                             {
                                 if(rxIdx == (msgNum - 1))
@@ -96,6 +98,21 @@ namespace Antmicro.Renode.Peripherals.CAN
                                 var isTxDir = (rxObj[3] & 0x2000) != 0;
                                 if(isMsgVal && !isTxDir)
                                 {
+                                    var useMask = (rxObj[4] & 0x1000) != 0; // UMask
+                                    if(useMask)
+                                    {
+                                        var rxId = ((uint)(rxObj[3] & 0x1FFF) << 16) | rxObj[2];
+                                        var mask = ((uint)(rxObj[1] & 0x1FFF) << 16) | rxObj[0];
+                                        if(!txXtd)
+                                        {
+                                            // Standard 11-bit ID lives in bits [28:18] of 29-bit ID
+                                            mask &= 0x1FFC0000u;
+                                        }
+                                        if(((txId ^ rxId) & mask) != 0)
+                                        {
+                                            continue;
+                                        }
+                                    }
                                     rxObj[5] = obj[5];
                                     rxObj[6] = obj[6];
                                     rxObj[7] = obj[7];

@@ -71,9 +71,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 rclk /= 2;
             }
             var clk2 = rclk;
-            if((cfr & (1u << 3)) == 0) // CK2_16 = 0 -> RCLK
+            if((cfr & (1u << 3)) == 0) // CK2_16 = 0 -> RCLK / 16
             {
-                clk2 = rclk;
+                clk2 = Math.Max(1ul, rclk / 16ul);
             }
             var sysClk = clk2;
             if((cfr & 0x1u) != 0 && (cfr & 0x2u) != 0) // CSU_CKSEL & LOCK
@@ -88,7 +88,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
             var mdiv = 1u << (int)(mdivr & 0x3u);
             var pdiv2 = 1u << (int)((pdivr >> 8) & 0x3u);
-            var apb2 = Math.Max(1000000ul, (sysClk / mdiv) / pdiv2);
+            var apb2 = Math.Max(1ul, (sysClk / mdiv) / pdiv2);
             if(apb2 != CurrentApb2ClockHz)
             {
                 CurrentApb2ClockHz = apb2;

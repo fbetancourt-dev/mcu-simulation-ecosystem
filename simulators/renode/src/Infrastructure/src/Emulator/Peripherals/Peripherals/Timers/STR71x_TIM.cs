@@ -17,6 +17,7 @@ namespace Antmicro.Renode.Peripherals.Timers
     {
         public STR71x_TIM(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, bool hasDedicatedOutputs = false) : base(machine)
         {
+            this.prccu = prccu;
             this.hasDedicatedOutputs = hasDedicatedOutputs;
             IRQ = new GPIO();
             OverflowIRQ = new GPIO();
@@ -114,6 +115,10 @@ namespace Antmicro.Renode.Peripherals.Timers
             timer.Reset();
             compareTimerA.Reset();
             compareTimerB.Reset();
+            if(prccu != null && prccu.CurrentApb2ClockHz > 0)
+            {
+                UpdateFrequency(prccu.CurrentApb2ClockHz);
+            }
             timer.Divider = 1;
             compareTimerA.Divider = 1;
             compareTimerB.Divider = 1;
@@ -280,6 +285,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                 .WithReservedBits(16, 16);
         }
 
+        private readonly STR71x_PRCCU prccu;
         private readonly bool hasDedicatedOutputs;
         private readonly LimitTimer timer;
         private readonly LimitTimer compareTimerA;

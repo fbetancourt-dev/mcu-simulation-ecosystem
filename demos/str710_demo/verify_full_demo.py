@@ -237,14 +237,16 @@ def test_renode():
         dflash_prog = send_cmd("sysbus ReadDoubleWord 0x400C0000", 1.5)
         assert "0xCAFEBABE" in dflash_prog, f"FMI DFLASH program failed: {dflash_prog}"
 
-        # Negative control: FMI unaligned WPG sets SEQER|ERR (0x81)
+        # Negative control: FMI unaligned WPG sets SEQER|ERR (0x81) and W1C clears it
         send_cmd("sysbus WriteDoubleWord 0x40100010 0x400C0001", 1.5)
         send_cmd("sysbus WriteDoubleWord 0x40100000 0xA0000000", 1.5)
         fmi_er = send_cmd("sysbus ReadDoubleWord 0x40100014", 1.5)
         assert "0x00000081" in fmi_er, f"FMI unaligned SEQER|ERR failed: {fmi_er}"
         send_cmd("sysbus WriteDoubleWord 0x40100014 0x00000081", 1.5)  # W1C
+        fmi_er_cleared = send_cmd("sysbus ReadDoubleWord 0x40100014", 1.5)
+        assert "0x00000000" in fmi_er_cleared, f"FMI ER W1C readback failed: {fmi_er_cleared}"
 
-        # BOOTCR dynamic remap to SRAM (BM=0x2) & EMI (BM=0x3), plus restore on Reset
+        # BOOTCR dynamic remap to SRAM (BM=0x2) & EMI (BM=0x3), plus real machine Reset restore
         send_cmd("sysbus WriteDoubleWord 0x20000100 0x12345678", 1.5)
         send_cmd("sysbus WriteDoubleWord 0xA0000050 0x00000002", 1.5)
         remapped_word = send_cmd("sysbus ReadDoubleWord 0x00000100", 1.5)
@@ -253,7 +255,9 @@ def test_renode():
         send_cmd("sysbus WriteDoubleWord 0xA0000050 0x00000003", 1.5)
         emi_word = send_cmd("sysbus ReadDoubleWord 0x00000100", 1.5)
         assert "0xDEADBEEF" in emi_word, f"BOOTCR dynamic EMI remap failed: {emi_word}"
-        send_cmd("sysbus WriteDoubleWord 0xA0000050 0x00000000", 1.5)
+        send_cmd("machine Reset", 1.5)
+        flash_restored = send_cmd("sysbus ReadDoubleWord 0x00000100", 1.5)
+        assert "0xDEADBEEF" not in flash_restored, f"BOOTCR Reset did not restore Flash alias: {flash_restored}"
 
         # APB2_SWRES: reset ADC (bit 7 -> 0xE0007000) clears CSR
         send_cmd("sysbus WriteDoubleWord 0xE0000014 0x00000080", 1.5)

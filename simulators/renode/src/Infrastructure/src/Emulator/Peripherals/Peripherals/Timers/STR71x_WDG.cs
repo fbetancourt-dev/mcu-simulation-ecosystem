@@ -44,6 +44,10 @@ namespace Antmicro.Renode.Peripherals.Timers
         {
             base.Reset();
             timer.Reset();
+            if(prccu != null && prccu.CurrentApb2ClockHz > 0)
+            {
+                timer.Frequency = prccu.CurrentApb2ClockHz;
+            }
             timer.Limit = 0x00FF;
             timer.Value = 0x00FF;
             timer.Divider = 16;
