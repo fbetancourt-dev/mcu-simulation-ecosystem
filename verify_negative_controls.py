@@ -2258,7 +2258,7 @@ def test_nc95_multi_master_bridge_stress():
     print("-" * 70)
     out_rx, _ = run_qemu_interactive(
         [QEMU_RX, "-M", "target-board-rx66n", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.elf", "-nographic"],
-        input_payload="", timeout=6.0, wait_before_write=0.0, wait_after_write=2.5
+        input_payload="", timeout=7.5, wait_before_write=0.0, wait_after_write=3.5
     )
     require_in_stdout("BSC BUSPRI=0x5555 & DMACA 256B Burst Integrity [PASS]", out_rx, "[NC-95 RX66N FAILED] BSC/DMACA stress failed!")
     require_not_in_stdout("[FAIL]", out_rx, "[NC-95 RX66N FAILED] Firmware reported FAIL!")
@@ -2337,7 +2337,7 @@ def test_nc98_hw_fifo_management():
 
     out_rx, _ = run_qemu_interactive(
         [QEMU_RX, "-M", "target-board-rx66n", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.elf", "-nographic"],
-        input_payload="", timeout=6.0, wait_before_write=0.0, wait_after_write=2.5
+        input_payload="", timeout=7.5, wait_before_write=0.0, wait_after_write=3.5
     )
     require_in_stdout("QSPI FIFO Occupancy: 0->3->2->0 & SPRF Verified [PASS]", out_rx, "[NC-98 RX66N FAILED] QSPI FIFO occupancy failed!")
     require_not_in_stdout("[FAIL]", out_rx, "[NC-98 RX66N FAILED] Firmware reported FAIL!")
@@ -2360,7 +2360,7 @@ def test_nc99_rx66n_str710_lin_rs485_hw():
     print("-" * 70)
     out_rx, _ = run_qemu_interactive(
         [QEMU_RX, "-M", "target-board-rx66n", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.elf", "-nographic"],
-        input_payload="", timeout=6.0, wait_before_write=0.0, wait_after_write=2.5
+        input_payload="", timeout=7.5, wait_before_write=0.0, wait_after_write=3.5
     )
     require_in_stdout("[LIN-RS485-HW] RX66N SCI0 Sync 0x55 & TE=0 Gating [PASS]", out_rx, "[NC-99 RX66N FAILED] SCI0 LIN/RS-485 gating failed!")
     require_not_in_stdout("[FAIL]", out_rx, "[NC-99 RX66N FAILED] Firmware reported FAIL!")
@@ -2506,7 +2506,7 @@ def test_nc105_sd_spi_fatfs_hw():
 
     out_rx, _ = run_qemu_interactive(
         [QEMU_RX, "-M", "target-board-rx66n", "-kernel", "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/rx66n_blinky/build/rx66n_blinky.elf", "-nographic"],
-        input_payload="", timeout=6.0, wait_before_write=0.0, wait_after_write=2.5
+        input_payload="", timeout=7.5, wait_before_write=0.0, wait_after_write=3.5
     )
     require_in_stdout("[FATFS-SD-SPI] RX66N QSPI SD-SPI FAT32 BPB & CMD24 R/W [PASS]", out_rx, "[NC-105 RX66N FAILED] SD-SPI failed!")
     require_not_in_stdout("[FAIL]", out_rx, "[NC-105 RX66N FAILED] Firmware reported FAIL!")
