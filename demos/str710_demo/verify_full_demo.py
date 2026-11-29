@@ -303,26 +303,74 @@ def test_renode():
         can_rx_mctrl = send_cmd("sysbus ReadWord 0xC0009038", 1.5)
         assert "0x1408" in can_rx_mctrl, f"CAN MXtd/Xtd mismatch leaked to RX mailbox: {can_rx_mctrl}"
 
-        # WDG: WE=1 sticky bit cannot be cleared by software
+        # WDG: WE=1 sticky bit cannot be cleared by software (then Reset machine to clear sticky WE)
         send_cmd("sysbus WriteWord 0xE000E000 0x0001", 1.5)
         send_cmd("sysbus WriteWord 0xE000E000 0x0000", 1.5)
         wdg_cr_sticky = send_cmd("sysbus ReadWord 0xE000E000", 1.5)
         assert "0x0001" in wdg_cr_sticky, f"WDG WE bit was not sticky: {wdg_cr_sticky}"
+        send_cmd("machine Reset", 1.5)
+        send_cmd("sysbus.cpu IsHalted true", 1.5)
 
-        # Snapshot Save/Load serialization verification
+        # I2C0: ENDAD (SR2=0x20) must NOT raise ErrorIRQ (EIC ch7 = 0x80)
+        send_cmd("sysbus WriteDoubleWord 0xE000F840 0xFFFFFFFF", 1.5)  # Clear EIC_IPR
+        send_cmd("sysbus WriteWord 0xC0001000 0x0029", 1.5)  # PE | START | ITE
+        send_cmd("sysbus WriteWord 0xC0001018 0x0052", 1.5)  # Address -> sets ENDAD
+        i2c_eic_ipr = send_cmd("sysbus ReadDoubleWord 0xE000F840", 1.5)
+        i2c_ipr_val = int(next(l.strip() for l in i2c_eic_ipr.splitlines() if l.strip().startswith("0x")), 16)
+        assert (i2c_ipr_val & 0x80) == 0, f"I2C0 ENDAD erroneously raised ErrorIRQ: {i2c_eic_ipr}"
+        assert (i2c_ipr_val & 0x8000) != 0, f"I2C0 EVF did not raise I2C0 IRQ ch15: {i2c_eic_ipr}"
+
+        # APB2_SWRES bit 15: resets EIC at 0xE000F800
+        send_cmd("sysbus WriteDoubleWord 0xE000F820 0x00001234", 1.5)
+        send_cmd("sysbus WriteDoubleWord 0xE0000014 0x00008000", 1.5)
+        eic_ier_after_swres = send_cmd("sysbus ReadDoubleWord 0xE000F820", 1.5)
+        assert "0x00000000" in eic_ier_after_swres, f"APB2 SWRES bit 15 did not reset EIC: {eic_ier_after_swres}"
+
+        # APB2_CKDIS bit 9: gate TIM0, reset CNTR->0xFFFC, set EN=1, verify counter stays frozen at 0xFFFC
+        send_cmd("sysbus WriteDoubleWord 0xE0000010 0x00000200", 1.5)  # Gate TIM0
+        send_cmd("sysbus WriteWord 0xE0009010 0x0000", 1.5)  # CNTR -> 0xFFFC
+        send_cmd("sysbus WriteWord 0xE0009014 0x8000", 1.5)  # TIM0 EN=1 while gated
+        t0_gated_1 = send_cmd("sysbus ReadWord 0xE0009010", 1.5)
+        send_cmd("emulation RunFor \"0.001\"", 1.5)
+        t0_gated_2 = send_cmd("sysbus ReadWord 0xE0009010", 1.5)
+        v1 = next(l.strip() for l in t0_gated_1.splitlines() if l.strip().startswith("0x"))
+        v2 = next(l.strip() for l in t0_gated_2.splitlines() if l.strip().startswith("0x"))
+        assert v1 == "0xFFFC" and v2 == "0xFFFC", f"TIM0 advanced while gated: {v1} -> {v2}"
+        send_cmd("sysbus WriteDoubleWord 0xE0000010 0x00000000", 1.5)  # Ungate
+
+        # RTC: SEC + ALR interrupts via LimitTimer
+        send_cmd("sysbus WriteWord 0xE000D00C 0x0003", 1.5)  # PRLL = 3 (8192 Hz tick)
+        send_cmd("sysbus WriteWord 0xE000D018 0x0000", 1.5)  # CNTH = 0
+        send_cmd("sysbus WriteWord 0xE000D01C 0x0000", 1.5)  # CNTL = 0
+        send_cmd("sysbus WriteWord 0xE000D020 0x0000", 1.5)  # ALRH = 0
+        send_cmd("sysbus WriteWord 0xE000D024 0x0005", 1.5)  # ALRL = 5
+        send_cmd("sysbus WriteWord 0xE000D000 0x0003", 1.5)  # CRH = SECIE | ALRIE
+        send_cmd("emulation RunFor \"0.005\"", 1.5)
+        rtc_crl = send_cmd("sysbus ReadWord 0xE000D004", 1.5)
+        rtc_crl_val = int(next(l.strip() for l in rtc_crl.splitlines() if l.strip().startswith("0x")), 16)
+        assert (rtc_crl_val & 0x0003) == 0x0003, f"RTC SECF|ALRF not set: {rtc_crl}"
+
+        # Snapshot Save/Load serialization verification (SRAM + active TIM0 continuation)
         snap_path = "/tmp/str710_renode.save"
         if os.path.exists(snap_path):
             os.remove(snap_path)
         send_cmd("sysbus WriteDoubleWord 0x20000200 0xA55A5AA5", 1.5)
+        send_cmd("sysbus WriteWord 0xE0009014 0x8000", 1.5)  # Keep TIM0 running
         send_cmd(f"Save @{snap_path}", 5.0, expected_prompt="(str710)")
         send_cmd("Clear", 3.0, expected_prompt="(monitor)")
         send_cmd(f"Load @{snap_path}", 12.0, expected_prompt="(str710)")
         snap_word = send_cmd("sysbus ReadDoubleWord 0x20000200", 2.0)
         assert "0xA55A5AA5" in snap_word, f"Snapshot Save/Load lost SRAM state: {snap_word}"
+        t_snap_1 = send_cmd("sysbus ReadWord 0xE0009010", 1.5)
+        send_cmd("emulation RunFor \"0.001\"", 1.5)
+        t_snap_2 = send_cmd("sysbus ReadWord 0xE0009010", 1.5)
+        s1 = next(l.strip() for l in t_snap_1.splitlines() if l.strip().startswith("0x"))
+        s2 = next(l.strip() for l in t_snap_2.splitlines() if l.strip().startswith("0x"))
+        assert s1 != s2, f"Active TIM0 did not continue running after Save/Load: {s1} == {s2}"
         if os.path.exists(snap_path):
             os.remove(snap_path)
 
-        print("[PASS] Renode v1.17.0 Simulation: ARM7TDMI, Flash/FMI, BOOTCR Remap, SRAM, USB SOF, CAN MXtd, WDG Sticky, Save/Load & EIC Physical IRQ validated successfully!\n")
+        print("[PASS] Renode v1.17.0 Simulation: ARM7TDMI, Flash/FMI, BOOTCR Remap, SRAM, USB SOF, I2C, APB CKDIS/SWRES, RTC, CAN MXtd, WDG Sticky, Save/Load & EIC Physical IRQ validated successfully!\n")
     finally:
         proc.kill()
 

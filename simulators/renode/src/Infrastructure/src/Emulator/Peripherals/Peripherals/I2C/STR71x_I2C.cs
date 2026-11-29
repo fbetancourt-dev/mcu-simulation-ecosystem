@@ -33,6 +33,7 @@ namespace Antmicro.Renode.Peripherals.I2C
             oar2 = 0;
             dr = defaultDeviceId;
             eccr = 0;
+            sr2Read = false;
             UpdateInterrupts();
         }
 
@@ -45,7 +46,7 @@ namespace Antmicro.Renode.Peripherals.I2C
         {
             var ite = (cr & 0x0001) != 0;
             var eventPending = (sr1 & 0x009B) != 0;
-            var errorPending = (sr2 & 0x00B0) != 0; // BERR (0x10) | ARLO (0x20) | AF (0x80)
+            var errorPending = (sr2 & 0x0016) != 0; // BERR (0x02) | ARLO (0x04) | AF (0x10)
             IRQ.Set(ite && eventPending);
             ErrorIRQ.Set(ite && errorPending);
         }
@@ -58,7 +59,11 @@ namespace Antmicro.Renode.Peripherals.I2C
                     writeCallback: (_, val) =>
                     {
                         cr = (ushort)val;
-                        sr2 &= unchecked((ushort)~0x0020);
+                        if(sr2Read)
+                        {
+                            sr2 &= unchecked((ushort)~0x0020); // ENDAD cleared after SR2 read + CR write
+                            sr2Read = false;
+                        }
                         if((cr & 0x0020) == 0)
                         {
                             sr1 = 0;
@@ -83,7 +88,11 @@ namespace Antmicro.Renode.Peripherals.I2C
                 .WithReservedBits(16, 16);
 
             Registers.SR2.Define(this)
-                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => sr2, name: "I2C_SR2")
+                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    sr2Read = true;
+                    return sr2;
+                }, name: "I2C_SR2")
                 .WithReservedBits(16, 16);
 
             Registers.CCR.Define(this)
@@ -144,6 +153,7 @@ namespace Antmicro.Renode.Peripherals.I2C
         }
 
         private readonly ushort defaultDeviceId;
+        private bool sr2Read;
         private ushort cr;
         private ushort sr1;
         private ushort sr2;

@@ -582,7 +582,7 @@ static void str71x_ccan_execute_if(STR71xSoCState *s, int if_idx)
 
     if (is_write) {
         if (cmr & 0x0040) {
-            obj->mask = ((uint32_t)(cif->msk2 & 0x1FFF) << 16) | cif->msk1;
+            obj->mask = ((uint32_t)cif->msk2 << 16) | cif->msk1; /* [31]=MXtd, [30]=MDir, [28:0]=Msk */
         }
         if (cmr & 0x0020) {
             obj->xtd = (cif->arb2 & 0x4000) != 0;
@@ -615,9 +615,20 @@ static void str71x_ccan_execute_if(STR71xSoCState *s, int if_idx)
                 for (int i = 0; i < 32; i++) {
                     CCanMsgObj *rx_obj = &s->can_msg_ram[i];
                     if (rx_obj->valid && !rx_obj->dir) {
-                        bool id_match = (rx_obj->mask != 0)
-                            ? ((obj->id & rx_obj->mask) == (rx_obj->id & rx_obj->mask))
-                            : (obj->id == rx_obj->id);
+                        bool use_mask = (rx_obj->mcr & 0x1000) != 0; /* UMask */
+                        bool m_xtd = (rx_obj->mask & 0x80000000U) != 0;
+                        bool id_match = true;
+                        if (use_mask) {
+                            if (m_xtd && (obj->xtd != rx_obj->xtd)) {
+                                id_match = false;
+                            } else {
+                                uint32_t eff_mask = rx_obj->mask & 0x1FFFFFFFU;
+                                if (!obj->xtd && !rx_obj->xtd) {
+                                    eff_mask = (eff_mask >> 18) & 0x7FFU;
+                                }
+                                id_match = ((obj->id ^ rx_obj->id) & eff_mask) == 0;
+                            }
+                        }
                         if (id_match) {
                             memcpy(rx_obj->data, obj->data, 8);
                             rx_obj->mcr |= 0x8000;
@@ -639,7 +650,7 @@ static void str71x_ccan_execute_if(STR71xSoCState *s, int if_idx)
     } else {
         if (cmr & 0x0040) {
             cif->msk1 = obj->mask & 0xFFFF;
-            cif->msk2 = (obj->mask >> 16) & 0x1FFF;
+            cif->msk2 = (obj->mask >> 16) & 0xFFFF;
         }
         if (cmr & 0x0020) {
             if (obj->xtd) {
@@ -1137,7 +1148,13 @@ static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
         if (uoff < 0x20) return str71x_reg16_read(s->usb_epr[uoff >> 2], uoff, size);
         if (uoff == 0x40) return s->usb_cntr;
         if (uoff == 0x44) return s->usb_istr;
-        if (uoff == 0x48) return s->usb_fnr;
+        if (uoff == 0x48) {
+            if ((s->usb_cntr & 0x0003U) == 0) {
+                uint64_t ms = (uint64_t)(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / 1000000ULL);
+                return (uint16_t)(ms & 0x07FFU);
+            }
+            return s->usb_fnr;
+        }
         if (uoff == 0x4C) return s->usb_daddr;
         if (uoff == 0x50) return s->usb_btable;
         return 0;
@@ -1584,6 +1601,20 @@ static void str71x_tim_write(STR71xSoCState *s, int idx, hwaddr toff, uint64_t v
         t->epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         t->cr2 = str71x_reg16_merge(t->cr2, val64, toff, size);
         str71x_tim_reschedule(t);
+        if (t->sr & t->cr2 & ((1U << 14) | (1U << 11) | (1U << 13))) {
+            str71x_eic_raise(s, str71x_tim_irqs[idx]);
+            if (idx == 0) {
+                if (t->sr & t->cr2 & (1U << 13)) {
+                    str71x_eic_raise(s, STR71X_IRQ_T0TOI);
+                }
+                if (t->sr & t->cr2 & (1U << 14)) {
+                    str71x_eic_raise(s, STR71X_IRQ_T0OC1);
+                }
+                if (t->sr & t->cr2 & (1U << 11)) {
+                    str71x_eic_raise(s, STR71X_IRQ_T0OC2);
+                }
+            }
+        }
         break;
     case 0x1C: /* rc_w0 */
         t->sr &= str71x_reg16_merge(0xFFFF, val64, toff, size);

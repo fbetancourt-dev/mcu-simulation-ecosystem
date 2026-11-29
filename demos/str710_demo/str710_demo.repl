@@ -100,6 +100,8 @@ adc: Analog.STR71x_ADC @ sysbus 0xE0007000
 tim0: Timers.STR71x_TIM @ sysbus 0xE0009000
     frequency: 48000000
     prccu: prccu
+    apb2: apb2_ctrl
+    apbBit: 9
     hasDedicatedOutputs: true
     IRQ -> eic@0
     OverflowIRQ -> eic@29
@@ -109,16 +111,22 @@ tim0: Timers.STR71x_TIM @ sysbus 0xE0009000
 tim1: Timers.STR71x_TIM @ sysbus 0xE000A000
     frequency: 48000000
     prccu: prccu
+    apb2: apb2_ctrl
+    apbBit: 10
     IRQ -> eic@19
 
 tim2: Timers.STR71x_TIM @ sysbus 0xE000B000
     frequency: 48000000
     prccu: prccu
+    apb2: apb2_ctrl
+    apbBit: 11
     IRQ -> eic@20
 
 tim3: Timers.STR71x_TIM @ sysbus 0xE000C000
     frequency: 48000000
     prccu: prccu
+    apb2: apb2_ctrl
+    apbBit: 12
     IRQ -> eic@21
 
 rtc: Timers.STR71x_RTC @ sysbus 0xE000D000
@@ -128,6 +136,8 @@ rtc: Timers.STR71x_RTC @ sysbus 0xE000D000
 wdg: Timers.STR71x_WDG @ sysbus 0xE000E000
     frequency: 48000000
     prccu: prccu
+    apb2: apb2_ctrl
+    apbBit: 14
     IRQ -> eic@4
 
 // Enhanced Interrupt Controller (EIC) @ 0xE000F800 + ARM high-vector alias @ 0xFFFFF800

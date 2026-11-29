@@ -16,7 +16,7 @@ namespace Antmicro.Renode.Peripherals.Timers
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_WDG : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_WDG(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null) : base(machine)
+        public STR71x_WDG(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, STR71x_APBBridge apb2 = null, int apbBit = 14) : base(machine)
         {
             this.prccu = prccu;
             IRQ = new GPIO();
@@ -35,6 +35,14 @@ namespace Antmicro.Renode.Peripherals.Timers
             if(prccu != null)
             {
                 prccu.PeripheralClockChanged += f => timer.Frequency = f;
+            }
+            if(apb2 != null && apbBit >= 0)
+            {
+                apb2.ClockGatingChanged += ckdis =>
+                {
+                    clockGated = (ckdis & (1u << apbBit)) != 0;
+                    timer.Enabled = !clockGated && (cr & 0x0003) != 0;
+                };
             }
             DefineRegisters();
             Reset();
@@ -99,7 +107,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                         {
                             timer.Value = vr;
                         }
-                        timer.Enabled = (cr & 0x0003) != 0;
+                        timer.Enabled = !clockGated && (cr & 0x0003) != 0;
                     }, name: "WDG_CR")
                 .WithReservedBits(16, 16);
 
@@ -178,6 +186,7 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         private readonly STR71x_PRCCU prccu;
         private readonly LimitTimer timer;
+        private bool clockGated;
         private ushort cr;
         private ushort pr;
         private ushort vr;

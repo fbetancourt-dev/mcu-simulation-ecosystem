@@ -22,13 +22,13 @@ namespace Antmicro.Renode.Peripherals.Timers
                 frequency,
                 this,
                 "STR71x_RTC",
-                limit: 0xFFFFFFFF,
+                limit: 1,
                 direction: Direction.Ascending,
                 enabled: true,
                 eventEnabled: true,
                 autoUpdate: true,
                 divider: 0x8000);
-            timer.LimitReached += OnOverflow;
+            timer.LimitReached += OnSecondTick;
 
             DefineRegisters();
             Reset();
@@ -40,6 +40,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             timer.Reset();
             timer.Divider = 0x8000;
             timer.Enabled = true;
+            counter = 0;
             crh = 0x0000;
             crl = 0x0020; // RTOFF = 1
             prl = 0x00007FFF;
@@ -51,9 +52,18 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         public long Size => 0x1000;
 
-        private void OnOverflow()
+        private void OnSecondTick()
         {
-            crl |= 0x0004; // OWF
+            counter++;
+            crl |= 0x0001; // SECF
+            if(counter == alr)
+            {
+                crl |= 0x0002; // ALRF
+            }
+            if(counter == 0)
+            {
+                crl |= 0x0004; // OWF
+            }
             UpdateInterrupt();
         }
 
@@ -91,7 +101,10 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         prl = (prl & 0x0000FFFFu) | (((uint)val & 0xFu) << 16);
+                        timer.Enabled = false;
                         timer.Divider = prl + 1;
+                        timer.Value = 0;
+                        timer.Enabled = true;
                     }, name: "RTC_PRLH")
                 .WithReservedBits(16, 16);
 
@@ -100,7 +113,10 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         prl = (prl & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
+                        timer.Enabled = false;
                         timer.Divider = prl + 1;
+                        timer.Value = 0;
+                        timer.Enabled = true;
                     }, name: "RTC_PRLL")
                 .WithReservedBits(16, 16);
 
@@ -118,21 +134,19 @@ namespace Antmicro.Renode.Peripherals.Timers
 
             Registers.CNTH.Define(this)
                 .WithValueField(0, 16,
-                    valueProviderCallback: _ => (ushort)((timer.Value >> 16) & 0xFFFF),
+                    valueProviderCallback: _ => (ushort)((counter >> 16) & 0xFFFF),
                     writeCallback: (_, val) =>
                     {
-                        var low = timer.Value & 0xFFFF;
-                        timer.Value = (((ulong)val & 0xFFFF) << 16) | low;
+                        counter = (counter & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16);
                     }, name: "RTC_CNTH")
                 .WithReservedBits(16, 16);
 
             Registers.CNTL.Define(this)
                 .WithValueField(0, 16,
-                    valueProviderCallback: _ => (ushort)(timer.Value & 0xFFFF),
+                    valueProviderCallback: _ => (ushort)(counter & 0xFFFF),
                     writeCallback: (_, val) =>
                     {
-                        var high = timer.Value & 0xFFFF0000;
-                        timer.Value = high | ((ulong)val & 0xFFFF);
+                        counter = (counter & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
                     }, name: "RTC_CNTL")
                 .WithReservedBits(16, 16);
 
@@ -150,6 +164,7 @@ namespace Antmicro.Renode.Peripherals.Timers
         }
 
         private readonly LimitTimer timer;
+        private uint counter;
         private ushort crh;
         private ushort crl;
         private uint prl;

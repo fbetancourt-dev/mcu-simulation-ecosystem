@@ -15,7 +15,7 @@ namespace Antmicro.Renode.Peripherals.Timers
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_TIM : BasicDoubleWordPeripheral, IGPIOReceiver, IKnownSize
     {
-        public STR71x_TIM(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, bool hasDedicatedOutputs = false) : base(machine)
+        public STR71x_TIM(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, STR71x_APBBridge apb2 = null, int apbBit = -1, bool hasDedicatedOutputs = false) : base(machine)
         {
             this.prccu = prccu;
             this.hasDedicatedOutputs = hasDedicatedOutputs;
@@ -84,6 +84,15 @@ namespace Antmicro.Renode.Peripherals.Timers
             {
                 prccu.PeripheralClockChanged += UpdateFrequency;
             }
+            if(apb2 != null && apbBit >= 0)
+            {
+                apb2.ClockGatingChanged += ckdis =>
+                {
+                    clockGated = (ckdis & (1u << apbBit)) != 0;
+                    timer.Enabled = !clockGated && (cr1 & BitEN) != 0;
+                    ScheduleCompareTimers();
+                };
+            }
 
             DefineRegisters();
             Reset();
@@ -91,21 +100,29 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         public void OnGPIO(int number, bool value)
         {
-            if(!value || (cr1 & BitEN) == 0)
+            if(clockGated || (cr1 & BitEN) == 0)
             {
                 return;
             }
             if(number == 0)
             {
-                icar = (ushort)timer.Value;
-                sr |= BitICFA;
-                UpdateInterrupts();
+                var risingEdge = (cr1 & BitIEDGA) != 0;
+                if(value == risingEdge)
+                {
+                    icar = (ushort)timer.Value;
+                    sr |= BitICFA;
+                    UpdateInterrupts();
+                }
             }
             else if(number == 1)
             {
-                icbr = (ushort)timer.Value;
-                sr |= BitICFB;
-                UpdateInterrupts();
+                var risingEdge = (cr1 & BitIEDGB) != 0;
+                if(value == risingEdge)
+                {
+                    icbr = (ushort)timer.Value;
+                    sr |= BitICFB;
+                    UpdateInterrupts();
+                }
             }
         }
 
@@ -164,7 +181,7 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         private void ScheduleCompareTimers()
         {
-            var running = (cr1 & BitEN) != 0;
+            var running = !clockGated && (cr1 & BitEN) != 0;
             var cur = (ushort)timer.Value;
             var divider = (ulong)((cr2 & 0xFF) + 1);
 
@@ -257,7 +274,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         cr1 = (ushort)val;
-                        timer.Enabled = (cr1 & BitEN) != 0;
+                        timer.Enabled = !clockGated && (cr1 & BitEN) != 0;
                         ScheduleCompareTimers();
                     }, name: "CR1")
                 .WithReservedBits(16, 16);
@@ -287,6 +304,7 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         private readonly STR71x_PRCCU prccu;
         private readonly bool hasDedicatedOutputs;
+        private bool clockGated;
         private readonly LimitTimer timer;
         private readonly LimitTimer compareTimerA;
         private readonly LimitTimer compareTimerB;
@@ -298,6 +316,8 @@ namespace Antmicro.Renode.Peripherals.Timers
         private ushort cr2;
         private ushort sr;
 
+        private const ushort BitIEDGA = 1 << 2;
+        private const ushort BitIEDGB = 1 << 3;
         private const ushort BitOCAE  = 1 << 6;
         private const ushort BitOCBE  = 1 << 7;
         private const ushort BitOLVLA = 1 << 8;

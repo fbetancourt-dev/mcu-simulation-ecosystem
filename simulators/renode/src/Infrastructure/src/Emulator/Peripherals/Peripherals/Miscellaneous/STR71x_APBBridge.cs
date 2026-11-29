@@ -4,6 +4,8 @@
 // This file is licensed under the MIT License.
 // Full license text is available in 'licenses/MIT.txt'.
 //
+using System;
+
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Logging;
@@ -21,11 +23,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Reset();
         }
 
+        public event Action<uint> ClockGatingChanged;
+
         public override void Reset()
         {
             base.Reset();
             ckdis = 0;
             swres = 0;
+            ClockGatingChanged?.Invoke(0);
         }
 
         public bool IsPeripheralClockEnabled(int bitIndex)
@@ -49,7 +54,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 {
                     continue;
                 }
-                var targetAddr = busBaseAddress + ((ulong)bit * 0x1000ul);
+                // EIC lives at 0xE000F800 (APB2 bit 15) rather than 0xE000F000
+                var targetAddr = (busBaseAddress == 0xE0000000 && bit == 15)
+                    ? 0xE000F800ul
+                    : (busBaseAddress + ((ulong)bit * 0x1000ul));
                 var registered = sysbus.WhatIsAt(targetAddr);
                 if(registered != null && registered.Peripheral != this)
                 {
@@ -64,8 +72,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Registers.CKDIS.Define(this)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => ckdis,
-                    writeCallback: (_, val) => ckdis = (uint)val,
-                    name: "APB_CKDIS");
+                    writeCallback: (_, val) =>
+                    {
+                        ckdis = (uint)val;
+                        ClockGatingChanged?.Invoke(ckdis);
+                    }, name: "APB_CKDIS");
 
             Registers.SWRES.Define(this)
                 .WithValueField(0, 32,
