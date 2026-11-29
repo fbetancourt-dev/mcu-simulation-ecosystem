@@ -429,10 +429,10 @@ index 000000000..82d1a2483
 +
 diff --git a/simulators/qemu/hw/arm/str71x_soc.c b/simulators/qemu/hw/arm/str71x_soc.c
 new file mode 100644
-index 000000000..e2ba10d9f
+index 000000000..6c8e47854
 --- /dev/null
 +++ b/simulators/qemu/hw/arm/str71x_soc.c
-@@ -0,0 +1,2994 @@
+@@ -0,0 +1,2997 @@
 +/*
 + * STMicroelectronics STR71x SoC Model Implementation (RM0002 / STR710RZ)
 + *
@@ -2583,6 +2583,9 @@ index 000000000..e2ba10d9f
 +
 +    /* EIC @ 0xF800 */
 +    if (offset >= 0xF800 && offset < 0x10000) {
++        if (s->apb2_ckdis & STR71X_APB2_CK_EIC) {
++            return;
++        }
 +        hwaddr eoff = offset - 0xF800;
 +        if (eoff == 0x00) { s->eic_icr = val32 & 0x0003U; str71x_update_irq(s); return; }
 +        if (eoff == 0x08) {
@@ -3237,7 +3240,7 @@ index 000000000..e2ba10d9f
 +    memory_region_add_subregion_overlap(system_memory, STR71X_FLASH_BOOT_BASE, &s->sram_alias, 1);
 +    memory_region_set_enabled(&s->sram_alias, false);
 +
-+    memory_region_init_ram(&s->emi_boot_mem, OBJECT(dev), "str71x.emi_boot", STR71X_EMI_BOOT_SIZE, &error_fatal);
++    memory_region_init_ram(&s->emi_boot_mem, OBJECT(dev), "str71x.emi_boot", STR71X_EMI_MEM_SIZE, &error_fatal);
 +    memory_region_add_subregion(system_memory, STR71X_EMI_MEM_BASE, &s->emi_boot_mem);
 +
 +    memory_region_init_alias(&s->emi_boot_alias, OBJECT(dev), "str71x.emi_boot_alias", &s->emi_boot_mem, 0, STR71X_EMI_BOOT_SIZE);
@@ -3429,10 +3432,10 @@ index 000000000..e2ba10d9f
 +type_init(str71x_soc_register_types)
 diff --git a/simulators/qemu/include/hw/arm/str71x_soc.h b/simulators/qemu/include/hw/arm/str71x_soc.h
 new file mode 100644
-index 000000000..8fc5b12c5
+index 000000000..c58cd5f64
 --- /dev/null
 +++ b/simulators/qemu/include/hw/arm/str71x_soc.h
-@@ -0,0 +1,350 @@
+@@ -0,0 +1,351 @@
 +/*
 + * STMicroelectronics STR71x SoC Model Header
 + *
@@ -3463,6 +3466,7 @@ index 000000000..8fc5b12c5
 +
 +#define STR71X_PRCCU_BASE       0xA0000000
 +#define STR71X_EMI_MEM_BASE     0x60000000
++#define STR71X_EMI_MEM_SIZE     (64 * 1024 * 1024)
 +#define STR71X_EMI_BOOT_SIZE    (2 * 1024 * 1024)
 +#define STR71X_EMI_BASE         0x6C000000
 +#define STR71X_APB1_BASE        0xC0000000

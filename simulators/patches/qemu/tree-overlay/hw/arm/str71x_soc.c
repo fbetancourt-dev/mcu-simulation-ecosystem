@@ -2148,6 +2148,9 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
 
     /* EIC @ 0xF800 */
     if (offset >= 0xF800 && offset < 0x10000) {
+        if (s->apb2_ckdis & STR71X_APB2_CK_EIC) {
+            return;
+        }
         hwaddr eoff = offset - 0xF800;
         if (eoff == 0x00) { s->eic_icr = val32 & 0x0003U; str71x_update_irq(s); return; }
         if (eoff == 0x08) {
@@ -2802,7 +2805,7 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     memory_region_add_subregion_overlap(system_memory, STR71X_FLASH_BOOT_BASE, &s->sram_alias, 1);
     memory_region_set_enabled(&s->sram_alias, false);
 
-    memory_region_init_ram(&s->emi_boot_mem, OBJECT(dev), "str71x.emi_boot", STR71X_EMI_BOOT_SIZE, &error_fatal);
+    memory_region_init_ram(&s->emi_boot_mem, OBJECT(dev), "str71x.emi_boot", STR71X_EMI_MEM_SIZE, &error_fatal);
     memory_region_add_subregion(system_memory, STR71X_EMI_MEM_BASE, &s->emi_boot_mem);
 
     memory_region_init_alias(&s->emi_boot_alias, OBJECT(dev), "str71x.emi_boot_alias", &s->emi_boot_mem, 0, STR71X_EMI_BOOT_SIZE);
