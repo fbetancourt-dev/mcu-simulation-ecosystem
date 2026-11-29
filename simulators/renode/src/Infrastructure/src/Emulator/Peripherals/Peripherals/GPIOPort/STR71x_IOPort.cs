@@ -80,6 +80,10 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 {
                     Connections[i].Set((pd & bit) != 0);
                 }
+                else if((oldMask & ~outputMask & bit) != 0)
+                {
+                    Connections[i].Unset();
+                }
             }
         }
 

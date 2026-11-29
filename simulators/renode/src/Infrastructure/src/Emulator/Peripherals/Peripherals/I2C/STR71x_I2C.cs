@@ -106,6 +106,7 @@ namespace Antmicro.Renode.Peripherals.I2C
                         if((cr & 0x0020) == 0) // PE=0
                         {
                             FlushActiveTransfer(true);
+                            cr &= unchecked((ushort)~0x000A);
                             sr1 = 0;
                             sr2 = 0;
                         }
@@ -216,7 +217,7 @@ namespace Antmicro.Renode.Peripherals.I2C
                                 }
                                 else
                                 {
-                                    activeSlave = null;
+                                    FlushActiveTransfer(true);
                                     sr1 = (ushort)(sr1 & ~0x0081); // Clear SB and EVF on NACK
                                     sr2 |= 0x0010; // AF (NACK on unaddressed slave)
                                 }
