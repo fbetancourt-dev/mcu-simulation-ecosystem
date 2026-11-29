@@ -18,6 +18,8 @@ namespace Antmicro.Renode.Peripherals.Timers
         public STR71x_TIM(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, STR71x_APBBridge apb2 = null, int apbBit = -1, bool hasDedicatedOutputs = false) : base(machine)
         {
             this.prccu = prccu;
+            this.apb2 = apb2;
+            this.apbBit = apbBit;
             this.hasDedicatedOutputs = hasDedicatedOutputs;
             IRQ = new GPIO();
             OverflowIRQ = new GPIO();
@@ -153,7 +155,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             timer.Divider = 1;
             compareTimerA.Divider = 1;
             compareTimerB.Divider = 1;
-            clockGated = false;
+            clockGated = (apb2 != null && apbBit >= 0) && !apb2.IsPeripheralClockEnabled(apbBit);
             icar = 0;
             icbr = 0;
             ocar = 0x8000;
@@ -338,6 +340,8 @@ namespace Antmicro.Renode.Peripherals.Timers
         private ushort cr1;
         private ushort cr2;
         private ushort sr;
+        private readonly STR71x_APBBridge apb2;
+        private readonly int apbBit;
         private readonly bool[] lastCaptureState = new bool[2];
 
         private const ushort BitIEDGA = 1 << 2;

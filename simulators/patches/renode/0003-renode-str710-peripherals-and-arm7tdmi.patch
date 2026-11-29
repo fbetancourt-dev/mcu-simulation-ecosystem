@@ -14,10 +14,10 @@ index a8332fe0a..4f5a8d168 100644
          //  Seed dummy r/w NOP register on c0
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs
 new file mode 100644
-index 000000000..4abbaa413
+index 000000000..d8ff23307
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,95 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -46,7 +46,7 @@ index 000000000..4abbaa413
 +        {
 +            base.Reset();
 +            csr = 0;
-+            cpr = 0;
++            cpr = 5;
 +            Array.Clear(data, 0, data.Length);
 +            IRQ.Unset();
 +        }
@@ -86,9 +86,8 @@ index 000000000..4abbaa413
 +                .WithReservedBits(16, 16);
 +
 +            Registers.CPR.Define(this)
-+                .WithValueField(0, 16,
-+                    valueProviderCallback: _ => cpr,
-+                    writeCallback: (_, val) => cpr = (ushort)val,
++                .WithValueField(0, 16, FieldMode.Write,
++                    writeCallback: (_, val) => cpr = (ushort)(val & 0x0FFF),
 +                    name: "ADC_CPR")
 +                .WithReservedBits(16, 16);
 +
@@ -735,10 +734,10 @@ index 000000000..3dad83fa1
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs
 new file mode 100644
-index 000000000..2c991d6f0
+index 000000000..1cc0a721f
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs
-@@ -0,0 +1,294 @@
+@@ -0,0 +1,296 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -852,6 +851,8 @@ index 000000000..2c991d6f0
 +                        if((cr & 0x0020) == 0) // PE=0
 +                        {
 +                            FlushActiveTransfer(true);
++                            activeReadMode = false;
++                            sr2Read = false;
 +                            cr &= unchecked((ushort)~0x000A);
 +                            sr1 = 0;
 +                            sr2 = 0;
@@ -1569,10 +1570,10 @@ index 000000000..b68117127
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_FMI.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_FMI.cs
 new file mode 100644
-index 000000000..3f8818fa4
+index 000000000..18464eac9
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_FMI.cs
-@@ -0,0 +1,329 @@
+@@ -0,0 +1,334 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -1688,10 +1689,14 @@ index 000000000..3f8818fa4
 +                }
 +                else
 +                {
-+                    ProgramBytes(ar, dr0, 4);
-+                    ProgramBytes(ar + 4, dr1, 4);
++                    if(ProgramBytes(ar, dr0, 4))
++                    {
++                        ProgramBytes(ar + 4, dr1, 4);
++                    }
 +                }
 +            }
++
++            cr0 &= ~(BitSER | BitWPG | BitDWPG);
 +
 +            if((cr0 & BitINTM) != 0)
 +            {
@@ -1713,7 +1718,7 @@ index 000000000..3f8818fa4
 +            mem.WriteBytes(offset, erased);
 +        }
 +
-+        private void ProgramBytes(uint addr, uint dataWord, int count)
++        private bool ProgramBytes(uint addr, uint dataWord, int count)
 +        {
 +            MappedMemory target = null;
 +            uint rel = 0;
@@ -1725,7 +1730,7 @@ index 000000000..3f8818fa4
 +                if((nvwpr1 & (1u << dsec)) == 0)
 +                {
 +                    er |= BitWPERR | BitERR;
-+                    return;
++                    return false;
 +                }
 +            }
 +            else if(flash != null && addr >= 0x40000000u && addr < 0x40040000u)
@@ -1736,19 +1741,19 @@ index 000000000..3f8818fa4
 +                if(sec >= 0 && (nvwpr0 & (1u << sec)) == 0)
 +                {
 +                    er |= BitWPERR | BitERR;
-+                    return;
++                    return false;
 +                }
 +            }
 +            else
 +            {
 +                er |= BitSEQER | BitERR;
-+                return;
++                return false;
 +            }
 +
 +            if(rel + (uint)count > (ulong)target.Size)
 +            {
 +                er |= BitSEQER | BitERR;
-+                return;
++                return false;
 +            }
 +            var buf = new byte[count];
 +            target.ReadBytes(rel, count, buf, 0);
@@ -1758,6 +1763,7 @@ index 000000000..3f8818fa4
 +                buf[i] &= b; // NOR 1->0 programming
 +            }
 +            target.WriteBytes(rel, buf);
++            return true;
 +        }
 +
 +        private static int FindMainSector(uint rel)
@@ -1904,10 +1910,10 @@ index 000000000..3f8818fa4
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs
 new file mode 100644
-index 000000000..7b6030e15
+index 000000000..d04a66298
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,132 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -1950,6 +1956,35 @@ index 000000000..7b6030e15
 +
 +        public long Size => 0x1000;
 +
++        private ulong? GetResetTargetAddress(int bit)
++        {
++            if(busBaseAddress == 0xC0000000)
++            {
++                switch(bit)
++                {
++                case 0: return 0xC0001000ul;  // I2C0
++                case 1: return 0xC0002000ul;  // I2C1
++                case 3: return 0xC0004000ul;  // UART0
++                case 4: return 0xC0005000ul;  // UART1
++                case 5: return 0xC0006000ul;  // UART2
++                case 6: return 0xC0007000ul;  // UART3
++                case 7: return 0xC0008000ul;  // USB
++                case 8: return 0xC0009000ul;  // CAN
++                case 9: return 0xC000A000ul;  // BSPI0
++                case 10: return 0xC000B000ul; // BSPI1
++                case 13: return 0xC000E000ul; // HDLC
++                default: return null;
++                }
++            }
++            if(busBaseAddress == 0xE0000000)
++            {
++                return (bit == 15)
++                    ? 0xE000F800ul // EIC (contract)
++                    : (busBaseAddress + ((ulong)bit * 0x1000ul));
++            }
++            return busBaseAddress + ((ulong)bit * 0x1000ul);
++        }
++
 +        private void ApplySoftwareResets(uint newSwres)
 +        {
 +            var rising = newSwres & ~swres;
@@ -1958,20 +1993,21 @@ index 000000000..7b6030e15
 +                return;
 +            }
 +            var sysbus = machine.GetSystemBus(this);
-+            for(var bit = 1; bit < 16; bit++)
++            for(var bit = 0; bit < 16; bit++)
 +            {
 +                if((rising & (1u << bit)) == 0)
 +                {
 +                    continue;
 +                }
-+                // EIC lives at 0xE000F800 (APB2 bit 15) rather than 0xE000F000
-+                var targetAddr = (busBaseAddress == 0xE0000000 && bit == 15)
-+                    ? 0xE000F800ul
-+                    : (busBaseAddress + ((ulong)bit * 0x1000ul));
-+                var registered = sysbus.WhatIsAt(targetAddr);
++                var targetAddr = GetResetTargetAddress(bit);
++                if(!targetAddr.HasValue)
++                {
++                    continue;
++                }
++                var registered = sysbus.WhatIsAt(targetAddr.Value);
 +                if(registered != null && registered.Peripheral != this)
 +                {
-+                    this.Log(LogLevel.Debug, "SWRES resetting peripheral at 0x{0:X}", targetAddr);
++                    this.Log(LogLevel.Debug, "SWRES resetting peripheral at 0x{0:X}", targetAddr.Value);
 +                    registered.Peripheral.Reset();
 +                }
 +            }
@@ -2583,10 +2619,10 @@ index 000000000..79bb26e2f
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs
 new file mode 100644
-index 000000000..ca6566f94
+index 000000000..1809576f2
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,206 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -2740,6 +2776,9 @@ index 000000000..ca6566f94
 +                    writeCallback: (_, val) =>
 +                    {
 +                        counter = (counter & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16);
++                        timer.Enabled = false;
++                        timer.Value = 0;
++                        timer.Enabled = true;
 +                    }, name: "RTC_CNTH")
 +                .WithReservedBits(16, 16);
 +
@@ -2749,6 +2788,9 @@ index 000000000..ca6566f94
 +                    writeCallback: (_, val) =>
 +                    {
 +                        counter = (counter & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
++                        timer.Enabled = false;
++                        timer.Value = 0;
++                        timer.Enabled = true;
 +                    }, name: "RTC_CNTL")
 +                .WithReservedBits(16, 16);
 +
@@ -2789,10 +2831,10 @@ index 000000000..ca6566f94
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs
 new file mode 100644
-index 000000000..c1187c1a1
+index 000000000..fe508dca6
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs
-@@ -0,0 +1,374 @@
+@@ -0,0 +1,378 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -2813,6 +2855,8 @@ index 000000000..c1187c1a1
 +        public STR71x_TIM(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, STR71x_APBBridge apb2 = null, int apbBit = -1, bool hasDedicatedOutputs = false) : base(machine)
 +        {
 +            this.prccu = prccu;
++            this.apb2 = apb2;
++            this.apbBit = apbBit;
 +            this.hasDedicatedOutputs = hasDedicatedOutputs;
 +            IRQ = new GPIO();
 +            OverflowIRQ = new GPIO();
@@ -2948,7 +2992,7 @@ index 000000000..c1187c1a1
 +            timer.Divider = 1;
 +            compareTimerA.Divider = 1;
 +            compareTimerB.Divider = 1;
-+            clockGated = false;
++            clockGated = (apb2 != null && apbBit >= 0) && !apb2.IsPeripheralClockEnabled(apbBit);
 +            icar = 0;
 +            icbr = 0;
 +            ocar = 0x8000;
@@ -3133,6 +3177,8 @@ index 000000000..c1187c1a1
 +        private ushort cr1;
 +        private ushort cr2;
 +        private ushort sr;
++        private readonly STR71x_APBBridge apb2;
++        private readonly int apbBit;
 +        private readonly bool[] lastCaptureState = new bool[2];
 +
 +        private const ushort BitIEDGA = 1 << 2;

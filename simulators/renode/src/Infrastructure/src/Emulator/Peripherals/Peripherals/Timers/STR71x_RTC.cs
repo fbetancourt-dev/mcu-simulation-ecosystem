@@ -151,6 +151,9 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         counter = (counter & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16);
+                        timer.Enabled = false;
+                        timer.Value = 0;
+                        timer.Enabled = true;
                     }, name: "RTC_CNTH")
                 .WithReservedBits(16, 16);
 
@@ -160,6 +163,9 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         counter = (counter & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
+                        timer.Enabled = false;
+                        timer.Value = 0;
+                        timer.Enabled = true;
                     }, name: "RTC_CNTL")
                 .WithReservedBits(16, 16);
 

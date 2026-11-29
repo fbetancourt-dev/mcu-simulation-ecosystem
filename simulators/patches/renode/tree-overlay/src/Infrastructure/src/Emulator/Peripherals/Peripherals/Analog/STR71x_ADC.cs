@@ -26,7 +26,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         {
             base.Reset();
             csr = 0;
-            cpr = 0;
+            cpr = 5;
             Array.Clear(data, 0, data.Length);
             IRQ.Unset();
         }
@@ -66,9 +66,8 @@ namespace Antmicro.Renode.Peripherals.Analog
                 .WithReservedBits(16, 16);
 
             Registers.CPR.Define(this)
-                .WithValueField(0, 16,
-                    valueProviderCallback: _ => cpr,
-                    writeCallback: (_, val) => cpr = (ushort)val,
+                .WithValueField(0, 16, FieldMode.Write,
+                    writeCallback: (_, val) => cpr = (ushort)(val & 0x0FFF),
                     name: "ADC_CPR")
                 .WithReservedBits(16, 16);
 

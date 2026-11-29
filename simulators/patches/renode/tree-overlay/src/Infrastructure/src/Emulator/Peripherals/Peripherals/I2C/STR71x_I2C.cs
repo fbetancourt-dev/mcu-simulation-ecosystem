@@ -111,6 +111,8 @@ namespace Antmicro.Renode.Peripherals.I2C
                         if((cr & 0x0020) == 0) // PE=0
                         {
                             FlushActiveTransfer(true);
+                            activeReadMode = false;
+                            sr2Read = false;
                             cr &= unchecked((ushort)~0x000A);
                             sr1 = 0;
                             sr2 = 0;

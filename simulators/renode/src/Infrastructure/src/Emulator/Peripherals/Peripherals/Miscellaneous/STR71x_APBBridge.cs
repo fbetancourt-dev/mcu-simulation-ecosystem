@@ -40,6 +40,35 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public long Size => 0x1000;
 
+        private ulong? GetResetTargetAddress(int bit)
+        {
+            if(busBaseAddress == 0xC0000000)
+            {
+                switch(bit)
+                {
+                case 0: return 0xC0001000ul;  // I2C0
+                case 1: return 0xC0002000ul;  // I2C1
+                case 3: return 0xC0004000ul;  // UART0
+                case 4: return 0xC0005000ul;  // UART1
+                case 5: return 0xC0006000ul;  // UART2
+                case 6: return 0xC0007000ul;  // UART3
+                case 7: return 0xC0008000ul;  // USB
+                case 8: return 0xC0009000ul;  // CAN
+                case 9: return 0xC000A000ul;  // BSPI0
+                case 10: return 0xC000B000ul; // BSPI1
+                case 13: return 0xC000E000ul; // HDLC
+                default: return null;
+                }
+            }
+            if(busBaseAddress == 0xE0000000)
+            {
+                return (bit == 15)
+                    ? 0xE000F800ul // EIC (contract)
+                    : (busBaseAddress + ((ulong)bit * 0x1000ul));
+            }
+            return busBaseAddress + ((ulong)bit * 0x1000ul);
+        }
+
         private void ApplySoftwareResets(uint newSwres)
         {
             var rising = newSwres & ~swres;
@@ -48,20 +77,21 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 return;
             }
             var sysbus = machine.GetSystemBus(this);
-            for(var bit = 1; bit < 16; bit++)
+            for(var bit = 0; bit < 16; bit++)
             {
                 if((rising & (1u << bit)) == 0)
                 {
                     continue;
                 }
-                // EIC lives at 0xE000F800 (APB2 bit 15) rather than 0xE000F000
-                var targetAddr = (busBaseAddress == 0xE0000000 && bit == 15)
-                    ? 0xE000F800ul
-                    : (busBaseAddress + ((ulong)bit * 0x1000ul));
-                var registered = sysbus.WhatIsAt(targetAddr);
+                var targetAddr = GetResetTargetAddress(bit);
+                if(!targetAddr.HasValue)
+                {
+                    continue;
+                }
+                var registered = sysbus.WhatIsAt(targetAddr.Value);
                 if(registered != null && registered.Peripheral != this)
                 {
-                    this.Log(LogLevel.Debug, "SWRES resetting peripheral at 0x{0:X}", targetAddr);
+                    this.Log(LogLevel.Debug, "SWRES resetting peripheral at 0x{0:X}", targetAddr.Value);
                     registered.Peripheral.Reset();
                 }
             }

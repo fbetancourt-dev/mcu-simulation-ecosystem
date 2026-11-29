@@ -78,6 +78,9 @@ bspi1: SPI.STR71x_BSPI @ sysbus 0xC000B000
 hdlc: Miscellaneous.STR71x_HDLC @ sysbus 0xC000E000
     IRQ -> eic@25
 
+hdlc_ram: Memory.MappedMemory @ sysbus 0xC000E800
+    size: 0x00000800
+
 // APB2 Bus Bridge & Peripherals (0xE0000000)
 apb2_ctrl: Miscellaneous.STR71x_APBBridge @ sysbus 0xE0000000
     busBaseAddress: 0xE0000000

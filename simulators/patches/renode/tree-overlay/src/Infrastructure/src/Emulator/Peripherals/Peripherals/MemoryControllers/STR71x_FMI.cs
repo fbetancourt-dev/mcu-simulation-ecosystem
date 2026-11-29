@@ -113,10 +113,14 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                 }
                 else
                 {
-                    ProgramBytes(ar, dr0, 4);
-                    ProgramBytes(ar + 4, dr1, 4);
+                    if(ProgramBytes(ar, dr0, 4))
+                    {
+                        ProgramBytes(ar + 4, dr1, 4);
+                    }
                 }
             }
+
+            cr0 &= ~(BitSER | BitWPG | BitDWPG);
 
             if((cr0 & BitINTM) != 0)
             {
@@ -138,7 +142,7 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
             mem.WriteBytes(offset, erased);
         }
 
-        private void ProgramBytes(uint addr, uint dataWord, int count)
+        private bool ProgramBytes(uint addr, uint dataWord, int count)
         {
             MappedMemory target = null;
             uint rel = 0;
@@ -150,7 +154,7 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                 if((nvwpr1 & (1u << dsec)) == 0)
                 {
                     er |= BitWPERR | BitERR;
-                    return;
+                    return false;
                 }
             }
             else if(flash != null && addr >= 0x40000000u && addr < 0x40040000u)
@@ -161,19 +165,19 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                 if(sec >= 0 && (nvwpr0 & (1u << sec)) == 0)
                 {
                     er |= BitWPERR | BitERR;
-                    return;
+                    return false;
                 }
             }
             else
             {
                 er |= BitSEQER | BitERR;
-                return;
+                return false;
             }
 
             if(rel + (uint)count > (ulong)target.Size)
             {
                 er |= BitSEQER | BitERR;
-                return;
+                return false;
             }
             var buf = new byte[count];
             target.ReadBytes(rel, count, buf, 0);
@@ -183,6 +187,7 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                 buf[i] &= b; // NOR 1->0 programming
             }
             target.WriteBytes(rel, buf);
+            return true;
         }
 
         private static int FindMainSector(uint rel)
