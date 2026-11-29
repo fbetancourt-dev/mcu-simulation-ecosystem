@@ -622,11 +622,13 @@ static void str71x_ccan_execute_if(STR71xSoCState *s, int if_idx)
                             if (m_xtd && (obj->xtd != rx_obj->xtd)) {
                                 id_match = false;
                             } else {
+                                uint32_t tx_arb = obj->xtd ? (obj->id & 0x1FFFFFFFU) : ((obj->id & 0x7FFU) << 18);
+                                uint32_t rx_arb = rx_obj->xtd ? (rx_obj->id & 0x1FFFFFFFU) : ((rx_obj->id & 0x7FFU) << 18);
                                 uint32_t eff_mask = rx_obj->mask & 0x1FFFFFFFU;
                                 if (!obj->xtd && !rx_obj->xtd) {
-                                    eff_mask = (eff_mask >> 18) & 0x7FFU;
+                                    eff_mask &= 0x1FFC0000U;
                                 }
-                                id_match = ((obj->id ^ rx_obj->id) & eff_mask) == 0;
+                                id_match = ((tx_arb ^ rx_arb) & eff_mask) == 0;
                             }
                         }
                         if (id_match) {

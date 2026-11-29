@@ -303,6 +303,16 @@ def test_renode():
         can_rx_mctrl = send_cmd("sysbus ReadWord 0xC0009038", 1.5)
         assert "0x1408" in can_rx_mctrl, f"CAN MXtd/Xtd mismatch leaked to RX mailbox: {can_rx_mctrl}"
 
+        # Positive control: matching standard frame (Xtd=0, ID=0x100) sets NewDat (0x9408)
+        send_cmd("sysbus WriteWord 0xC0009034 0xA400", 1.5)  # MsgVal=1, Xtd=0, Dir=TX, ID=0x100
+        send_cmd("sysbus WriteWord 0xC0009038 0x0108", 1.5)  # TxRqst=1, DLC=8
+        send_cmd("sysbus WriteWord 0xC0009024 0x00B4", 1.5)  # WR + Arb + Ctrl + TxRqst
+        send_cmd("sysbus WriteWord 0xC0009020 0x0001", 1.5)  # Msg 1
+        send_cmd("sysbus WriteWord 0xC0009024 0x0010", 1.5)  # RD Ctrl
+        send_cmd("sysbus WriteWord 0xC0009020 0x0002", 1.5)  # Msg 2
+        can_rx_match = send_cmd("sysbus ReadWord 0xC0009038", 1.5)
+        assert "0xB408" in can_rx_match, f"CAN matching frame did not set NewDat|IntPnd in RX mailbox: {can_rx_match}"
+
         # WDG: WE=1 sticky bit cannot be cleared by software (then Reset machine to clear sticky WE)
         send_cmd("sysbus WriteWord 0xE000E000 0x0001", 1.5)
         send_cmd("sysbus WriteWord 0xE000E000 0x0000", 1.5)
@@ -319,6 +329,13 @@ def test_renode():
         i2c_ipr_val = int(next(l.strip() for l in i2c_eic_ipr.splitlines() if l.strip().startswith("0x")), 16)
         assert (i2c_ipr_val & 0x80) == 0, f"I2C0 ENDAD erroneously raised ErrorIRQ: {i2c_eic_ipr}"
         assert (i2c_ipr_val & 0x8000) != 0, f"I2C0 EVF did not raise I2C0 IRQ ch15: {i2c_eic_ipr}"
+        # ENDAD clear requires SR2 read before CR write
+        send_cmd("sysbus WriteWord 0xC0001000 0x0021", 1.5)  # CR write without SR2 read
+        i2c_sr2_kept = send_cmd("sysbus ReadWord 0xC0001008", 1.5)
+        assert "0x0020" in i2c_sr2_kept, f"I2C0 ENDAD cleared without prior SR2 read: {i2c_sr2_kept}"
+        send_cmd("sysbus WriteWord 0xC0001000 0x0021", 1.5)  # CR write after SR2 read
+        i2c_sr2_cleared = send_cmd("sysbus ReadWord 0xC0001008", 1.5)
+        assert "0x0000" in i2c_sr2_cleared, f"I2C0 ENDAD not cleared after SR2 read + CR write: {i2c_sr2_cleared}"
 
         # APB2_SWRES bit 15: resets EIC at 0xE000F800
         send_cmd("sysbus WriteDoubleWord 0xE000F820 0x00001234", 1.5)
