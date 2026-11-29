@@ -247,6 +247,9 @@ def test_renode():
         assert "0x00000000" in fmi_er_cleared, f"FMI ER W1C readback failed: {fmi_er_cleared}"
 
         # BOOTCR dynamic remap to SRAM (BM=0x2) & EMI (BM=0x3), plus real machine Reset restore
+        flash_ref = send_cmd("sysbus ReadDoubleWord 0x40000100", 1.5)
+        flash_ref_val = next((line.strip() for line in flash_ref.splitlines() if line.strip().startswith("0x")), None)
+        assert flash_ref_val is not None, f"Could not read reference flash word: {flash_ref}"
         send_cmd("sysbus WriteDoubleWord 0x20000100 0x12345678", 1.5)
         send_cmd("sysbus WriteDoubleWord 0xA0000050 0x00000002", 1.5)
         remapped_word = send_cmd("sysbus ReadDoubleWord 0x00000100", 1.5)
@@ -257,9 +260,14 @@ def test_renode():
         assert "0xDEADBEEF" in emi_word, f"BOOTCR dynamic EMI remap failed: {emi_word}"
         send_cmd("machine Reset", 1.5)
         flash_restored = send_cmd("sysbus ReadDoubleWord 0x00000100", 1.5)
-        assert "0xDEADBEEF" not in flash_restored, f"BOOTCR Reset did not restore Flash alias: {flash_restored}"
+        assert flash_ref_val in flash_restored, f"BOOTCR Reset did not restore Flash ({flash_ref_val}): {flash_restored}"
+        bootcr_after_reset = send_cmd("sysbus ReadDoubleWord 0xA0000050", 1.5)
+        assert "0x00000000" in bootcr_after_reset, f"BOOTCR not 0 after Reset: {bootcr_after_reset}"
 
-        # APB2_SWRES: reset ADC (bit 7 -> 0xE0007000) clears CSR
+        # APB2_SWRES: set ADC non-zero first, then reset ADC (bit 7 -> 0xE0007000) and verify CSR clears
+        send_cmd("sysbus WriteWord 0xE0007000 0x0020", 1.5)
+        adc_csr_active = send_cmd("sysbus ReadWord 0xE0007000", 1.5)
+        assert "0x0060" in adc_csr_active or "0x0040" in adc_csr_active, f"ADC_CSR not non-zero before SWRES: {adc_csr_active}"
         send_cmd("sysbus WriteDoubleWord 0xE0000014 0x00000080", 1.5)
         adc_csr_reset = send_cmd("sysbus ReadWord 0xE0007000", 1.5)
         assert "0x0000" in adc_csr_reset, f"APB2 SWRES did not reset ADC: {adc_csr_reset}"

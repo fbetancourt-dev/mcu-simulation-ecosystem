@@ -101,9 +101,15 @@ namespace Antmicro.Renode.Peripherals.CAN
                                     var useMask = (rxObj[4] & 0x1000) != 0; // UMask
                                     if(useMask)
                                     {
+                                        var rxXtd = (rxObj[3] & 0x4000) != 0;
+                                        var mXtd = (rxObj[1] & 0x8000) != 0;
+                                        if(mXtd && (txXtd != rxXtd))
+                                        {
+                                            continue;
+                                        }
                                         var rxId = ((uint)(rxObj[3] & 0x1FFF) << 16) | rxObj[2];
                                         var mask = ((uint)(rxObj[1] & 0x1FFF) << 16) | rxObj[0];
-                                        if(!txXtd)
+                                        if(!txXtd && !rxXtd)
                                         {
                                             // Standard 11-bit ID lives in bits [28:18] of 29-bit ID
                                             mask &= 0x1FFC0000u;
