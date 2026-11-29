@@ -70,7 +70,7 @@ namespace Antmicro.Renode.Peripherals.CAN
                     }
                 }
             }
-            var irqEnabled = (cr & 0x0002) != 0 || ((cr & 0x0004) != 0 && statusInterruptPending);
+            var irqEnabled = (cr & 0x0002) != 0;
             IRQ.Set(irqEnabled && idr != 0);
         }
 
@@ -96,9 +96,12 @@ namespace Antmicro.Renode.Peripherals.CAN
                 var canTransmit = (cr & 0x0001) == 0 || ((cr & 0x0080) != 0 && (testr & 0x0010) != 0);
                 if(canTransmit && (((cmr & 0x0004) != 0) || ((obj[4] & 0x0100) != 0)) && ((obj[3] & 0xA000) == 0xA000))
                 {
-                    obj[4] &= unchecked((ushort)~0x0100); // Clear TxRqst
+                    obj[4] &= unchecked((ushort)~0x8100); // Clear TxRqst & NewDat
                     sr |= 0x0008; // TxOk
-                    statusInterruptPending = true;
+                    if((cr & 0x0004) != 0)
+                    {
+                        statusInterruptPending = true;
+                    }
                     if((cr & 0x0080) != 0 && (testr & 0x0010) != 0) // CR.Test & LBack
                     {
                         // Deliver to all valid matching RX mailboxes
@@ -126,11 +129,11 @@ namespace Antmicro.Renode.Peripherals.CAN
                                         continue;
                                     }
                                     var mDir = (rxObj[1] & 0x4000) != 0;
-                                    if(mDir && isTxDir)
+                                    if(mDir)
                                     {
                                         continue;
                                     }
-                                    var mask = ((uint)(rxObj[1] & 0x1FFC) << 16) | rxObj[0];
+                                    var mask = ((uint)(rxObj[1] & 0x1FFF) << 16) | rxObj[0];
                                     if(!txXtd && !rxXtd)
                                     {
                                         // Standard 11-bit ID lives in bits [28:18] of 29-bit ID
@@ -162,7 +165,10 @@ namespace Antmicro.Renode.Peripherals.CAN
                                 rxObj[8] = obj[8];
                                 rxObj[4] = (ushort)((rxObj[4] & ~0x000F) | (obj[4] & 0x000F) | 0x8000 | msgLst); // DLC + NewDat (+ MsgLst)
                                 sr |= 0x0010; // RxOk
-                                statusInterruptPending = true;
+                                if((cr & 0x0004) != 0)
+                                {
+                                    statusInterruptPending = true;
+                                }
                                 if((rxObj[4] & 0x0400) != 0) // RxIE
                                 {
                                     rxObj[4] |= 0x2000; // IntPnd
@@ -193,11 +199,7 @@ namespace Antmicro.Renode.Peripherals.CAN
                     obj[4] &= unchecked((ushort)~0x2000);
                     RefreshInterruptStatus();
                 }
-                if((cmr & 0x0004) != 0) // TxRqst/NewDat clear on read
-                {
-                    obj[4] &= unchecked((ushort)~0x8100);
-                }
-                else if((cmr & 0x0010) != 0)
+                if((cmr & 0x0004) != 0) // NewDat clear on read
                 {
                     obj[4] &= unchecked((ushort)~0x8000);
                 }

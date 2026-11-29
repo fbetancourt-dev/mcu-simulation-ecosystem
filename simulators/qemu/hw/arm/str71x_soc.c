@@ -2081,8 +2081,9 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         }
         if (eoff == 0x18) { s->eic_ivr = val32; return; }
         if (eoff == 0x1C) {
-            s->eic_fir = (s->eic_fir & ~0x000CU) | (val32 & 0x000CU);
-            s->eic_fir &= ~(val32 & 0x0003U);
+            /* FIE[1:0] = bits [1:0] (RW), FIP[1:0] = bits [3:2] (rc_w1) */
+            s->eic_fir = (s->eic_fir & ~0x0003U) | (val32 & 0x0003U);
+            s->eic_fir &= ~(val32 & 0x000CU);
             str71x_update_irq(s);
             return;
         }

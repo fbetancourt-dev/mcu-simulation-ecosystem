@@ -39,10 +39,10 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
             {
                 if(number >= NumberOfChannels)
                 {
-                    // Dedicated external FIQ0 / FIQ1 lines (channels 32..33)
+                    // Dedicated external FIQ0 / FIQ1 lines (channels 32..33) -> FIP in bits [3:2]
                     if(value)
                     {
-                        fir |= (1u << (number - NumberOfChannels));
+                        fir |= (1u << (2 + number - NumberOfChannels));
                     }
                     UpdateInterrupts();
                     return;
@@ -158,8 +158,9 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                         lock(irqLock)
                         {
                             var v = (uint)val;
-                            fir = (fir & ~0xCu) | (v & 0xCu);
-                            fir &= ~(v & 0x3u);
+                            // FIE[1:0] = bits [1:0] (RW), FIP[1:0] = bits [3:2] (rc_w1)
+                            fir = (fir & ~0x3u) | (v & 0x3u);
+                            fir &= ~(v & 0xCu);
                             UpdateInterrupts();
                         }
                     }, name: "FIR");

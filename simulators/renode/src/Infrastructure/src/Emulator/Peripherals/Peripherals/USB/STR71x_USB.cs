@@ -69,9 +69,10 @@ namespace Antmicro.Renode.Peripherals.USB
 
         private void UpdateInterrupts()
         {
-            var active = (istr & (cntr & 0xFF00)) != 0;
+            var nonCtrActive = (istr & (cntr & 0x7F00)) != 0;
+            var ctrActive = (istr & 0x8000) != 0 && (cntr & 0x8000) != 0;
             var hpCtr = false;
-            if((istr & 0x8000) != 0 && (cntr & 0x8000) != 0)
+            if(ctrActive)
             {
                 var epId = istr & 0x000F;
                 var epReg = epr[epId];
@@ -81,7 +82,7 @@ namespace Antmicro.Renode.Peripherals.USB
                 hpCtr = (epType == 2) || (epType == 0 && epKind);
             }
             IRQ.Set(hpCtr);
-            LowPriorityIRQ.Set(active && !hpCtr);
+            LowPriorityIRQ.Set(nonCtrActive || (ctrActive && !hpCtr));
         }
 
         private void DefineRegisters()
