@@ -42,7 +42,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             timer.Enabled = true;
             counter = 0;
             crh = 0x0000;
-            crl = 0x0020; // RTOFF = 1
+            crl = 0x0028; // RTOFF = 1 | RSF = 1 (synchronized)
             prl = 0x00007FFF;
             alr = 0xFFFFFFFF;
             IRQ.Unset();
@@ -91,8 +91,10 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         var v = (ushort)val;
-                        // SECF/ALRF/OWF (bits 2:0) are rc_w0 (write 0 clears, write 1 has no effect)
-                        crl = (ushort)((crl & 0x0020) | (crl & (v & 0x0007)) | (v & 0x0018));
+                        // SECF/ALRF/OWF (bits 2:0) are rc_w0 (write 0 clears, write 1 has no effect);
+                        // RSF (bit 3) is set by hardware when CNF clears or stays synchronized
+                        var rsf = (v & 0x0010) == 0 ? (ushort)0x0008 : (ushort)(crl & v & 0x0008);
+                        crl = (ushort)((crl & 0x0020) | (crl & (v & 0x0007)) | rsf | (v & 0x0010));
                         UpdateInterrupt();
                     }, name: "RTC_CRL")
                 .WithReservedBits(16, 16);

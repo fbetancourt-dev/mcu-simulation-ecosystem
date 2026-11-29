@@ -4,6 +4,7 @@
 // This file is licensed under the MIT License.
 // Full license text is available in 'licenses/MIT.txt'.
 //
+using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Logging;
@@ -32,14 +33,28 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             RegistersCollection.Write(offset, value);
         }
 
+        public override void OnGPIO(int number, bool value)
+        {
+            base.OnGPIO(number, value);
+            if(number >= 0 && number < NumberOfPins)
+            {
+                externalDriven[number] = true;
+            }
+        }
+
         public override void Reset()
         {
             base.Reset();
             RegistersCollection.Reset();
+            Array.Clear(externalDriven, 0, externalDriven.Length);
             pc0 = 0;
             pc1 = 0;
             pc2 = 0;
             pd = defaultPd;
+            for(var i = 0; i < NumberOfPins; i++)
+            {
+                Connections[i].Set((pd & (1 << i)) != 0);
+            }
         }
 
         public DoubleWordRegisterCollection RegistersCollection { get; }
@@ -79,7 +94,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                         {
                             if((outputMask & (1 << i)) == 0)
                             {
-                                var pinHigh = State[i] || ((pd & (1 << i)) != 0);
+                                var pinHigh = externalDriven[i] ? State[i] : ((pd & (1 << i)) != 0);
                                 if(pinHigh)
                                 {
                                     result |= (ushort)(1 << i);
@@ -122,6 +137,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 .WithReservedBits(16, 16);
         }
 
+        private readonly bool[] externalDriven = new bool[NumberOfPins];
         private readonly ushort defaultPd;
         private ushort pc0;
         private ushort pc1;
