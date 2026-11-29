@@ -63,6 +63,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             pll2cr = 0x00000000;
             bootcr = 0x00000000;
             pwrcr = 0x00000000;
+            IsInLowPowerMode = false;
             if(currentBootMode != 0x0u)
             {
                 ApplyBootRemap(0x0u);

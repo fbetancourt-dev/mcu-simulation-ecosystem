@@ -367,16 +367,43 @@ def test_renode():
         rtc_crl_val = int(next(l.strip() for l in rtc_crl.splitlines() if l.strip().startswith("0x")), 16)
         assert (rtc_crl_val & 0x0003) == 0x0003, f"RTC SECF|ALRF not set: {rtc_crl}"
 
-        # P2: PRCCU PWRCR WREN gating, EMI BCON0, and BSPI0 FIFO/JEDEC
+        # P2: PRCCU PWRCR WREN gating + IsInLowPowerMode + Wakeup/Reset, EMI BCON0 decode, attachable I2C slave, and BSPI0 FIFO/JEDEC
         send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00000040", 1.5)  # PWRDWN without WREN -> ignored
         pwrcr_no_wren = send_cmd("sysbus ReadDoubleWord 0xA0000054", 1.5)
         assert "0x00000000" in pwrcr_no_wren, f"PWRCR accepted write without WREN: {pwrcr_no_wren}"
         send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00008040", 1.5)  # WREN | PWRDWN -> accepted
         pwrcr_wren = send_cmd("sysbus ReadDoubleWord 0xA0000054", 1.5)
         assert "0x00008040" in pwrcr_wren, f"PWRCR with WREN failed: {pwrcr_wren}"
+        lp_on = send_cmd("sysbus.prccu IsInLowPowerMode", 1.5)
+        assert "True" in lp_on, f"PRCCU IsInLowPowerMode not True: {lp_on}"
+        send_cmd("sysbus.prccu WakeupFromLowPower", 1.5)
+        lp_wake = send_cmd("sysbus.prccu IsInLowPowerMode", 1.5)
+        assert "False" in lp_wake, f"PRCCU WakeupFromLowPower failed: {lp_wake}"
+        send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00008040", 1.5)
+        send_cmd("sysbus.prccu Reset", 1.5)
+        lp_reset = send_cmd("sysbus.prccu IsInLowPowerMode", 1.5)
+        assert "False" in lp_reset, f"PRCCU Reset left IsInLowPowerMode True: {lp_reset}"
+
         send_cmd("sysbus WriteDoubleWord 0x6C000000 0x0000801C", 1.5)  # EMI BCON0
         emi_bcon0 = send_cmd("sysbus ReadDoubleWord 0x6C000000", 1.5)
         assert "0x0000801C" in emi_bcon0, f"EMI BCON0 readback failed: {emi_bcon0}"
+        emi_ws = send_cmd("sysbus.emi GetWaitStates 0", 1.5)
+        assert "7" in emi_ws, f"EMI GetWaitStates(0) failed: {emi_ws}"
+        emi_en = send_cmd("sysbus.emi IsBankEnabled 0", 1.5)
+        assert "True" in emi_en, f"EMI IsBankEnabled(0) failed: {emi_en}"
+
+        # Attach real II2CPeripheral (TMP103) on i2c0 @ 0x48 and verify ACK vs unaddressed NACK (AF=0x10)
+        load_i2c_out = send_cmd("machine LoadPlatformDescriptionFromString \"tmp103: Sensors.TMP103 @ i2c0 0x48\"", 2.0)
+        assert "error" not in load_i2c_out.lower(), f"Failed to attach TMP103 to i2c0: {load_i2c_out}"
+        send_cmd("sysbus WriteWord 0xC0001000 0x0029", 1.5)  # PE | START | ITE
+        send_cmd("sysbus WriteWord 0xC0001018 0x0090", 1.5)  # 0x48 << 1 | W -> ACK (ENDAD=0x20)
+        i2c_ack = send_cmd("sysbus ReadWord 0xC0001008", 1.5)
+        assert "0x0020" in i2c_ack, f"Attached I2C LM75 did not ACK: {i2c_ack}"
+        send_cmd("sysbus WriteWord 0xC0001000 0x0029", 1.5)  # PE | START | ITE (clears ENDAD & sets SB)
+        send_cmd("sysbus WriteWord 0xC0001018 0x009E", 1.5)  # 0x4F << 1 | W (no slave) -> AF=0x10
+        i2c_nack = send_cmd("sysbus ReadWord 0xC0001008", 1.5)
+        assert "0x0010" in i2c_nack, f"Unaddressed I2C slave did not set AF=0x10: {i2c_nack}"
+
         send_cmd("sysbus WriteWord 0xC000A008 0x0001", 1.5)  # BSPI0 CSR1 BSPE=1
         send_cmd("sysbus WriteWord 0xC000A004 0x009F", 1.5)  # BSPI0 TXR JEDEC
         bspi_jedec = send_cmd("sysbus ReadWord 0xC000A000", 1.5)
