@@ -738,6 +738,7 @@ static void kinetis_k6x_soc_init(Object *obj)
     object_initialize_child(obj, "ewm", &s->ewm, TYPE_KINETIS_EWM);
     object_initialize_child(obj, "axbs", &s->axbs, TYPE_KINETIS_AXBS);
     object_initialize_child(obj, "ftfe", &s->ftfe, TYPE_KINETIS_FTFE);
+    object_initialize_child(obj, "mpu", &s->mpu, TYPE_KINETIS_MPU);
     object_initialize_child(obj, "sdhc", &s->sdhc, TYPE_KINETIS_SDHC);
     object_initialize_child(obj, "usb0", &s->usb0, TYPE_KINETIS_USB);
 
@@ -916,11 +917,18 @@ static void kinetis_k6x_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(sbd, 0, KINETIS_AXBS_BASE);
 
     /* Configure Flash Memory Controller (FTFE @ 0x40020000) */
+    s->ftfe.flash_data = memory_region_get_ram_ptr(&s->flash);
+    s->ftfe.flash_size = s->flash_size;
     sbd = SYS_BUS_DEVICE(&s->ftfe);
     sysbus_realize(sbd, &error_fatal);
     sysbus_mmio_map(sbd, 0, KINETIS_FTFE_BASE);
     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(armv7m, KINETIS_FTFE_IRQ));
     sysbus_connect_irq(sbd, 1, qdev_get_gpio_in(armv7m, KINETIS_FTFE_COL_IRQ));
+
+    /* Configure Memory Protection Unit (MPU @ 0x4000D000) */
+    sbd = SYS_BUS_DEVICE(&s->mpu);
+    sysbus_realize(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, KINETIS_MPU_BASE);
 
     /* Configure Reset Control Module (RCM @ 0x4007F000) */
     memory_region_init_io(&s->rcm_iomem, OBJECT(dev), &kinetis_rcm_ops, s,

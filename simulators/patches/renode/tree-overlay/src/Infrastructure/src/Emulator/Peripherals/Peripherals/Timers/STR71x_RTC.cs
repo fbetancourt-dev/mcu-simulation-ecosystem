@@ -1,0 +1,200 @@
+//
+// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
+//
+// This file is licensed under the MIT License.
+// Full license text is available in 'licenses/MIT.txt'.
+//
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Core.Structure.Registers;
+using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Time;
+
+namespace Antmicro.Renode.Peripherals.Timers
+{
+    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
+    public class STR71x_RTC : BasicDoubleWordPeripheral, IKnownSize
+    {
+        public STR71x_RTC(IMachine machine, ulong frequency = 32768) : base(machine)
+        {
+            IRQ = new GPIO();
+            timer = new LimitTimer(
+                machine.ClockSource,
+                frequency,
+                this,
+                "STR71x_RTC",
+                limit: 0x8000,
+                direction: Direction.Ascending,
+                workMode: WorkMode.Periodic,
+                enabled: true,
+                eventEnabled: true,
+                autoUpdate: true,
+                divider: 1);
+            timer.LimitReached += OnSecondTick;
+
+            DefineRegisters();
+            Reset();
+        }
+
+        public override void Reset()
+        {
+            base.Reset();
+            timer.Reset();
+            timer.Limit = 0x8000;
+            timer.Divider = 1;
+            timer.Enabled = true;
+            counter = 0;
+            crh = 0x0000;
+            crl = 0x0028; // RTOFF = 1 | RSF = 1 (synchronized)
+            prl = 0x00007FFF;
+            alr = 0xFFFFFFFF;
+            IRQ.Unset();
+        }
+
+        public GPIO IRQ { get; }
+
+        public long Size => 0x1000;
+
+        private void OnSecondTick()
+        {
+            counter++;
+            crl |= 0x0001; // SECF
+            if(counter == alr)
+            {
+                crl |= 0x0002; // ALRF
+            }
+            if(counter == 0)
+            {
+                crl |= 0x0004; // OWF
+            }
+            UpdateInterrupt();
+        }
+
+        private void UpdateInterrupt()
+        {
+            var active = ((crl & 0x0007) & (crh & 0x0007)) != 0;
+            IRQ.Set(active);
+        }
+
+        private void DefineRegisters()
+        {
+            Registers.CRH.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => crh,
+                    writeCallback: (_, val) =>
+                    {
+                        crh = (ushort)(val & 0x000F);
+                        UpdateInterrupt();
+                    }, name: "RTC_CRH")
+                .WithReservedBits(16, 16);
+
+            Registers.CRL.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => (ushort)(crl | 0x0020),
+                    writeCallback: (_, val) =>
+                    {
+                        var v = (ushort)val;
+                        // SECF/ALRF/OWF (bits 2:0) are rc_w0 (write 0 clears, write 1 has no effect);
+                        // RSF (bit 3) is set by hardware when CNF clears or stays synchronized
+                        var rsf = (v & 0x0010) == 0 ? (ushort)0x0008 : (ushort)(crl & v & 0x0008);
+                        crl = (ushort)((crl & 0x0020) | (crl & (v & 0x0007)) | rsf | (v & 0x0010));
+                        UpdateInterrupt();
+                    }, name: "RTC_CRL")
+                .WithReservedBits(16, 16);
+
+            Registers.PRLH.Define(this)
+                .WithValueField(0, 16, FieldMode.Write,
+                    writeCallback: (_, val) =>
+                    {
+                        prl = (prl & 0x0000FFFFu) | (((uint)val & 0xFu) << 16);
+                        timer.Enabled = false;
+                        timer.Limit = prl + 1;
+                        timer.Value = 0;
+                        timer.Enabled = true;
+                    }, name: "RTC_PRLH")
+                .WithReservedBits(16, 16);
+
+            Registers.PRLL.Define(this)
+                .WithValueField(0, 16, FieldMode.Write,
+                    writeCallback: (_, val) =>
+                    {
+                        prl = (prl & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
+                        timer.Enabled = false;
+                        timer.Limit = prl + 1;
+                        timer.Value = 0;
+                        timer.Enabled = true;
+                    }, name: "RTC_PRLL")
+                .WithReservedBits(16, 16);
+
+            Registers.DIVH.Define(this)
+                .WithValueField(0, 16, FieldMode.Read,
+                    valueProviderCallback: _ =>
+                    {
+                        var div = prl >= (uint)timer.Value ? prl - (uint)timer.Value : 0u;
+                        return (ushort)((div >> 16) & 0xF);
+                    },
+                    name: "RTC_DIVH")
+                .WithReservedBits(16, 16);
+
+            Registers.DIVL.Define(this)
+                .WithValueField(0, 16, FieldMode.Read,
+                    valueProviderCallback: _ =>
+                    {
+                        var div = prl >= (uint)timer.Value ? prl - (uint)timer.Value : 0u;
+                        return (ushort)(div & 0xFFFF);
+                    },
+                    name: "RTC_DIVL")
+                .WithReservedBits(16, 16);
+
+            Registers.CNTH.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => (ushort)((counter >> 16) & 0xFFFF),
+                    writeCallback: (_, val) =>
+                    {
+                        counter = (counter & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16);
+                    }, name: "RTC_CNTH")
+                .WithReservedBits(16, 16);
+
+            Registers.CNTL.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => (ushort)(counter & 0xFFFF),
+                    writeCallback: (_, val) =>
+                    {
+                        counter = (counter & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
+                    }, name: "RTC_CNTL")
+                .WithReservedBits(16, 16);
+
+            Registers.ALRH.Define(this)
+                .WithValueField(0, 16, FieldMode.Write,
+                    writeCallback: (_, val) => alr = (alr & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16),
+                    name: "RTC_ALRH")
+                .WithReservedBits(16, 16);
+
+            Registers.ALRL.Define(this)
+                .WithValueField(0, 16, FieldMode.Write,
+                    writeCallback: (_, val) => alr = (alr & 0xFFFF0000u) | ((uint)val & 0xFFFFu),
+                    name: "RTC_ALRL")
+                .WithReservedBits(16, 16);
+        }
+
+        private readonly LimitTimer timer;
+        private uint counter;
+        private ushort crh;
+        private ushort crl;
+        private uint prl;
+        private uint alr;
+
+        private enum Registers : long
+        {
+            CRH  = 0x00,
+            CRL  = 0x04,
+            PRLH = 0x08,
+            PRLL = 0x0C,
+            DIVH = 0x10,
+            DIVL = 0x14,
+            CNTH = 0x18,
+            CNTL = 0x1C,
+            ALRH = 0x20,
+            ALRL = 0x24,
+        }
+    }
+}

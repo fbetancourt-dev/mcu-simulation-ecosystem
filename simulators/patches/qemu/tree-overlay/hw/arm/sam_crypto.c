@@ -145,10 +145,18 @@ static uint64_t sam_trng_read(void *opaque, hwaddr offset, unsigned size)
         return s->cr;
     case 0x18:
         return s->imr;
-    case 0x1C:
-        return s->isr;
+    case 0x1C: {
+        /* Silicon Invariant DS60001527: Reading TRNG_ISR atomically clears DATRDY */
+        uint32_t val = s->isr;
+        s->isr &= ~0x01;
+        return val;
+    }
     case 0x50: {
-        /* Advance PRNG entropy */
+        /* Silicon Invariant: When TRNG is disabled (CR.ENABLE=0), ODATA returns 0 */
+        if (!s->cr) {
+            return 0;
+        }
+        /* Advance PRNG entropy and re-assert DATRDY */
         uint32_t val = s->odata;
         uint32_t x = s->rng_state;
         x ^= x << 13;
@@ -157,6 +165,7 @@ static uint64_t sam_trng_read(void *opaque, hwaddr offset, unsigned size)
         if (x == 0) x = 0x5A5AA5A5;
         s->rng_state = x;
         s->odata = x;
+        s->isr |= 0x01; /* Next random word ready */
         return val;
     }
     default:
@@ -288,6 +297,14 @@ static uint64_t sam_aes_read(void *opaque, hwaddr offset, unsigned size)
     if (offset >= 0x50 && offset <= 0x5C) {
         int idx = (offset - 0x50) >> 2;
         if (idx >= 0 && idx < 4) {
+            /*
+             * DS60001527 §42.7.4: Reading ODATAR before DATRDY=1 asserts
+             * URAD (Unspecified Register Access Detection, bit 8) with URAT=1.
+             */
+            if (!(s->isr & 0x01)) {
+                s->isr |= (1U << 8) | (1U << 12); /* URAD=1, URAT=1 */
+                return 0;
+            }
             uint32_t val = s->odatar[idx];
             if (idx == 3) {
                 s->isr &= ~0x01; /* Reading ODATAR3 clears DATRDY */
@@ -342,13 +359,14 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
 
     switch (offset) {
     case 0x00: /* AES_CR */
-        if (val & 0x01) { /* SWRST */
+        if (val & (1U << 8)) { /* SWRST (Bit 8 per DS60001527 §42.7.1) */
             s->isr = 0;
             s->imr = 0;
+            s->mr = 0;
             memset(s->idatar, 0, sizeof(s->idatar));
             memset(s->odatar, 0, sizeof(s->odatar));
         }
-        if (val & 0x02) { /* START */
+        if (val & 0x01) { /* START (Bit 0 per DS60001527 §42.7.1) */
             sam_aes_perform_encryption(s);
         }
         break;
@@ -356,13 +374,13 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
         s->mr = val;
         break;
     case 0x10: /* AES_IER */
-        s->imr |= (val & 0x01);
-        if ((s->imr & 0x01) && (s->isr & 0x01)) {
+        s->imr |= (val & 0x0101); /* DATRDY (bit 0) and URAD (bit 8) */
+        if ((s->imr & s->isr) != 0) {
             qemu_irq_pulse(s->irq);
         }
         break;
     case 0x14: /* AES_IDR */
-        s->imr &= ~(val & 0x01);
+        s->imr &= ~(val & 0x0101);
         break;
     default:
         break;

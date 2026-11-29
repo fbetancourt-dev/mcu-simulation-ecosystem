@@ -169,7 +169,13 @@ static uint64_t sam_icm_read(void *opaque, hwaddr offset, unsigned size)
         val = s->cfg;
         break;
     case SAM_ICM_CTRL:
-        val = 0; /* Write-only */
+        /* Silicon Truth: ICM_CTRL is Write-Only. Reading it is an Undefined Access (URAT=4) */
+        s->isr |= SAM_ICM_ISR_URAD;
+        if (!s->uasr) {
+            s->uasr = 4; /* 4 = READ_ACCESS (read of write-only register) */
+        }
+        sam_icm_update_irq(s);
+        val = 0;
         break;
     case SAM_ICM_SR:
         val = s->sr;
@@ -182,7 +188,8 @@ static uint64_t sam_icm_read(void *opaque, hwaddr offset, unsigned size)
         break;
     case SAM_ICM_ISR:
         val = s->isr;
-        s->isr = 0; /* Clear-on-read */
+        /* Silicon Truth: Reading ISR clears region flags but preserves URAD (cleared only by SWRST) */
+        s->isr &= SAM_ICM_ISR_URAD;
         sam_icm_update_irq(s);
         break;
     case SAM_ICM_UASR:
@@ -214,6 +221,16 @@ static void sam_icm_write(void *opaque, hwaddr offset, uint64_t val, unsigned si
 
     switch (offset) {
     case SAM_ICM_CFG:
+        /* Silicon Truth: Modifying ICM_CFG while enabled triggers URAD with URAT=1 */
+        if (s->sr & SAM_ICM_CTRL_ENABLE) {
+            s->isr |= SAM_ICM_ISR_URAD;
+            if (!s->uasr) {
+                s->uasr = 1; /* 1 = ICM_CFG_MODIFIED */
+            }
+            sam_icm_update_irq(s);
+            qemu_log_mask(LOG_GUEST_ERROR, "ICM: Modification of ICM_CFG while active! URAD asserted\n");
+            break;
+        }
         s->cfg = val32;
         break;
     case SAM_ICM_CTRL:
@@ -252,9 +269,29 @@ static void sam_icm_write(void *opaque, hwaddr offset, uint64_t val, unsigned si
         sam_icm_update_irq(s);
         break;
     case SAM_ICM_DSCR:
+        /* Silicon Truth: Modifying ICM_DSCR while enabled triggers URAD with URAT=2 */
+        if (s->sr & SAM_ICM_CTRL_ENABLE) {
+            s->isr |= SAM_ICM_ISR_URAD;
+            if (!s->uasr) {
+                s->uasr = 2; /* 2 = ICM_DSCR_MODIFIED */
+            }
+            sam_icm_update_irq(s);
+            qemu_log_mask(LOG_GUEST_ERROR, "ICM: Modification of ICM_DSCR while active! URAD asserted\n");
+            break;
+        }
         s->dscr = val32;
         break;
     case SAM_ICM_HASH:
+        /* Silicon Truth: Modifying ICM_HASH while enabled triggers URAD with URAT=3 */
+        if (s->sr & SAM_ICM_CTRL_ENABLE) {
+            s->isr |= SAM_ICM_ISR_URAD;
+            if (!s->uasr) {
+                s->uasr = 3; /* 3 = ICM_HASH_MODIFIED */
+            }
+            sam_icm_update_irq(s);
+            qemu_log_mask(LOG_GUEST_ERROR, "ICM: Modification of ICM_HASH while active! URAD asserted\n");
+            break;
+        }
         s->hash = val32;
         break;
     case SAM_ICM_UIHVAL0 ... SAM_ICM_UIHVAL7: {

@@ -1,0 +1,3920 @@
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/arm/system_registers.c b/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/arm/system_registers.c
+index a8332fe0a..4f5a8d168 100644
+--- a/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/arm/system_registers.c
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Cores/tlib/arch/arm/system_registers.c
+@@ -1158,6 +1158,9 @@ inline static int count_extra_registers(const CPUState *env)
+ //  Seed ttable with registers
+ inline static void populate_ttable(CPUState *env)
+ {
++    if(ARM_CPUID(env) == ARM_CPUID_ARM7TDMI) {
++        return; /* Physical ARM7TDMI has no CP15 coprocessor */
++    }
+     //  Generate dummy registers
+     if(arm_feature(env, ARM_FEATURE_OMAPCP)) {
+         //  Seed dummy r/w NOP register on c0
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs
+new file mode 100644
+index 000000000..4abbaa413
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs
+@@ -0,0 +1,96 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++
++namespace Antmicro.Renode.Peripherals.Analog
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_ADC : BasicDoubleWordPeripheral, IKnownSize
++    {
++        public STR71x_ADC(IMachine machine) : base(machine)
++        {
++            IRQ = new GPIO();
++            DefineRegisters();
++            Reset();
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            csr = 0;
++            cpr = 0;
++            Array.Clear(data, 0, data.Length);
++            IRQ.Unset();
++        }
++
++        public GPIO IRQ { get; }
++
++        public long Size => 0x1000;
++
++        private void UpdateInterrupt()
++        {
++            var eoc = (csr & 0x0040) != 0;
++            var ie = (csr & 0x0080) != 0;
++            IRQ.Set(eoc && ie);
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.CSR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => csr,
++                    writeCallback: (_, val) =>
++                    {
++                        var v = (ushort)val;
++                        // EOC (0x0040) is rc_w0 (software writes 0 to clear)
++                        var nextEoc = (ushort)(csr & v & 0x0040);
++                        csr = (ushort)((v & ~0x0060) | nextEoc);
++                        if((v & 0x0020) != 0) // STR (self-clearing on completion)
++                        {
++                            data[0] = 0x07F8;
++                            data[1] = 0x0C00;
++                            data[2] = 0x03FF;
++                            data[3] = 0x0FFF;
++                            csr |= 0x0040; // DA0/EOC
++                        }
++                        UpdateInterrupt();
++                    }, name: "ADC_CSR")
++                .WithReservedBits(16, 16);
++
++            Registers.CPR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => cpr,
++                    writeCallback: (_, val) => cpr = (ushort)val,
++                    name: "ADC_CPR")
++                .WithReservedBits(16, 16);
++
++            for(var i = 0; i < 4; i++)
++            {
++                var ch = i;
++                RegistersCollection.DefineRegister(ch * 8)
++                    .WithValueField(0, 16, FieldMode.Read,
++                        valueProviderCallback: _ => data[ch],
++                        name: $"ADC_DATA{ch}")
++                    .WithReservedBits(16, 16);
++            }
++        }
++
++        private readonly ushort[] data = new ushort[4];
++        private ushort csr;
++        private ushort cpr;
++
++        private enum Registers : long
++        {
++            CSR = 0x20,
++            CPR = 0x30,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/CAN/STR71x_CAN.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/CAN/STR71x_CAN.cs
+new file mode 100644
+index 000000000..5d88a71ec
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/CAN/STR71x_CAN.cs
+@@ -0,0 +1,418 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++
++namespace Antmicro.Renode.Peripherals.CAN
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_CAN : BasicDoubleWordPeripheral, IKnownSize
++    {
++        public STR71x_CAN(IMachine machine) : base(machine)
++        {
++            IRQ = new GPIO();
++            DefineRegisters();
++            Reset();
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            cr = 0x0001;
++            sr = 0x0000;
++            err = 0x0000;
++            btr = 0x2301;
++            idr = 0x0000;
++            testr = 0x0000;
++            brpe = 0x0000;
++            Array.Clear(if1Regs, 0, if1Regs.Length);
++            Array.Clear(if2Regs, 0, if2Regs.Length);
++            if1Regs[0] = 0x0001;
++            if2Regs[0] = 0x0001;
++            if1Regs[2] = 0xFFFF;
++            if1Regs[3] = 0xFFFF;
++            if2Regs[2] = 0xFFFF;
++            if2Regs[3] = 0xFFFF;
++            for(var i = 0; i < msgRam.Length; i++)
++            {
++                Array.Clear(msgRam[i], 0, msgRam[i].Length);
++            }
++            statusInterruptPending = false;
++            IRQ.Unset();
++        }
++
++        public GPIO IRQ { get; }
++
++        public long Size => 0x1000;
++
++        private void RefreshInterruptStatus()
++        {
++            idr = 0;
++            if((cr & 0x0004) != 0 && statusInterruptPending) // SIE
++            {
++                idr = 0x8000;
++            }
++            else
++            {
++                for(var i = 0; i < 32; i++)
++                {
++                    if((msgRam[i][4] & 0x2000) != 0)
++                    {
++                        idr = (ushort)(i + 1);
++                        break;
++                    }
++                }
++            }
++            var irqEnabled = (cr & 0x0002) != 0;
++            IRQ.Set(irqEnabled && idr != 0);
++        }
++
++        private void ExecuteIfTransfer(int ifIdx)
++        {
++            var regs = ifIdx == 0 ? if1Regs : if2Regs;
++            var rawMsgNum = regs[0] & 0x3F;
++            // Per Bosch C_CAN, 0x00 maps to object 32; 0x21..0x3F map to 1..31
++            var msgNum = rawMsgNum == 0 ? 32 : (rawMsgNum > 32 ? rawMsgNum - 32 : rawMsgNum);
++            var obj = msgRam[msgNum - 1];
++            var cmr = regs[1];
++            var isWrite = (cmr & 0x0080) != 0;
++
++            if(isWrite)
++            {
++                if((cmr & 0x0040) != 0) { obj[0] = regs[2]; obj[1] = regs[3]; } // Mask1/2
++                if((cmr & 0x0020) != 0) { obj[2] = regs[4]; obj[3] = regs[5]; } // Arb1/2
++                if((cmr & 0x0010) != 0) { obj[4] = regs[6]; }                   // Control
++                if((cmr & 0x0002) != 0) { obj[5] = regs[7]; obj[6] = regs[8]; } // DataA1/2
++                if((cmr & 0x0001) != 0) { obj[7] = regs[9]; obj[8] = regs[10]; }// DataB1/2
++
++                // Handle TxRqst (CMR bit 2 or MCTRL TxRqst bit 8) on valid TX object (allow Test+LBack even during INIT)
++                if((cmr & 0x0004) != 0)
++                {
++                    obj[4] |= 0x0100;
++                }
++                var canTransmit = (cr & 0x0001) == 0 || ((cr & 0x0080) != 0 && (testr & 0x0010) != 0);
++                if(canTransmit && ((obj[4] & 0x0100) != 0) && ((obj[3] & 0xA000) == 0xA000))
++                {
++                    TransmitMessageObject(msgNum - 1);
++                    RefreshInterruptStatus();
++                }
++                else if((cmr & 0x0010) != 0 || (cmr & 0x0004) != 0)
++                {
++                    RefreshInterruptStatus();
++                }
++            }
++            else
++            {
++                if((cmr & 0x0040) != 0) { regs[2] = obj[0]; regs[3] = obj[1]; }
++                if((cmr & 0x0020) != 0) { regs[4] = obj[2]; regs[5] = obj[3]; }
++                if((cmr & 0x0010) != 0) { regs[6] = obj[4]; }
++                if((cmr & 0x0002) != 0) { regs[7] = obj[5]; regs[8] = obj[6]; }
++                if((cmr & 0x0001) != 0) { regs[9] = obj[7]; regs[10] = obj[8]; }
++                if((cmr & 0x0008) != 0) // ClrIntPnd
++                {
++                    obj[4] &= unchecked((ushort)~0x2000);
++                    RefreshInterruptStatus();
++                }
++                if((cmr & 0x0004) != 0) // NewDat clear on read
++                {
++                    obj[4] &= unchecked((ushort)~0x8000);
++                }
++            }
++            regs[0] &= unchecked((ushort)~0x8000);
++        }
++
++        private void TransmitMessageObject(int objIdx)
++        {
++            var obj = msgRam[objIdx];
++            obj[4] &= unchecked((ushort)~0x8100); // Clear TxRqst & NewDat
++            sr = (ushort)((sr & ~0x0007) | 0x0008); // TxOk, clear LEC (0 = No error)
++            if((cr & 0x0004) != 0)
++            {
++                statusInterruptPending = true;
++            }
++            if((cr & 0x0080) != 0 && (testr & 0x0010) != 0) // CR.Test & LBack
++            {
++                sr = (ushort)((sr & ~0x0007) | 0x0010); // RxOk on valid loopback frame
++                if((cr & 0x0004) != 0)
++                {
++                    statusInterruptPending = true;
++                }
++                var txId = ((uint)(obj[3] & 0x1FFF) << 16) | obj[2];
++                var txXtd = (obj[3] & 0x4000) != 0;
++                for(var rxIdx = 0; rxIdx < 32; rxIdx++)
++                {
++                    if(rxIdx == objIdx)
++                    {
++                        continue;
++                    }
++                    var rxObj = msgRam[rxIdx];
++                    var isMsgVal = (rxObj[3] & 0x8000) != 0;
++                    var isTxDir = (rxObj[3] & 0x2000) != 0;
++                    if(isMsgVal && !isTxDir)
++                    {
++                        var rxXtd = (rxObj[3] & 0x4000) != 0;
++                        var rxId = ((uint)(rxObj[3] & 0x1FFF) << 16) | rxObj[2];
++                        var useMask = (rxObj[4] & 0x1000) != 0; // UMask
++                        if(useMask)
++                        {
++                            var mXtd = (rxObj[1] & 0x8000) != 0;
++                            if(mXtd && (txXtd != rxXtd))
++                            {
++                                continue;
++                            }
++                            var mDir = (rxObj[1] & 0x4000) != 0;
++                            if(mDir && isTxDir)
++                            {
++                                continue;
++                            }
++                            var mask = ((uint)(rxObj[1] & 0x1FFF) << 16) | rxObj[0];
++                            if(!txXtd || !rxXtd)
++                            {
++                                mask &= 0x1FFC0000u;
++                            }
++                            if(((txId ^ rxId) & mask) != 0)
++                            {
++                                continue;
++                            }
++                        }
++                        else
++                        {
++                            if(txXtd != rxXtd)
++                            {
++                                continue;
++                            }
++                            var idMask = txXtd ? 0x1FFFFFFFu : 0x1FFC0000u;
++                            if(((txId ^ rxId) & idMask) != 0)
++                            {
++                                continue;
++                            }
++                        }
++                        var isEob = (rxObj[4] & 0x0080) != 0;
++                        var alreadyNew = (rxObj[4] & 0x8000) != 0;
++                        if(!isEob && alreadyNew)
++                        {
++                            continue; // FIFO slot occupied, advance to next matching object
++                        }
++                        var msgLst = alreadyNew ? (ushort)0x4000 : (ushort)0x0000;
++                        rxObj[2] = obj[2];
++                        rxObj[3] = (ushort)((rxObj[3] & ~0x5FFF) | (obj[3] & 0x5FFF));
++                        rxObj[5] = obj[5];
++                        rxObj[6] = obj[6];
++                        rxObj[7] = obj[7];
++                        rxObj[8] = obj[8];
++                        rxObj[4] = (ushort)((rxObj[4] & ~0x000F) | (obj[4] & 0x000F) | 0x8000 | msgLst);
++                        sr |= 0x0010; // RxOk
++                        if((cr & 0x0004) != 0)
++                        {
++                            statusInterruptPending = true;
++                        }
++                        if((rxObj[4] & 0x0400) != 0) // RxIE
++                        {
++                            rxObj[4] |= 0x2000; // IntPnd
++                        }
++                        break;
++                    }
++                }
++            }
++            if((obj[4] & 0x0800) != 0) // TxIE
++            {
++                obj[4] |= 0x2000; // IntPnd
++            }
++        }
++
++        private void DefineIfBlock(int ifIdx, long baseOffset)
++        {
++            var regs = ifIdx == 0 ? if1Regs : if2Regs;
++            for(var i = 0; i < 11; i++)
++            {
++                var idx = i;
++                var regOffset = baseOffset + (idx * 4);
++                RegistersCollection.DefineRegister(regOffset)
++                    .WithValueField(0, 16,
++                        valueProviderCallback: _ => regs[idx],
++                        writeCallback: (_, val) =>
++                        {
++                            if(idx == 0)
++                            {
++                                regs[0] = (ushort)(val & 0x003F);
++                                ExecuteIfTransfer(ifIdx);
++                            }
++                            else
++                            {
++                                regs[idx] = (ushort)val;
++                            }
++                        }, name: $"CAN_IF{ifIdx + 1}_0x{regOffset:X2}")
++                    .WithReservedBits(16, 16);
++            }
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.CR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => cr,
++                    writeCallback: (_, val) =>
++                    {
++                        var oldCr = cr;
++                        var v = (ushort)(val & 0x00EF);
++                        if((v & 0x0001) == 0)
++                        {
++                            v &= unchecked((ushort)~0x0040);
++                        }
++                        if((v & 0x0080) == 0)
++                        {
++                            testr = 0;
++                        }
++                        cr = v;
++                        if((oldCr & 0x0001) != 0 && (cr & 0x0001) == 0)
++                        {
++                            for(var i = 0; i < 32; i++)
++                            {
++                                if(((msgRam[i][4] & 0x0100) != 0) && ((msgRam[i][3] & 0xA000) == 0xA000))
++                                {
++                                    TransmitMessageObject(i);
++                                }
++                            }
++                        }
++                        RefreshInterruptStatus();
++                    }, name: "CAN_CR")
++                .WithReservedBits(16, 16);
++
++            Registers.SR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ =>
++                    {
++                        var curSr = sr;
++                        if(statusInterruptPending)
++                        {
++                            statusInterruptPending = false;
++                            RefreshInterruptStatus();
++                        }
++                        return curSr;
++                    },
++                    writeCallback: (_, val) =>
++                    {
++                        // TXOK (bit 3) and RXOK (bit 4) are rc_w0; LEC (bits 2:0) is writable; status bits [7:5] are read-only
++                        var v = (ushort)val;
++                        sr = (ushort)((sr & 0xFFE0u) | (sr & v & 0x0018u) | (v & 0x0007u));
++                    }, name: "CAN_SR")
++                .WithReservedBits(16, 16);
++
++            Registers.ERR.Define(this)
++                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => err, name: "CAN_ERR")
++                .WithReservedBits(16, 16);
++
++            Registers.BTR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => btr,
++                    writeCallback: (_, val) =>
++                    {
++                        if((cr & 0x0041) == 0x0041)
++                        {
++                            btr = (ushort)(val & 0x7FFF);
++                        }
++                    }, name: "CAN_BTR")
++                .WithReservedBits(16, 16);
++
++            Registers.IDR.Define(this)
++                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => idr, name: "CAN_IDR")
++                .WithReservedBits(16, 16);
++
++            Registers.TESTR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => testr,
++                    writeCallback: (_, val) =>
++                    {
++                        if((cr & 0x0080) != 0)
++                        {
++                            testr = (ushort)(val & 0x007C);
++                        }
++                    }, name: "CAN_TESTR")
++                .WithReservedBits(16, 16);
++
++            Registers.BRPE.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => brpe,
++                    writeCallback: (_, val) =>
++                    {
++                        if((cr & 0x0041) == 0x0041)
++                        {
++                            brpe = (ushort)(val & 0x000F);
++                        }
++                    }, name: "CAN_BRPE")
++                .WithReservedBits(16, 16);
++
++            DefineIfBlock(0, 0x20);
++            DefineIfBlock(1, 0x80);
++
++            DefineSummaryRegisterPair(0x100, "TR", 4, 0x0100);
++            DefineSummaryRegisterPair(0x120, "ND", 4, 0x8000);
++            DefineSummaryRegisterPair(0x140, "IP", 4, 0x2000);
++            DefineSummaryRegisterPair(0x160, "MV", 3, 0x8000);
++        }
++
++        private void DefineSummaryRegisterPair(long baseOffset, string prefix, int wordIndex, ushort bitMask)
++        {
++            for(var half = 0; half < 2; half++)
++            {
++                var startObj = half * 16;
++                RegistersCollection.DefineRegister(baseOffset + (half * 4))
++                    .WithValueField(0, 16, FieldMode.Read,
++                        valueProviderCallback: _ =>
++                        {
++                            ushort mask = 0;
++                            for(var i = 0; i < 16; i++)
++                            {
++                                if((msgRam[startObj + i][wordIndex] & bitMask) != 0)
++                                {
++                                    mask |= (ushort)(1 << i);
++                                }
++                            }
++                            return mask;
++                        }, name: $"CAN_{prefix}{half + 1}R")
++                    .WithReservedBits(16, 16);
++            }
++        }
++
++        private readonly ushort[] if1Regs = new ushort[11];
++        private readonly ushort[] if2Regs = new ushort[11];
++        private readonly ushort[][] msgRam = CreateMessageRam();
++
++        private ushort cr;
++        private ushort sr;
++        private ushort err;
++        private ushort btr;
++        private ushort idr;
++        private ushort testr;
++        private ushort brpe;
++        private bool statusInterruptPending;
++
++        private static ushort[][] CreateMessageRam()
++        {
++            var ram = new ushort[32][];
++            for(var i = 0; i < 32; i++)
++            {
++                ram[i] = new ushort[10];
++            }
++            return ram;
++        }
++
++        private enum Registers : long
++        {
++            CR    = 0x00,
++            SR    = 0x04,
++            ERR   = 0x08,
++            BTR   = 0x0C,
++            IDR   = 0x10,
++            TESTR = 0x14,
++            BRPE  = 0x18,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/STR71x_IOPort.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/STR71x_IOPort.cs
+new file mode 100644
+index 000000000..3dad83fa1
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/STR71x_IOPort.cs
+@@ -0,0 +1,189 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System;
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Logging;
++using Antmicro.Renode.Peripherals.Bus;
++
++namespace Antmicro.Renode.Peripherals.GPIOPort
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_IOPort : BaseGPIOPort, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
++    {
++        public STR71x_IOPort(IMachine machine, ushort defaultPd = 0x3000) : base(machine, NumberOfPins)
++        {
++            this.defaultPd = defaultPd;
++            RegistersCollection = new DoubleWordRegisterCollection(this);
++            DefineRegisters();
++            Reset();
++        }
++
++        public uint ReadDoubleWord(long offset)
++        {
++            return RegistersCollection.Read(offset);
++        }
++
++        public void WriteDoubleWord(long offset, uint value)
++        {
++            RegistersCollection.Write(offset, value);
++        }
++
++        public override void OnGPIO(int number, bool value)
++        {
++            base.OnGPIO(number, value);
++            if(number >= 0 && number < NumberOfPins)
++            {
++                externalDriven[number] = true;
++            }
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            RegistersCollection.Reset();
++            Array.Clear(externalDriven, 0, externalDriven.Length);
++            pc0 = 0xFFFF;
++            pc1 = 0;
++            pc2 = 0;
++            pd = defaultPd;
++            var outputMask = GetOutputMask();
++            for(var i = 0; i < NumberOfPins; i++)
++            {
++                if((outputMask & (1 << i)) != 0)
++                {
++                    Connections[i].Set((pd & (1 << i)) != 0);
++                }
++            }
++        }
++
++        public DoubleWordRegisterCollection RegistersCollection { get; }
++
++        public long Size => 0x1000;
++
++        private ushort GetOutputMask()
++        {
++            return (ushort)((pc2 & ~pc1) | 0x0700);
++        }
++
++        private void UpdateConnections(ushort oldMask, ushort oldPd)
++        {
++            var outputMask = GetOutputMask();
++            for(var i = 0; i < NumberOfPins; i++)
++            {
++                var bit = (ushort)(1 << i);
++                if((outputMask & bit) != 0 && (((oldMask ^ outputMask) & bit) != 0 || ((oldPd ^ pd) & bit) != 0))
++                {
++                    Connections[i].Set((pd & bit) != 0);
++                }
++                else if((oldMask & ~outputMask & bit) != 0)
++                {
++                    Connections[i].Unset();
++                }
++            }
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.PC0.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => pc0,
++                    writeCallback: (_, val) =>
++                    {
++                        var oldMask = GetOutputMask();
++                        pc0 = (ushort)val;
++                        UpdateConnections(oldMask, pd);
++                    },
++                    name: "IOPORT_PC0")
++                .WithReservedBits(16, 16);
++
++            Registers.PC1.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => pc1,
++                    writeCallback: (_, val) =>
++                    {
++                        var oldMask = GetOutputMask();
++                        pc1 = (ushort)val;
++                        UpdateConnections(oldMask, pd);
++                    },
++                    name: "IOPORT_PC1")
++                .WithReservedBits(16, 16);
++
++            Registers.PC2.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => pc2,
++                    writeCallback: (_, val) =>
++                    {
++                        var oldMask = GetOutputMask();
++                        pc2 = (ushort)val;
++                        UpdateConnections(oldMask, pd);
++                    },
++                    name: "IOPORT_PC2")
++                .WithReservedBits(16, 16);
++
++            Registers.PD.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ =>
++                    {
++                        var outputMask = GetOutputMask();
++                        var result = (ushort)(pd & outputMask);
++                        for(var i = 0; i < NumberOfPins; i++)
++                        {
++                            if((outputMask & (1 << i)) == 0)
++                            {
++                                var pinHigh = externalDriven[i] ? State[i] : (((pd | defaultPd) & (1 << i)) != 0);
++                                if(pinHigh)
++                                {
++                                    result |= (ushort)(1 << i);
++                                }
++                            }
++                        }
++                        return result;
++                    },
++                    writeCallback: (_, val) =>
++                    {
++                        var oldPd = pd;
++                        var outputMask = GetOutputMask();
++                        pd = (ushort)val;
++                        UpdateConnections(outputMask, oldPd);
++                        if(defaultPd != 0)
++                        {
++                            if(((oldPd ^ pd) & (1 << 8)) != 0)
++                            {
++                                this.Log(LogLevel.Info, "P0.8 LED: {0}", (pd & (1 << 8)) != 0 ? "ON" : "OFF");
++                            }
++                            if(((oldPd ^ pd) & (1 << 9)) != 0)
++                            {
++                                this.Log(LogLevel.Info, "P0.9 LED: {0}", (pd & (1 << 9)) != 0 ? "ON" : "OFF");
++                            }
++                            if(((oldPd ^ pd) & (1 << 10)) != 0)
++                            {
++                                this.Log(LogLevel.Info, "P0.10 LED: {0}", (pd & (1 << 10)) != 0 ? "ON" : "OFF");
++                            }
++                        }
++                    }, name: "IOPORT_PD")
++                .WithReservedBits(16, 16);
++        }
++
++        private readonly bool[] externalDriven = new bool[NumberOfPins];
++        private readonly ushort defaultPd;
++        private ushort pc0;
++        private ushort pc1;
++        private ushort pc2;
++        private ushort pd;
++
++        private const int NumberOfPins = 16;
++
++        private enum Registers : long
++        {
++            PC0 = 0x00,
++            PC1 = 0x04,
++            PC2 = 0x08,
++            PD  = 0x0C,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs
+new file mode 100644
+index 000000000..d270ee3aa
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs
+@@ -0,0 +1,294 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System.Collections.Generic;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++
++namespace Antmicro.Renode.Peripherals.I2C
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_I2C : SimpleContainer<II2CPeripheral>, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
++    {
++        public STR71x_I2C(IMachine machine, ushort defaultDeviceId = 0x00C7) : base(machine)
++        {
++            this.defaultDeviceId = defaultDeviceId;
++            IRQ = new GPIO();
++            ErrorIRQ = new GPIO();
++            RegistersCollection = new DoubleWordRegisterCollection(this);
++            DefineRegisters();
++            Reset();
++        }
++
++        public uint ReadDoubleWord(long offset)
++        {
++            return RegistersCollection.Read(offset);
++        }
++
++        public void WriteDoubleWord(long offset, uint value)
++        {
++            RegistersCollection.Write(offset, value);
++        }
++
++        public override void Reset()
++        {
++            RegistersCollection.Reset();
++            cr = 0;
++            sr1 = 0;
++            sr2 = 0;
++            ccr = 0;
++            oar1 = 0;
++            oar2 = 0;
++            dr = defaultDeviceId;
++            eccr = 0;
++            sr2Read = false;
++            activeSlave?.FinishTransmission();
++            activeSlave = null;
++            activeReadMode = false;
++            txBuffer.Clear();
++            UpdateInterrupts();
++        }
++
++        public GPIO IRQ { get; }
++        public GPIO ErrorIRQ { get; }
++
++        public DoubleWordRegisterCollection RegistersCollection { get; }
++
++        public long Size => 0x1000;
++
++        private void FlushActiveTransfer(bool finish)
++        {
++            if(activeSlave == null)
++            {
++                return;
++            }
++            if(!activeReadMode && txBuffer.Count > 0)
++            {
++                activeSlave.Write(txBuffer.ToArray());
++                txBuffer.Clear();
++            }
++            if(finish)
++            {
++                activeSlave.FinishTransmission();
++                activeSlave = null;
++            }
++        }
++
++        private void UpdateInterrupts()
++        {
++            var ite = (cr & 0x0001) != 0;
++            var eventPending = (sr1 & 0x0080) != 0; // EVF (bit 7)
++            var errorPending = (sr2 & 0x0016) != 0; // BERR (0x02) | ARLO (0x04) | AF (0x10)
++            IRQ.Set(ite && eventPending);
++            ErrorIRQ.Set(ite && errorPending);
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.CR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => cr,
++                    writeCallback: (_, val) =>
++                    {
++                        cr = (ushort)(val & 0x003F);
++                        if(sr2Read)
++                        {
++                            var hadEndad = (sr2 & 0x0020) != 0;
++                            sr2 &= unchecked((ushort)~0x003E); // ENDAD | AF | STOPF | ARLO | BERR cleared after SR2 read + CR write
++                            sr1 &= unchecked((ushort)~0x0080); // EVF
++                            if(hadEndad && activeSlave != null)
++                            {
++                                sr1 |= 0x0088; // Ready for first byte (EV7/EV8: BTF | EVF)
++                            }
++                            sr2Read = false;
++                        }
++                        if((cr & 0x0020) == 0) // PE=0
++                        {
++                            FlushActiveTransfer(true);
++                            cr &= unchecked((ushort)~0x000A);
++                            sr1 = 0;
++                            sr2 = 0;
++                        }
++                        else
++                        {
++                            if((cr & 0x0002) != 0) // STOP (bit 1)
++                            {
++                                if(activeSlave != null && activeReadMode)
++                                {
++                                    var lastBytes = activeSlave.Read(1);
++                                    dr = (lastBytes != null && lastBytes.Length > 0) ? lastBytes[0] : (ushort)0xFF;
++                                }
++                                FlushActiveTransfer(true);
++                                activeReadMode = false;
++                                cr &= unchecked((ushort)~0x0002);
++                                sr1 &= unchecked((ushort)~0x00BB); // Clear EVF, TRA, BUSY, BTF, M/SL, SB
++                            }
++                            if((cr & 0x0008) != 0) // START (bit 3)
++                            {
++                                FlushActiveTransfer(false);
++                                cr &= unchecked((ushort)~0x0008);
++                                sr1 |= 0x0093; // SB | EVF | BUSY | M/SL
++                            }
++                        }
++                        UpdateInterrupts();
++                    }, name: "I2C_CR")
++                .WithReservedBits(16, 16);
++
++            Registers.SR1.Define(this)
++                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => sr1, name: "I2C_SR1")
++                .WithReservedBits(16, 16);
++
++            Registers.SR2.Define(this)
++                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ =>
++                {
++                    sr2Read = true;
++                    return sr2;
++                }, name: "I2C_SR2")
++                .WithReservedBits(16, 16);
++
++            Registers.CCR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => ccr,
++                    writeCallback: (_, val) => ccr = (ushort)(val & 0x00FF),
++                    name: "I2C_CCR")
++                .WithReservedBits(16, 16);
++
++            Registers.OAR1.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => oar1,
++                    writeCallback: (_, val) => oar1 = (ushort)(val & 0x00FF),
++                    name: "I2C_OAR1")
++                .WithReservedBits(16, 16);
++
++            Registers.OAR2.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => oar2,
++                    writeCallback: (_, val) => oar2 = (ushort)(val & 0x00E6),
++                    name: "I2C_OAR2")
++                .WithReservedBits(16, 16);
++
++            Registers.DR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ =>
++                    {
++                        if(activeSlave != null && activeReadMode)
++                        {
++                            var bytes = activeSlave.Read(1);
++                            dr = (bytes != null && bytes.Length > 0) ? bytes[0] : (ushort)0xFF;
++                            if((cr & 0x0004) != 0) // ACK=1 -> next byte ready
++                            {
++                                sr1 |= 0x0088; // BTF | EVF
++                            }
++                            else
++                            {
++                                sr1 &= unchecked((ushort)~0x0088);
++                            }
++                            UpdateInterrupts();
++                        }
++                        else if((sr1 & 0x0088) != 0)
++                        {
++                            sr1 &= unchecked((ushort)~0x0088); // Clear BTF & EVF on DR read
++                            UpdateInterrupts();
++                        }
++                        return dr;
++                    },
++                    writeCallback: (_, val) =>
++                    {
++                        var v = (ushort)val;
++                        if((cr & 0x0020) == 0)
++                        {
++                            return;
++                        }
++
++                        if((sr1 & 0x0001) != 0) // SB set -> Address phase
++                        {
++                            cr &= unchecked((ushort)~0x0008);
++                            var addr7 = (v >> 1) & 0x7F;
++                            activeReadMode = (v & 0x01) != 0;
++                            txBuffer.Clear();
++
++                            if(ChildCollection.Count > 0)
++                            {
++                                if(TryGetByAddress(addr7, out var slave))
++                                {
++                                    if(activeSlave != null && activeSlave != slave)
++                                    {
++                                        FlushActiveTransfer(true);
++                                    }
++                                    activeSlave = slave;
++                                    var traBit = activeReadMode ? (ushort)0x0000 : (ushort)0x0020;
++                                    sr1 = (ushort)((sr1 & ~0x0021) | 0x0092 | traBit);
++                                    sr2 |= 0x0020; // ENDAD
++                                }
++                                else
++                                {
++                                    FlushActiveTransfer(true);
++                                    sr1 = (ushort)(sr1 & ~0x0081); // Clear SB and EVF on NACK
++                                    sr2 |= 0x0010; // AF (NACK on unaddressed slave)
++                                }
++                            }
++                            else
++                            {
++                                sr1 = (ushort)((sr1 & ~0x0001) | 0x009A);
++                                sr2 |= 0x0020; // ENDAD
++                                dr = defaultDeviceId;
++                            }
++                        }
++                        else if(activeSlave != null && !activeReadMode)
++                        {
++                            txBuffer.Add((byte)(v & 0xFF));
++                            sr1 |= 0x0088; // EVF | BTF
++                        }
++                        else if((v & 0xFF) == 0x0D)
++                        {
++                            dr = defaultDeviceId;
++                        }
++                        else if((v & 0x01) == 0)
++                        {
++                            dr = v;
++                        }
++                        UpdateInterrupts();
++                    }, name: "I2C_DR")
++                .WithReservedBits(16, 16);
++
++            Registers.ECCR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => eccr,
++                    writeCallback: (_, val) => eccr = (ushort)(val & 0x001F),
++                    name: "I2C_ECCR")
++                .WithReservedBits(16, 16);
++        }
++
++        private readonly ushort defaultDeviceId;
++        private readonly List<byte> txBuffer = new List<byte>();
++        private II2CPeripheral activeSlave;
++        private bool activeReadMode;
++        private bool sr2Read;
++        private ushort cr;
++        private ushort sr1;
++        private ushort sr2;
++        private ushort ccr;
++        private ushort oar1;
++        private ushort oar2;
++        private ushort dr;
++        private ushort eccr;
++
++        private enum Registers : long
++        {
++            CR   = 0x00,
++            SR1  = 0x04,
++            SR2  = 0x08,
++            CCR  = 0x0C,
++            OAR1 = 0x10,
++            OAR2 = 0x14,
++            DR   = 0x18,
++            ECCR = 0x1C,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs
+new file mode 100644
+index 000000000..7f0dffd6c
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs
+@@ -0,0 +1,287 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Logging;
++using Antmicro.Renode.Peripherals.Bus;
++
++namespace Antmicro.Renode.Peripherals.IRQControllers
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_EIC : BasicDoubleWordPeripheral, IIRQController, IKnownSize
++    {
++        public STR71x_EIC(IMachine machine) : base(machine)
++        {
++            IRQ = new GPIO();
++            FIQ = new GPIO();
++            sir = new uint[NumberOfChannels];
++            prioStack = new uint[StackDepth];
++            cicrStack = new uint[StackDepth];
++            DefineRegisters();
++            Reset();
++        }
++
++        public void OnGPIO(int number, bool value)
++        {
++            if(number < 0 || number >= NumberOfChannels + 2)
++            {
++                this.Log(LogLevel.Warning, "Invalid GPIO number {0}", number);
++                return;
++            }
++
++            lock(irqLock)
++            {
++                if(number >= NumberOfChannels)
++                {
++                    // Dedicated external FIQ0 / FIQ1 lines (channels 32..33) -> FIP in bits [3:2]
++                    if(value)
++                    {
++                        fir |= (1u << (2 + number - NumberOfChannels));
++                    }
++                    UpdateInterrupts();
++                    return;
++                }
++
++                gpioState[number] = value;
++                if(value)
++                {
++                    ipr |= (1u << number);
++                }
++                UpdateInterrupts();
++            }
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            lock(irqLock)
++            {
++                icr = 0x0;
++                cicr = 0;
++                cipr = 0;
++                ivr = 0;
++                fir = 0;
++                ier = 0;
++                ipr = 0;
++                sp = 0;
++                Array.Clear(sir, 0, sir.Length);
++                Array.Clear(prioStack, 0, prioStack.Length);
++                Array.Clear(cicrStack, 0, cicrStack.Length);
++                Array.Clear(gpioState, 0, gpioState.Length);
++                IRQ.Unset();
++                FIQ.Unset();
++            }
++        }
++
++        public GPIO IRQ { get; }
++        public GPIO FIQ { get; }
++
++        public long Size => 0x800;
++
++        private void DefineRegisters()
++        {
++            Registers.ICR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => { lock(irqLock) { return icr; } },
++                    writeCallback: (_, val) =>
++                    {
++                        lock(irqLock)
++                        {
++                            icr = (uint)val;
++                            UpdateInterrupts();
++                        }
++                    }, name: "ICR");
++
++            Registers.CICR.Define(this)
++                .WithValueField(0, 32, FieldMode.Read,
++                    valueProviderCallback: _ => { lock(irqLock) { return cicr; } },
++                    name: "CICR");
++
++            Registers.CIPR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => { lock(irqLock) { return cipr; } },
++                    writeCallback: (_, val) =>
++                    {
++                        lock(irqLock)
++                        {
++                            cipr = (uint)val & 0xFu;
++                            if(cipr == 0)
++                            {
++                                sp = 0;
++                            }
++                            UpdateInterrupts();
++                        }
++                    }, name: "CIPR");
++
++            Registers.IVR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ =>
++                    {
++                        lock(irqLock)
++                        {
++                            if((icr & 0x1u) != 0 && FindBestPendingIrq(out var bestCh, out var bestPrio) && bestPrio > (cipr & 0xFu))
++                            {
++                                if(sp < StackDepth)
++                                {
++                                    prioStack[sp] = cipr & 0xFu;
++                                    cicrStack[sp] = cicr & 0x1Fu;
++                                    sp++;
++                                }
++                                cicr = (uint)bestCh;
++                                cipr = bestPrio;
++                                var offsetVal = (sir[bestCh] >> 16) & 0xFFFFu;
++                                ivr = (ivr & 0xFFFF0000u) | offsetVal;
++                                UpdateInterrupts();
++                            }
++                            return ivr;
++                        }
++                    },
++                    writeCallback: (_, val) =>
++                    {
++                        lock(irqLock)
++                        {
++                            ivr = (uint)val;
++                        }
++                    }, name: "IVR");
++
++            Registers.FIR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => { lock(irqLock) { return fir; } },
++                    writeCallback: (_, val) =>
++                    {
++                        lock(irqLock)
++                        {
++                            var v = (uint)val;
++                            // FIE[1:0] = bits [1:0] (RW), FIP[1:0] = bits [3:2] (rc_w1)
++                            fir = (fir & ~0x3u) | (v & 0x3u);
++                            fir &= ~(v & 0xCu);
++                            UpdateInterrupts();
++                        }
++                    }, name: "FIR");
++
++            Registers.IER.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => { lock(irqLock) { return ier; } },
++                    writeCallback: (_, val) =>
++                    {
++                        lock(irqLock)
++                        {
++                            ier = (uint)val;
++                            UpdateInterrupts();
++                        }
++                    }, name: "IER");
++
++            Registers.IPR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => { lock(irqLock) { return ipr; } },
++                    writeCallback: (_, val) =>
++                    {
++                        lock(irqLock)
++                        {
++                            var v = (uint)val;
++                            ipr &= ~v;
++                            if(sp > 0 && (v & (1u << (int)(cicr & 0x1Fu))) != 0)
++                            {
++                                sp--;
++                                cipr = prioStack[sp];
++                                cicr = cicrStack[sp];
++                            }
++                            // Re-latch any still-asserted level-active IRQ lines
++                            for(var ch = 0; ch < NumberOfChannels; ch++)
++                            {
++                                if(gpioState[ch])
++                                {
++                                    ipr |= (1u << ch);
++                                }
++                            }
++                            UpdateInterrupts();
++                        }
++                    }, name: "IPR");
++
++            Registers.SIR0.DefineMany(this, NumberOfChannels, (reg, idx) =>
++            {
++                reg.WithValueField(0, 32,
++                    valueProviderCallback: _ => { lock(irqLock) { return sir[idx]; } },
++                    writeCallback: (_, val) =>
++                    {
++                        lock(irqLock)
++                        {
++                            sir[idx] = (uint)val;
++                            UpdateInterrupts();
++                        }
++                    }, name: $"SIR{idx}");
++            });
++        }
++
++        private bool FindBestPendingIrq(out int bestChannel, out uint bestPriority)
++        {
++            bestChannel = -1;
++            bestPriority = 0;
++            var active = ipr & ier;
++            if(active == 0)
++            {
++                return false;
++            }
++
++            for(var ch = 0; ch < NumberOfChannels; ch++)
++            {
++                if((active & (1u << ch)) != 0)
++                {
++                    var prio = sir[ch] & 0xFu;
++                    if(prio > bestPriority || (prio == bestPriority && ch > bestChannel))
++                    {
++                        bestPriority = prio;
++                        bestChannel = ch;
++                    }
++                }
++            }
++            return bestChannel >= 0;
++        }
++
++        private void UpdateInterrupts()
++        {
++            var irqActive = (icr & 0x1u) != 0 && FindBestPendingIrq(out _, out var bestPrio) && bestPrio > (cipr & 0xFu);
++            IRQ.Set(irqActive);
++
++            var fiqPending = (fir & 0x3u) & ((fir >> 2) & 0x3u);
++            var fiqActive = (icr & 0x2u) != 0 && fiqPending != 0;
++            FIQ.Set(fiqActive);
++        }
++
++        private uint icr;
++        private uint cicr;
++        private uint cipr;
++        private uint ivr;
++        private uint fir;
++        private uint ier;
++        private uint ipr;
++        private int sp;
++
++        private readonly uint[] sir;
++        private readonly uint[] prioStack;
++        private readonly uint[] cicrStack;
++        private readonly bool[] gpioState = new bool[NumberOfChannels];
++        private readonly object irqLock = new object();
++
++        private const int NumberOfChannels = 32;
++        private const int StackDepth = 16;
++
++        private enum Registers : long
++        {
++            ICR  = 0x00,
++            CICR = 0x04,
++            CIPR = 0x08,
++            IVR  = 0x18,
++            FIR  = 0x1C,
++            IER  = 0x20,
++            IPR  = 0x40,
++            SIR0 = 0x60,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_XTI.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_XTI.cs
+new file mode 100644
+index 000000000..26440319b
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_XTI.cs
+@@ -0,0 +1,172 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++
++namespace Antmicro.Renode.Peripherals.IRQControllers
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_XTI : BasicDoubleWordPeripheral, IGPIOReceiver, IKnownSize
++    {
++        public STR71x_XTI(IMachine machine) : base(machine)
++        {
++            IRQ = new GPIO();
++            DefineRegisters();
++            Reset();
++        }
++
++        public void OnGPIO(int number, bool value)
++        {
++            if(number < 0 || number >= 16)
++            {
++                return;
++            }
++
++            var mask = (ushort)(1 << number);
++            var prev = (lastPinState & mask) != 0;
++            if(value)
++            {
++                lastPinState |= mask;
++            }
++            else
++            {
++                lastPinState &= unchecked((ushort)~mask);
++            }
++            if(value == prev)
++            {
++                return;
++            }
++
++            var rising = (tr & mask) != 0;
++            if(value == rising)
++            {
++                pr |= mask;
++                UpdateInterrupt();
++            }
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            sr = 0;
++            ctrl = 0;
++            mr = 0;
++            tr = 0;
++            pr = 0;
++            IRQ.Unset();
++        }
++
++        public GPIO IRQ { get; }
++
++        public long Size => 0x1000;
++
++        private void UpdateInterrupt()
++        {
++            var id1 = (ctrl & 0x02) != 0;
++            var pending = ((pr & mr) != 0) || (sr != 0);
++            IRQ.Set(id1 && pending);
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.SR.Define(this)
++                .WithValueField(0, 8,
++                    valueProviderCallback: _ => sr,
++                    writeCallback: (_, val) =>
++                    {
++                        sr = (byte)val;
++                        UpdateInterrupt();
++                    },
++                    name: "XTI_SR")
++                .WithReservedBits(8, 24);
++
++            Registers.CTRL.Define(this)
++                .WithValueField(0, 8,
++                    valueProviderCallback: _ => ctrl,
++                    writeCallback: (_, val) =>
++                    {
++                        ctrl = (byte)(val & 0x07);
++                        UpdateInterrupt();
++                    }, name: "XTI_CTRL")
++                .WithReservedBits(8, 24);
++
++            Registers.MRH.Define(this)
++                .WithValueField(0, 8,
++                    valueProviderCallback: _ => (byte)(mr >> 8),
++                    writeCallback: (_, val) =>
++                    {
++                        mr = (ushort)((mr & 0x00FF) | (((byte)val) << 8));
++                        UpdateInterrupt();
++                    }, name: "XTI_MRH")
++                .WithReservedBits(8, 24);
++
++            Registers.MRL.Define(this)
++                .WithValueField(0, 8,
++                    valueProviderCallback: _ => (byte)(mr & 0xFF),
++                    writeCallback: (_, val) =>
++                    {
++                        mr = (ushort)((mr & 0xFF00) | (byte)val);
++                        UpdateInterrupt();
++                    }, name: "XTI_MRL")
++                .WithReservedBits(8, 24);
++
++            Registers.TRH.Define(this)
++                .WithValueField(0, 8,
++                    valueProviderCallback: _ => (byte)(tr >> 8),
++                    writeCallback: (_, val) => tr = (ushort)((tr & 0x00FF) | (((byte)val) << 8)),
++                    name: "XTI_TRH")
++                .WithReservedBits(8, 24);
++
++            Registers.TRL.Define(this)
++                .WithValueField(0, 8,
++                    valueProviderCallback: _ => (byte)(tr & 0xFF),
++                    writeCallback: (_, val) => tr = (ushort)((tr & 0xFF00) | (byte)val),
++                    name: "XTI_TRL")
++                .WithReservedBits(8, 24);
++
++            Registers.PRH.Define(this)
++                .WithValueField(0, 8,
++                    valueProviderCallback: _ => (byte)(pr >> 8),
++                    writeCallback: (_, val) =>
++                    {
++                        pr &= (ushort)((((byte)val) << 8) | 0x00FF);
++                        UpdateInterrupt();
++                    }, name: "XTI_PRH")
++                .WithReservedBits(8, 24);
++
++            Registers.PRL.Define(this)
++                .WithValueField(0, 8,
++                    valueProviderCallback: _ => (byte)(pr & 0xFF),
++                    writeCallback: (_, val) =>
++                    {
++                        pr &= (ushort)((byte)val | 0xFF00);
++                        UpdateInterrupt();
++                    }, name: "XTI_PRL")
++                .WithReservedBits(8, 24);
++        }
++
++        private byte sr;
++        private byte ctrl;
++        private ushort mr;
++        private ushort tr;
++        private ushort pr;
++        private ushort lastPinState;
++
++        private enum Registers : long
++        {
++            SR   = 0x1C,
++            CTRL = 0x24,
++            MRH  = 0x28,
++            MRL  = 0x2C,
++            TRH  = 0x30,
++            TRL  = 0x34,
++            PRH  = 0x38,
++            PRL  = 0x3C,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_EMI.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_EMI.cs
+new file mode 100644
+index 000000000..b68117127
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_EMI.cs
+@@ -0,0 +1,57 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++
++namespace Antmicro.Renode.Peripherals.MemoryControllers
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_EMI : BasicDoubleWordPeripheral, IKnownSize
++    {
++        public STR71x_EMI(IMachine machine) : base(machine)
++        {
++            DefineRegisters();
++            Reset();
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            bcon[0] = 0x803D;
++            bcon[1] = 0x003D;
++            bcon[2] = 0x003E;
++            bcon[3] = 0x003C;
++        }
++
++        public long Size => 0x1000;
++
++        public bool IsBankEnabled(int bank) => bank >= 0 && bank < 4 && (bcon[bank] & 0x8000) != 0;
++
++        public int GetWaitStates(int bank) => (bank >= 0 && bank < 4) ? ((bcon[bank] >> 2) & 0x0F) : 0;
++
++        public int GetBusWidthBits(int bank) => (bank >= 0 && bank < 4) ? ((bcon[bank] & 0x03) == 1 ? 16 : 8) : 16;
++
++        private void DefineRegisters()
++        {
++            for(var i = 0; i < 4; i++)
++            {
++                var idx = i;
++                RegistersCollection.DefineRegister(idx * 4)
++                    .WithValueField(0, 16,
++                        valueProviderCallback: _ => bcon[idx],
++                        writeCallback: (_, val) => bcon[idx] = (ushort)(val & 0x803F),
++                        name: $"EMI_BCON{idx}")
++                    .WithReservedBits(16, 16);
++            }
++        }
++
++        private readonly ushort[] bcon = new ushort[4];
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_FMI.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_FMI.cs
+new file mode 100644
+index 000000000..3f8818fa4
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_FMI.cs
+@@ -0,0 +1,329 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Logging;
++using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Memory;
++
++namespace Antmicro.Renode.Peripherals.MemoryControllers
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_FMI : BasicDoubleWordPeripheral, IKnownSize
++    {
++        public STR71x_FMI(IMachine machine, MappedMemory flash = null, MappedMemory dflash = null) : base(machine)
++        {
++            this.flash = flash;
++            this.dflash = dflash;
++            IRQ = new GPIO();
++            DefineRegisters();
++            Reset();
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            cr0 = 0x00000000;
++            cr1 = 0x00000000;
++            dr0 = 0xFFFFFFFF;
++            dr1 = 0xFFFFFFFF;
++            ar = 0x00000000;
++            er = 0x00000000;
++            nvwpr0 = 0xFFFFFFFF;
++            nvwpr1 = 0xFFFFFFFF;
++            nvapr0 = 0xFFFFFFFF;
++            nvapr1 = 0xFFFFFFFF;
++            IRQ.Unset();
++        }
++
++        public GPIO IRQ { get; }
++
++        public long Size => 0x1000;
++
++        private void ExecuteCommand(uint v)
++        {
++            if((v & BitSER) != 0)
++            {
++                if(dflash != null)
++                {
++                    if((cr1 & (1u << 16)) != 0)
++                    {
++                        if((nvwpr1 & (1u << 0)) == 0)
++                        {
++                            er |= BitWPERR | BitERR;
++                        }
++                        else
++                        {
++                            EraseRange(dflash, 0x0000, 0x2000);
++                        }
++                    }
++                    if((cr1 & (1u << 17)) != 0)
++                    {
++                        if((nvwpr1 & (1u << 1)) == 0)
++                        {
++                            er |= BitWPERR | BitERR;
++                        }
++                        else
++                        {
++                            EraseRange(dflash, 0x2000, 0x2000);
++                        }
++                    }
++                }
++                if(flash != null && (cr1 & 0xFFu) != 0)
++                {
++                    for(var sec = 0; sec < 8; sec++)
++                    {
++                        if((cr1 & (1u << sec)) != 0)
++                        {
++                            if((nvwpr0 & (1u << sec)) == 0)
++                            {
++                                er |= BitWPERR | BitERR;
++                                this.Log(LogLevel.Warning, "Sector {0} is write-protected in NVWPR0", sec);
++                            }
++                            else
++                            {
++                                EraseRange(flash, SectorOffsets[sec], SectorLengths[sec]);
++                            }
++                        }
++                    }
++                }
++            }
++            else if((v & BitWPG) != 0)
++            {
++                if((ar & 0x3u) != 0)
++                {
++                    er |= BitSEQER | BitERR;
++                }
++                else
++                {
++                    ProgramBytes(ar, dr0, 4);
++                }
++            }
++            else if((v & BitDWPG) != 0)
++            {
++                if((ar & 0x7u) != 0)
++                {
++                    er |= BitSEQER | BitERR;
++                }
++                else
++                {
++                    ProgramBytes(ar, dr0, 4);
++                    ProgramBytes(ar + 4, dr1, 4);
++                }
++            }
++
++            if((cr0 & BitINTM) != 0)
++            {
++                IRQ.Set(true);
++            }
++        }
++
++        private void EraseRange(MappedMemory mem, uint offset, uint length)
++        {
++            if(offset + length > (uint)mem.Size)
++            {
++                return;
++            }
++            var erased = new byte[length];
++            for(var i = 0; i < erased.Length; i++)
++            {
++                erased[i] = 0xFF;
++            }
++            mem.WriteBytes(offset, erased);
++        }
++
++        private void ProgramBytes(uint addr, uint dataWord, int count)
++        {
++            MappedMemory target = null;
++            uint rel = 0;
++            if(dflash != null && addr >= 0x400C0000u && addr < 0x400C4000u)
++            {
++                target = dflash;
++                rel = addr - 0x400C0000u;
++                var dsec = rel < 0x2000u ? 0 : 1;
++                if((nvwpr1 & (1u << dsec)) == 0)
++                {
++                    er |= BitWPERR | BitERR;
++                    return;
++                }
++            }
++            else if(flash != null && addr >= 0x40000000u && addr < 0x40040000u)
++            {
++                target = flash;
++                rel = addr - 0x40000000u;
++                var sec = FindMainSector(rel);
++                if(sec >= 0 && (nvwpr0 & (1u << sec)) == 0)
++                {
++                    er |= BitWPERR | BitERR;
++                    return;
++                }
++            }
++            else
++            {
++                er |= BitSEQER | BitERR;
++                return;
++            }
++
++            if(rel + (uint)count > (ulong)target.Size)
++            {
++                er |= BitSEQER | BitERR;
++                return;
++            }
++            var buf = new byte[count];
++            target.ReadBytes(rel, count, buf, 0);
++            for(var i = 0; i < count; i++)
++            {
++                var b = (byte)((dataWord >> (i * 8)) & 0xFFu);
++                buf[i] &= b; // NOR 1->0 programming
++            }
++            target.WriteBytes(rel, buf);
++        }
++
++        private static int FindMainSector(uint rel)
++        {
++            for(var i = 0; i < SectorOffsets.Length; i++)
++            {
++                if(rel >= SectorOffsets[i] && rel < SectorOffsets[i] + SectorLengths[i])
++                {
++                    return i;
++                }
++            }
++            return -1;
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.CR0.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => cr0,
++                    writeCallback: (_, val) =>
++                    {
++                        var v = (uint)val;
++                        cr0 = v & ~BitWMS;
++                        if((cr0 & BitINTM) == 0)
++                        {
++                            IRQ.Unset();
++                        }
++                        if((v & BitWMS) != 0)
++                        {
++                            ExecuteCommand(v);
++                        }
++                    }, name: "FLASH_CR0");
++
++            Registers.CR1.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => cr1,
++                    writeCallback: (_, val) => cr1 = (uint)val,
++                    name: "FLASH_CR1");
++
++            Registers.DR0.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => dr0,
++                    writeCallback: (_, val) => dr0 = (uint)val,
++                    name: "FLASH_DR0");
++
++            Registers.DR1.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => dr1,
++                    writeCallback: (_, val) => dr1 = (uint)val,
++                    name: "FLASH_DR1");
++
++            Registers.AR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => ar,
++                    writeCallback: (_, val) => ar = (uint)val,
++                    name: "FLASH_AR");
++
++            Registers.ER.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => er,
++                    writeCallback: (_, val) =>
++                    {
++                        // W1C on error flags
++                        er &= ~(uint)val;
++                        if((er & BitERR) == 0)
++                        {
++                            IRQ.Unset();
++                        }
++                    }, name: "FLASH_ER");
++
++            Registers.NVWPR0.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => nvwpr0,
++                    writeCallback: (_, val) => nvwpr0 &= (uint)val,
++                    name: "FLASH_NVWPR0");
++
++            Registers.NVWPR1.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => nvwpr1,
++                    writeCallback: (_, val) => nvwpr1 &= (uint)val,
++                    name: "FLASH_NVWPR1");
++
++            Registers.NVAPR0.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => nvapr0,
++                    writeCallback: (_, val) => nvapr0 &= (uint)val,
++                    name: "FLASH_NVAPR0");
++
++            Registers.NVAPR1.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => nvapr1,
++                    writeCallback: (_, val) => nvapr1 &= (uint)val,
++                    name: "FLASH_NVAPR1");
++        }
++
++        private readonly MappedMemory flash;
++        private readonly MappedMemory dflash;
++        private uint cr0;
++        private uint cr1;
++        private uint dr0;
++        private uint dr1;
++        private uint ar;
++        private uint er;
++        private uint nvwpr0;
++        private uint nvwpr1;
++        private uint nvapr0;
++        private uint nvapr1;
++
++        private const uint BitERR   = 1u << 0;
++        private const uint BitWPERR = 1u << 2;
++        private const uint BitSEQER = 1u << 7;
++        private const uint BitINTM  = 1u << 20;
++        private const uint BitSER   = 1u << 27;
++        private const uint BitDWPG  = 1u << 28;
++        private const uint BitWPG   = 1u << 29;
++        private const uint BitWMS   = 1u << 31;
++
++        private static readonly uint[] SectorOffsets =
++        {
++            0x00000, 0x02000, 0x04000, 0x06000,
++            0x08000, 0x10000, 0x20000, 0x30000
++        };
++
++        private static readonly uint[] SectorLengths =
++        {
++            0x02000, 0x02000, 0x02000, 0x02000,
++            0x08000, 0x10000, 0x10000, 0x10000
++        };
++
++        private enum Registers : long
++        {
++            CR0    = 0x00,
++            CR1    = 0x04,
++            DR0    = 0x08,
++            DR1    = 0x0C,
++            AR     = 0x10,
++            ER     = 0x14,
++            NVWPR0 = 0x18,
++            NVWPR1 = 0x1C,
++            NVAPR0 = 0x20,
++            NVAPR1 = 0x24,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs
+new file mode 100644
+index 000000000..7b6030e15
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs
+@@ -0,0 +1,102 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Logging;
++using Antmicro.Renode.Peripherals.Bus;
++
++namespace Antmicro.Renode.Peripherals.Miscellaneous
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_APBBridge : BasicDoubleWordPeripheral, IKnownSize
++    {
++        public STR71x_APBBridge(IMachine machine, uint busBaseAddress = 0xC0000000) : base(machine)
++        {
++            this.busBaseAddress = busBaseAddress;
++            DefineRegisters();
++            Reset();
++        }
++
++        public event Action<uint> ClockGatingChanged;
++
++        public override void Reset()
++        {
++            base.Reset();
++            ckdis = 0;
++            swres = 0;
++            ClockGatingChanged?.Invoke(0);
++        }
++
++        public bool IsPeripheralClockEnabled(int bitIndex)
++        {
++            return (ckdis & (1u << bitIndex)) == 0;
++        }
++
++        public long Size => 0x1000;
++
++        private void ApplySoftwareResets(uint newSwres)
++        {
++            var rising = newSwres & ~swres;
++            if(rising == 0)
++            {
++                return;
++            }
++            var sysbus = machine.GetSystemBus(this);
++            for(var bit = 1; bit < 16; bit++)
++            {
++                if((rising & (1u << bit)) == 0)
++                {
++                    continue;
++                }
++                // EIC lives at 0xE000F800 (APB2 bit 15) rather than 0xE000F000
++                var targetAddr = (busBaseAddress == 0xE0000000 && bit == 15)
++                    ? 0xE000F800ul
++                    : (busBaseAddress + ((ulong)bit * 0x1000ul));
++                var registered = sysbus.WhatIsAt(targetAddr);
++                if(registered != null && registered.Peripheral != this)
++                {
++                    this.Log(LogLevel.Debug, "SWRES resetting peripheral at 0x{0:X}", targetAddr);
++                    registered.Peripheral.Reset();
++                }
++            }
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.CKDIS.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => ckdis,
++                    writeCallback: (_, val) =>
++                    {
++                        ckdis = (uint)val;
++                        ClockGatingChanged?.Invoke(ckdis);
++                    }, name: "APB_CKDIS");
++
++            Registers.SWRES.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => swres,
++                    writeCallback: (_, val) =>
++                    {
++                        var v = (uint)val;
++                        ApplySoftwareResets(v);
++                        swres = v;
++                    }, name: "APB_SWRES");
++        }
++
++        private readonly uint busBaseAddress;
++        private uint ckdis;
++        private uint swres;
++
++        private enum Registers : long
++        {
++            CKDIS = 0x10,
++            SWRES = 0x14,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs
+new file mode 100644
+index 000000000..b05a43bae
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs
+@@ -0,0 +1,52 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++
++namespace Antmicro.Renode.Peripherals.Miscellaneous
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_HDLC : BasicDoubleWordPeripheral, IKnownSize
++    {
++        public STR71x_HDLC(IMachine machine) : base(machine)
++        {
++            IRQ = new GPIO();
++            DefineRegisters();
++            Reset();
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            Array.Clear(regs, 0, regs.Length);
++            IRQ.Unset();
++        }
++
++        public GPIO IRQ { get; }
++
++        public long Size => 0x800;
++
++        private void DefineRegisters()
++        {
++            for(var i = 0; i < 16; i++)
++            {
++                var idx = i;
++                RegistersCollection.DefineRegister(idx * 4)
++                    .WithValueField(0, 16,
++                        valueProviderCallback: _ => regs[idx],
++                        writeCallback: (_, val) => regs[idx] = (ushort)val,
++                        name: $"HDLC_REG_{idx}")
++                    .WithReservedBits(16, 16);
++            }
++        }
++
++        private readonly ushort[] regs = new ushort[16];
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_PRCCU.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_PRCCU.cs
+new file mode 100644
+index 000000000..7ecc25888
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_PRCCU.cs
+@@ -0,0 +1,309 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Logging;
++using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Memory;
++
++namespace Antmicro.Renode.Peripherals.Miscellaneous
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_PRCCU : BasicDoubleWordPeripheral, IKnownSize
++    {
++        public STR71x_PRCCU(IMachine machine, MappedMemory flash = null, MappedMemory sram = null, MappedMemory emi = null, ulong baseOscillatorHz = 16000000) : base(machine)
++        {
++            this.flash = flash;
++            this.sram = sram;
++            this.emi = emi;
++            this.baseOscillatorHz = baseOscillatorHz;
++            IRQ = new GPIO();
++            DefineRegisters();
++            Reset();
++        }
++
++        public event Action<ulong> PeripheralClockChanged;
++
++        public ulong CurrentApb2ClockHz { get; private set; }
++
++        public bool IsInLowPowerMode { get; private set; }
++
++        public void RecordResetCause(uint rstrMask)
++        {
++            rstr |= (rstrMask & 0x0007u);
++        }
++
++        public void WakeupFromLowPower()
++        {
++            if(IsInLowPowerMode)
++            {
++                IsInLowPowerMode = false;
++                ccr &= ~0x0006u;
++                pwrcr &= ~(1u << 6);
++            }
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            ccr = 0x00000000;
++            cfr = 0x00008008;
++            pll1cr = 0x00000007;
++            per = 0x0000001F;
++            smr = 0x00000001;
++            mdivr = 0x00000000;
++            pdivr = 0x00000000;
++            // Preserve WDG/SW reset cause bits if already latched, default POR
++            pll2cr = 0x00000007;
++            bootcr = 0x00000000;
++            pwrcr = 0x00000000;
++            IsInLowPowerMode = false;
++            if(currentBootMode != 0x0u)
++            {
++                ApplyBootRemap(0x0u);
++            }
++            RecalculateClocks();
++            IRQ.Unset();
++        }
++
++        public GPIO IRQ { get; }
++
++        public long Size => 0x1000;
++
++        private void RecalculateClocks()
++        {
++            var rclk = baseOscillatorHz;
++            if((cfr & (1u << 15)) != 0) // DIV2
++            {
++                rclk /= 2;
++            }
++            var clk2 = rclk;
++            if((cfr & (1u << 3)) == 0) // CK2_16 = 0 -> CLK2 / 16 (RM0002 §2.4.2)
++            {
++                clk2 = Math.Max(1ul, rclk / 16ul);
++            }
++            var sysClk = clk2;
++            if((cfr & 0x1u) != 0 && (cfr & 0x2u) != 0) // CSU_CKSEL & LOCK
++            {
++                var mulIdx = (pll1cr >> 4) & 0x3u;
++                uint[] mulTable = { 20, 12, 24, 16 };
++                var div = (pll1cr & 0x7u) + 1u;
++                if((pll1cr & 0x7u) != 0x7u)
++                {
++                    sysClk = (rclk * mulTable[mulIdx]) / div;
++                }
++            }
++            var pdiv2 = 1u << (int)((pdivr >> 8) & 0x3u);
++            var apb2 = Math.Max(1ul, sysClk / pdiv2);
++            if(apb2 != CurrentApb2ClockHz)
++            {
++                CurrentApb2ClockHz = apb2;
++                PeripheralClockChanged?.Invoke(apb2);
++            }
++        }
++
++        private void ApplyBootRemap(uint bootMode)
++        {
++            if(bootMode == currentBootMode)
++            {
++                return;
++            }
++            var sysbus = machine.GetSystemBus(this);
++            MappedMemory target = null;
++            if(bootMode == 0x2u && sram != null)
++            {
++                target = sram;
++            }
++            else if(bootMode == 0x3u && emi != null)
++            {
++                target = emi;
++            }
++            else if(flash != null)
++            {
++                target = flash;
++            }
++            if(target == null)
++            {
++                return;
++            }
++
++            if(sysbus.WhatIsAt(0x00000000) != null)
++            {
++                sysbus.UnregisterFromAddress(0x00000000);
++            }
++            sysbus.Register(target, new BusPointRegistration(0x00000000));
++            if(flash != null && sysbus.WhatIsAt(0x40000000) == null)
++            {
++                sysbus.Register(flash, new BusPointRegistration(0x40000000));
++            }
++            if(sram != null && sysbus.WhatIsAt(0x20000000) == null)
++            {
++                sysbus.Register(sram, new BusPointRegistration(0x20000000));
++            }
++            if(emi != null && sysbus.WhatIsAt(0x60000000) == null)
++            {
++                sysbus.Register(emi, new BusPointRegistration(0x60000000));
++            }
++            currentBootMode = bootMode;
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.RCCU_CCR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => ccr,
++                    writeCallback: (_, val) =>
++                    {
++                        ccr = (uint)val;
++                        IsInLowPowerMode = (ccr & 0x0006u) != 0 || (pwrcr & (1u << 6)) != 0;
++                    }, name: "RCCU_CCR");
++
++            Registers.RCCU_CFR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => cfr,
++                    writeCallback: (_, val) =>
++                    {
++                        var v = (uint)val;
++                        if((v & 0x1u) != 0 && ((cfr & 0x2u) == 0 || (pll1cr & 0x7u) == 0x7u))
++                        {
++                            v &= ~0x1u;
++                        }
++                        cfr = (cfr & 0x00000002u) | (v & ~0x00000002u);
++                        RecalculateClocks();
++                    }, name: "RCCU_CFR");
++
++            Registers.RCCU_PLL1CR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => pll1cr,
++                    writeCallback: (_, val) =>
++                    {
++                        pll1cr = (uint)val & 0x00FFu;
++                        if((pll1cr & 0x7u) != 0x7u)
++                        {
++                            cfr |= 0x2u;
++                        }
++                        else
++                        {
++                            cfr &= ~0x3u;
++                        }
++                        RecalculateClocks();
++                    }, name: "RCCU_PLL1CR");
++
++            Registers.RCCU_PER.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => per,
++                    writeCallback: (_, val) => per = (uint)val,
++                    name: "RCCU_PER");
++
++            Registers.RCCU_SMR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => smr,
++                    writeCallback: (_, val) => smr = (uint)val & 0x0003u,
++                    name: "RCCU_SMR");
++
++            Registers.PCU_MDIVR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => mdivr,
++                    writeCallback: (_, val) =>
++                    {
++                        mdivr = (uint)val & 0x0003u;
++                        RecalculateClocks();
++                    }, name: "PCU_MDIVR");
++
++            Registers.PCU_PDIVR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => pdivr,
++                    writeCallback: (_, val) =>
++                    {
++                        pdivr = (uint)val & 0x0303u;
++                        RecalculateClocks();
++                    }, name: "PCU_PDIVR");
++
++            Registers.PCU_RSTR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => rstr,
++                    writeCallback: (_, val) => rstr = (uint)val & 0x0007u,
++                    name: "PCU_RSTR");
++
++            Registers.PCU_PLL2CR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => pll2cr,
++                    writeCallback: (_, val) =>
++                    {
++                        pll2cr = (uint)val & 0x00FFu;
++                        if((pll2cr & (1u << 7)) != 0 && (pll2cr & 0x7u) != 0x7u)
++                        {
++                            pll2cr |= (1u << 15);
++                        }
++                    }, name: "PCU_PLL2CR");
++
++            Registers.PCU_BOOTCR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => bootcr,
++                    writeCallback: (_, val) =>
++                    {
++                        var roBits = bootcr & 0x0070u;
++                        var next = ((uint)val & 0xFF8Fu) | roBits;
++                        var nextBm = next & 0x3u;
++                        if(nextBm != currentBootMode)
++                        {
++                            this.Log(LogLevel.Info, "BOOTCR boot mode changed to 0x{0:X}", nextBm);
++                            ApplyBootRemap(nextBm);
++                        }
++                        bootcr = next;
++                    }, name: "PCU_BOOTCR");
++
++            Registers.PCU_PWRCR.Define(this)
++                .WithValueField(0, 32,
++                    valueProviderCallback: _ => pwrcr,
++                    writeCallback: (_, val) =>
++                    {
++                        var v = (uint)val & 0xFFFFu;
++                        if((v & (1u << 15)) != 0) // WREN
++                        {
++                            pwrcr = v;
++                            IsInLowPowerMode = (ccr & 0x0006u) != 0 || (pwrcr & (1u << 6)) != 0;
++                        }
++                    }, name: "PCU_PWRCR");
++        }
++
++        private readonly MappedMemory flash;
++        private readonly MappedMemory sram;
++        private readonly MappedMemory emi;
++        private readonly ulong baseOscillatorHz;
++        private uint currentBootMode = 0x0u;
++
++        private uint ccr;
++        private uint cfr;
++        private uint pll1cr;
++        private uint per;
++        private uint smr;
++        private uint mdivr;
++        private uint pdivr;
++        private uint rstr;
++        private uint pll2cr;
++        private uint bootcr;
++        private uint pwrcr;
++
++        private enum Registers : long
++        {
++            RCCU_CCR    = 0x00,
++            RCCU_CFR    = 0x08,
++            RCCU_PLL1CR = 0x18,
++            RCCU_PER    = 0x1C,
++            RCCU_SMR    = 0x20,
++            PCU_MDIVR   = 0x40,
++            PCU_PDIVR   = 0x44,
++            PCU_RSTR    = 0x48,
++            PCU_PLL2CR  = 0x4C,
++            PCU_BOOTCR  = 0x50,
++            PCU_PWRCR   = 0x54,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/SPI/STR71x_BSPI.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/SPI/STR71x_BSPI.cs
+new file mode 100644
+index 000000000..60d59fa89
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/SPI/STR71x_BSPI.cs
+@@ -0,0 +1,188 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System.Collections.Generic;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++
++namespace Antmicro.Renode.Peripherals.SPI
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_BSPI : SimpleContainer<ISPIPeripheral>, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
++    {
++        public STR71x_BSPI(IMachine machine) : base(machine)
++        {
++            IRQ = new GPIO();
++            RegistersCollection = new DoubleWordRegisterCollection(this);
++            DefineRegisters();
++            Reset();
++        }
++
++        public uint ReadDoubleWord(long offset)
++        {
++            return RegistersCollection.Read(offset);
++        }
++
++        public void WriteDoubleWord(long offset, uint value)
++        {
++            RegistersCollection.Write(offset, value);
++        }
++
++        public override void Reset()
++        {
++            RegistersCollection.Reset();
++            csr1 = 0;
++            csr2 = 0x0040; // TFE = 1
++            clk = 0x0006;
++            rxFifo.Clear();
++            csr2Latched = false;
++            UpdateInterrupt();
++        }
++
++        public GPIO IRQ { get; }
++
++        public DoubleWordRegisterCollection RegistersCollection { get; }
++
++        public long Size => 0x1000;
++
++        private void UpdateInterrupt()
++        {
++            var rfe = (csr1 & 0x000C) != 0; // RIE[3:2]
++            var rxNotEmpty = (csr2 & 0x0010) != 0;
++            IRQ.Set(rfe && rxNotEmpty);
++        }
++
++        private void EnqueueRx(ushort word)
++        {
++            if(rxFifo.Count < 10)
++            {
++                rxFifo.Enqueue(word);
++                csr2 |= 0x0010;
++                if(rxFifo.Count == 10)
++                {
++                    csr2 |= 0x000C; // RFF
++                }
++            }
++            else
++            {
++                csr2 |= 0x0020; // ROFL
++            }
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.RXR.Define(this)
++                .WithValueField(0, 16, FieldMode.Read,
++                    valueProviderCallback: _ =>
++                    {
++                        if(rxFifo.Count > 0)
++                        {
++                            var val = rxFifo.Dequeue();
++                            csr2 &= unchecked((ushort)~0x000C);
++                            if(csr2Latched)
++                            {
++                                csr2 &= unchecked((ushort)~0x0020);
++                                csr2Latched = false;
++                            }
++                            if(rxFifo.Count == 0)
++                            {
++                                csr2 &= unchecked((ushort)~0x0010);
++                            }
++                            UpdateInterrupt();
++                            return val;
++                        }
++                        return 0;
++                    }, name: "BSPI_RXR")
++                .WithReservedBits(16, 16);
++
++            Registers.TXR.Define(this)
++                .WithValueField(0, 16, FieldMode.Write,
++                    writeCallback: (_, val) =>
++                    {
++                        if((csr1 & 0x0001) != 0)
++                        {
++                            var v = (ushort)val;
++                            if(TryGetByAddress(0, out var slave))
++                            {
++                                var rxByte = slave.Transmit((byte)(v & 0xFF));
++                                EnqueueRx(rxByte);
++                            }
++                            else if(v == 0x9F)
++                            {
++                                rxFifo.Clear();
++                                rxFifo.Enqueue(0xEF);
++                                rxFifo.Enqueue(0x40);
++                                rxFifo.Enqueue(0x18);
++                                csr2 |= 0x0010;
++                            }
++                            else
++                            {
++                                EnqueueRx(v);
++                            }
++                            UpdateInterrupt();
++                        }
++                    }, name: "BSPI_TXR")
++                .WithReservedBits(16, 16);
++
++            Registers.CSR1.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => csr1,
++                    writeCallback: (_, val) =>
++                    {
++                        csr1 = (ushort)val;
++                        if((csr1 & 0x0001) == 0)
++                        {
++                            if(TryGetByAddress(0, out var slave))
++                            {
++                                slave.FinishTransmission();
++                            }
++                            rxFifo.Clear();
++                            csr2Latched = false;
++                            csr2 = (ushort)((csr2 & ~0x003C) | 0x0040);
++                        }
++                        UpdateInterrupt();
++                    }, name: "BSPI_CSR1")
++                .WithReservedBits(16, 16);
++
++            Registers.CSR2.Define(this)
++                .WithValueField(0, 16, FieldMode.Read,
++                    valueProviderCallback: _ =>
++                    {
++                        if((csr2 & 0x0020) != 0)
++                        {
++                            csr2Latched = true;
++                        }
++                        return csr2;
++                    }, name: "BSPI_CSR2")
++                .WithReservedBits(16, 16);
++
++            Registers.CLK.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => clk,
++                    writeCallback: (_, val) => clk = (ushort)(val & 0x00FF),
++                    name: "BSPI_CLK")
++                .WithReservedBits(16, 16);
++        }
++
++        private readonly Queue<ushort> rxFifo = new Queue<ushort>();
++        private ushort csr1;
++        private ushort csr2;
++        private ushort clk;
++        private bool csr2Latched;
++
++        private enum Registers : long
++        {
++            RXR  = 0x00,
++            TXR  = 0x04,
++            CSR1 = 0x08,
++            CSR2 = 0x0C,
++            CLK  = 0x10,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs
+new file mode 100644
+index 000000000..ca6566f94
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs
+@@ -0,0 +1,200 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Time;
++
++namespace Antmicro.Renode.Peripherals.Timers
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_RTC : BasicDoubleWordPeripheral, IKnownSize
++    {
++        public STR71x_RTC(IMachine machine, ulong frequency = 32768) : base(machine)
++        {
++            IRQ = new GPIO();
++            timer = new LimitTimer(
++                machine.ClockSource,
++                frequency,
++                this,
++                "STR71x_RTC",
++                limit: 0x8000,
++                direction: Direction.Ascending,
++                workMode: WorkMode.Periodic,
++                enabled: true,
++                eventEnabled: true,
++                autoUpdate: true,
++                divider: 1);
++            timer.LimitReached += OnSecondTick;
++
++            DefineRegisters();
++            Reset();
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            timer.Reset();
++            timer.Limit = 0x8000;
++            timer.Divider = 1;
++            timer.Enabled = true;
++            counter = 0;
++            crh = 0x0000;
++            crl = 0x0028; // RTOFF = 1 | RSF = 1 (synchronized)
++            prl = 0x00007FFF;
++            alr = 0xFFFFFFFF;
++            IRQ.Unset();
++        }
++
++        public GPIO IRQ { get; }
++
++        public long Size => 0x1000;
++
++        private void OnSecondTick()
++        {
++            counter++;
++            crl |= 0x0001; // SECF
++            if(counter == alr)
++            {
++                crl |= 0x0002; // ALRF
++            }
++            if(counter == 0)
++            {
++                crl |= 0x0004; // OWF
++            }
++            UpdateInterrupt();
++        }
++
++        private void UpdateInterrupt()
++        {
++            var active = ((crl & 0x0007) & (crh & 0x0007)) != 0;
++            IRQ.Set(active);
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.CRH.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => crh,
++                    writeCallback: (_, val) =>
++                    {
++                        crh = (ushort)(val & 0x000F);
++                        UpdateInterrupt();
++                    }, name: "RTC_CRH")
++                .WithReservedBits(16, 16);
++
++            Registers.CRL.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => (ushort)(crl | 0x0020),
++                    writeCallback: (_, val) =>
++                    {
++                        var v = (ushort)val;
++                        // SECF/ALRF/OWF (bits 2:0) are rc_w0 (write 0 clears, write 1 has no effect);
++                        // RSF (bit 3) is set by hardware when CNF clears or stays synchronized
++                        var rsf = (v & 0x0010) == 0 ? (ushort)0x0008 : (ushort)(crl & v & 0x0008);
++                        crl = (ushort)((crl & 0x0020) | (crl & (v & 0x0007)) | rsf | (v & 0x0010));
++                        UpdateInterrupt();
++                    }, name: "RTC_CRL")
++                .WithReservedBits(16, 16);
++
++            Registers.PRLH.Define(this)
++                .WithValueField(0, 16, FieldMode.Write,
++                    writeCallback: (_, val) =>
++                    {
++                        prl = (prl & 0x0000FFFFu) | (((uint)val & 0xFu) << 16);
++                        timer.Enabled = false;
++                        timer.Limit = prl + 1;
++                        timer.Value = 0;
++                        timer.Enabled = true;
++                    }, name: "RTC_PRLH")
++                .WithReservedBits(16, 16);
++
++            Registers.PRLL.Define(this)
++                .WithValueField(0, 16, FieldMode.Write,
++                    writeCallback: (_, val) =>
++                    {
++                        prl = (prl & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
++                        timer.Enabled = false;
++                        timer.Limit = prl + 1;
++                        timer.Value = 0;
++                        timer.Enabled = true;
++                    }, name: "RTC_PRLL")
++                .WithReservedBits(16, 16);
++
++            Registers.DIVH.Define(this)
++                .WithValueField(0, 16, FieldMode.Read,
++                    valueProviderCallback: _ =>
++                    {
++                        var div = prl >= (uint)timer.Value ? prl - (uint)timer.Value : 0u;
++                        return (ushort)((div >> 16) & 0xF);
++                    },
++                    name: "RTC_DIVH")
++                .WithReservedBits(16, 16);
++
++            Registers.DIVL.Define(this)
++                .WithValueField(0, 16, FieldMode.Read,
++                    valueProviderCallback: _ =>
++                    {
++                        var div = prl >= (uint)timer.Value ? prl - (uint)timer.Value : 0u;
++                        return (ushort)(div & 0xFFFF);
++                    },
++                    name: "RTC_DIVL")
++                .WithReservedBits(16, 16);
++
++            Registers.CNTH.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => (ushort)((counter >> 16) & 0xFFFF),
++                    writeCallback: (_, val) =>
++                    {
++                        counter = (counter & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16);
++                    }, name: "RTC_CNTH")
++                .WithReservedBits(16, 16);
++
++            Registers.CNTL.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => (ushort)(counter & 0xFFFF),
++                    writeCallback: (_, val) =>
++                    {
++                        counter = (counter & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
++                    }, name: "RTC_CNTL")
++                .WithReservedBits(16, 16);
++
++            Registers.ALRH.Define(this)
++                .WithValueField(0, 16, FieldMode.Write,
++                    writeCallback: (_, val) => alr = (alr & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16),
++                    name: "RTC_ALRH")
++                .WithReservedBits(16, 16);
++
++            Registers.ALRL.Define(this)
++                .WithValueField(0, 16, FieldMode.Write,
++                    writeCallback: (_, val) => alr = (alr & 0xFFFF0000u) | ((uint)val & 0xFFFFu),
++                    name: "RTC_ALRL")
++                .WithReservedBits(16, 16);
++        }
++
++        private readonly LimitTimer timer;
++        private uint counter;
++        private ushort crh;
++        private ushort crl;
++        private uint prl;
++        private uint alr;
++
++        private enum Registers : long
++        {
++            CRH  = 0x00,
++            CRL  = 0x04,
++            PRLH = 0x08,
++            PRLL = 0x0C,
++            DIVH = 0x10,
++            DIVL = 0x14,
++            CNTH = 0x18,
++            CNTL = 0x1C,
++            ALRH = 0x20,
++            ALRL = 0x24,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs
+new file mode 100644
+index 000000000..c1187c1a1
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs
+@@ -0,0 +1,374 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
++using Antmicro.Renode.Time;
++
++namespace Antmicro.Renode.Peripherals.Timers
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_TIM : BasicDoubleWordPeripheral, IGPIOReceiver, IKnownSize
++    {
++        public STR71x_TIM(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, STR71x_APBBridge apb2 = null, int apbBit = -1, bool hasDedicatedOutputs = false) : base(machine)
++        {
++            this.prccu = prccu;
++            this.hasDedicatedOutputs = hasDedicatedOutputs;
++            IRQ = new GPIO();
++            OverflowIRQ = new GPIO();
++            OutputCompare1IRQ = new GPIO();
++            OutputCompare2IRQ = new GPIO();
++            PwmA = new GPIO();
++            PwmB = new GPIO();
++
++            timer = new LimitTimer(
++                machine.ClockSource,
++                frequency,
++                this,
++                "STR71x_TIM",
++                limit: 0xFFFF,
++                direction: Direction.Ascending,
++                workMode: WorkMode.Periodic,
++                enabled: false,
++                eventEnabled: true,
++                autoUpdate: true);
++            timer.LimitReached += OnLimitReached;
++
++            compareTimerA = new LimitTimer(
++                machine.ClockSource,
++                frequency,
++                this,
++                "STR71x_TIM_OCA",
++                limit: 0xFFFF,
++                direction: Direction.Ascending,
++                workMode: WorkMode.OneShot,
++                enabled: false,
++                eventEnabled: true,
++                autoUpdate: false);
++            compareTimerA.LimitReached += () =>
++            {
++                if((cr1 & BitPWM) == 0)
++                {
++                    sr |= BitOCFA;
++                }
++                if((cr1 & BitOCAE) != 0)
++                {
++                    PwmA.Set((cr1 & BitOLVLA) != 0);
++                }
++                UpdateInterrupts();
++            };
++
++            compareTimerB = new LimitTimer(
++                machine.ClockSource,
++                frequency,
++                this,
++                "STR71x_TIM_OCB",
++                limit: 0xFFFF,
++                direction: Direction.Ascending,
++                workMode: WorkMode.OneShot,
++                enabled: false,
++                eventEnabled: true,
++                autoUpdate: false);
++            compareTimerB.LimitReached += () =>
++            {
++                if((cr1 & BitPWM) == 0)
++                {
++                    sr |= BitOCFB;
++                }
++                if((cr1 & BitOCBE) != 0)
++                {
++                    PwmB.Set((cr1 & BitOLVLB) != 0);
++                }
++                UpdateInterrupts();
++            };
++
++            if(prccu != null)
++            {
++                prccu.PeripheralClockChanged += UpdateFrequency;
++            }
++            if(apb2 != null && apbBit >= 0)
++            {
++                apb2.ClockGatingChanged += ckdis =>
++                {
++                    clockGated = (ckdis & (1u << apbBit)) != 0;
++                    timer.Enabled = !clockGated && (cr1 & BitEN) != 0;
++                    ScheduleCompareTimers();
++                };
++            }
++
++            DefineRegisters();
++            Reset();
++        }
++
++        public void OnGPIO(int number, bool value)
++        {
++            if(number < 0 || number >= 2)
++            {
++                return;
++            }
++            var prev = lastCaptureState[number];
++            lastCaptureState[number] = value;
++            if(value == prev || clockGated || (cr1 & BitEN) == 0)
++            {
++                return;
++            }
++            if(number == 0)
++            {
++                var risingEdge = (cr1 & BitIEDGA) != 0;
++                if(value == risingEdge)
++                {
++                    icar = (ushort)timer.Value;
++                    sr |= BitICFA;
++                    UpdateInterrupts();
++                }
++            }
++            else
++            {
++                var risingEdge = (cr1 & BitIEDGB) != 0;
++                if(value == risingEdge)
++                {
++                    icbr = (ushort)timer.Value;
++                    sr |= BitICFB;
++                    UpdateInterrupts();
++                }
++            }
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            timer.Reset();
++            compareTimerA.Reset();
++            compareTimerB.Reset();
++            if(prccu != null && prccu.CurrentApb2ClockHz > 0)
++            {
++                UpdateFrequency(prccu.CurrentApb2ClockHz);
++            }
++            timer.Value = 0xFFFC;
++            timer.Divider = 1;
++            compareTimerA.Divider = 1;
++            compareTimerB.Divider = 1;
++            clockGated = false;
++            icar = 0;
++            icbr = 0;
++            ocar = 0x8000;
++            ocbr = 0x8000;
++            cr1 = 0;
++            cr2 = 0;
++            sr = 0;
++            lastCaptureState[0] = false;
++            lastCaptureState[1] = false;
++            PwmA.Unset();
++            PwmB.Unset();
++            UpdateInterrupts();
++        }
++
++        public GPIO IRQ { get; }
++        public GPIO OverflowIRQ { get; }
++        public GPIO OutputCompare1IRQ { get; }
++        public GPIO OutputCompare2IRQ { get; }
++        public GPIO PwmA { get; }
++        public GPIO PwmB { get; }
++
++        public long Size => 0x1000;
++
++        private void UpdateFrequency(ulong newFrequency)
++        {
++            timer.Frequency = newFrequency;
++            compareTimerA.Frequency = newFrequency;
++            compareTimerB.Frequency = newFrequency;
++        }
++
++        private void OnLimitReached()
++        {
++            sr |= BitTOF;
++            if((cr1 & BitPWM) != 0)
++            {
++                if((cr1 & BitOCAE) != 0)
++                {
++                    PwmA.Set((cr1 & BitOLVLA) == 0);
++                }
++                if((cr1 & BitOCBE) != 0)
++                {
++                    PwmB.Set((cr1 & BitOLVLB) == 0);
++                }
++            }
++            ScheduleCompareTimers();
++            UpdateInterrupts();
++        }
++
++        private void ScheduleCompareTimers()
++        {
++            var running = !clockGated && (cr1 & BitEN) != 0;
++            var cur = (ushort)timer.Value;
++            var divider = (ulong)((cr2 & 0xFF) + 1);
++
++            compareTimerA.Enabled = false;
++            if(running)
++            {
++                var deltaA = (ushort)((ocar - cur) & 0xFFFF);
++                if(deltaA == 0)
++                {
++                    deltaA = 0xFFFF;
++                }
++                compareTimerA.Divider = divider;
++                compareTimerA.Limit = deltaA;
++                compareTimerA.Value = 0;
++                compareTimerA.Enabled = true;
++            }
++
++            compareTimerB.Enabled = false;
++            if(running)
++            {
++                var deltaB = (ushort)((ocbr - cur) & 0xFFFF);
++                if(deltaB == 0)
++                {
++                    deltaB = 0xFFFF;
++                }
++                compareTimerB.Divider = divider;
++                compareTimerB.Limit = deltaB;
++                compareTimerB.Value = 0;
++                compareTimerB.Enabled = true;
++            }
++        }
++
++        private void UpdateInterrupts()
++        {
++            var tofPending = (sr & BitTOF) != 0 && (cr2 & BitTOIE) != 0;
++            var oc1Pending = (sr & BitOCFA) != 0 && (cr2 & BitOC1IE) != 0;
++            var oc2Pending = (sr & BitOCFB) != 0 && (cr2 & BitOC2IE) != 0;
++            var ic1Pending = (sr & BitICFA) != 0 && (cr2 & BitIC1IE) != 0;
++            var ic2Pending = (sr & BitICFB) != 0 && (cr2 & BitIC2IE) != 0;
++
++            OverflowIRQ.Set(tofPending);
++            OutputCompare1IRQ.Set(oc1Pending);
++            OutputCompare2IRQ.Set(oc2Pending);
++            IRQ.Set(hasDedicatedOutputs ? (ic1Pending || ic2Pending) : (tofPending || oc1Pending || oc2Pending || ic1Pending || ic2Pending));
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.ICAR.Define(this)
++                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => icar, name: "ICAR")
++                .WithReservedBits(16, 16);
++
++            Registers.ICBR.Define(this)
++                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => icbr, name: "ICBR")
++                .WithReservedBits(16, 16);
++
++            Registers.OCAR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => ocar,
++                    writeCallback: (_, val) =>
++                    {
++                        ocar = (ushort)val;
++                        ScheduleCompareTimers();
++                    }, name: "OCAR")
++                .WithReservedBits(16, 16);
++
++            Registers.OCBR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => ocbr,
++                    writeCallback: (_, val) =>
++                    {
++                        ocbr = (ushort)val;
++                        ScheduleCompareTimers();
++                    }, name: "OCBR")
++                .WithReservedBits(16, 16);
++
++            Registers.CNTR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => (ushort)timer.Value,
++                    writeCallback: (_, __) =>
++                    {
++                        timer.Value = 0xFFFC;
++                        ScheduleCompareTimers();
++                    }, name: "CNTR")
++                .WithReservedBits(16, 16);
++
++            Registers.CR1.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => cr1,
++                    writeCallback: (_, val) =>
++                    {
++                        cr1 = (ushort)val;
++                        timer.Enabled = !clockGated && (cr1 & BitEN) != 0;
++                        ScheduleCompareTimers();
++                    }, name: "CR1")
++                .WithReservedBits(16, 16);
++
++            Registers.CR2.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => cr2,
++                    writeCallback: (_, val) =>
++                    {
++                        cr2 = (ushort)val;
++                        timer.Divider = (ulong)((cr2 & 0xFF) + 1);
++                        ScheduleCompareTimers();
++                        UpdateInterrupts();
++                    }, name: "CR2")
++                .WithReservedBits(16, 16);
++
++            Registers.SR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => sr,
++                    writeCallback: (_, val) =>
++                    {
++                        sr &= (ushort)val; // rc_w0
++                        UpdateInterrupts();
++                    }, name: "SR")
++                .WithReservedBits(16, 16);
++        }
++
++        private readonly STR71x_PRCCU prccu;
++        private readonly bool hasDedicatedOutputs;
++        private bool clockGated;
++        private readonly LimitTimer timer;
++        private readonly LimitTimer compareTimerA;
++        private readonly LimitTimer compareTimerB;
++        private ushort icar;
++        private ushort icbr;
++        private ushort ocar;
++        private ushort ocbr;
++        private ushort cr1;
++        private ushort cr2;
++        private ushort sr;
++        private readonly bool[] lastCaptureState = new bool[2];
++
++        private const ushort BitIEDGA = 1 << 2;
++        private const ushort BitIEDGB = 1 << 3;
++        private const ushort BitOCAE  = 1 << 6;
++        private const ushort BitOCBE  = 1 << 7;
++        private const ushort BitOLVLA = 1 << 8;
++        private const ushort BitOLVLB = 1 << 9;
++        private const ushort BitPWM   = 1 << 4;
++        private const ushort BitEN    = 1 << 15;
++        private const ushort BitOC2IE = 1 << 11;
++        private const ushort BitIC2IE = 1 << 12;
++        private const ushort BitTOIE  = 1 << 13;
++        private const ushort BitOC1IE = 1 << 14;
++        private const ushort BitIC1IE = 1 << 15;
++        private const ushort BitOCFB  = 1 << 11;
++        private const ushort BitICFB  = 1 << 12;
++        private const ushort BitTOF   = 1 << 13;
++        private const ushort BitOCFA  = 1 << 14;
++        private const ushort BitICFA  = 1 << 15;
++
++        private enum Registers : long
++        {
++            ICAR = 0x00,
++            ICBR = 0x04,
++            OCAR = 0x08,
++            OCBR = 0x0C,
++            CNTR = 0x10,
++            CR1  = 0x14,
++            CR2  = 0x18,
++            SR   = 0x1C,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_WDG.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_WDG.cs
+new file mode 100644
+index 000000000..41cedebf8
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_WDG.cs
+@@ -0,0 +1,213 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Logging;
++using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
++using Antmicro.Renode.Time;
++
++namespace Antmicro.Renode.Peripherals.Timers
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_WDG : BasicDoubleWordPeripheral, IKnownSize
++    {
++        public STR71x_WDG(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, STR71x_APBBridge apb2 = null, int apbBit = 14) : base(machine)
++        {
++            this.prccu = prccu;
++            IRQ = new GPIO();
++            timer = new LimitTimer(
++                machine.ClockSource,
++                frequency,
++                this,
++                "STR71x_WDG",
++                limit: 0xFFFF,
++                direction: Direction.Descending,
++                workMode: WorkMode.Periodic,
++                enabled: false,
++                eventEnabled: true,
++                autoUpdate: true,
++                divider: 256);
++            timer.LimitReached += OnLimitReached;
++            if(prccu != null)
++            {
++                prccu.PeripheralClockChanged += f => timer.Frequency = f;
++            }
++            if(apb2 != null && apbBit >= 0)
++            {
++                apb2.ClockGatingChanged += ckdis =>
++                {
++                    clockGated = (ckdis & (1u << apbBit)) != 0;
++                    timer.Enabled = !clockGated && (cr & 0x0003) != 0;
++                };
++            }
++            DefineRegisters();
++            Reset();
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            timer.Reset();
++            if(prccu != null && prccu.CurrentApb2ClockHz > 0)
++            {
++                timer.Frequency = prccu.CurrentApb2ClockHz;
++            }
++            timer.Limit = 0xFFFF;
++            timer.Value = 0xFFFF;
++            timer.Divider = 0x00FF + 1;
++            cr = 0x0000;
++            pr = 0x00FF;
++            vr = 0xFFFF;
++            sr = 0x0000;
++            mr = 0x0000;
++            armed = false;
++            clockGated = false;
++            UpdateInterrupt();
++        }
++
++        public GPIO IRQ { get; }
++
++        public long Size => 0x1000;
++
++        private void OnLimitReached()
++        {
++            sr |= 0x0001;
++            if((cr & 0x0001) != 0)
++            {
++                this.Log(LogLevel.Warning, "STR71x_WDG expired in watchdog mode, requesting machine reset");
++                prccu?.RecordResetCause(0x0004u);
++                machine.RequestReset();
++                return;
++            }
++            if((cr & 0x0002) != 0)
++            {
++                timer.Value = vr;
++            }
++            UpdateInterrupt();
++        }
++
++        private void UpdateInterrupt()
++        {
++            IRQ.Set((sr & 0x0001) != 0 && (mr & 0x0001) != 0);
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.CR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => cr,
++                    writeCallback: (_, val) =>
++                    {
++                        var oldWe = (cr & 0x0001) != 0;
++                        var stickyWe = (ushort)(cr & 0x0001);
++                        cr = (ushort)(((ushort)val & 0x0003) | stickyWe);
++                        var newWe = (cr & 0x0001) != 0;
++                        // Reload on SC=1 in free-running mode (!WE), or on 0->1 transition of WE
++                        if((!oldWe && newWe) || (!newWe && (val & 0x0002) != 0))
++                        {
++                            timer.Value = vr;
++                        }
++                        timer.Enabled = !clockGated && (cr & 0x0003) != 0;
++                    }, name: "WDG_CR")
++                .WithReservedBits(16, 16);
++
++            Registers.PR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => pr,
++                    writeCallback: (_, val) =>
++                    {
++                        pr = (ushort)(val & 0x00FF);
++                        timer.Divider = (ulong)(pr + 1);
++                    }, name: "WDG_PR")
++                .WithReservedBits(16, 16);
++
++            Registers.VR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => vr,
++                    writeCallback: (_, val) =>
++                    {
++                        vr = (ushort)val;
++                        timer.Limit = System.Math.Max(1u, vr);
++                        timer.Value = vr;
++                    }, name: "WDG_VR")
++                .WithReservedBits(16, 16);
++
++            Registers.CNT.Define(this)
++                .WithValueField(0, 16, FieldMode.Read,
++                    valueProviderCallback: _ => (ushort)timer.Value,
++                    name: "WDG_CNT")
++                .WithReservedBits(16, 16);
++
++            Registers.SR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => sr,
++                    writeCallback: (_, val) =>
++                    {
++                        sr &= (ushort)val; // rc_w0
++                        UpdateInterrupt();
++                    }, name: "WDG_SR")
++                .WithReservedBits(16, 16);
++
++            Registers.MR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => mr,
++                    writeCallback: (_, val) =>
++                    {
++                        mr = (ushort)(val & 0x0001);
++                        UpdateInterrupt();
++                    }, name: "WDG_MR")
++                .WithReservedBits(16, 16);
++
++            Registers.KR.Define(this)
++                .WithValueField(0, 16, FieldMode.Write,
++                    writeCallback: (_, val) =>
++                    {
++                        var v = (ushort)val;
++                        if((cr & 0x0001) == 0)
++                        {
++                            armed = false;
++                        }
++                        else if(v == 0xA55A)
++                        {
++                            armed = true;
++                        }
++                        else if(v == 0x5AA5 && armed)
++                        {
++                            armed = false;
++                            timer.Value = vr;
++                        }
++                        else
++                        {
++                            armed = false;
++                        }
++                    }, name: "WDG_KR")
++                .WithReservedBits(16, 16);
++        }
++
++        private readonly STR71x_PRCCU prccu;
++        private readonly LimitTimer timer;
++        private bool clockGated;
++        private ushort cr;
++        private ushort pr;
++        private ushort vr;
++        private ushort sr;
++        private ushort mr;
++        private bool armed;
++
++        private enum Registers : long
++        {
++            CR  = 0x00,
++            PR  = 0x04,
++            VR  = 0x08,
++            CNT = 0x0C,
++            SR  = 0x10,
++            MR  = 0x14,
++            KR  = 0x18,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/STR71x_UART.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/STR71x_UART.cs
+new file mode 100644
+index 000000000..603df26e7
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/STR71x_UART.cs
+@@ -0,0 +1,279 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System.Collections.Generic;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++
++namespace Antmicro.Renode.Peripherals.UART
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_UART : UARTBase, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
++    {
++        public STR71x_UART(IMachine machine) : base(machine)
++        {
++            IRQ = new GPIO();
++            RegistersCollection = new DoubleWordRegisterCollection(this);
++            DefineRegisters();
++            Reset();
++        }
++
++        public uint ReadDoubleWord(long offset)
++        {
++            return RegistersCollection.Read(offset);
++        }
++
++        public void WriteDoubleWord(long offset, uint value)
++        {
++            RegistersCollection.Write(offset, value);
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            RegistersCollection.Reset();
++            br = 0x0024;
++            cr = 0x0003;
++            ier = 0x0000;
++            sr = (ushort)(BitTxEmpty | BitTxHalfEmpty);
++            gtr = 0x0000;
++            tor = 0x0000;
++            loopbackQueue.Clear();
++            UpdateInterrupt();
++        }
++
++        public GPIO IRQ { get; }
++
++        public DoubleWordRegisterCollection RegistersCollection { get; }
++
++        public long Size => 0x1000;
++
++        public override Bits StopBits => Bits.One;
++
++        public override Parity ParityBit => Parity.None;
++
++        public override uint BaudRate => br > 0 ? (uint)(32000000u / (16u * br)) : 115200u;
++
++        protected override void CharWritten()
++        {
++            if((cr & BitRun) == 0 || (cr & BitRxEnable) == 0)
++            {
++                ClearBuffer();
++                return;
++            }
++            sr |= BitRxBufNotEmpty;
++            UpdateInterrupt();
++        }
++
++        protected override void QueueEmptied()
++        {
++            if(loopbackQueue.Count == 0)
++            {
++                sr &= unchecked((ushort)~BitRxBufNotEmpty);
++            }
++            UpdateInterrupt();
++        }
++
++        private void UpdateInterrupt()
++        {
++            var hasRx = Count > 0 || loopbackQueue.Count > 0;
++            var irqPending = false;
++            if(hasRx && (ier & 0x0001) != 0) // RxBufNotEmpty (IER bit 0)
++            {
++                irqPending = true;
++            }
++            if((sr & BitTxEmpty) != 0 && (ier & 0x0002) != 0) // TxEmpty (IER bit 1)
++            {
++                irqPending = true;
++            }
++            if((sr & BitTxHalfEmpty) != 0 && (ier & 0x0004) != 0) // TxHalfEmpty (IER bit 2 -> SR bit 2)
++            {
++                irqPending = true;
++            }
++            if((sr & BitOverrun) != 0 && (ier & 0x0020) != 0) // Overrun (IER bit 5)
++            {
++                irqPending = true;
++            }
++            if((cr & BitFifoEnable) != 0 && (Count >= 9 || loopbackQueue.Count >= 9) && (ier & 0x0100) != 0) // RxHalfFull (IER bit 8)
++            {
++                irqPending = true;
++            }
++            IRQ.Set(irqPending);
++        }
++
++        private void DefineRegisters()
++        {
++            Registers.BR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => br,
++                    writeCallback: (_, val) => br = (ushort)val,
++                    name: "UART_BR")
++                .WithReservedBits(16, 16);
++
++            Registers.TxBUFR.Define(this)
++                .WithValueField(0, 16, FieldMode.Write,
++                    writeCallback: (_, val) =>
++                    {
++                        if((cr & BitRun) != 0)
++                        {
++                            var ch = (byte)(val & 0xFF);
++                            if((cr & BitLoopBack) != 0)
++                            {
++                                if((cr & BitRxEnable) != 0)
++                                {
++                                    var maxDepth = (cr & BitFifoEnable) != 0 ? 16 : 1;
++                                    if(loopbackQueue.Count < maxDepth)
++                                    {
++                                        loopbackQueue.Enqueue(ch);
++                                        sr |= BitRxBufNotEmpty;
++                                    }
++                                    else
++                                    {
++                                        sr |= BitOverrun;
++                                    }
++                                }
++                            }
++                            else
++                            {
++                                TransmitCharacter(ch);
++                            }
++                            UpdateInterrupt();
++                        }
++                    }, name: "UART_TxBUFR")
++                .WithReservedBits(16, 16);
++
++            Registers.RxBUFR.Define(this)
++                .WithValueField(0, 16, FieldMode.Read,
++                    valueProviderCallback: _ =>
++                    {
++                        ushort val = 0;
++                        if(loopbackQueue.Count > 0)
++                        {
++                            val = loopbackQueue.Dequeue();
++                        }
++                        else if(TryGetCharacter(out var b))
++                        {
++                            val = b;
++                        }
++                        sr &= unchecked((ushort)~BitOverrun);
++                        if(loopbackQueue.Count == 0 && Count == 0)
++                        {
++                            sr &= unchecked((ushort)~BitRxBufNotEmpty);
++                        }
++                        UpdateInterrupt();
++                        return val;
++                    }, name: "UART_RxBUFR")
++                .WithReservedBits(16, 16);
++
++            Registers.CR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => cr,
++                    writeCallback: (_, val) =>
++                    {
++                        cr = (ushort)(val & 0x07FF);
++                        UpdateInterrupt();
++                    },
++                    name: "UART_CR")
++                .WithReservedBits(16, 16);
++
++            Registers.IER.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => ier,
++                    writeCallback: (_, val) =>
++                    {
++                        ier = (ushort)(val & 0x01FF);
++                        UpdateInterrupt();
++                    }, name: "UART_IER")
++                .WithReservedBits(16, 16);
++
++            Registers.SR.Define(this)
++                .WithValueField(0, 16, FieldMode.Read,
++                    valueProviderCallback: _ =>
++                    {
++                        var effective = (ushort)(sr | BitTxEmpty | BitTxHalfEmpty);
++                        if(Count > 0 || loopbackQueue.Count > 0)
++                        {
++                            effective |= BitRxBufNotEmpty;
++                        }
++                        if((cr & BitFifoEnable) != 0 && (Count >= 9 || loopbackQueue.Count >= 9))
++                        {
++                            effective |= BitRxHalfFull;
++                        }
++                        return effective;
++                    }, name: "UART_SR")
++                .WithReservedBits(16, 16);
++
++            Registers.GTR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => gtr,
++                    writeCallback: (_, val) => gtr = (ushort)(val & 0xFF),
++                    name: "UART_GTR")
++                .WithReservedBits(16, 16);
++
++            Registers.TOR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => tor,
++                    writeCallback: (_, val) => tor = (ushort)(val & 0xFF),
++                    name: "UART_TOR")
++                .WithReservedBits(16, 16);
++
++            Registers.TxRSTR.Define(this)
++                .WithValueField(0, 16, FieldMode.Write,
++                    writeCallback: (_, __) =>
++                    {
++                        sr |= (ushort)(BitTxEmpty | BitTxHalfEmpty);
++                        UpdateInterrupt();
++                    }, name: "UART_TxRSTR")
++                .WithReservedBits(16, 16);
++
++            Registers.RxRSTR.Define(this)
++                .WithValueField(0, 16, FieldMode.Write,
++                    writeCallback: (_, __) =>
++                    {
++                        loopbackQueue.Clear();
++                        ClearBuffer();
++                        sr &= unchecked((ushort)~(BitOverrun | BitRxBufNotEmpty));
++                        UpdateInterrupt();
++                    }, name: "UART_RxRSTR")
++                .WithReservedBits(16, 16);
++        }
++
++        private readonly Queue<byte> loopbackQueue = new Queue<byte>();
++        private ushort br;
++        private ushort cr;
++        private ushort ier;
++        private ushort sr;
++        private ushort gtr;
++        private ushort tor;
++
++        private const ushort BitRxBufNotEmpty = 0x0001;
++        private const ushort BitTxEmpty       = 0x0002;
++        private const ushort BitTxHalfEmpty   = 0x0004;
++        private const ushort BitOverrun       = 0x0020;
++        private const ushort BitRxHalfFull    = 0x0100;
++        private const ushort BitTxFull        = 0x0200;
++        private const ushort BitRun           = 0x0080;
++        private const ushort BitRxEnable      = 0x0100;
++        private const ushort BitLoopBack      = 0x0040;
++        private const ushort BitFifoEnable    = 0x0400;
++
++        private enum Registers : long
++        {
++            BR     = 0x00,
++            TxBUFR = 0x04,
++            RxBUFR = 0x08,
++            CR     = 0x0C,
++            IER    = 0x10,
++            SR     = 0x14,
++            GTR    = 0x18,
++            TOR    = 0x1C,
++            TxRSTR = 0x20,
++            RxRSTR = 0x24,
++        }
++    }
++}
+diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/USB/STR71x_USB.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/USB/STR71x_USB.cs
+new file mode 100644
+index 000000000..931a959e1
+--- /dev/null
++++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/USB/STR71x_USB.cs
+@@ -0,0 +1,245 @@
++//
++// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
++//
++// This file is licensed under the MIT License.
++// Full license text is available in 'licenses/MIT.txt'.
++//
++using System;
++
++using Antmicro.Renode.Core;
++using Antmicro.Renode.Core.Structure.Registers;
++using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Timers;
++using Antmicro.Renode.Time;
++
++namespace Antmicro.Renode.Peripherals.USB
++{
++    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
++    public class STR71x_USB : BasicDoubleWordPeripheral, IKnownSize
++    {
++        public STR71x_USB(IMachine machine) : base(machine)
++        {
++            IRQ = new GPIO();
++            LowPriorityIRQ = new GPIO();
++            sofTimer = new LimitTimer(
++                machine.ClockSource,
++                1000, // 1 ms USB Full-Speed SOF frame interval
++                this,
++                "STR71x_USB_SOF",
++                limit: 1,
++                direction: Direction.Ascending,
++                workMode: WorkMode.Periodic,
++                enabled: false,
++                eventEnabled: true,
++                autoUpdate: true);
++            sofTimer.LimitReached += OnSofTick;
++            DefineRegisters();
++            Reset();
++        }
++
++        public override void Reset()
++        {
++            base.Reset();
++            sofTimer.Reset();
++            cntr = 0x0003;
++            istr = 0x0000;
++            fnr = 0x0000;
++            daddr = 0x0000;
++            btable = 0x0000;
++            Array.Clear(epr, 0, epr.Length);
++            Array.Clear(pma, 0, pma.Length);
++            UpdateInterrupts();
++        }
++
++        public GPIO IRQ { get; }
++        public GPIO LowPriorityIRQ { get; }
++
++        public long Size => 0x1000;
++
++        private void OnSofTick()
++        {
++            if((cntr & 0x000B) != 0)
++            {
++                return;
++            }
++            fnr = (ushort)((fnr + 1) & 0x07FF);
++            istr |= 0x0200; // SOF
++            UpdateInterrupts();
++        }
++
++        private void UpdateInterrupts()
++        {
++            var nonCtrActive = (istr & (cntr & 0x7F00)) != 0;
++            var ctrMaskEnabled = (cntr & 0x8000) != 0;
++            var hpCtr = false;
++            var lpCtr = false;
++            if(ctrMaskEnabled)
++            {
++                for(var i = 0; i < 16; i++)
++                {
++                    if((epr[i] & 0x8080) != 0)
++                    {
++                        var epType = (epr[i] >> 9) & 0x03;
++                        var epKind = (epr[i] & 0x0100) != 0;
++                        if((epType == 2) || (epType == 0 && epKind))
++                        {
++                            hpCtr = true;
++                        }
++                        else
++                        {
++                            lpCtr = true;
++                        }
++                    }
++                }
++            }
++            IRQ.Set(hpCtr);
++            LowPriorityIRQ.Set(nonCtrActive || lpCtr);
++        }
++
++        private void DefineRegisters()
++        {
++            for(var i = 0; i < 256; i++)
++            {
++                var idx = i;
++                RegistersCollection.DefineRegister(idx * 4)
++                    .WithValueField(0, 16,
++                        valueProviderCallback: _ => pma[idx],
++                        writeCallback: (_, val) => pma[idx] = (ushort)val,
++                        name: $"USB_PMA_{idx}")
++                    .WithReservedBits(16, 16);
++            }
++
++            for(var i = 0; i < 16; i++)
++            {
++                var ep = i;
++                RegistersCollection.DefineRegister(0x800 + (ep * 4))
++                    .WithValueField(0, 16,
++                        valueProviderCallback: _ => epr[ep],
++                        writeCallback: (_, val) =>
++                        {
++                            if((cntr & 0x0003) != 0)
++                            {
++                                return;
++                            }
++                            var v = (ushort)val;
++                            var cur = epr[ep];
++                            var rw = (ushort)(v & 0x070F);
++                            var ro = (ushort)(cur & 0x0800); // SETUP is read-only
++                            var toggle = (ushort)((cur ^ v) & 0x7070);
++                            var rcW0 = (ushort)((cur & v) & 0x8080);
++                            epr[ep] = (ushort)(ro | rw | toggle | rcW0);
++
++                            if(((epr[ep] & 0x0030) == 0x0030) && ((daddr & 0x0080) != 0) && ((cntr & 0x0008) == 0))
++                            {
++                                // STAT_TX VALID -> NAK, toggle DTOG_TX (bit 6), assert CTR_TX (bit 7)
++                                epr[ep] = (ushort)(((epr[ep] & ~0x0030) ^ 0x0040) | 0x00A0);
++                                istr = (ushort)((istr & ~0x001F) | 0x8000 | ep); // DIR=0 (TX)
++                            }
++                            else
++                            {
++                                var activeEp = -1;
++                                for(var j = 0; j < 16; j++)
++                                {
++                                    if((epr[j] & 0x8080) != 0)
++                                    {
++                                        activeEp = j;
++                                        break;
++                                    }
++                                }
++                                if(activeEp >= 0)
++                                {
++                                    var dirBit = (epr[activeEp] & 0x8000) != 0 ? (ushort)0x0010 : (ushort)0x0000;
++                                    istr = (ushort)((istr & ~0x001F) | 0x8000 | dirBit | activeEp);
++                                }
++                                else
++                                {
++                                    istr &= unchecked((ushort)~0x801F);
++                                }
++                            }
++                            UpdateInterrupts();
++                        }, name: $"USB_EP{ep}R")
++                    .WithReservedBits(16, 16);
++            }
++
++            Registers.CNTR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => cntr,
++                    writeCallback: (_, val) =>
++                    {
++                        var oldCntr = cntr;
++                        cntr = (ushort)(val & 0xFF1F);
++                        if((cntr & 0x0001) != 0)
++                        {
++                            istr = 0;
++                            daddr = 0;
++                            btable = 0;
++                            Array.Clear(epr, 0, epr.Length);
++                        }
++                        else if((oldCntr & 0x0001) != 0)
++                        {
++                            istr |= 0x0400; // RESET
++                        }
++                        sofTimer.Enabled = (cntr & 0x000B) == 0;
++                        UpdateInterrupts();
++                    }, name: "USB_CNTR")
++                .WithReservedBits(16, 16);
++
++            Registers.ISTR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => istr,
++                    writeCallback: (_, val) =>
++                    {
++                        // CTR (bit 15), DIR (bit 4), and EP_ID (bits 3:0) are read-only; bits 14:8 are rc_w0
++                        istr = (ushort)((istr & 0x801Fu) | (istr & (ushort)val & 0x7F00u));
++                        UpdateInterrupts();
++                    }, name: "USB_ISTR")
++                .WithReservedBits(16, 16);
++
++            Registers.FNR.Define(this)
++                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => fnr, name: "USB_FNR")
++                .WithReservedBits(16, 16);
++
++            Registers.DADDR.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => daddr,
++                    writeCallback: (_, val) =>
++                    {
++                        if((cntr & 0x0003) == 0)
++                        {
++                            daddr = (ushort)(val & 0x00FF);
++                        }
++                    }, name: "USB_DADDR")
++                .WithReservedBits(16, 16);
++
++            Registers.BTABLE.Define(this)
++                .WithValueField(0, 16,
++                    valueProviderCallback: _ => btable,
++                    writeCallback: (_, val) =>
++                    {
++                        if((cntr & 0x0003) == 0)
++                        {
++                            btable = (ushort)(val & 0xFFF8);
++                        }
++                    }, name: "USB_BTABLE")
++                .WithReservedBits(16, 16);
++        }
++
++        private readonly LimitTimer sofTimer;
++        private readonly ushort[] epr = new ushort[16];
++        private readonly ushort[] pma = new ushort[256];
++        private ushort cntr;
++        private ushort istr;
++        private ushort fnr;
++        private ushort daddr;
++        private ushort btable;
++
++        private enum Registers : long
++        {
++            CNTR   = 0x840,
++            ISTR   = 0x844,
++            FNR    = 0x848,
++            DADDR  = 0x84C,
++            BTABLE = 0x850,
++        }
++    }
++}

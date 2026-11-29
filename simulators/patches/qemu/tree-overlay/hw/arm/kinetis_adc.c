@@ -249,25 +249,58 @@ static void kinetis_pdb_write(void *opaque, hwaddr offset, uint64_t val, unsigne
     KinetisPdbState *s = KINETIS_PDB(opaque);
 
     switch (offset) {
-    case KINETIS_PDB_SC:
-        s->sc = val;
-        if (s->sc & 0x01) { /* LDOK */
-            s->sc |= 0x40;  /* PDBIF */
-            if (s->sc & 0x20) { /* PDBIE */
-                qemu_set_irq(s->irq, 1);
-            }
+    case KINETIS_PDB_SC: {
+        uint32_t old_sc = s->sc;
+        bool old_pdbif = (old_sc & (1U << 6)) != 0;
+        bool new_pdben = (val & (1U << 7)) != 0;
+
+        /* PDBEN Gating */
+        if (!new_pdben) {
+            /* Disabling PDB freezes/clears counter, clears PDBIF and LDOK */
+            s->cnt = 0;
+            s->sc = val & ~((1U << 6) | (1U << 0) | (1U << 16));
+            qemu_set_irq(s->irq, 0);
+            return;
         }
-        if (!(val & 0x40)) {
-            s->sc &= ~0x40; /* Clear PDBIF */
+
+        /* LDOK Gating: only accepted when PDBEN=1 */
+        bool ldok_req = (val & (1U << 0)) != 0;
+
+        /* PDBIF is w0c (Write 0 to Clear): writing 0 clears, writing 1 preserves */
+        bool write_bit6 = (val & (1U << 6)) != 0;
+        bool new_pdbif = old_pdbif;
+        if (!write_bit6) {
+            new_pdbif = false; /* Explicitly cleared by writing 0 */
+        }
+
+        /* SWTRIG (bit 16): Write-only. If TRGSEL=1111 (bits 11:8 = 0xF), trigger sequence */
+        if ((val & (1U << 16)) && ((val & 0x0F00) == 0x0F00)) {
+            new_pdbif = true; /* Trigger sequence asserts PDBIF */
+        }
+
+        /* Assemble new SC register state (SWTRIG bit 16 always reads as 0) */
+        s->sc = (val & 0xFFFF) & ~(1U << 6);
+        if (new_pdbif) {
+            s->sc |= (1U << 6);
+        }
+        if (ldok_req) {
+            s->sc |= (1U << 0);
+        }
+
+        /* Update IRQ line */
+        if ((s->sc & (1U << 6)) && (s->sc & (1U << 5))) {
+            qemu_set_irq(s->irq, 1);
+        } else {
             qemu_set_irq(s->irq, 0);
         }
         break;
+    }
     case KINETIS_PDB_MOD:
         s->mod = val;
         break;
     case KINETIS_PDB_CNT:
-        s->cnt = val;
-        break;
+        /* Silicon Rule: PDBx_CNT is strictly Read-Only. Direct software writes are discarded. */
+        return;
     case KINETIS_PDB_IDLY:
         s->idly = val;
         break;
@@ -275,7 +308,8 @@ static void kinetis_pdb_write(void *opaque, hwaddr offset, uint64_t val, unsigne
         s->ch0c1 = val;
         break;
     case KINETIS_PDB_CH0S:
-        s->ch0s = val;
+        /* Silicon Rule: ERR[7:0] and CF[7:0] are w0c (Write 0 to Clear) */
+        s->ch0s &= (uint32_t)val;
         break;
     case KINETIS_PDB_CH0DLY0:
         s->ch0dly0 = val;

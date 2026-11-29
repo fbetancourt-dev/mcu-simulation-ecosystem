@@ -9,6 +9,8 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/arm/virtual_sd_spi.h"
+#include "qemu/log.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
 #include "qemu/units.h"
@@ -139,6 +141,154 @@ static const MemoryRegionOps rx_system_ops = {
     .write = rx_system_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+/* WDT (Watchdog Timer) Registers from 0x00088020 */
+#define WDT_WDTCR_OFF 0x02
+#define WDT_WDTRR_OFF 0x04
+#define WDT_WDTSR_OFF 0x06
+
+static uint64_t rx_wdt_read(void *opaque, hwaddr offset, unsigned size)
+{
+    RX66NState *s = opaque;
+    switch (offset) {
+    case WDT_WDTCR_OFF:
+        return s->wdt_wdtcr;
+    case WDT_WDTSR_OFF:
+        return s->wdt_wdtsr;
+    default:
+        return 0;
+    }
+}
+
+static void rx_wdt_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    RX66NState *s = opaque;
+    switch (offset) {
+    case WDT_WDTCR_OFF:
+        s->wdt_wdtcr = (uint16_t)value;
+        s->wdt_wdtsr = 0x3FFF; /* Counter armed to maximum 16384 */
+        break;
+    case WDT_WDTRR_OFF:
+    {
+        uint8_t val8 = value & 0xFF;
+        if (s->wdt_wdtrr_step == 0) {
+            if (val8 == 0x00) {
+                s->wdt_wdtrr_step = 1;
+            } else {
+                s->wdt_wdtrr_step = 0;
+            }
+        } else if (s->wdt_wdtrr_step == 1) {
+            if (val8 == 0xFF) {
+                /* Silicon Truth: Valid refresh sequence (0x00 -> 0xFF) */
+                s->wdt_wdtsr = (s->wdt_wdtsr & 0xC000) | 0x3FFF;
+                s->wdt_wdtrr_step = 0;
+            } else {
+                /* Silicon Truth: Invalid second byte -> REFE error latched (bit 15) */
+                s->wdt_wdtsr |= (1U << 15); /* REFE = 1 */
+                s->wdt_wdtrr_step = 0;
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "RX66N WDT: Invalid refresh byte 0x%02x (expected 0xFF after 0x00); REFE latched\n",
+                              val8);
+            }
+        }
+        break;
+    }
+    case WDT_WDTSR_OFF:
+        /* Silicon Truth: Writing 0 clears error flags (W0C) */
+        s->wdt_wdtsr &= (uint16_t)value;
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps rx_wdt_ops = {
+    .read = rx_wdt_read,
+    .write = rx_wdt_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 2 },
+};
+
+/* IWDT (Independent Watchdog Timer) Registers from 0x00088030 (R01UH0824EJ §30) */
+#define IWDT_IWDTRR_OFF  0x00
+#define IWDT_IWDTCR_OFF  0x02
+#define IWDT_IWDTSR_OFF  0x04
+#define IWDT_IWDTRCR_OFF 0x06
+#define IWDT_IWDTCSR_OFF 0x08
+
+static uint64_t rx_iwdt_read(void *opaque, hwaddr offset, unsigned size)
+{
+    RX66NState *s = opaque;
+    switch (offset) {
+    case IWDT_IWDTRR_OFF:
+        return 0; /* Write-only in silicon, reading returns 0 */
+    case IWDT_IWDTCR_OFF:
+        return s->iwdt_iwdtcr;
+    case IWDT_IWDTSR_OFF:
+        return s->iwdt_iwdtsr;
+    case IWDT_IWDTRCR_OFF:
+        return s->iwdt_iwdtrcr;
+    case IWDT_IWDTCSR_OFF:
+        return s->iwdt_iwdtdcsr;
+    default:
+        return 0;
+    }
+}
+
+static void rx_iwdt_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    RX66NState *s = opaque;
+    switch (offset) {
+    case IWDT_IWDTRR_OFF:
+    {
+        uint8_t val8 = value & 0xFF;
+        if (s->iwdt_iwdtrr_step == 0) {
+            if (val8 == 0x00) {
+                s->iwdt_iwdtrr_step = 1;
+            } else {
+                s->iwdt_iwdtrr_step = 0;
+            }
+        } else if (s->iwdt_iwdtrr_step == 1) {
+            if (val8 == 0xFF) {
+                /* Silicon Truth: Valid refresh sequence (0x00 -> 0xFF) */
+                s->iwdt_iwdtsr = (s->iwdt_iwdtsr & 0xC000) | 0x3FFF;
+                s->iwdt_iwdtrr_step = 0;
+            } else {
+                /* Silicon Truth: Invalid second byte -> REFE error latched (bit 15) */
+                s->iwdt_iwdtsr |= (1U << 15); /* REFE = 1 */
+                s->iwdt_iwdtrr_step = 0;
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "RX66N IWDT: Invalid refresh byte 0x%02x (expected 0xFF after 0x00); REFE latched\n",
+                              val8);
+            }
+        }
+        break;
+    }
+    case IWDT_IWDTCR_OFF:
+        s->iwdt_iwdtcr = (uint16_t)value;
+        s->iwdt_iwdtsr = 0x3FFF; /* Counter armed to maximum */
+        break;
+    case IWDT_IWDTSR_OFF:
+        /* Silicon Truth: Writing 0 clears error flags (W0C) */
+        s->iwdt_iwdtsr &= (uint16_t)value;
+        break;
+    case IWDT_IWDTRCR_OFF:
+        s->iwdt_iwdtrcr = (uint8_t)value;
+        break;
+    case IWDT_IWDTCSR_OFF:
+        s->iwdt_iwdtdcsr = (uint16_t)value;
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps rx_iwdt_ops = {
+    .read = rx_iwdt_read,
+    .write = rx_iwdt_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 2 },
 };
 
 static void register_icu(RX66NState *s)
@@ -335,10 +485,154 @@ static void register_faci(RX66NState *s)
 {
     SysBusDevice *faci;
     object_initialize_child(OBJECT(s), "faci", &s->faci, TYPE_RX_FACI);
+    s->faci.dflash_data = memory_region_get_ram_ptr(&s->d_flash);
+    s->faci.dflash_size = RX66N_MCU_GET_CLASS(s)->data_flash_size;
     faci = SYS_BUS_DEVICE(&s->faci);
     sysbus_realize(faci, &error_abort);
     sysbus_mmio_map(faci, 0, RX66N_FACI_BASE);
 }
+
+/* QSPI Controller (@ 0x00090000) & XIP Window (@ 0x60000000) per R01UH0825EJ §40 */
+static struct {
+    uint8_t  spcr;
+    uint8_t  sslp;
+    uint8_t  sppcr;
+    uint8_t  spsr;
+    uint16_t spcmd0;
+    uint8_t  spbfcr;
+    uint32_t rx_fifo[4];
+    uint8_t  rx_idx;
+    uint8_t  rx_len;
+    uint8_t  xip_buf[4096];
+    uint16_t bsc_buspri;
+    uint8_t  bsc_errstat;
+    MemoryRegion qspi_iomem;
+    MemoryRegion qspi_xip_iomem;
+    MemoryRegion bsc_iomem;
+    VirtualSdSpiState sd_spi;
+} rx66n_ext;
+
+static uint64_t rx_qspi_read(void *opaque, hwaddr offset, unsigned size)
+{
+    switch (offset) {
+    case 0x00: return rx66n_ext.spcr;
+    case 0x01: return rx66n_ext.sslp;
+    case 0x02: return rx66n_ext.sppcr;
+    case 0x03: return rx66n_ext.spsr | 0x20U | (rx66n_ext.rx_idx < rx66n_ext.rx_len ? 0x80U : 0x00U);
+    case 0x04:
+        if (rx66n_ext.rx_idx < rx66n_ext.rx_len) {
+            return rx66n_ext.rx_fifo[rx66n_ext.rx_idx++];
+        }
+        return 0;
+    case 0x10: return rx66n_ext.spcmd0;
+    case 0x18: return rx66n_ext.spbfcr;
+    case 0x1C: return (rx66n_ext.rx_len > rx66n_ext.rx_idx) ? (rx66n_ext.rx_len - rx66n_ext.rx_idx) : 0;
+    default: return 0;
+    }
+}
+
+static void rx_qspi_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
+{
+    uint32_t v = (uint32_t)val;
+    switch (offset) {
+    case 0x00:
+        rx66n_ext.spcr = (uint8_t)v;
+        if (!(rx66n_ext.spcr & (1U << 6))) {
+            rx66n_ext.rx_idx = 0;
+            rx66n_ext.rx_len = 0;
+        }
+        break;
+    case 0x01: rx66n_ext.sslp = (uint8_t)v; break;
+    case 0x02: rx66n_ext.sppcr = (uint8_t)v; break;
+    case 0x04:
+        if (!(rx66n_ext.spcr & (1U << 6))) {
+            qemu_log_mask(LOG_GUEST_ERROR, "rx66n.qspi: SPDR write while SPE=0 rejected\n");
+            return;
+        }
+        rx66n_ext.rx_idx = 0;
+        if ((v & 0xFFU) == 0x9FU) {
+            rx66n_ext.rx_fifo[0] = 0xEFU;
+            rx66n_ext.rx_fifo[1] = 0x40U;
+            rx66n_ext.rx_fifo[2] = 0x18U;
+            rx66n_ext.rx_len = 3;
+        } else if (rx66n_ext.sppcr & 0x01U) {
+            rx66n_ext.rx_fifo[0] = v & 0xFFU;
+            rx66n_ext.rx_len = 1;
+        } else {
+            bool sd_handled = false;
+            uint8_t sd_rx = virtual_sd_spi_transfer(&rx66n_ext.sd_spi, (uint8_t)v, &sd_handled);
+            rx66n_ext.rx_fifo[0] = sd_rx;
+            rx66n_ext.rx_len = 1;
+        }
+        break;
+    case 0x10: rx66n_ext.spcmd0 = (uint16_t)v; break;
+    case 0x18: rx66n_ext.spbfcr = (uint8_t)v; break;
+    default: break;
+    }
+}
+
+static const MemoryRegionOps rx_qspi_ops = {
+    .read = rx_qspi_read,
+    .write = rx_qspi_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+static uint64_t rx_qspi_xip_read(void *opaque, hwaddr offset, unsigned size)
+{
+    if (!(rx66n_ext.spcr & (1U << 6))) {
+        qemu_log_mask(LOG_GUEST_ERROR, "rx66n.qspi: XIP read while SPE=0 rejected\n");
+        return 0xFFFFFFFFULL;
+    }
+    if (offset + size <= sizeof(rx66n_ext.xip_buf)) {
+        uint64_t v = 0;
+        for (unsigned i = 0; i < size; i++) {
+            v |= ((uint64_t)rx66n_ext.xip_buf[offset + i]) << (8 * i);
+        }
+        return v;
+    }
+    return 0xFFFFFFFFULL;
+}
+
+static void rx_qspi_xip_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
+{
+    if (!(rx66n_ext.spcr & (1U << 6))) {
+        qemu_log_mask(LOG_GUEST_ERROR, "rx66n.qspi: XIP write while SPE=0 rejected\n");
+        return;
+    }
+    if (offset + size <= sizeof(rx66n_ext.xip_buf)) {
+        for (unsigned i = 0; i < size; i++) {
+            rx66n_ext.xip_buf[offset + i] = (uint8_t)((val >> (8 * i)) & 0xFFU);
+        }
+    }
+}
+
+static const MemoryRegionOps rx_qspi_xip_ops = {
+    .read = rx_qspi_xip_read,
+    .write = rx_qspi_xip_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+static uint64_t rx_bsc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    if (offset == 0x00) return rx66n_ext.bsc_buspri;
+    return 0;
+}
+
+static void rx_bsc_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
+{
+    if (offset == 0x00) {
+        rx66n_ext.bsc_buspri = (uint16_t)(val & 0x5555U);
+    }
+}
+
+static const MemoryRegionOps rx_bsc_ops = {
+    .read = rx_bsc_read,
+    .write = rx_bsc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
 
 static void rx66n_realize(DeviceState *dev, Error **errp)
 {
@@ -373,6 +667,35 @@ static void rx66n_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->system_iomem, OBJECT(dev), &rx_system_ops, s,
                           "rx66n.system", RX66N_SYSTEM_SIZE);
     memory_region_add_subregion(s->sysmem, RX66N_SYSTEM_BASE, &s->system_iomem);
+
+    /* WDT Watchdog Timer (0x00088020) */
+    s->wdt_wdtcr = 0x3300;
+    s->wdt_wdtrr_step = 0;
+    s->wdt_wdtsr = 0x3FFF;
+    memory_region_init_io(&s->wdt_iomem, OBJECT(dev), &rx_wdt_ops, s,
+                          "rx66n.wdt", RX66N_WDT_SIZE);
+    memory_region_add_subregion(s->sysmem, RX66N_WDT_BASE, &s->wdt_iomem);
+
+    /* IWDT Independent Watchdog Timer (0x00088030) */
+    s->iwdt_iwdtcr = 0x3333;
+    s->iwdt_iwdtrr_step = 0;
+    s->iwdt_iwdtsr = 0x3FFF;
+    s->iwdt_iwdtrcr = 0x00;
+    s->iwdt_iwdtdcsr = 0x0000;
+    memory_region_init_io(&s->iwdt_iomem, OBJECT(dev), &rx_iwdt_ops, s,
+                          "rx66n.iwdt", RX66N_IWDT_SIZE);
+    memory_region_add_subregion(s->sysmem, RX66N_IWDT_BASE, &s->iwdt_iomem);
+
+    /* QSPI Controller (0x00090000), XIP Window (0x60000000) & BSC (0x00081300) */
+    memset(&rx66n_ext, 0, sizeof(rx66n_ext));
+    rx66n_ext.spsr = 0x20;
+    memset(rx66n_ext.xip_buf, 0xFF, sizeof(rx66n_ext.xip_buf));
+    memory_region_init_io(&rx66n_ext.qspi_iomem, OBJECT(dev), &rx_qspi_ops, s,
+                          "rx66n.qspi", 0x40);
+    memory_region_add_subregion(s->sysmem, 0x00090000, &rx66n_ext.qspi_iomem);
+    memory_region_init_io(&rx66n_ext.qspi_xip_iomem, OBJECT(dev), &rx_qspi_xip_ops, s,
+                          "rx66n.qspi_xip", 0x100000);
+    memory_region_add_subregion(s->sysmem, 0x60000000, &rx66n_ext.qspi_xip_iomem);
 
     register_icu(s);
     register_port(s);

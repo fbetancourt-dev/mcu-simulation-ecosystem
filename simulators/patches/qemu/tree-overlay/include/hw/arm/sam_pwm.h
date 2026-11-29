@@ -37,6 +37,9 @@ struct SamPwmState {
     uint32_t imr1;
     uint32_t isr1;
 
+    uint32_t wpcr;
+    uint32_t wpsr;
+
     SamPwmChannel channels[4];
 };
 

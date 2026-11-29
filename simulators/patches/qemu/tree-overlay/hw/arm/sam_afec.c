@@ -33,6 +33,9 @@
 #define AFEC_CGR   0x4C
 #define AFEC_CDOR  0x50
 #define AFEC_CDR0  0x54
+#define AFEC_WPMR  0xE4
+#define AFEC_WPSR  0xE8
+#define AFEC_WPKEY 0x414443
 
 /* ISR Status Bits */
 #define AFEC_ISR_DRDY  (1U << 24)
@@ -77,6 +80,9 @@ static uint64_t sam_afec_read(void *opaque, hwaddr offset, unsigned size)
 
     if (offset >= AFEC_CDR0 && offset < (AFEC_CDR0 + SAM_AFEC_NUM_CHANNELS * 4)) {
         int ch = (offset - AFEC_CDR0) / 4;
+        /* Hardware Side-Effect: Reading CDR clears EOC[ch] in ISR */
+        s->isr &= ~(1U << ch);
+        sam_afec_update_irq(s);
         return s->cdr[ch];
     }
 
@@ -101,6 +107,12 @@ static uint64_t sam_afec_read(void *opaque, hwaddr offset, unsigned size)
     case AFEC_CWR:   return s->cwr;
     case AFEC_CGR:   return s->cgr;
     case AFEC_CDOR:  return s->cdor;
+    case AFEC_WPMR:  return s->wpen; /* WPKEY reads as 0 per DS60001527 */
+    case AFEC_WPSR: {
+        uint32_t val = s->wpsr;
+        s->wpsr = 0; /* Read-to-clear: clears WPVS and WPVSRC */
+        return val;
+    }
     default:         return 0;
     }
 }
@@ -109,6 +121,38 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
 {
     SamAFECState *s = opaque;
     uint32_t val32 = (uint32_t)value;
+
+    /*
+     * Silicon Rule: Read-Only Data Registers.
+     * AFEC_CDR0..11 and AFEC_LCDR are strictly Read-Only conversion output registers.
+     * Direct CPU writes are discarded by hardware.
+     */
+    if ((offset >= AFEC_CDR0 && offset < (AFEC_CDR0 + SAM_AFEC_NUM_CHANNELS * 4)) ||
+        offset == AFEC_LCDR || offset == AFEC_WPSR) {
+        return;
+    }
+
+    if (offset == AFEC_WPMR) {
+        uint32_t key = (val32 >> 8) & 0xFFFFFF;
+        if (key == AFEC_WPKEY) {
+            s->wpen = val32 & 0x01;
+        }
+        return;
+    }
+
+    /*
+     * Silicon Rule: Write Protection Mode.
+     * When WPEN=1, writes to protected registers (MR, EMR, SEQ1R, SEQ2R, CHER, CHDR,
+     * CWR, CGR, CDOR) are aborted and trigger a violation in WPSR.
+     */
+    if (s->wpen) {
+        if (offset == AFEC_MR || offset == AFEC_EMR || offset == AFEC_SEQ1R ||
+            offset == AFEC_SEQ2R || offset == AFEC_CHER || offset == AFEC_CHDR ||
+            offset == AFEC_CWR || offset == AFEC_CGR || offset == AFEC_CDOR) {
+            s->wpsr = (((uint32_t)offset & 0xFFFF) << 8) | 1U; /* Latch WPVS=1, WPVSRC=offset */
+            return;
+        }
+    }
 
     switch (offset) {
     case AFEC_CR:
@@ -188,6 +232,8 @@ static void sam_afec_reset(DeviceState *dev)
     s->cwr = 0;
     s->cgr = 0;
     s->cdor = 0;
+    s->wpen = 0;
+    s->wpsr = 0;
     memset(s->cdr, 0, sizeof(s->cdr));
 
     qemu_set_irq(s->irq, 0);
@@ -226,6 +272,8 @@ static const VMStateDescription vmstate_sam_afec = {
         VMSTATE_UINT32(cgr, SamAFECState),
         VMSTATE_UINT32(cdor, SamAFECState),
         VMSTATE_UINT32_ARRAY(cdr, SamAFECState, SAM_AFEC_NUM_CHANNELS),
+        VMSTATE_UINT32(wpen, SamAFECState),
+        VMSTATE_UINT32(wpsr, SamAFECState),
         VMSTATE_END_OF_LIST()
     }
 };

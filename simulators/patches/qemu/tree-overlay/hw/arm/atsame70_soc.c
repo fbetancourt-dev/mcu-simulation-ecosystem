@@ -472,6 +472,7 @@ static void atsame70_soc_init(Object *obj)
     object_initialize_child(obj, "gmac", &s->gmac, TYPE_CADENCE_GEM);
     object_initialize_child(obj, "mcan0", &s->mcan0, TYPE_SAM_MCAN);
     object_initialize_child(obj, "mcan1", &s->mcan1, TYPE_SAM_MCAN);
+    object_initialize_child(obj, "usbhs", &s->usbhs, TYPE_SAM_USBHS);
     object_initialize_child(obj, "trng", &s->trng, TYPE_SAM_TRNG);
     object_initialize_child(obj, "aes", &s->aes, TYPE_SAM_AES);
     object_initialize_child(obj, "icm", &s->icm, TYPE_SAM_ICM);
@@ -607,7 +608,7 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->mcan0), 1,
                        qdev_get_gpio_in(armv7m, 36));
 
-    /* 16. MCAN1 Peripheral (Bosch M_CAN @ 0x40038000) -> IRQ 37 (Line 0), IRQ 38 (Line 1) */
+    /* 16. MCAN1 Peripheral (Bosch M_CAN @ 0x40030000) -> IRQ 37 (Line 0), IRQ 38 (Line 1) */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->mcan1), errp)) {
         return;
     }
@@ -616,6 +617,14 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
                        qdev_get_gpio_in(armv7m, 37));
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->mcan1), 1,
                        qdev_get_gpio_in(armv7m, 38));
+
+    /* 16b. USBHS Peripheral (0x40038000) -> IRQ 34 */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->usbhs), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->usbhs), 0, ATSAME70_USBHS_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->usbhs), 0,
+                       qdev_get_gpio_in(armv7m, ATSAME70_USBHS_IRQ));
 
     /* 17. TRNG Peripheral (0x40070000) -> IRQ 57 */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->trng), errp)) {

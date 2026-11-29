@@ -193,8 +193,20 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
                 }
             }
 
-            /* Send byte out to chardev */
-            qemu_chr_fe_write_all(&s->chr, &ch, 1);
+            /* Route to local RX holding register if CHMODE == 0x2 (Local Loopback) */
+            if (((s->mr >> 14) & 0x3) == 0x2) {
+                if (s->cr & US_CR_RXEN) {
+                    if (s->csr & US_CSR_RXRDY) {
+                        s->csr |= US_CSR_OVRE;
+                    } else {
+                        s->rhr = ch;
+                        s->csr |= US_CSR_RXRDY;
+                    }
+                }
+            } else {
+                /* Send byte out to chardev */
+                qemu_chr_fe_write_all(&s->chr, &ch, 1);
+            }
 
             if (is_rs485) {
                 /*
