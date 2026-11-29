@@ -29,7 +29,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
 
         public void OnGPIO(int number, bool value)
         {
-            if(number < 0 || number >= NumberOfChannels)
+            if(number < 0 || number >= NumberOfChannels + 2)
             {
                 this.Log(LogLevel.Warning, "Invalid GPIO number {0}", number);
                 return;
@@ -37,18 +37,21 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
 
             lock(irqLock)
             {
+                if(number >= NumberOfChannels)
+                {
+                    // Dedicated external FIQ0 / FIQ1 lines (channels 32..33)
+                    if(value)
+                    {
+                        fir |= (1u << (number - NumberOfChannels));
+                    }
+                    UpdateInterrupts();
+                    return;
+                }
+
                 gpioState[number] = value;
                 if(value)
                 {
                     ipr |= (1u << number);
-                    if(number == 0)
-                    {
-                        fir |= 0x1u;
-                    }
-                    else if(number == 1)
-                    {
-                        fir |= 0x2u;
-                    }
                 }
                 UpdateInterrupts();
             }
@@ -59,7 +62,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
             base.Reset();
             lock(irqLock)
             {
-                icr = 0x1;
+                icr = 0x0;
                 cicr = 0;
                 cipr = 0;
                 ivr = 0;

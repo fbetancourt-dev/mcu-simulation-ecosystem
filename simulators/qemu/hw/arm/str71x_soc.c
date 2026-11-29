@@ -1579,6 +1579,8 @@ static void str71x_tim_write(STR71xSoCState *s, int idx, hwaddr toff, uint64_t v
         str71x_tim_reschedule(t);
         break;
     case 0x18:
+        t->epoch_val = str71x_tim_get_cntr(t);
+        t->epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         t->cr2 = str71x_reg16_merge(t->cr2, val64, toff, size);
         str71x_tim_reschedule(t);
         break;

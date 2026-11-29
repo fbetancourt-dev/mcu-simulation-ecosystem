@@ -8,14 +8,17 @@ using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Memory;
 
 namespace Antmicro.Renode.Peripherals.Miscellaneous
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_PRCCU : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_PRCCU(IMachine machine) : base(machine)
+        public STR71x_PRCCU(IMachine machine, MappedMemory flash = null, MappedMemory sram = null) : base(machine)
         {
+            this.flash = flash;
+            this.sram = sram;
             IRQ = new GPIO();
             DefineRegisters();
             Reset();
@@ -128,9 +131,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     {
                         var roBits = bootcr & 0x0070u;
                         var next = ((uint)val & 0xFF8Fu) | roBits;
-                        if((next & 0x3u) != (bootcr & 0x3u))
+                        var nextBm = next & 0x3u;
+                        if(nextBm != (bootcr & 0x3u))
                         {
-                            this.Log(LogLevel.Info, "BOOTCR boot mode changed to 0x{0:X}", next & 0x3u);
+                            this.Log(LogLevel.Info, "BOOTCR boot mode changed to 0x{0:X}", nextBm);
+                            ApplyBootRemap(nextBm);
                         }
                         bootcr = next;
                     }, name: "PCU_BOOTCR");
@@ -141,6 +146,33 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     writeCallback: (_, val) => pwrcr = (uint)val & 0xFFFFu,
                     name: "PCU_PWRCR");
         }
+
+        private void ApplyBootRemap(uint bootMode)
+        {
+            var sysbus = machine.GetSystemBus(this);
+            MappedMemory target = null;
+            if(bootMode == 0x2u && sram != null)
+            {
+                target = sram;
+            }
+            else if(bootMode != 0x3u && flash != null)
+            {
+                target = flash;
+            }
+            if(target == null)
+            {
+                return;
+            }
+
+            if(sysbus.WhatIsAt(0x00000000) != null)
+            {
+                sysbus.UnregisterFromAddress(0x00000000);
+            }
+            sysbus.Register(target, new BusPointRegistration(0x00000000));
+        }
+
+        private readonly MappedMemory flash;
+        private readonly MappedMemory sram;
 
         private uint ccr;
         private uint cfr;

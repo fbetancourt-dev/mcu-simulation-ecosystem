@@ -65,9 +65,14 @@ def test_qemu():
     # Send commands: 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, o, g, e, j, n, z, 4, 5, s
     commands = ["1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "4", "5", "s"]
     for c in commands:
+        prev_len = len(stdout_buf)
         p.stdin.write(c + "\n")
         p.stdin.flush()
-        time.sleep(0.15)
+        cmd_t = time.time()
+        while time.time() - cmd_t < 1.5:
+            if any("STR710>" in l for l in stdout_buf[prev_len:]):
+                break
+            time.sleep(0.02)
 
     # Wait until the final telemetry command ("s") finishes printing "Total IRQs:"
     wait_start = time.time()
@@ -214,7 +219,29 @@ def test_renode():
         eic_ipr = send_cmd("sysbus ReadDoubleWord 0xE000F840", 0.3)
         assert "0x20000001" in eic_ipr, f"TIM0 physical IRQ not delivered to EIC_IPR: {eic_ipr}"
 
-        print("[PASS] Renode v1.17.0 Simulation: ARM7TDMI, Flash, SRAM, Native C# APB1/APB2 & EIC Physical IRQ validated successfully!\n")
+        # Verify P0/P1 fixes: EIC_ICR reset=0, I2C1 ID=0xA5, FMI DFLASH erase/program, BOOTCR SRAM remap
+        i2c1_dr = send_cmd("sysbus ReadWord 0xC0002018", 0.3)
+        assert "0x00A5" in i2c1_dr, f"Unexpected Renode I2C1_DR: {i2c1_dr}"
+
+        # FMI: Erase DFLASH B1F0 (0x400C0000) and program 0xCAFEBABE via WPG
+        send_cmd("sysbus WriteDoubleWord 0x40100004 0x00010000", 0.2)  # CR1 = B1F0
+        send_cmd("sysbus WriteDoubleWord 0x40100000 0x88000000", 0.2)  # CR0 = WMS | SER
+        dflash_erased = send_cmd("sysbus ReadDoubleWord 0x400C0000", 0.2)
+        assert "0xFFFFFFFF" in dflash_erased, f"FMI DFLASH erase failed: {dflash_erased}"
+        send_cmd("sysbus WriteDoubleWord 0x40100010 0x400C0000", 0.2)  # AR
+        send_cmd("sysbus WriteDoubleWord 0x40100008 0xCAFEBABE", 0.2)  # DR0
+        send_cmd("sysbus WriteDoubleWord 0x40100000 0xA0000000", 0.2)  # CR0 = WMS | WPG
+        dflash_prog = send_cmd("sysbus ReadDoubleWord 0x400C0000", 0.2)
+        assert "0xCAFEBABE" in dflash_prog, f"FMI DFLASH program failed: {dflash_prog}"
+
+        # BOOTCR dynamic remap to SRAM (BM=0x2) at 0x00000000 and restore to Flash (BM=0x0)
+        send_cmd("sysbus WriteDoubleWord 0x20000100 0x12345678", 0.2)
+        send_cmd("sysbus WriteDoubleWord 0xA0000050 0x00000002", 0.3)
+        remapped_word = send_cmd("sysbus ReadDoubleWord 0x00000100", 0.2)
+        assert "0x12345678" in remapped_word, f"BOOTCR dynamic SRAM remap failed: {remapped_word}"
+        send_cmd("sysbus WriteDoubleWord 0xA0000050 0x00000000", 0.3)
+
+        print("[PASS] Renode v1.17.0 Simulation: ARM7TDMI, Flash/FMI, BOOTCR Remap, SRAM, Native C# APB1/APB2 & EIC Physical IRQ validated successfully!\n")
     finally:
         proc.kill()
 

@@ -33,6 +33,40 @@ namespace Antmicro.Renode.Peripherals.Timers
                 autoUpdate: true);
             timer.LimitReached += OnLimitReached;
 
+            compareTimerA = new LimitTimer(
+                machine.ClockSource,
+                frequency,
+                this,
+                "STR71x_TIM_OCA",
+                limit: 0xFFFF,
+                direction: Direction.Ascending,
+                workMode: WorkMode.OneShot,
+                enabled: false,
+                eventEnabled: true,
+                autoUpdate: false);
+            compareTimerA.LimitReached += () =>
+            {
+                sr |= BitOCFA;
+                UpdateInterrupts();
+            };
+
+            compareTimerB = new LimitTimer(
+                machine.ClockSource,
+                frequency,
+                this,
+                "STR71x_TIM_OCB",
+                limit: 0xFFFF,
+                direction: Direction.Ascending,
+                workMode: WorkMode.OneShot,
+                enabled: false,
+                eventEnabled: true,
+                autoUpdate: false);
+            compareTimerB.LimitReached += () =>
+            {
+                sr |= BitOCFB;
+                UpdateInterrupts();
+            };
+
             DefineRegisters();
             Reset();
         }
@@ -41,7 +75,11 @@ namespace Antmicro.Renode.Peripherals.Timers
         {
             base.Reset();
             timer.Reset();
+            compareTimerA.Reset();
+            compareTimerB.Reset();
             timer.Divider = 1;
+            compareTimerA.Divider = 1;
+            compareTimerB.Divider = 1;
             icar = 0;
             icbr = 0;
             ocar = 0;
@@ -62,15 +100,43 @@ namespace Antmicro.Renode.Peripherals.Timers
         private void OnLimitReached()
         {
             sr |= BitTOF;
-            if((cr1 & BitOCAE) != 0 || ocar != 0)
-            {
-                sr |= BitOCFA;
-            }
-            if((cr1 & BitOCBE) != 0 || ocbr != 0)
-            {
-                sr |= BitOCFB;
-            }
+            ScheduleCompareTimers();
             UpdateInterrupts();
+        }
+
+        private void ScheduleCompareTimers()
+        {
+            var running = (cr1 & BitEN) != 0;
+            var cur = (ushort)timer.Value;
+            var divider = (ulong)((cr2 & 0xFF) + 1);
+
+            compareTimerA.Enabled = false;
+            if(running && ((cr1 & BitOCAE) != 0 || (cr2 & BitOC1IE) != 0))
+            {
+                var deltaA = (ushort)((ocar - cur) & 0xFFFF);
+                if(deltaA == 0)
+                {
+                    deltaA = 0xFFFF;
+                }
+                compareTimerA.Divider = divider;
+                compareTimerA.Limit = deltaA;
+                compareTimerA.Value = 0;
+                compareTimerA.Enabled = true;
+            }
+
+            compareTimerB.Enabled = false;
+            if(running && ((cr1 & BitOCBE) != 0 || (cr2 & BitOC2IE) != 0))
+            {
+                var deltaB = (ushort)((ocbr - cur) & 0xFFFF);
+                if(deltaB == 0)
+                {
+                    deltaB = 0xFFFF;
+                }
+                compareTimerB.Divider = divider;
+                compareTimerB.Limit = deltaB;
+                compareTimerB.Value = 0;
+                compareTimerB.Enabled = true;
+            }
         }
 
         private void UpdateInterrupts()
@@ -98,22 +164,31 @@ namespace Antmicro.Renode.Peripherals.Timers
             Registers.OCAR.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => ocar,
-                    writeCallback: (_, val) => ocar = (ushort)val,
-                    name: "OCAR")
+                    writeCallback: (_, val) =>
+                    {
+                        ocar = (ushort)val;
+                        ScheduleCompareTimers();
+                    }, name: "OCAR")
                 .WithReservedBits(16, 16);
 
             Registers.OCBR.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => ocbr,
-                    writeCallback: (_, val) => ocbr = (ushort)val,
-                    name: "OCBR")
+                    writeCallback: (_, val) =>
+                    {
+                        ocbr = (ushort)val;
+                        ScheduleCompareTimers();
+                    }, name: "OCBR")
                 .WithReservedBits(16, 16);
 
             Registers.CNTR.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => (ushort)timer.Value,
-                    writeCallback: (_, __) => timer.Value = 0xFFFC,
-                    name: "CNTR")
+                    writeCallback: (_, __) =>
+                    {
+                        timer.Value = 0xFFFC;
+                        ScheduleCompareTimers();
+                    }, name: "CNTR")
                 .WithReservedBits(16, 16);
 
             Registers.CR1.Define(this)
@@ -123,6 +198,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     {
                         cr1 = (ushort)val;
                         timer.Enabled = (cr1 & BitEN) != 0;
+                        ScheduleCompareTimers();
                     }, name: "CR1")
                 .WithReservedBits(16, 16);
 
@@ -133,6 +209,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     {
                         cr2 = (ushort)val;
                         timer.Divider = (ulong)((cr2 & 0xFF) + 1);
+                        ScheduleCompareTimers();
                         UpdateInterrupts();
                     }, name: "CR2")
                 .WithReservedBits(16, 16);
@@ -149,6 +226,8 @@ namespace Antmicro.Renode.Peripherals.Timers
         }
 
         private readonly LimitTimer timer;
+        private readonly LimitTimer compareTimerA;
+        private readonly LimitTimer compareTimerB;
         private ushort icar;
         private ushort icbr;
         private ushort ocar;

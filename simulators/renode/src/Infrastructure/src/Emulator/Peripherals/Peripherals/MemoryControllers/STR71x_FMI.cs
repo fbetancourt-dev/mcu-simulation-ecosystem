@@ -1,0 +1,300 @@
+//
+// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
+//
+// This file is licensed under the MIT License.
+// Full license text is available in 'licenses/MIT.txt'.
+//
+using System;
+
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Core.Structure.Registers;
+using Antmicro.Renode.Logging;
+using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Memory;
+
+namespace Antmicro.Renode.Peripherals.MemoryControllers
+{
+    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
+    public class STR71x_FMI : BasicDoubleWordPeripheral, IKnownSize
+    {
+        public STR71x_FMI(IMachine machine, MappedMemory flash = null, MappedMemory dflash = null) : base(machine)
+        {
+            this.flash = flash;
+            this.dflash = dflash;
+            IRQ = new GPIO();
+            DefineRegisters();
+            Reset();
+        }
+
+        public override void Reset()
+        {
+            base.Reset();
+            cr0 = 0x00000000;
+            cr1 = 0x00000000;
+            dr0 = 0xFFFFFFFF;
+            dr1 = 0xFFFFFFFF;
+            ar = 0x00000000;
+            er = 0x00000000;
+            nvwpr0 = 0xFFFFFFFF;
+            nvwpr1 = 0xFFFFFFFF;
+            nvapr0 = 0xFFFFFFFF;
+            nvapr1 = 0xFFFFFFFF;
+            IRQ.Unset();
+        }
+
+        public GPIO IRQ { get; }
+
+        public long Size => 0x1000;
+
+        private void ExecuteCommand(uint v)
+        {
+            if((v & BitSER) != 0)
+            {
+                if(dflash != null)
+                {
+                    if((cr1 & (1u << 16)) != 0)
+                    {
+                        EraseRange(dflash, 0x0000, 0x2000);
+                    }
+                    if((cr1 & (1u << 17)) != 0)
+                    {
+                        EraseRange(dflash, 0x2000, 0x2000);
+                    }
+                }
+                if(flash != null && (cr1 & 0xFFu) != 0)
+                {
+                    for(var sec = 0; sec < 8; sec++)
+                    {
+                        if((cr1 & (1u << sec)) != 0)
+                        {
+                            if((nvwpr0 & (1u << sec)) == 0)
+                            {
+                                er |= BitWPERR | BitERR;
+                                this.Log(LogLevel.Warning, "Sector {0} is write-protected in NVWPR0", sec);
+                            }
+                            else
+                            {
+                                EraseRange(flash, SectorOffsets[sec], SectorLengths[sec]);
+                            }
+                        }
+                    }
+                }
+            }
+            else if((v & BitWPG) != 0)
+            {
+                if((ar & 0x3u) != 0)
+                {
+                    er |= BitSEQER | BitERR;
+                }
+                else
+                {
+                    ProgramBytes(ar, dr0, 4);
+                }
+            }
+            else if((v & BitDWPG) != 0)
+            {
+                if((ar & 0x7u) != 0)
+                {
+                    er |= BitSEQER | BitERR;
+                }
+                else
+                {
+                    ProgramBytes(ar, dr0, 4);
+                    ProgramBytes(ar + 4, dr1, 4);
+                }
+            }
+
+            if((cr0 & BitINTM) != 0 || (er & BitERR) != 0)
+            {
+                IRQ.Set(true);
+            }
+        }
+
+        private void EraseRange(MappedMemory mem, uint offset, uint length)
+        {
+            if(offset + length > (uint)mem.Size)
+            {
+                return;
+            }
+            var erased = new byte[length];
+            for(var i = 0; i < erased.Length; i++)
+            {
+                erased[i] = 0xFF;
+            }
+            mem.WriteBytes(offset, erased);
+        }
+
+        private void ProgramBytes(uint addr, uint dataWord, int count)
+        {
+            MappedMemory target = null;
+            uint rel = 0;
+            if(dflash != null && addr >= 0x400C0000u && addr < 0x400C4000u)
+            {
+                target = dflash;
+                rel = addr - 0x400C0000u;
+            }
+            else if(flash != null && addr >= 0x40000000u && addr < 0x40040000u)
+            {
+                target = flash;
+                rel = addr - 0x40000000u;
+                var sec = FindMainSector(rel);
+                if(sec >= 0 && (nvwpr0 & (1u << sec)) == 0)
+                {
+                    er |= BitWPERR | BitERR;
+                    return;
+                }
+            }
+            else
+            {
+                er |= BitSEQER | BitERR;
+                return;
+            }
+
+            var buf = new byte[count];
+            target.ReadBytes(rel, count, buf, 0);
+            for(var i = 0; i < count; i++)
+            {
+                var b = (byte)((dataWord >> (i * 8)) & 0xFFu);
+                buf[i] &= b; // NOR 1->0 programming
+            }
+            target.WriteBytes(rel, buf);
+        }
+
+        private static int FindMainSector(uint rel)
+        {
+            for(var i = 0; i < SectorOffsets.Length; i++)
+            {
+                if(rel >= SectorOffsets[i] && rel < SectorOffsets[i] + SectorLengths[i])
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private void DefineRegisters()
+        {
+            Registers.CR0.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => cr0,
+                    writeCallback: (_, val) =>
+                    {
+                        var v = (uint)val;
+                        cr0 = v & ~BitWMS;
+                        if((v & BitWMS) != 0)
+                        {
+                            ExecuteCommand(v);
+                        }
+                    }, name: "FLASH_CR0");
+
+            Registers.CR1.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => cr1,
+                    writeCallback: (_, val) => cr1 = (uint)val,
+                    name: "FLASH_CR1");
+
+            Registers.DR0.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => dr0,
+                    writeCallback: (_, val) => dr0 = (uint)val,
+                    name: "FLASH_DR0");
+
+            Registers.DR1.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => dr1,
+                    writeCallback: (_, val) => dr1 = (uint)val,
+                    name: "FLASH_DR1");
+
+            Registers.AR.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => ar,
+                    writeCallback: (_, val) => ar = (uint)val,
+                    name: "FLASH_AR");
+
+            Registers.ER.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => er,
+                    writeCallback: (_, val) =>
+                    {
+                        // W1C on error flags
+                        er &= ~(uint)val;
+                        if((er & BitERR) == 0)
+                        {
+                            IRQ.Unset();
+                        }
+                    }, name: "FLASH_ER");
+
+            Registers.NVWPR0.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => nvwpr0,
+                    writeCallback: (_, val) => nvwpr0 &= (uint)val,
+                    name: "FLASH_NVWPR0");
+
+            Registers.NVWPR1.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => nvwpr1,
+                    writeCallback: (_, val) => nvwpr1 &= (uint)val,
+                    name: "FLASH_NVWPR1");
+
+            Registers.NVAPR0.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => nvapr0,
+                    writeCallback: (_, val) => nvapr0 &= (uint)val,
+                    name: "FLASH_NVAPR0");
+
+            Registers.NVAPR1.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => nvapr1,
+                    writeCallback: (_, val) => nvapr1 &= (uint)val,
+                    name: "FLASH_NVAPR1");
+        }
+
+        private readonly MappedMemory flash;
+        private readonly MappedMemory dflash;
+        private uint cr0;
+        private uint cr1;
+        private uint dr0;
+        private uint dr1;
+        private uint ar;
+        private uint er;
+        private uint nvwpr0;
+        private uint nvwpr1;
+        private uint nvapr0;
+        private uint nvapr1;
+
+        private const uint BitERR   = 1u << 0;
+        private const uint BitWPERR = 1u << 2;
+        private const uint BitSEQER = 1u << 7;
+        private const uint BitINTM  = 1u << 20;
+        private const uint BitSER   = 1u << 27;
+        private const uint BitDWPG  = 1u << 28;
+        private const uint BitWPG   = 1u << 29;
+        private const uint BitWMS   = 1u << 31;
+
+        private static readonly uint[] SectorOffsets =
+        {
+            0x00000, 0x02000, 0x04000, 0x06000,
+            0x08000, 0x10000, 0x20000, 0x30000
+        };
+
+        private static readonly uint[] SectorLengths =
+        {
+            0x02000, 0x02000, 0x02000, 0x02000,
+            0x08000, 0x10000, 0x10000, 0x10000
+        };
+
+        private enum Registers : long
+        {
+            CR0    = 0x00,
+            CR1    = 0x04,
+            DR0    = 0x08,
+            DR1    = 0x0C,
+            AR     = 0x10,
+            ER     = 0x14,
+            NVWPR0 = 0x18,
+            NVWPR1 = 0x1C,
+            NVAPR0 = 0x20,
+            NVAPR1 = 0x24,
+        }
+    }
+}

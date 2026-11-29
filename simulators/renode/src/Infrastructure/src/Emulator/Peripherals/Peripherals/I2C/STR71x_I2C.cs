@@ -13,8 +13,9 @@ namespace Antmicro.Renode.Peripherals.I2C
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_I2C : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_I2C(IMachine machine) : base(machine)
+        public STR71x_I2C(IMachine machine, ushort defaultDeviceId = 0x00C7) : base(machine)
         {
+            this.defaultDeviceId = defaultDeviceId;
             IRQ = new GPIO();
             ErrorIRQ = new GPIO();
             DefineRegisters();
@@ -30,7 +31,7 @@ namespace Antmicro.Renode.Peripherals.I2C
             ccr = 0;
             oar1 = 0;
             oar2 = 0;
-            dr = 0x00C7;
+            dr = defaultDeviceId;
             eccr = 0;
             UpdateInterrupts();
         }
@@ -119,11 +120,11 @@ namespace Antmicro.Renode.Peripherals.I2C
                                 cr &= unchecked((ushort)~0x0008);
                                 sr1 = (ushort)((sr1 & ~0x0001) | 0x009A);
                                 sr2 |= 0x0020; // ENDAD
-                                dr = 0x00C7;
+                                dr = defaultDeviceId;
                             }
                             else if((v & 0xFF) == 0x0D)
                             {
-                                dr = 0x00C7;
+                                dr = defaultDeviceId;
                             }
                             else if((v & 0x01) == 0)
                             {
@@ -142,6 +143,7 @@ namespace Antmicro.Renode.Peripherals.I2C
                 .WithReservedBits(16, 16);
         }
 
+        private readonly ushort defaultDeviceId;
         private ushort cr;
         private ushort sr1;
         private ushort sr2;

@@ -15,8 +15,10 @@ flash: Memory.MappedMemory @ {
 dflash: Memory.MappedMemory @ sysbus 0x400C0000
     size: 0x00004000
 
-flash_regs: Memory.MappedMemory @ sysbus 0x40100000
-    size: 0x00001000
+flash_regs: MemoryControllers.STR71x_FMI @ sysbus 0x40100000
+    flash: flash
+    dflash: dflash
+    IRQ -> eic@1
 
 // SRAM: 64KB @ 0x20000000
 sram: Memory.MappedMemory @ sysbus 0x20000000
@@ -27,6 +29,8 @@ emi: MemoryControllers.STR71x_EMI @ sysbus 0x6C000000
 
 // PRCCU / PCU / BOOTCR @ 0xA0000000
 prccu: Miscellaneous.STR71x_PRCCU @ sysbus 0xA0000000
+    flash: flash
+    sram: sram
     IRQ -> eic@2
 
 // APB1 Bus Bridge & Peripherals (0xC0000000)
@@ -37,6 +41,7 @@ i2c0: I2C.STR71x_I2C @ sysbus 0xC0001000
     IRQ -> eic@15
 
 i2c1: I2C.STR71x_I2C @ sysbus 0xC0002000
+    defaultDeviceId: 0x00A5
     ErrorIRQ -> eic@8
     IRQ -> eic@16
 

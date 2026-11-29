@@ -53,18 +53,53 @@ namespace Antmicro.Renode.Peripherals.CAN
             {
                 var obj = msgRam[msgNum - 1];
                 var cmr = regs[1];
-                if((cmr & 0x0080) != 0)
+                var isWrite = (cmr & 0x0080) != 0;
+
+                if(isWrite)
                 {
-                    for(var i = 0; i < 9; i++)
+                    if((cmr & 0x0040) != 0) { obj[0] = regs[2]; obj[1] = regs[3]; } // Mask1/2
+                    if((cmr & 0x0020) != 0) { obj[2] = regs[4]; obj[3] = regs[5]; } // Arb1/2
+                    if((cmr & 0x0010) != 0) { obj[4] = regs[6]; }                   // Control
+                    if((cmr & 0x0002) != 0) { obj[5] = regs[7]; obj[6] = regs[8]; } // DataA1/2
+                    if((cmr & 0x0001) != 0) { obj[7] = regs[9]; obj[8] = regs[10]; }// DataB1/2
+
+                    // Handle TxRqst (CMR bit 2 or MCTRL TxRqst bit 8)
+                    if(((cmr & 0x0004) != 0) || ((obj[4] & 0x0100) != 0))
                     {
-                        obj[i] = regs[2 + i];
+                        obj[4] &= unchecked((ushort)~0x0100); // Clear TxRqst
+                        sr |= 0x0008; // TxOk
+                        if((testr & 0x0010) != 0) // Loopback mode
+                        {
+                            sr |= 0x0010; // RxOk
+                            obj[4] |= 0x8000; // NewDat
+                        }
+                        if((obj[4] & 0x0C00) != 0) // TxIE / RxIE
+                        {
+                            obj[4] |= 0x2000; // IntPnd
+                            idr = (ushort)msgNum;
+                            IRQ.Set((cr & 0x0002) != 0);
+                        }
                     }
                 }
                 else
                 {
-                    for(var i = 0; i < 9; i++)
+                    if((cmr & 0x0040) != 0) { regs[2] = obj[0]; regs[3] = obj[1]; }
+                    if((cmr & 0x0020) != 0) { regs[4] = obj[2]; regs[5] = obj[3]; }
+                    if((cmr & 0x0010) != 0) { regs[6] = obj[4]; }
+                    if((cmr & 0x0002) != 0) { regs[7] = obj[5]; regs[8] = obj[6]; }
+                    if((cmr & 0x0001) != 0) { regs[9] = obj[7]; regs[10] = obj[8]; }
+                    if((cmr & 0x0008) != 0) // ClrIntPnd
                     {
-                        regs[2 + i] = obj[i];
+                        obj[4] &= unchecked((ushort)~0x2000);
+                        if(idr == msgNum)
+                        {
+                            idr = 0;
+                            IRQ.Unset();
+                        }
+                    }
+                    if((cmr & 0x0004) != 0) // NewDat clear on read
+                    {
+                        obj[4] &= unchecked((ushort)~0x8000);
                     }
                 }
             }

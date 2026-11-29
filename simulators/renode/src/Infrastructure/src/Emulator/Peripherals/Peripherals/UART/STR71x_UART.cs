@@ -57,10 +57,15 @@ namespace Antmicro.Renode.Peripherals.UART
 
         public override Parity ParityBit => Parity.None;
 
-        public override uint BaudRate => 115200;
+        public override uint BaudRate => br > 0 ? (uint)(32000000u / (16u * br)) : 115200u;
 
         protected override void CharWritten()
         {
+            if((cr & BitRun) == 0 || (cr & BitRxEnable) == 0)
+            {
+                ClearBuffer();
+                return;
+            }
             sr |= BitRxBufNotEmpty;
             UpdateInterrupt();
         }
@@ -76,12 +81,25 @@ namespace Antmicro.Renode.Peripherals.UART
 
         private void UpdateInterrupt()
         {
-            var effectiveSr = (ushort)(sr | BitTxEmpty | BitTxHalfEmpty | BitTxFull);
-            if(Count > 0 || loopbackQueue.Count > 0)
+            var hasRx = Count > 0 || loopbackQueue.Count > 0;
+            var irqPending = false;
+            if(hasRx && (ier & 0x0001) != 0) // RxBufNotEmpty (IER bit 0)
             {
-                effectiveSr |= BitRxBufNotEmpty;
+                irqPending = true;
             }
-            IRQ.Set((effectiveSr & ier) != 0);
+            if((sr & BitTxEmpty) != 0 && (ier & 0x0002) != 0) // TxEmpty (IER bit 1)
+            {
+                irqPending = true;
+            }
+            if((sr & BitTxHalfEmpty) != 0 && (ier & 0x0004) != 0) // TxHalfEmpty (IER bit 2 -> SR bit 8)
+            {
+                irqPending = true;
+            }
+            if((sr & BitOverrun) != 0 && (ier & 0x0020) != 0) // Overrun (IER bit 5)
+            {
+                irqPending = true;
+            }
+            IRQ.Set(irqPending);
         }
 
         private void DefineRegisters()
@@ -223,6 +241,7 @@ namespace Antmicro.Renode.Peripherals.UART
         private const ushort BitTxHalfEmpty   = 0x0100;
         private const ushort BitOverrun       = 0x0800;
         private const ushort BitRun           = 0x0080;
+        private const ushort BitRxEnable      = 0x0100;
         private const ushort BitLoopBack      = 0x0400;
 
         private enum Registers : long
