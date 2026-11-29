@@ -287,7 +287,7 @@ static void str71x_adc_reset(STR71xSoCState *s)
 static void str71x_rtc_reset(STR71xSoCState *s)
 {
     s->rtc_crh = 0x0000;
-    s->rtc_crl = 0x0020;
+    s->rtc_crl = 0x0028;
     s->rtc_prlh = 0x0000;
     s->rtc_prll = 0x7FFF;
     s->rtc_divh = 0x0000;
@@ -1956,10 +1956,11 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         hwaddr roff = offset - 0xD000;
         if (roff == 0x00) { s->rtc_crh = (uint16_t)val32; return; }
         if (roff == 0x04) {
-            /* CRL: bits [2:0] rc_w0 (SECF/ALRF/OWF), bit 4 CNF (R/W), bit 5 RTOFF (RO=1) */
+            /* CRL: bits [2:0] rc_w0 (SECF/ALRF/OWF), bit 3 RSF, bit 4 CNF (R/W), bit 5 RTOFF (RO=1) */
             uint16_t rc_w0 = s->rtc_crl & (uint16_t)(val32 & 0x0007U);
             uint16_t cnf = (uint16_t)(val32 & 0x0010U);
-            s->rtc_crl = rc_w0 | cnf | 0x0020U;
+            uint16_t rsf = (cnf == 0) ? 0x0008U : (s->rtc_crl & (uint16_t)(val32 & 0x0008U));
+            s->rtc_crl = rc_w0 | rsf | cnf | 0x0020U;
             return;
         }
         if (roff == 0x08 || roff == 0x0C) {
@@ -2789,7 +2790,7 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     s->apb1_ckdis = 0x00000000;
     s->apb2_ckdis = 0x00000000;
     s->can_cr = 0x0001;
-    s->rtc_crl = 0x0020;
+    s->rtc_crl = 0x0028;
     s->rtc_prll = 0x7FFF;
     s->wdg_pr = 0x00FF;
     s->wdg_vr = 0xFFFF;
