@@ -1036,7 +1036,7 @@ index 000000000..1cc0a721f
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs
 new file mode 100644
-index 000000000..7f0dffd6c
+index 000000000..96717b1ee
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs
 @@ -0,0 +1,287 @@
@@ -1135,7 +1135,7 @@ index 000000000..7f0dffd6c
 +                    {
 +                        lock(irqLock)
 +                        {
-+                            icr = (uint)val;
++                            icr = (uint)val & 0x3u;
 +                            UpdateInterrupts();
 +                        }
 +                    }, name: "ICR");
@@ -1188,7 +1188,7 @@ index 000000000..7f0dffd6c
 +                    {
 +                        lock(irqLock)
 +                        {
-+                            ivr = (uint)val;
++                            ivr = (ivr & 0xFFFFu) | ((uint)val & 0xFFFF0000u);
 +                        }
 +                    }, name: "IVR");
 +

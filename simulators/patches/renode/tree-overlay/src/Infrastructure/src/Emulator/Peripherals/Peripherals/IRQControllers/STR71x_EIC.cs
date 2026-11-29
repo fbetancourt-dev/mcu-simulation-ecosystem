@@ -93,7 +93,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                     {
                         lock(irqLock)
                         {
-                            icr = (uint)val;
+                            icr = (uint)val & 0x3u;
                             UpdateInterrupts();
                         }
                     }, name: "ICR");
@@ -146,7 +146,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                     {
                         lock(irqLock)
                         {
-                            ivr = (uint)val;
+                            ivr = (ivr & 0xFFFFu) | ((uint)val & 0xFFFF0000u);
                         }
                     }, name: "IVR");
 

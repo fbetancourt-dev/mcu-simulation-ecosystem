@@ -1164,7 +1164,7 @@ static uint64_t str71x_apb1_read(void *opaque, hwaddr offset, unsigned size)
 
     if (offset >= 0x8800 && offset < 0x9000) {
         hwaddr uoff = offset - 0x8800;
-        if (uoff < 0x20) return str71x_reg16_read(s->usb_epr[uoff >> 2], uoff, size);
+        if (uoff < 0x40) return str71x_reg16_read(s->usb_epr[uoff >> 2], uoff, size);
         if (uoff == 0x40) return s->usb_cntr;
         if (uoff == 0x44) return s->usb_istr;
         if (uoff == 0x48) {
@@ -1340,15 +1340,16 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
         if (usb_gated) {
             return;
         }
-        if (uoff < 0x20 && !(uoff & 2U)) {
+        if (uoff < 0x40 && !(uoff & 2U)) {
             int ep = uoff >> 2;
             uint16_t cur = s->usb_epr[ep];
             uint16_t v = (uint16_t)val32;
-            /* ST USB FS EPnR: [15,7]=rc_w0, [14:12,6:4]=toggle, [10:8,3:0]=rw */
+            /* ST USB FS EPnR: [15,7]=rc_w0, [14:12,6:4]=toggle, [11]=RO SETUP, [10:8,3:0]=rw */
             uint16_t rw = v & 0x070FU;
+            uint16_t ro_setup = cur & 0x0800U;
             uint16_t toggle = (cur ^ v) & 0x7070U;
             uint16_t rc_w0 = (cur & v) & 0x8080U;
-            s->usb_epr[ep] = rw | toggle | rc_w0;
+            s->usb_epr[ep] = rw | ro_setup | toggle | rc_w0;
             /* If STAT_TX == VALID (0x0030) and DADDR.EF is set, complete virtual TX */
             if (((s->usb_epr[ep] & 0x0030U) == 0x0030U) && (s->usb_daddr & 0x0080U)) {
                 uint16_t btable_idx = (uint16_t)((s->usb_btable >> 1) + ep * 4);
@@ -1364,7 +1365,7 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
             } else {
                 /* Recompute ISTR.CTR from all endpoints' CTR_RX / CTR_TX */
                 int active_ep = -1;
-                for (int i = 0; i < 8; i++) {
+                for (int i = 0; i < 16; i++) {
                     if (s->usb_epr[i] & 0x8080U) {
                         active_ep = i;
                         break;
@@ -2118,7 +2119,7 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
     /* EIC @ 0xF800 */
     if (offset >= 0xF800 && offset < 0x10000) {
         hwaddr eoff = offset - 0xF800;
-        if (eoff == 0x00) { s->eic_icr = val32; str71x_update_irq(s); return; }
+        if (eoff == 0x00) { s->eic_icr = val32 & 0x0003U; str71x_update_irq(s); return; }
         if (eoff == 0x08) {
             s->eic_cipr = val32 & 0x0F;
             if (s->eic_cipr == 0) {
@@ -2127,7 +2128,7 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
             str71x_update_irq(s);
             return;
         }
-        if (eoff == 0x18) { s->eic_ivr = val32; return; }
+        if (eoff == 0x18) { s->eic_ivr = (s->eic_ivr & 0xFFFFU) | (val32 & 0xFFFF0000U); return; }
         if (eoff == 0x1C) {
             /* FIE[1:0] = bits [1:0] (RW), FIP[1:0] = bits [3:2] (rc_w1) */
             s->eic_fir = (s->eic_fir & ~0x0003U) | (val32 & 0x0003U);
@@ -2673,7 +2674,7 @@ static const VMStateDescription vmstate_str71x_soc = {
         VMSTATE_UINT16(usb_fnr, STR71xSoCState),
         VMSTATE_UINT16(usb_daddr, STR71xSoCState),
         VMSTATE_UINT16(usb_btable, STR71xSoCState),
-        VMSTATE_UINT16_ARRAY(usb_epr, STR71xSoCState, 8),
+        VMSTATE_UINT16_ARRAY(usb_epr, STR71xSoCState, 16),
         VMSTATE_UINT16(rtc_crh, STR71xSoCState),
         VMSTATE_UINT16(rtc_crl, STR71xSoCState),
         VMSTATE_UINT16(rtc_prlh, STR71xSoCState),

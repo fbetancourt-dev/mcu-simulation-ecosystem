@@ -429,10 +429,10 @@ index 000000000..82d1a2483
 +
 diff --git a/simulators/qemu/hw/arm/str71x_soc.c b/simulators/qemu/hw/arm/str71x_soc.c
 new file mode 100644
-index 000000000..0e60c65d9
+index 000000000..849b63e73
 --- /dev/null
 +++ b/simulators/qemu/hw/arm/str71x_soc.c
-@@ -0,0 +1,2959 @@
+@@ -0,0 +1,2960 @@
 +/*
 + * STMicroelectronics STR71x SoC Model Implementation (RM0002 / STR710RZ)
 + *
@@ -1599,7 +1599,7 @@ index 000000000..0e60c65d9
 +
 +    if (offset >= 0x8800 && offset < 0x9000) {
 +        hwaddr uoff = offset - 0x8800;
-+        if (uoff < 0x20) return str71x_reg16_read(s->usb_epr[uoff >> 2], uoff, size);
++        if (uoff < 0x40) return str71x_reg16_read(s->usb_epr[uoff >> 2], uoff, size);
 +        if (uoff == 0x40) return s->usb_cntr;
 +        if (uoff == 0x44) return s->usb_istr;
 +        if (uoff == 0x48) {
@@ -1775,15 +1775,16 @@ index 000000000..0e60c65d9
 +        if (usb_gated) {
 +            return;
 +        }
-+        if (uoff < 0x20 && !(uoff & 2U)) {
++        if (uoff < 0x40 && !(uoff & 2U)) {
 +            int ep = uoff >> 2;
 +            uint16_t cur = s->usb_epr[ep];
 +            uint16_t v = (uint16_t)val32;
-+            /* ST USB FS EPnR: [15,7]=rc_w0, [14:12,6:4]=toggle, [10:8,3:0]=rw */
++            /* ST USB FS EPnR: [15,7]=rc_w0, [14:12,6:4]=toggle, [11]=RO SETUP, [10:8,3:0]=rw */
 +            uint16_t rw = v & 0x070FU;
++            uint16_t ro_setup = cur & 0x0800U;
 +            uint16_t toggle = (cur ^ v) & 0x7070U;
 +            uint16_t rc_w0 = (cur & v) & 0x8080U;
-+            s->usb_epr[ep] = rw | toggle | rc_w0;
++            s->usb_epr[ep] = rw | ro_setup | toggle | rc_w0;
 +            /* If STAT_TX == VALID (0x0030) and DADDR.EF is set, complete virtual TX */
 +            if (((s->usb_epr[ep] & 0x0030U) == 0x0030U) && (s->usb_daddr & 0x0080U)) {
 +                uint16_t btable_idx = (uint16_t)((s->usb_btable >> 1) + ep * 4);
@@ -1799,7 +1800,7 @@ index 000000000..0e60c65d9
 +            } else {
 +                /* Recompute ISTR.CTR from all endpoints' CTR_RX / CTR_TX */
 +                int active_ep = -1;
-+                for (int i = 0; i < 8; i++) {
++                for (int i = 0; i < 16; i++) {
 +                    if (s->usb_epr[i] & 0x8080U) {
 +                        active_ep = i;
 +                        break;
@@ -2553,7 +2554,7 @@ index 000000000..0e60c65d9
 +    /* EIC @ 0xF800 */
 +    if (offset >= 0xF800 && offset < 0x10000) {
 +        hwaddr eoff = offset - 0xF800;
-+        if (eoff == 0x00) { s->eic_icr = val32; str71x_update_irq(s); return; }
++        if (eoff == 0x00) { s->eic_icr = val32 & 0x0003U; str71x_update_irq(s); return; }
 +        if (eoff == 0x08) {
 +            s->eic_cipr = val32 & 0x0F;
 +            if (s->eic_cipr == 0) {
@@ -2562,7 +2563,7 @@ index 000000000..0e60c65d9
 +            str71x_update_irq(s);
 +            return;
 +        }
-+        if (eoff == 0x18) { s->eic_ivr = val32; return; }
++        if (eoff == 0x18) { s->eic_ivr = (s->eic_ivr & 0xFFFFU) | (val32 & 0xFFFF0000U); return; }
 +        if (eoff == 0x1C) {
 +            /* FIE[1:0] = bits [1:0] (RW), FIP[1:0] = bits [3:2] (rc_w1) */
 +            s->eic_fir = (s->eic_fir & ~0x0003U) | (val32 & 0x0003U);
@@ -3108,7 +3109,7 @@ index 000000000..0e60c65d9
 +        VMSTATE_UINT16(usb_fnr, STR71xSoCState),
 +        VMSTATE_UINT16(usb_daddr, STR71xSoCState),
 +        VMSTATE_UINT16(usb_btable, STR71xSoCState),
-+        VMSTATE_UINT16_ARRAY(usb_epr, STR71xSoCState, 8),
++        VMSTATE_UINT16_ARRAY(usb_epr, STR71xSoCState, 16),
 +        VMSTATE_UINT16(rtc_crh, STR71xSoCState),
 +        VMSTATE_UINT16(rtc_crl, STR71xSoCState),
 +        VMSTATE_UINT16(rtc_prlh, STR71xSoCState),
@@ -3394,10 +3395,10 @@ index 000000000..0e60c65d9
 +type_init(str71x_soc_register_types)
 diff --git a/simulators/qemu/include/hw/arm/str71x_soc.h b/simulators/qemu/include/hw/arm/str71x_soc.h
 new file mode 100644
-index 000000000..bb4e9a6e4
+index 000000000..8fc5b12c5
 --- /dev/null
 +++ b/simulators/qemu/include/hw/arm/str71x_soc.h
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,350 @@
 +/*
 + * STMicroelectronics STR71x SoC Model Header
 + *
@@ -3461,6 +3462,7 @@ index 000000000..bb4e9a6e4
 +#define STR71X_APB2_CK_IOPORT1  (1U << 3)
 +#define STR71X_APB2_CK_IOPORT2  (1U << 4)
 +#define STR71X_APB2_CK_ADC      (1U << 6)
++#define STR71X_APB2_CK_CKOUT    (1U << 7)
 +#define STR71X_APB2_CK_TIM0     (1U << 8)
 +#define STR71X_APB2_CK_TIM1     (1U << 9)
 +#define STR71X_APB2_CK_TIM2     (1U << 10)
@@ -3685,7 +3687,7 @@ index 000000000..bb4e9a6e4
 +    uint16_t usb_fnr;
 +    uint16_t usb_daddr;
 +    uint16_t usb_btable;
-+    uint16_t usb_epr[8];
++    uint16_t usb_epr[16];
 +    uint16_t usb_packet_ram[256];
 +
 +    /* RTC @ 0xE000D000 */

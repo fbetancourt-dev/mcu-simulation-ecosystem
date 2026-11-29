@@ -61,6 +61,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(STR71xSoCState, STR71X_SOC)
 #define STR71X_APB2_CK_IOPORT1  (1U << 3)
 #define STR71X_APB2_CK_IOPORT2  (1U << 4)
 #define STR71X_APB2_CK_ADC      (1U << 6)
+#define STR71X_APB2_CK_CKOUT    (1U << 7)
 #define STR71X_APB2_CK_TIM0     (1U << 8)
 #define STR71X_APB2_CK_TIM1     (1U << 9)
 #define STR71X_APB2_CK_TIM2     (1U << 10)
@@ -285,7 +286,7 @@ struct STR71xSoCState {
     uint16_t usb_fnr;
     uint16_t usb_daddr;
     uint16_t usb_btable;
-    uint16_t usb_epr[8];
+    uint16_t usb_epr[16];
     uint16_t usb_packet_ram[256];
 
     /* RTC @ 0xE000D000 */
