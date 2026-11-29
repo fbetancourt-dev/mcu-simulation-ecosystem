@@ -383,7 +383,7 @@ static uint16_t str71x_wdg_get_cnt(STR71xSoCState *s)
     if (s->wdg_cr & 0x0003U) {
         int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         int64_t elapsed_ns = now_ns - s->wdg_epoch_ns;
-        uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+        uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1ULL);
         uint64_t dec = (elapsed_ns > 0) ? ((uint64_t)elapsed_ns / step_ns) : 0;
         return (dec >= s->wdg_epoch_cnt) ? 0 : (uint16_t)(s->wdg_epoch_cnt - dec);
     }
@@ -414,7 +414,7 @@ static void str71x_reclock_timers(STR71xSoCState *s)
         }
     }
     if ((s->wdg_cr & 0x0003U) && s->wdg_timer) {
-        uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+        uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1ULL);
         uint16_t ticks = (s->wdg_epoch_cnt > 0) ? s->wdg_epoch_cnt : 1;
         timer_mod_ns(s->wdg_timer, s->wdg_epoch_ns + (int64_t)(ticks * step_ns));
     }
@@ -1772,7 +1772,7 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
             if (s->wdg_cr & 0x0003) {
                 int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
                 int64_t elapsed_ns = now_ns - s->wdg_epoch_ns;
-                uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+                uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1ULL);
                 uint64_t dec = (elapsed_ns > 0) ? ((uint64_t)elapsed_ns / step_ns) : 0;
                 return (dec >= s->wdg_epoch_cnt) ? 0 : (uint16_t)(s->wdg_epoch_cnt - dec);
             }
@@ -2003,7 +2003,7 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
                     s->wdg_cnt = s->wdg_vr;
                 }
                 if (s->wdg_timer) {
-                    uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+                    uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1ULL);
                     s->wdg_epoch_cnt = s->wdg_cnt;
                     s->wdg_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
                     timer_mod_ns(s->wdg_timer, s->wdg_epoch_ns + (int64_t)(s->wdg_cnt * step_ns));
@@ -2016,13 +2016,13 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
             if (s->wdg_cr & 0x0003U) {
                 int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
                 int64_t elapsed_ns = now_ns - s->wdg_epoch_ns;
-                uint64_t old_step = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+                uint64_t old_step = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1ULL);
                 uint64_t dec = (elapsed_ns > 0) ? ((uint64_t)elapsed_ns / old_step) : 0;
                 s->wdg_cnt = (dec >= s->wdg_epoch_cnt) ? 0 : (uint16_t)(s->wdg_epoch_cnt - dec);
             }
             s->wdg_pr = (uint16_t)(val32 & 0x00FFU);
             if ((s->wdg_cr & 0x0003U) && s->wdg_timer) {
-                uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+                uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1ULL);
                 s->wdg_epoch_cnt = s->wdg_cnt;
                 s->wdg_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
                 timer_mod_ns(s->wdg_timer, s->wdg_epoch_ns + (int64_t)(s->wdg_cnt * step_ns));
@@ -2033,7 +2033,7 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
             s->wdg_epoch_cnt = (uint16_t)val32;
             s->wdg_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
             if ((s->wdg_cr & 0x0003U) && s->wdg_timer) {
-                uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+                uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1ULL);
                 timer_mod_ns(s->wdg_timer, s->wdg_epoch_ns + (int64_t)(s->wdg_cnt * step_ns));
             }
         } else if (woff == 0x10) {
@@ -2057,7 +2057,7 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
                 s->wdg_epoch_cnt = s->wdg_vr;
                 s->wdg_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
                 if (s->wdg_timer) {
-                    uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+                    uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1ULL);
                     timer_mod_ns(s->wdg_timer, s->wdg_epoch_ns + (int64_t)(s->wdg_cnt * step_ns));
                 }
             } else {
@@ -2368,7 +2368,7 @@ static void str71x_wdg_tick(void *opaque)
             str71x_eic_raise(s, STR71X_IRQ_WDG);
         }
         if (s->wdg_timer) {
-            uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1U) * 256ULL;
+            uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1ULL);
             uint16_t ticks = (s->wdg_cnt > 0) ? s->wdg_cnt : 1;
             timer_mod_ns(s->wdg_timer, s->wdg_epoch_ns + (int64_t)(ticks * step_ns));
         }

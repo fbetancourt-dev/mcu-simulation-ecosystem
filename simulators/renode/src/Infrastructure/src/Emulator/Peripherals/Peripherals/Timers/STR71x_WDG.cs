@@ -30,7 +30,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                 enabled: false,
                 eventEnabled: true,
                 autoUpdate: true,
-                divider: 16);
+                divider: 256);
             timer.LimitReached += OnLimitReached;
             if(prccu != null)
             {
@@ -58,7 +58,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             }
             timer.Limit = 0xFFFF;
             timer.Value = 0xFFFF;
-            timer.Divider = (0x00FF + 1) * 16;
+            timer.Divider = 0x00FF + 1;
             cr = 0x0000;
             pr = 0x00FF;
             vr = 0xFFFF;
@@ -117,7 +117,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         pr = (ushort)(val & 0x00FF);
-                        timer.Divider = (ulong)((pr + 1) * 16);
+                        timer.Divider = (ulong)(pr + 1);
                     }, name: "WDG_PR")
                 .WithReservedBits(16, 16);
 
