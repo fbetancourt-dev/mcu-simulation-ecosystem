@@ -33,7 +33,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                 frequency,
                 this,
                 "STR71x_TIM",
-                limit: 0xFFFF,
+                limit: 0x10000,
                 direction: Direction.Ascending,
                 workMode: WorkMode.Periodic,
                 enabled: false,

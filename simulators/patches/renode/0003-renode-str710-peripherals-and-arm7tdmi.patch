@@ -2854,7 +2854,7 @@ index 000000000..ca6566f94
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs
 new file mode 100644
-index 000000000..2cd837ae5
+index 000000000..8aa2dcd05
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_TIM.cs
 @@ -0,0 +1,378 @@
@@ -2893,7 +2893,7 @@ index 000000000..2cd837ae5
 +                frequency,
 +                this,
 +                "STR71x_TIM",
-+                limit: 0xFFFF,
++                limit: 0x10000,
 +                direction: Direction.Ascending,
 +                workMode: WorkMode.Periodic,
 +                enabled: false,
