@@ -735,7 +735,7 @@ index 000000000..3dad83fa1
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs
 new file mode 100644
-index 000000000..d270ee3aa
+index 000000000..2c991d6f0
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs
 @@ -0,0 +1,294 @@
@@ -860,7 +860,7 @@ index 000000000..d270ee3aa
 +                        {
 +                            if((cr & 0x0002) != 0) // STOP (bit 1)
 +                            {
-+                                if(activeSlave != null && activeReadMode)
++                                if(activeSlave != null && activeReadMode && (sr1 & 0x0008) != 0)
 +                                {
 +                                    var lastBytes = activeSlave.Read(1);
 +                                    dr = (lastBytes != null && lastBytes.Length > 0) ? lastBytes[0] : (ushort)0xFF;
@@ -2385,10 +2385,10 @@ index 000000000..7ecc25888
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/SPI/STR71x_BSPI.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/SPI/STR71x_BSPI.cs
 new file mode 100644
-index 000000000..60d59fa89
+index 000000000..79bb26e2f
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/SPI/STR71x_BSPI.cs
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,192 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -2427,6 +2427,10 @@ index 000000000..60d59fa89
 +
 +        public override void Reset()
 +        {
++            if(TryGetByAddress(0, out var slave))
++            {
++                slave.FinishTransmission();
++            }
 +            RegistersCollection.Reset();
 +            csr1 = 0;
 +            csr2 = 0x0040; // TFE = 1

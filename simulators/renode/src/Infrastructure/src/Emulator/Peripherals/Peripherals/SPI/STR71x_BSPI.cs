@@ -36,6 +36,10 @@ namespace Antmicro.Renode.Peripherals.SPI
 
         public override void Reset()
         {
+            if(TryGetByAddress(0, out var slave))
+            {
+                slave.FinishTransmission();
+            }
             RegistersCollection.Reset();
             csr1 = 0;
             csr2 = 0x0040; // TFE = 1

@@ -119,7 +119,7 @@ namespace Antmicro.Renode.Peripherals.I2C
                         {
                             if((cr & 0x0002) != 0) // STOP (bit 1)
                             {
-                                if(activeSlave != null && activeReadMode)
+                                if(activeSlave != null && activeReadMode && (sr1 & 0x0008) != 0)
                                 {
                                     var lastBytes = activeSlave.Read(1);
                                     dr = (lastBytes != null && lastBytes.Length > 0) ? lastBytes[0] : (ushort)0xFF;

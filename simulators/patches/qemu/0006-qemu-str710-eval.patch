@@ -1,8 +1,258 @@
 diff --git a/simulators/qemu/hw/arm/Kconfig b/simulators/qemu/hw/arm/Kconfig
-index 3158bb524..015aa1348 100644
+index 3158bb524..6ffa707dc 100644
 --- a/simulators/qemu/hw/arm/Kconfig
 +++ b/simulators/qemu/hw/arm/Kconfig
-@@ -789,4 +789,15 @@ config FRDM_K64F
+@@ -736,12 +736,53 @@ config SAM_UART
+ config SAM_PWM
+     bool
+ 
++config SAM_AFEC
++    bool
++
++config SAM_XDMAC
++    bool
++
++config SAM_MCAN
++    bool
++
++config SAM_CRYPTO
++    bool
++
++config SAM_ICM
++    bool
++
++config SAM_CACHE
++    bool
++
++config SAM_QSPI
++    bool
++
++config SAM_DACC
++    bool
++
++config SAM_MATRIX
++    bool
++
++config SAM_HSMCI
++    bool
++
+ config ATSAME70_SOC
+     bool
+     select ARM_V7M
+     select SAM_PIO
+     select SAM_UART
+     select SAM_PWM
++    select SAM_AFEC
++    select SAM_XDMAC
++    select SAM_MCAN
++    select SAM_CRYPTO
++    select SAM_ICM
++    select SAM_CACHE
++    select SAM_QSPI
++    select SAM_DACC
++    select SAM_MATRIX
++    select SAM_HSMCI
++    select CADENCE
+     select UNIMP
+ 
+ config SAM_E70_XPLAINED
+@@ -750,6 +791,152 @@ config SAM_E70_XPLAINED
+     depends on TCG && ARM
+     select ATSAME70_SOC
+ 
++config SAMD20_UART
++    bool
++
++config SAMD5_UART
++    bool
++
++config SAMD20_GCLK
++    bool
++
++config SAMD51_GCLK
++    bool
++
++config SAMD20_TC
++    bool
++
++config SAMD51_TC
++    bool
++
++config SAMD_TCC
++    bool
++
++config SAMD_SERCOM
++    bool
++    select SSI
++
++config SAMD51_DMAC
++    bool
++
++config SAMD_EVSYS
++    bool
++
++config SAMD_ADC
++    bool
++
++config SAMD_USB
++    bool
++
++config SAMD_NVMCTRL
++    bool
++
++config SAMD_EIC
++    bool
++
++config SAMD_WDT
++    bool
++
++config SAMD_RTC
++    bool
++
++config SAMD_PM
++    bool
++
++config SAMD_SYSCTRL
++    bool
++
++config SAMD_PORT
++    bool
++
++config SAMD_DSU
++    bool
++
++config SAMD_DAC
++    bool
++
++config ATSAMD20_SOC
++    bool
++    select ARM_V7M
++    select SAMD20_UART
++    select SAMD_SERCOM
++    select SAMD_EIC
++    select SAMD_WDT
++    select SAMD_RTC
++    select SAMD_PM
++    select SAMD_SYSCTRL
++    select SAMD_PORT
++    select SAMD_DSU
++    select SAMD_EVSYS
++    select SAMD_ADC
++    select SAMD_DAC
++    select SAMD_NVMCTRL
++    select SAMD20_GCLK
++    select SAMD20_TC
++
++
++config SAMD_TRNG
++    bool
++
++config SAMD_QSPI
++    bool
++
++config SAMD_AES
++    bool
++
++config ATSAMD51_SOC
++    bool
++    select ARM_V7M
++    select SAMD5_UART
++    select SAMD_SERCOM
++    select SAMD51_DMAC
++    select SAMD_EVSYS
++    select SAMD_ADC
++    select SAMD_DAC
++    select SAMD_USB
++    select SAMD_NVMCTRL
++    select SAMD51_GCLK
++    select SAMD51_TC
++    select SAMD_TCC
++    select SAMD_WDT
++    select SAMD_EIC
++    select SAMD_TRNG
++    select SAMD_QSPI
++    select SAMD_AES
++    select SAM_MATRIX
++
++config SAMD_MACHINES
++    bool
++    default y
++    depends on TCG && ARM
++    select ATSAMD20_SOC
++    select ATSAMD51_SOC
++
++config PIC32CX_SG_SOC
++    bool
++    select ARM_V7M
++    select SAMD5_UART
++    select SAMD_SERCOM
++    select SAMD51_DMAC
++    select SAMD_EVSYS
++    select SAMD_ADC
++    select SAMD_DAC
++    select SAMD_USB
++    select SAMD51_TC
++    select SAMD_TCC
++    select SAMD_WDT
++    select SAMD_TRNG
++    select SAMD_AES
++    select SAM_MATRIX
++    select CADENCE
++    select UNIMP
++
++config PIC32CX_SG41_CULT
++    bool
++    default y
++    depends on TCG && ARM
++    select PIC32CX_SG_SOC
++
+ config KINETIS_PORT
+     bool
+ 
+@@ -771,6 +958,27 @@ config KINETIS_I2C
+ config KINETIS_FLEXCAN
+     bool
+ 
++config KINETIS_EDMA
++    bool
++
++config KINETIS_ADC
++    bool
++
++config KINETIS_CRYPTO
++    bool
++
++config KINETIS_EWM
++    bool
++
++config KINETIS_AXBS
++    bool
++
++config KINETIS_FTFE
++    bool
++
++config KINETIS_MPU
++    bool
++
+ config KINETIS_K6X_SOC
+     bool
+     select ARM_V7M
+@@ -781,6 +989,14 @@ config KINETIS_K6X_SOC
+     select KINETIS_SPI
+     select KINETIS_I2C
+     select KINETIS_FLEXCAN
++    select KINETIS_EDMA
++    select KINETIS_ADC
++    select KINETIS_CRYPTO
++    select KINETIS_EWM
++    select KINETIS_AXBS
++    select KINETIS_FTFE
++    select KINETIS_MPU
++    select IMX_FEC
+     select UNIMP
+ 
+ config FRDM_K64F
+@@ -789,4 +1005,15 @@ config FRDM_K64F
      depends on TCG && ARM
      select KINETIS_K6X_SOC
  
@@ -19,11 +269,71 @@ index 3158bb524..015aa1348 100644
 +
  
 diff --git a/simulators/qemu/hw/arm/meson.build b/simulators/qemu/hw/arm/meson.build
-index a125471f2..d20dabc58 100644
+index a125471f2..3de038496 100644
 --- a/simulators/qemu/hw/arm/meson.build
 +++ b/simulators/qemu/hw/arm/meson.build
-@@ -51,6 +51,8 @@ arm_common_ss.add(when: 'CONFIG_KINETIS_I2C', if_true: files('kinetis_i2c.c'))
+@@ -40,8 +40,47 @@ arm_common_ss.add(when: 'CONFIG_STM32L4X5_SOC', if_true: files('stm32l4x5_soc.c'
+ arm_common_ss.add(when: 'CONFIG_SAM_PIO', if_true: files('sam_pio.c'))
+ arm_common_ss.add(when: 'CONFIG_SAM_UART', if_true: files('sam_uart.c'))
+ arm_common_ss.add(when: 'CONFIG_SAM_PWM', if_true: files('sam_pwm.c'))
+-arm_common_ss.add(when: 'CONFIG_ATSAME70_SOC', if_true: files('atsame70_soc.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_AFEC', if_true: files('sam_afec.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_XDMAC', if_true: files('sam_xdmac.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_MCAN', if_true: files('sam_mcan.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_CRYPTO', if_true: files('sam_crypto.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_ICM', if_true: files('sam_icm.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_CACHE', if_true: files('sam_cache.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_QSPI', if_true: files('sam_qspi.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_DACC', if_true: files('sam_dacc.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_MATRIX', if_true: files('sam_matrix.c'))
++arm_common_ss.add(when: 'CONFIG_SAM_HSMCI', if_true: files('sam_hsmci.c'))
++arm_common_ss.add(when: 'CONFIG_ATSAME70_SOC', if_true: files('atsame70_soc.c', 'sam_usbhs.c'))
+ arm_common_ss.add(when: 'CONFIG_SAM_E70_XPLAINED', if_true: files('sam_e70_xplained.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD20_UART', if_true: files('samd20_uart.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD5_UART', if_true: files('samd5_uart.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_SERCOM', if_true: files('samd_sercom.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD51_DMAC', if_true: files('samd51_dmac.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_EVSYS', if_true: files('samd_evsys.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_ADC', if_true: files('samd_adc.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_DAC', if_true: files('samd_dac.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_TRNG', if_true: files('samd_trng.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_QSPI', if_true: files('samd_qspi.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_AES', if_true: files('samd_aes.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_USB', if_true: files('samd_usb.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_NVMCTRL', if_true: files('samd_nvmctrl.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD20_GCLK', if_true: files('samd20_gclk.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD51_GCLK', if_true: files('samd51_gclk.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD20_TC', if_true: files('samd20_tc.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD51_TC', if_true: files('samd51_tc.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_EIC', if_true: files('samd_eic.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_WDT', if_true: files('samd_wdt.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_RTC', if_true: files('samd_rtc.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_PM', if_true: files('samd_pm.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_SYSCTRL', if_true: files('samd_sysctrl.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_PORT', if_true: files('samd_port.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_DSU', if_true: files('samd_dsu.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_TCC', if_true: files('samd_tcc.c'))
++arm_common_ss.add(when: 'CONFIG_ATSAMD20_SOC', if_true: files('atsamd20_soc.c'))
++arm_common_ss.add(when: 'CONFIG_ATSAMD51_SOC', if_true: files('atsamd51_soc.c'))
++arm_common_ss.add(when: 'CONFIG_SAMD_MACHINES', if_true: files('samd_machines.c'))
++arm_common_ss.add(when: 'CONFIG_PIC32CX_SG_SOC', if_true: files('pic32cx_sg_soc.c'))
++arm_common_ss.add(when: 'CONFIG_PIC32CX_SG41_CULT', if_true: files('pic32cx_sg41_cult.c'))
+ arm_common_ss.add(when: 'CONFIG_KINETIS_PORT', if_true: files('kinetis_port.c'))
+ arm_common_ss.add(when: 'CONFIG_KINETIS_GPIO', if_true: files('kinetis_gpio.c'))
+ arm_common_ss.add(when: 'CONFIG_KINETIS_UART', if_true: files('kinetis_uart.c'))
+@@ -49,8 +88,19 @@ arm_common_ss.add(when: 'CONFIG_KINETIS_FTM', if_true: files('kinetis_ftm.c'))
+ arm_common_ss.add(when: 'CONFIG_KINETIS_SPI', if_true: files('kinetis_spi.c'))
+ arm_common_ss.add(when: 'CONFIG_KINETIS_I2C', if_true: files('kinetis_i2c.c'))
  arm_common_ss.add(when: 'CONFIG_KINETIS_FLEXCAN', if_true: files('kinetis_flexcan.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_EDMA', if_true: files('kinetis_edma.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_ADC', if_true: files('kinetis_adc.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_CRYPTO', if_true: files('kinetis_crypto.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_EWM', if_true: files('kinetis_ewm.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_AXBS', if_true: files('kinetis_axbs.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_FTFE', if_true: files('kinetis_ftfe.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_MPU', if_true: files('kinetis_mpu.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_K6X_SOC', if_true: files('kinetis_sdhc.c'))
++arm_common_ss.add(when: 'CONFIG_KINETIS_K6X_SOC', if_true: files('kinetis_usb.c'))
  arm_common_ss.add(when: 'CONFIG_KINETIS_K6X_SOC', if_true: files('kinetis_k6x_soc.c'))
  arm_common_ss.add(when: 'CONFIG_FRDM_K64F', if_true: files('frdm_k64f.c'))
 +arm_common_ss.add(when: 'CONFIG_STR71X_SOC', if_true: files('str71x_soc.c'))
@@ -119,10 +429,10 @@ index 000000000..82d1a2483
 +
 diff --git a/simulators/qemu/hw/arm/str71x_soc.c b/simulators/qemu/hw/arm/str71x_soc.c
 new file mode 100644
-index 000000000..2f64c9368
+index 000000000..5ea73cac3
 --- /dev/null
 +++ b/simulators/qemu/hw/arm/str71x_soc.c
-@@ -0,0 +1,2913 @@
+@@ -0,0 +1,2951 @@
 +/*
 + * STMicroelectronics STR71x SoC Model Implementation (RM0002 / STR710RZ)
 + *
@@ -591,10 +901,13 @@ index 000000000..2f64c9368
 +        break;
 +    case 0x08: /* RCCU_CFR */
 +        str71x_snapshot_timers_before_reclock(s);
++        if (!(val & (1U << 3))) {
++            val &= ~(1U << 0); /* CK2_16 = 0 selects CK/16 bypass (no PLL) */
++        }
 +        if ((val & (1U << 0)) && (!(s->rccu_cfr & (1U << 1)) || ((s->rccu_pll1cr & 7) == 7))) {
 +            val &= ~(1U << 0); /* Keep CSU_CKSEL = 0 until LOCK=1 */
 +        }
-+        s->rccu_cfr = (s->rccu_cfr & 0x0000800A) | (val & ~0x0000800A);
++        s->rccu_cfr = (s->rccu_cfr & 0x00000002U) | (val & ~0x00000002U);
 +        str71x_reclock_timers(s);
 +        break;
 +    case 0x18: /* RCCU_PLL1CR */
@@ -1329,6 +1642,22 @@ index 000000000..2f64c9368
 +        if (coff == 0xA0) return s->can_if[1].da2;
 +        if (coff == 0xA4) return s->can_if[1].db1;
 +        if (coff == 0xA8) return s->can_if[1].db2;
++        if (coff == 0x100 || coff == 0x104 || coff == 0x120 || coff == 0x124 ||
++            coff == 0x140 || coff == 0x144 || coff == 0x160 || coff == 0x164) {
++            uint16_t bmp = 0;
++            int base = (coff & 0x04) ? 16 : 0;
++            hwaddr kind = coff & ~0x04ULL;
++            for (int i = 0; i < 16; i++) {
++                const CCanMsgObj *m = &s->can_msg_ram[base + i];
++                bool set = false;
++                if (kind == 0x100) set = (m->mcr & 0x0100U) != 0;      /* TxRqst */
++                else if (kind == 0x120) set = (m->mcr & 0x8000U) != 0; /* NewDat */
++                else if (kind == 0x140) set = (m->mcr & 0x2000U) != 0; /* IntPnd */
++                else if (kind == 0x160) set = m->valid;                /* MsgVal */
++                if (set) bmp |= (uint16_t)(1U << i);
++            }
++            return bmp;
++        }
 +        return 0;
 +    }
 +
@@ -1416,9 +1745,18 @@ index 000000000..2f64c9368
 +                s->usb_daddr = 0;
 +                s->usb_btable = 0;
 +                memset(s->usb_epr, 0, sizeof(s->usb_epr));
-+            } else if ((old_cntr & 0x0001) && (s->usb_cntr & 0x0400)) { /* FRES cleared with RESETM */
-+                s->usb_istr |= 0x0400; /* RESET */
-+                str71x_eic_raise(s, STR71X_IRQ_USBLP);
++                s->eic_ipr &= ~(1U << STR71X_IRQ_USBLP);
++                str71x_update_irq(s);
++            } else {
++                if ((old_cntr & 0x0001) && (s->usb_cntr & 0x0400)) { /* FRES cleared with RESETM */
++                    s->usb_istr |= 0x0400; /* RESET */
++                }
++                if (!(s->usb_cntr & 0x0003) && ((s->usb_istr & s->usb_cntr) & 0x8400U)) {
++                    str71x_eic_raise(s, STR71X_IRQ_USBLP);
++                } else {
++                    s->eic_ipr &= ~(1U << STR71X_IRQ_USBLP);
++                    str71x_update_irq(s);
++                }
 +            }
 +            return;
 +        }
@@ -1663,11 +2001,18 @@ index 000000000..2f64c9368
 +{
 +    STR71xTIMState *t = opaque;
 +    STR71xSoCState *s = t->soc;
++    int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    int64_t elapsed_ns = now_ns - t->epoch_ns;
++    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x00FFU) + 1U);
++    uint64_t ticks = (elapsed_ns > 0) ? ((uint64_t)elapsed_ns / period_ns) : 0;
 +    uint16_t prev = t->epoch_val;
-+    uint16_t cntr = str71x_tim_get_cntr(t);
-+    uint16_t span = (uint16_t)(cntr - prev);
++    uint16_t cntr = (uint16_t)((prev + ticks) & 0xFFFFU);
++    uint64_t dist_a = (uint16_t)(t->ocar - prev);
++    uint64_t dist_b = (uint16_t)(t->ocbr - prev);
++    if (dist_a == 0) { dist_a = 0x10000ULL; }
++    if (dist_b == 0) { dist_b = 0x10000ULL; }
 +
-+    if (span > 0 && (uint16_t)(t->ocar - prev) > 0 && (uint16_t)(t->ocar - prev) <= span) {
++    if (ticks > 0 && dist_a <= ticks) {
 +        t->sr |= (1U << 14); /* OCFA */
 +        if (t->cr2 & (1U << 14)) { /* OC1IE */
 +            str71x_eic_raise(s, str71x_tim_irqs[t->index]);
@@ -1676,7 +2021,7 @@ index 000000000..2f64c9368
 +            }
 +        }
 +    }
-+    if (span > 0 && (uint16_t)(t->ocbr - prev) > 0 && (uint16_t)(t->ocbr - prev) <= span) {
++    if (ticks > 0 && dist_b <= ticks) {
 +        t->sr |= (1U << 11); /* OCFB */
 +        if (t->cr2 & (1U << 11)) { /* OC2IE (RM0002 bit 11) */
 +            str71x_eic_raise(s, str71x_tim_irqs[t->index]);
@@ -1685,7 +2030,7 @@ index 000000000..2f64c9368
 +            }
 +        }
 +    }
-+    if (cntr == 0 || cntr < prev) {
++    if ((uint64_t)prev + ticks >= 0x10000ULL) {
 +        t->sr |= (1U << 13); /* TOF */
 +        t->epoch_val = 0;
 +        if (t->cr2 & (1U << 13)) { /* TOIE */
@@ -1697,7 +2042,7 @@ index 000000000..2f64c9368
 +    } else {
 +        t->epoch_val = cntr;
 +    }
-+    t->epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    t->epoch_ns = now_ns;
 +    str71x_tim_reschedule(t);
 +}
 +
@@ -2106,15 +2451,17 @@ index 000000000..2f64c9368
 +            return;
 +        }
 +        if (roff == 0x18) {
++            uint32_t cur = str71x_rtc_get_cnt(s);
 +            s->rtc_cnth = (uint16_t)val32;
-+            s->rtc_epoch_cnt = ((uint32_t)val32 << 16) | (s->rtc_epoch_cnt & 0xFFFF);
++            s->rtc_epoch_cnt = ((uint32_t)val32 << 16) | (cur & 0xFFFF);
 +            s->rtc_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 +            str71x_rtc_check_alarm(s);
 +            return;
 +        }
 +        if (roff == 0x1C) {
++            uint32_t cur = str71x_rtc_get_cnt(s);
 +            s->rtc_cntl = (uint16_t)val32;
-+            s->rtc_epoch_cnt = (s->rtc_epoch_cnt & 0xFFFF0000) | (val32 & 0xFFFF);
++            s->rtc_epoch_cnt = (cur & 0xFFFF0000) | (val32 & 0xFFFF);
 +            s->rtc_epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 +            str71x_rtc_check_alarm(s);
 +            return;
@@ -2129,6 +2476,7 @@ index 000000000..2f64c9368
 +        hwaddr woff = offset - 0xE000;
 +        if (woff == 0x00) {
 +            bool was_running = (s->wdg_cr & 0x0003U) != 0;
++            uint16_t snap_cnt = was_running ? str71x_wdg_get_cnt(s) : s->wdg_cnt;
 +            uint16_t sticky_we = s->wdg_cr & 0x0001U;
 +            uint16_t new_cr = (uint16_t)((val32 & 0x0003U) | sticky_we);
 +            s->wdg_cr = new_cr;
@@ -2143,7 +2491,7 @@ index 000000000..2f64c9368
 +                    timer_mod_ns(s->wdg_timer, s->wdg_epoch_ns + (int64_t)(s->wdg_cnt * step_ns));
 +                }
 +            } else if (!(new_cr & 0x0003U) && s->wdg_timer) {
-+                s->wdg_cnt = str71x_wdg_get_cnt(s);
++                s->wdg_cnt = snap_cnt;
 +                timer_del(s->wdg_timer);
 +            }
 +        } else if (woff == 0x04) {
