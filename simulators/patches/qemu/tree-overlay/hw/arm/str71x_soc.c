@@ -1119,8 +1119,22 @@ static void str71x_hdlc_write(STR71xSoCState *s, hwaddr hoff, uint64_t val64, un
     switch (hoff & ~3U) {
     case 0x00: h->ccr = str71x_reg16_merge(h->ccr, val64, hoff, size); break;
     case 0x04: h->csr = str71x_reg16_merge(h->csr, val64, hoff, size); break;
-    case 0x08: h->ier = str71x_reg16_merge(h->ier, val64, hoff, size); break;
-    case 0x0C: h->isr &= str71x_reg16_merge(0xFFFF, val64, hoff, size); break; /* rc_w0 */
+    case 0x08:
+        h->ier = str71x_reg16_merge(h->ier, val64, hoff, size);
+        if ((h->isr & h->ier) & 0x0001U) {
+            str71x_eic_raise(s, STR71X_IRQ_HDLC);
+        } else {
+            s->eic_ipr &= ~(1U << STR71X_IRQ_HDLC);
+            str71x_update_irq(s);
+        }
+        break;
+    case 0x0C:
+        h->isr &= str71x_reg16_merge(0xFFFF, val64, hoff, size); /* rc_w0 */
+        if (!((h->isr & h->ier) & 0x0001U)) {
+            s->eic_ipr &= ~(1U << STR71X_IRQ_HDLC);
+            str71x_update_irq(s);
+        }
+        break;
     case 0x10: h->oar = str71x_reg16_merge(h->oar, val64, hoff, size); break;
     case 0x14:
         h->txr = str71x_reg16_merge(h->txr, val64, hoff, size);
@@ -1343,7 +1357,7 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
         if (uoff < 0x40 && !(uoff & 2U)) {
             int ep = uoff >> 2;
             uint16_t cur = s->usb_epr[ep];
-            uint16_t v = (uint16_t)val32;
+            uint16_t v = str71x_reg16_merge(cur, val32, uoff, size);
             /* ST USB FS EPnR: [15,7]=rc_w0, [14:12,6:4]=toggle, [11]=RO SETUP, [10:8,3:0]=rw */
             uint16_t rw = v & 0x070FU;
             uint16_t ro_setup = cur & 0x0800U;
@@ -1357,10 +1371,12 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
                     /* Read COUNT_TX from BTABLE[ep].COUNT0_TX (PMA word btable_idx + 1) */
                     (void)s->usb_packet_ram[btable_idx + 1];
                 }
-                s->usb_epr[ep] = (s->usb_epr[ep] & ~0x0030U) | 0x0020U | 0x0080U; /* NAK + CTR_TX */
+                s->usb_epr[ep] = ((s->usb_epr[ep] & ~0x0030U) ^ 0x0040U) | 0x0020U | 0x0080U; /* NAK + DTOG_TX + CTR_TX */
                 s->usb_istr = (s->usb_istr & ~0x001FU) | 0x8000U | (uint16_t)ep; /* CTR + EP_ID */
                 if (s->usb_cntr & 0x8000U) { /* CTRM */
-                    str71x_eic_raise(s, STR71X_IRQ_USBLP);
+                    uint16_t ep_val = s->usb_epr[ep];
+                    bool is_hp = ((ep_val & 0x0600U) == 0x0600U) || ((ep_val & 0x0700U) == 0x0100U);
+                    str71x_eic_raise(s, is_hp ? STR71X_IRQ_USBHP : STR71X_IRQ_USBLP);
                 }
             } else {
                 /* Recompute ISTR.CTR from all endpoints' CTR_RX / CTR_TX */
@@ -1412,7 +1428,7 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
             return;
         }
         if (coff == 0x14) {
-            if (s->can_cr & 0x0080) s->can_testr = (uint16_t)val32;
+            if (s->can_cr & 0x0080) s->can_testr = (uint16_t)(val32 & 0x007CU);
             return;
         }
         if (coff == 0x18) {
