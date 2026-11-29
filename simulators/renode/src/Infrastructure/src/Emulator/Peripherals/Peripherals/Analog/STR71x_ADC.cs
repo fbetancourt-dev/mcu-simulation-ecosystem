@@ -72,7 +72,7 @@ namespace Antmicro.Renode.Peripherals.Analog
             for(var i = 0; i < 4; i++)
             {
                 var ch = i;
-                RegistersCollection.DefineRegister(0x10 + (ch * 4))
+                RegistersCollection.DefineRegister(ch * 8)
                     .WithValueField(0, 16, FieldMode.Read,
                         valueProviderCallback: _ => data[ch],
                         name: $"ADC_DATA{ch}")
@@ -86,8 +86,8 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         private enum Registers : long
         {
-            CSR = 0x00,
-            CPR = 0x04,
+            CSR = 0x20,
+            CPR = 0x30,
         }
     }
 }

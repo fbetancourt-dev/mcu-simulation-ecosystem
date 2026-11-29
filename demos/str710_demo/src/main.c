@@ -229,13 +229,13 @@
 #define WDG_CNT        (*(volatile uint16_t *)0xE000E00C)
 #define WDG_SR         (*(volatile uint16_t *)0xE000E010)
 
-/* --- ADC (12-bit 4-Channel) @ 0xE0007000 --- */
-#define ADC_CSR        (*(volatile uint16_t *)0xE0007000)
-#define ADC_CPR        (*(volatile uint16_t *)0xE0007004)
-#define ADC_DATA0      (*(volatile uint16_t *)0xE0007010)
-#define ADC_DATA1      (*(volatile uint16_t *)0xE0007014)
-#define ADC_DATA2      (*(volatile uint16_t *)0xE0007018)
-#define ADC_DATA3      (*(volatile uint16_t *)0xE000701C)
+/* --- ADC (12-bit 4-Channel) @ 0xE0007000 (RM0002) --- */
+#define ADC_DATA0      (*(volatile uint16_t *)0xE0007000)
+#define ADC_DATA1      (*(volatile uint16_t *)0xE0007008)
+#define ADC_DATA2      (*(volatile uint16_t *)0xE0007010)
+#define ADC_DATA3      (*(volatile uint16_t *)0xE0007018)
+#define ADC_CSR        (*(volatile uint16_t *)0xE0007020)
+#define ADC_CPR        (*(volatile uint16_t *)0xE0007030)
 
 /* ========================================================================== */
 /* Global System State                                                        */
@@ -1014,7 +1014,7 @@ static void test_multi_master_stress(void)
         BSPI0_TxR = (uint16_t)(0xA500U | i);
     }
     UART0_CR = (1U << 7) | (1U << 8);
-    if (ok && !(UART0_SR & 0x0800U)) {
+    if (ok && !(UART0_SR & 0x0020U)) {
         uart0_puts("    Cross-Bridge Bus:   APB1 (UART0) & APB2 (BSPI0) Concurrent Stress [PASS]\n");
         uart0_puts("[MULTI-MASTER-STRESS] STR710 Multi-Peripheral Concurrent Bus Stress: PASS\n");
     } else {
@@ -1170,7 +1170,7 @@ static void test_str710_uart_overrun_fuzz(void)
     UART0_CR = (1U << 7) | (1U << 8) | (1U << 10); /* Run | RxEnable | LoopBackEnable */
     while (UART0_SR & 0x0001U) { (void)UART0_RxBUFR; }
 
-    if (UART0_SR & 0x0800U) {
+    if (UART0_SR & 0x0020U) {
         UART0_CR = (1U << 7) | (1U << 8);
         uart0_puts("[FUZZ-HW] Pre-condition OE not clear [FAIL]\n");
         return;
@@ -1178,13 +1178,13 @@ static void test_str710_uart_overrun_fuzz(void)
     for (int i = 0; i < 70; i++) {
         UART0_TxBUFR = (uint16_t)(0xB0 + (i & 0x0F));
     }
-    if (!(UART0_SR & 0x0800U)) {
+    if (!(UART0_SR & 0x0020U)) {
         UART0_CR = (1U << 7) | (1U << 8);
         uart0_puts("[FUZZ-HW] UART0_SR.OE did not latch on FIFO overflow [FAIL]\n");
         return;
     }
     while (UART0_SR & 0x0001U) { (void)UART0_RxBUFR; }
-    bool cleared = !(UART0_SR & 0x0800U);
+    bool cleared = !(UART0_SR & 0x0020U);
     UART0_TxBUFR = 0x5AU;
     uint16_t rx = UART0_RxBUFR;
     UART0_CR = (1U << 7) | (1U << 8); /* Disable LoopBackEnable */
@@ -1193,7 +1193,7 @@ static void test_str710_uart_overrun_fuzz(void)
         return;
     }
     uart0_puts("    [FUZZ-HW] UART0_SR.OE Latched on 70-byte Burst [PASS]\n");
-    if ((rx & 0xFFU) == 0x5AU && !(UART0_SR & 0x0800U)) {
+    if ((rx & 0xFFU) == 0x5AU && !(UART0_SR & 0x0020U)) {
         uart0_puts("[FUZZ-HW] STR710 UART0 Clean Recovery 0x5A [PASS]\n");
     } else {
         uart0_puts("[FUZZ-HW] STR710 UART0 Recovery [FAIL]\n");
@@ -1686,7 +1686,7 @@ static void test_str710_uart_negative_controls(void)
 
     /* Step 3: Trigger Tx FIFO Reset via UART0_TxRSTR */
     UART0_TxRSTR = 0x0001;
-    if ((UART0_SR & 0x0182) != 0x0182) {
+    if ((UART0_SR & 0x0006) != 0x0006) {
         uart0_puts("[NC-58] UART: FAIL - TxRSTR did not latch TxEmpty / TxHalfEmpty in UART0_SR!\n");
         UART0_CR = orig_cr;
         return;
@@ -1694,7 +1694,7 @@ static void test_str710_uart_negative_controls(void)
 
     /* Step 4: Trigger Rx FIFO Reset via UART0_RxRSTR */
     UART0_RxRSTR = 0x0001;
-    if (UART0_SR & (UART_SR_RXNE | 0x0E00)) {
+    if (UART0_SR & (UART_SR_RXNE | 0x0038)) {
         uart0_puts("[NC-58] UART: FAIL - RxRSTR did not clear RXNE and error flags!\n");
         UART0_CR = orig_cr;
         return;

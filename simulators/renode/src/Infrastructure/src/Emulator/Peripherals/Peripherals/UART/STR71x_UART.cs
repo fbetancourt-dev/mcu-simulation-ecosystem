@@ -40,7 +40,7 @@ namespace Antmicro.Renode.Peripherals.UART
             br = 0x0024;
             cr = 0x0003;
             ier = 0x0001;
-            sr = 0x0182;
+            sr = (ushort)(BitTxEmpty | BitTxHalfEmpty);
             gtr = 0x0000;
             tor = 0x0000;
             loopbackQueue.Clear();
@@ -183,7 +183,7 @@ namespace Antmicro.Renode.Peripherals.UART
                 .WithValueField(0, 16, FieldMode.Read,
                     valueProviderCallback: _ =>
                     {
-                        var effective = (ushort)(sr | 0x0182);
+                        var effective = (ushort)(sr | BitTxEmpty | BitTxHalfEmpty);
                         if(Count > 0 || loopbackQueue.Count > 0)
                         {
                             effective |= BitRxBufNotEmpty;
@@ -210,7 +210,7 @@ namespace Antmicro.Renode.Peripherals.UART
                 .WithValueField(0, 16, FieldMode.Write,
                     writeCallback: (_, __) =>
                     {
-                        sr |= 0x0182;
+                        sr |= (ushort)(BitTxEmpty | BitTxHalfEmpty);
                         UpdateInterrupt();
                     }, name: "UART_TxRSTR")
                 .WithReservedBits(16, 16);
@@ -237,9 +237,9 @@ namespace Antmicro.Renode.Peripherals.UART
 
         private const ushort BitRxBufNotEmpty = 0x0001;
         private const ushort BitTxEmpty       = 0x0002;
-        private const ushort BitTxFull        = 0x0080;
-        private const ushort BitTxHalfEmpty   = 0x0100;
-        private const ushort BitOverrun       = 0x0800;
+        private const ushort BitTxHalfEmpty   = 0x0004;
+        private const ushort BitOverrun       = 0x0020;
+        private const ushort BitTxFull        = 0x0200;
         private const ushort BitRun           = 0x0080;
         private const ushort BitRxEnable      = 0x0100;
         private const ushort BitLoopBack      = 0x0400;

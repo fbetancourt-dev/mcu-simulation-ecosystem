@@ -202,8 +202,8 @@ def test_renode():
         send_cmd("sysbus WriteWord 0xE0009014 0x0000", 1.5)
         send_cmd("sysbus WriteWord 0xE0009010 0x1234", 1.5)
         tim0_cntr = send_cmd("sysbus ReadWord 0xE0009010", 1.5)
-        send_cmd("sysbus WriteWord 0xE0007000 0x0020", 1.5)
-        adc_csr = send_cmd("sysbus ReadWord 0xE0007000", 1.5)
+        send_cmd("sysbus WriteWord 0xE0007020 0x0020", 1.5)
+        adc_csr = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
         print(f"[*] PRCCU BOOTCR: {prccu_bootcr.strip()}")
         assert "0x0001" in can_cr, f"Unexpected Renode CAN_CR reset: {can_cr}"
         assert "0x00C7" in i2c0_dr, f"Unexpected Renode I2C0_DR: {i2c0_dr}"
@@ -264,12 +264,12 @@ def test_renode():
         bootcr_after_reset = send_cmd("sysbus ReadDoubleWord 0xA0000050", 1.5)
         assert "0x00000000" in bootcr_after_reset, f"BOOTCR not 0 after Reset: {bootcr_after_reset}"
 
-        # APB2_SWRES: set ADC non-zero first, then reset ADC (bit 7 -> 0xE0007000) and verify CSR clears
-        send_cmd("sysbus WriteWord 0xE0007000 0x0020", 1.5)
-        adc_csr_active = send_cmd("sysbus ReadWord 0xE0007000", 1.5)
+        # APB2_SWRES: set ADC non-zero first, then reset ADC (bit 7 -> 0xE0007020) and verify CSR clears
+        send_cmd("sysbus WriteWord 0xE0007020 0x0020", 1.5)
+        adc_csr_active = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
         assert "0x0060" in adc_csr_active or "0x0040" in adc_csr_active, f"ADC_CSR not non-zero before SWRES: {adc_csr_active}"
         send_cmd("sysbus WriteDoubleWord 0xE0000014 0x00000080", 1.5)
-        adc_csr_reset = send_cmd("sysbus ReadWord 0xE0007000", 1.5)
+        adc_csr_reset = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
         assert "0x0000" in adc_csr_reset, f"APB2 SWRES did not reset ADC: {adc_csr_reset}"
 
         # USB: FRES=1 lockout NC + 1ms SOF FNR progression when enabled

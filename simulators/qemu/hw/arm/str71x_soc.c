@@ -163,7 +163,7 @@ static void str71x_uart_reset(STR71xUARTState *u)
     u->br = 0;
     u->cr = 0;
     u->ier = 0;
-    u->sr = 0x0182; /* TXE, TxEmpty, TxHalfEmpty */
+    u->sr = 0x0006; /* TxEmpty (bit 1) | TxHalfEmpty (bit 2) */
     u->gtr = 0;
     u->tor = 0;
     u->rx_head = 0;
@@ -714,7 +714,7 @@ static uint64_t str71x_uart_read(STR71xSoCState *s, int idx, hwaddr uoff, unsign
             ch = u->rx_buf[u->rx_tail];
             u->rx_tail = (u->rx_tail + 1) % sizeof(u->rx_buf);
         }
-        u->sr &= ~0x0800; /* Clear Overrun Error (OE) */
+        u->sr &= ~0x0020; /* Clear Overrun Error (OE, bit 5) */
         if (u->rx_head == u->rx_tail) {
             u->sr &= ~0x0001; /* Clear RXNE */
             if (!(u->ier & 0x0006)) {
@@ -732,7 +732,7 @@ static uint64_t str71x_uart_read(STR71xSoCState *s, int idx, hwaddr uoff, unsign
         return str71x_reg16_read(u->ier, uoff, size);
     }
     if (reg == 0x14) {
-        uint16_t sr = u->sr | 0x0182; /* TxEmpty, TxHalfEmpty, TXE */
+        uint16_t sr = u->sr | 0x0006; /* TxEmpty, TxHalfEmpty */
         if (u->rx_head != u->rx_tail) {
             sr |= 0x0001; /* RXNE */
         }
@@ -781,9 +781,9 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
                 u->rx_head = next_head;
                 u->sr |= 0x0001;
             } else {
-                u->sr |= 0x0800; /* OE */
+                u->sr |= 0x0020; /* OE */
             }
-            if ((u->ier & 0x0001) || ((u->sr & 0x0800) && (u->ier & 0x0020))) {
+            if ((u->ier & 0x0001) || ((u->sr & 0x0020) && (u->ier & 0x0020))) {
                 str71x_eic_raise(s, str71x_uart_irqs[idx]);
             }
         } else if (qemu_chr_fe_backend_connected(&u->chr)) {
@@ -804,7 +804,7 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
     if (reg == 0x10) {
         u->ier = str71x_reg16_merge(u->ier, val64, uoff, size);
         if (((u->ier & 0x0001) && (u->rx_head != u->rx_tail)) ||
-            ((u->ier & 0x0020) && (u->sr & 0x0800)) ||
+            ((u->ier & 0x0020) && (u->sr & 0x0020)) ||
             (u->ier & 0x0006)) {
             str71x_eic_raise(s, str71x_uart_irqs[idx]);
         } else {
@@ -828,13 +828,13 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
         return;
     }
     if (reg == 0x20) { /* TxRSTR */
-        u->sr |= 0x0182;
+        u->sr |= 0x0006;
         return;
     }
     if (reg == 0x24) { /* RxRSTR */
         u->rx_head = 0;
         u->rx_tail = 0;
-        u->sr &= ~0x0801;
+        u->sr &= ~0x0039;
         if (!(u->ier & 0x0006)) {
             s->eic_ipr &= ~(1U << str71x_uart_irqs[idx]);
             str71x_update_irq(s);
@@ -1709,12 +1709,12 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
     if (offset >= 0x7000 && offset < 0x8000) {
         hwaddr aoff = offset - 0x7000;
         hwaddr reg = aoff & ~3U;
-        if (reg == 0x00) return str71x_reg16_read(s->adc_csr, aoff, size);
-        if (reg == 0x04) return str71x_reg16_read(s->adc_cpr, aoff, size);
-        if (reg == 0x10) return str71x_reg16_read(s->adc_data0, aoff, size);
-        if (reg == 0x14) return str71x_reg16_read(s->adc_data1, aoff, size);
-        if (reg == 0x18) return str71x_reg16_read(s->adc_data2, aoff, size);
-        if (reg == 0x1C) return str71x_reg16_read(s->adc_data3, aoff, size);
+        if (reg == 0x00) return str71x_reg16_read(s->adc_data0, aoff, size);
+        if (reg == 0x08) return str71x_reg16_read(s->adc_data1, aoff, size);
+        if (reg == 0x10) return str71x_reg16_read(s->adc_data2, aoff, size);
+        if (reg == 0x18) return str71x_reg16_read(s->adc_data3, aoff, size);
+        if (reg == 0x20) return str71x_reg16_read(s->adc_csr, aoff, size);
+        if (reg == 0x30) return str71x_reg16_read(s->adc_cpr, aoff, size);
         return 0;
     }
 
@@ -1899,7 +1899,7 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         if (s->apb2_ckdis & STR71X_APB2_CK_ADC) return;
         hwaddr aoff = offset - 0x7000;
         hwaddr reg = aoff & ~3U;
-        if (reg == 0x00) {
+        if (reg == 0x20) {
             s->adc_csr = str71x_reg16_merge(s->adc_csr, value, aoff, size);
             if (s->adc_csr & 0x0020) {
                 s->adc_data0 = 0x07F8;
@@ -1911,7 +1911,7 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
                     str71x_eic_raise(s, STR71X_IRQ_ADC);
                 }
             }
-        } else if (reg == 0x04) {
+        } else if (reg == 0x30) {
             s->adc_cpr = str71x_reg16_merge(s->adc_cpr, value, aoff, size);
         }
         return;
@@ -2144,7 +2144,7 @@ static void str71x_uart_receive(void *opaque, const uint8_t *buf, int size)
             u->rx_buf[u->rx_head] = buf[i];
             u->rx_head = next_head;
         } else {
-            u->sr |= 0x0800; /* OE */
+            u->sr |= 0x0020; /* OE */
         }
     }
     u->sr |= 0x0001; /* RXNE */
