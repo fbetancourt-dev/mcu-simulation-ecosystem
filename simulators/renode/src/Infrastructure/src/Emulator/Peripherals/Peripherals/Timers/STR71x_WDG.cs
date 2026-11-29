@@ -103,9 +103,12 @@ namespace Antmicro.Renode.Peripherals.Timers
                     valueProviderCallback: _ => cr,
                     writeCallback: (_, val) =>
                     {
+                        var oldWe = (cr & 0x0001) != 0;
                         var stickyWe = (ushort)(cr & 0x0001);
                         cr = (ushort)(((ushort)val & 0x0003) | stickyWe);
-                        if((val & 0x0002) != 0)
+                        var newWe = (cr & 0x0001) != 0;
+                        // Reload on SC=1 in free-running mode (!WE), or on 0->1 transition of WE
+                        if((!oldWe && newWe) || (!newWe && (val & 0x0002) != 0))
                         {
                             timer.Value = vr;
                         }

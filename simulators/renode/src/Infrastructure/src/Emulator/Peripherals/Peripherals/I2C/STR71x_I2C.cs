@@ -99,8 +99,13 @@ namespace Antmicro.Renode.Peripherals.I2C
                         cr = (ushort)(val & 0x003F);
                         if(sr2Read)
                         {
+                            var hadEndad = (sr2 & 0x0020) != 0;
                             sr2 &= unchecked((ushort)~0x003E); // ENDAD | AF | STOPF | ARLO | BERR cleared after SR2 read + CR write
                             sr1 &= unchecked((ushort)~0x0080); // EVF
+                            if(hadEndad && activeSlave != null)
+                            {
+                                sr1 |= 0x0088; // Ready for first byte (EV7/EV8: BTF | EVF)
+                            }
                             sr2Read = false;
                         }
                         if((cr & 0x0020) == 0) // PE=0

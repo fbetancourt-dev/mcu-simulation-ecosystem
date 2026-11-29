@@ -47,7 +47,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             base.Reset();
             RegistersCollection.Reset();
             Array.Clear(externalDriven, 0, externalDriven.Length);
-            pc0 = 0;
+            pc0 = 0xFFFF;
             pc1 = 0;
             pc2 = 0;
             pd = defaultPd;

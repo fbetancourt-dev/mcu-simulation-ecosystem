@@ -129,7 +129,7 @@ namespace Antmicro.Renode.Peripherals.USB
                             var rcW0 = (ushort)((cur & v) & 0x8080);
                             epr[ep] = (ushort)(ro | rw | toggle | rcW0);
 
-                            if(((epr[ep] & 0x0030) == 0x0030) && ((daddr & 0x0080) != 0))
+                            if(((epr[ep] & 0x0030) == 0x0030) && ((daddr & 0x0080) != 0) && ((cntr & 0x0008) == 0))
                             {
                                 // STAT_TX VALID -> NAK, toggle DTOG_TX (bit 6), assert CTR_TX (bit 7)
                                 epr[ep] = (ushort)(((epr[ep] & ~0x0030) ^ 0x0040) | 0x00A0);

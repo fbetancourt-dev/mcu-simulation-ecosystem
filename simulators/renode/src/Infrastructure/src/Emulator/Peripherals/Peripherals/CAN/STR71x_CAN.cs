@@ -132,13 +132,18 @@ namespace Antmicro.Renode.Peripherals.CAN
         {
             var obj = msgRam[objIdx];
             obj[4] &= unchecked((ushort)~0x8100); // Clear TxRqst & NewDat
-            sr |= 0x0008; // TxOk
+            sr = (ushort)((sr & ~0x0007) | 0x0008); // TxOk, clear LEC (0 = No error)
             if((cr & 0x0004) != 0)
             {
                 statusInterruptPending = true;
             }
             if((cr & 0x0080) != 0 && (testr & 0x0010) != 0) // CR.Test & LBack
             {
+                sr = (ushort)((sr & ~0x0007) | 0x0010); // RxOk on valid loopback frame
+                if((cr & 0x0004) != 0)
+                {
+                    statusInterruptPending = true;
+                }
                 var txId = ((uint)(obj[3] & 0x1FFF) << 16) | obj[2];
                 var txXtd = (obj[3] & 0x4000) != 0;
                 for(var rxIdx = 0; rxIdx < 32; rxIdx++)

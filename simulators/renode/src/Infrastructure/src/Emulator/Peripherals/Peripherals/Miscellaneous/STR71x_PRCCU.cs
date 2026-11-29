@@ -84,7 +84,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 rclk /= 2;
             }
             var clk2 = rclk;
-            if((cfr & (1u << 3)) != 0) // CK2_16 = 1 -> CLK2 / 16
+            if((cfr & (1u << 3)) == 0) // CK2_16 = 0 -> CLK2 / 16 (RM0002 §2.4.2)
             {
                 clk2 = Math.Max(1ul, rclk / 16ul);
             }
@@ -99,9 +99,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     sysClk = (rclk * mulTable[mulIdx]) / div;
                 }
             }
-            var mdiv = 1u << (int)(mdivr & 0x3u);
             var pdiv2 = 1u << (int)((pdivr >> 8) & 0x3u);
-            var apb2 = Math.Max(1ul, (sysClk / mdiv) / pdiv2);
+            var apb2 = Math.Max(1ul, sysClk / pdiv2);
             if(apb2 != CurrentApb2ClockHz)
             {
                 CurrentApb2ClockHz = apb2;
