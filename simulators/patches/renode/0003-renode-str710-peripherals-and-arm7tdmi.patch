@@ -734,10 +734,10 @@ index 000000000..74cebe8d5
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/STR71x_IOPort.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/STR71x_IOPort.cs
 new file mode 100644
-index 000000000..3dad83fa1
+index 000000000..d4670a640
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/STR71x_IOPort.cs
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,191 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -788,7 +788,7 @@ index 000000000..3dad83fa1
 +            RegistersCollection.Reset();
 +            Array.Clear(externalDriven, 0, externalDriven.Length);
 +            pc0 = 0xFFFF;
-+            pc1 = 0;
++            pc1 = 0xFFFF;
 +            pc2 = 0;
 +            pd = defaultPd;
 +            var outputMask = GetOutputMask();
@@ -870,10 +870,12 @@ index 000000000..3dad83fa1
 +                    valueProviderCallback: _ =>
 +                    {
 +                        var outputMask = GetOutputMask();
-+                        var result = (ushort)(pd & outputMask);
++                        var hizAinMask = (ushort)(~pc2 & ~pc1 & ~pc0);
++                        var latchReadMask = (ushort)(outputMask | hizAinMask);
++                        var result = (ushort)(pd & latchReadMask);
 +                        for(var i = 0; i < NumberOfPins; i++)
 +                        {
-+                            if((outputMask & (1 << i)) == 0)
++                            if((latchReadMask & (1 << i)) == 0)
 +                            {
 +                                var pinHigh = externalDriven[i] ? State[i] : (((pd | defaultPd) & (1 << i)) != 0);
 +                                if(pinHigh)
@@ -1231,10 +1233,10 @@ index 000000000..1cc0a721f
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs
 new file mode 100644
-index 000000000..96717b1ee
+index 000000000..1ac3191b2
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,288 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -1422,8 +1424,9 @@ index 000000000..96717b1ee
 +                        lock(irqLock)
 +                        {
 +                            var v = (uint)val;
++                            var wasPending = ipr;
 +                            ipr &= ~v;
-+                            if(sp > 0 && (v & (1u << (int)(cicr & 0x1Fu))) != 0)
++                            if((icr & 0x1u) != 0 && sp > 0 && ((v & wasPending) & (1u << (int)(cicr & 0x1Fu))) != 0)
 +                            {
 +                                sp--;
 +                                cipr = prioStack[sp];
@@ -1449,7 +1452,7 @@ index 000000000..96717b1ee
 +                    {
 +                        lock(irqLock)
 +                        {
-+                            sir[idx] = (uint)val;
++                            sir[idx] = (uint)val & 0xFFFF000Fu;
 +                            UpdateInterrupts();
 +                        }
 +                    }, name: $"SIR{idx}");
@@ -1507,7 +1510,7 @@ index 000000000..96717b1ee
 +        private readonly object irqLock = new object();
 +
 +        private const int NumberOfChannels = 32;
-+        private const int StackDepth = 16;
++        private const int StackDepth = 15;
 +
 +        private enum Registers : long
 +        {
@@ -1524,10 +1527,10 @@ index 000000000..96717b1ee
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_XTI.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_XTI.cs
 new file mode 100644
-index 000000000..26440319b
+index 000000000..a4d0ce2cb
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_XTI.cs
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,173 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -1588,6 +1591,7 @@ index 000000000..26440319b
 +            mr = 0;
 +            tr = 0;
 +            pr = 0;
++            lastPinState = 0;
 +            IRQ.Unset();
 +        }
 +
@@ -1765,10 +1769,10 @@ index 000000000..b68117127
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_FMI.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_FMI.cs
 new file mode 100644
-index 000000000..18464eac9
+index 000000000..14bfd14cf
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/MemoryControllers/STR71x_FMI.cs
-@@ -0,0 +1,334 @@
+@@ -0,0 +1,353 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -1819,8 +1823,23 @@ index 000000000..18464eac9
 +
 +        private void ExecuteCommand(uint v)
 +        {
++            if((er & BitERR) != 0)
++            {
++                cr0 &= ~(BitSER | BitWPG | BitDWPG);
++                return;
++            }
++
++            var ops = ((v & BitSER) != 0 ? 1 : 0) + ((v & BitWPG) != 0 ? 1 : 0) + ((v & BitDWPG) != 0 ? 1 : 0);
++            if(ops > 1)
++            {
++                er |= BitSEQER | BitERR;
++                cr0 &= ~(BitSER | BitWPG | BitDWPG);
++                return;
++            }
++
 +            if((v & BitSER) != 0)
 +            {
++                var prevErr = er & BitERR;
 +                if(dflash != null)
 +                {
 +                    if((cr1 & (1u << 16)) != 0)
@@ -1863,6 +1882,10 @@ index 000000000..18464eac9
 +                            }
 +                        }
 +                    }
++                }
++                if((er & BitERR) == 0 && prevErr == 0)
++                {
++                    cr1 &= ~0x000300FFu;
 +                }
 +            }
 +            else if((v & BitWPG) != 0)
@@ -1917,10 +1940,10 @@ index 000000000..18464eac9
 +        {
 +            MappedMemory target = null;
 +            uint rel = 0;
-+            if(dflash != null && addr >= 0x400C0000u && addr < 0x400C4000u)
++            if(dflash != null && ((addr >= 0x400C0000u && addr < 0x400C4000u) || (addr >= 0x000C0000u && addr < 0x000C4000u)))
 +            {
 +                target = dflash;
-+                rel = addr - 0x400C0000u;
++                rel = addr >= 0x400C0000u ? (addr - 0x400C0000u) : (addr - 0x000C0000u);
 +                var dsec = rel < 0x2000u ? 0 : 1;
 +                if((nvwpr1 & (1u << dsec)) == 0)
 +                {
@@ -1928,10 +1951,10 @@ index 000000000..18464eac9
 +                    return false;
 +                }
 +            }
-+            else if(flash != null && addr >= 0x40000000u && addr < 0x40040000u)
++            else if(flash != null && ((addr >= 0x40000000u && addr < 0x40040000u) || addr < 0x00040000u))
 +            {
 +                target = flash;
-+                rel = addr - 0x40000000u;
++                rel = addr >= 0x40000000u ? (addr - 0x40000000u) : addr;
 +                var sec = FindMainSector(rel);
 +                if(sec >= 0 && (nvwpr0 & (1u << sec)) == 0)
 +                {
@@ -3437,10 +3460,10 @@ index 000000000..71882db09
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_WDG.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_WDG.cs
 new file mode 100644
-index 000000000..41cedebf8
+index 000000000..ac14ba3b9
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_WDG.cs
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,214 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -3524,6 +3547,7 @@ index 000000000..41cedebf8
 +            {
 +                this.Log(LogLevel.Warning, "STR71x_WDG expired in watchdog mode, requesting machine reset");
 +                prccu?.RecordResetCause(0x0004u);
++                UpdateInterrupt();
 +                machine.RequestReset();
 +                return;
 +            }

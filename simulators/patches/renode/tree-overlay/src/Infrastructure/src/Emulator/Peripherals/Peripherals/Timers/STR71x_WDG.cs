@@ -81,6 +81,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             {
                 this.Log(LogLevel.Warning, "STR71x_WDG expired in watchdog mode, requesting machine reset");
                 prccu?.RecordResetCause(0x0004u);
+                UpdateInterrupt();
                 machine.RequestReset();
                 return;
             }

@@ -58,6 +58,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
             mr = 0;
             tr = 0;
             pr = 0;
+            lastPinState = 0;
             IRQ.Unset();
         }
 

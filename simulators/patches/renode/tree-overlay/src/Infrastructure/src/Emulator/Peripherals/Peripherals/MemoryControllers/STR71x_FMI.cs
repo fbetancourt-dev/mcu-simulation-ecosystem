@@ -48,8 +48,23 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
 
         private void ExecuteCommand(uint v)
         {
+            if((er & BitERR) != 0)
+            {
+                cr0 &= ~(BitSER | BitWPG | BitDWPG);
+                return;
+            }
+
+            var ops = ((v & BitSER) != 0 ? 1 : 0) + ((v & BitWPG) != 0 ? 1 : 0) + ((v & BitDWPG) != 0 ? 1 : 0);
+            if(ops > 1)
+            {
+                er |= BitSEQER | BitERR;
+                cr0 &= ~(BitSER | BitWPG | BitDWPG);
+                return;
+            }
+
             if((v & BitSER) != 0)
             {
+                var prevErr = er & BitERR;
                 if(dflash != null)
                 {
                     if((cr1 & (1u << 16)) != 0)
@@ -92,6 +107,10 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                             }
                         }
                     }
+                }
+                if((er & BitERR) == 0 && prevErr == 0)
+                {
+                    cr1 &= ~0x000300FFu;
                 }
             }
             else if((v & BitWPG) != 0)
@@ -146,10 +165,10 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
         {
             MappedMemory target = null;
             uint rel = 0;
-            if(dflash != null && addr >= 0x400C0000u && addr < 0x400C4000u)
+            if(dflash != null && ((addr >= 0x400C0000u && addr < 0x400C4000u) || (addr >= 0x000C0000u && addr < 0x000C4000u)))
             {
                 target = dflash;
-                rel = addr - 0x400C0000u;
+                rel = addr >= 0x400C0000u ? (addr - 0x400C0000u) : (addr - 0x000C0000u);
                 var dsec = rel < 0x2000u ? 0 : 1;
                 if((nvwpr1 & (1u << dsec)) == 0)
                 {
@@ -157,10 +176,10 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                     return false;
                 }
             }
-            else if(flash != null && addr >= 0x40000000u && addr < 0x40040000u)
+            else if(flash != null && ((addr >= 0x40000000u && addr < 0x40040000u) || addr < 0x00040000u))
             {
                 target = flash;
-                rel = addr - 0x40000000u;
+                rel = addr >= 0x40000000u ? (addr - 0x40000000u) : addr;
                 var sec = FindMainSector(rel);
                 if(sec >= 0 && (nvwpr0 & (1u << sec)) == 0)
                 {

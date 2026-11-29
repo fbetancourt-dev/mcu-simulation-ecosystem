@@ -185,8 +185,9 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                         lock(irqLock)
                         {
                             var v = (uint)val;
+                            var wasPending = ipr;
                             ipr &= ~v;
-                            if(sp > 0 && (v & (1u << (int)(cicr & 0x1Fu))) != 0)
+                            if((icr & 0x1u) != 0 && sp > 0 && ((v & wasPending) & (1u << (int)(cicr & 0x1Fu))) != 0)
                             {
                                 sp--;
                                 cipr = prioStack[sp];
@@ -212,7 +213,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                     {
                         lock(irqLock)
                         {
-                            sir[idx] = (uint)val;
+                            sir[idx] = (uint)val & 0xFFFF000Fu;
                             UpdateInterrupts();
                         }
                     }, name: $"SIR{idx}");
@@ -270,7 +271,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
         private readonly object irqLock = new object();
 
         private const int NumberOfChannels = 32;
-        private const int StackDepth = 16;
+        private const int StackDepth = 15;
 
         private enum Registers : long
         {

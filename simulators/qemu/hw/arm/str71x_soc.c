@@ -222,7 +222,7 @@ static void str71x_tim_reset(STR71xTIMState *t)
 static void str71x_ioport_reset(STR71xIOPortState *p, int idx)
 {
     p->pc0 = 0xFFFF;
-    p->pc1 = 0;
+    p->pc1 = 0xFFFF;
     p->pc2 = 0;
     p->pd = (idx == 0) ? ((1U << 12) | (1U << 13)) : 0; /* SW0 & SW1 released on P0 */
 }
@@ -2154,8 +2154,9 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         }
         if (eoff == 0x20) { s->eic_ier = val32; str71x_update_irq(s); return; }
         if (eoff == 0x40) {
+            uint32_t was_pending = s->eic_ipr;
             s->eic_ipr &= ~val32;
-            if (s->eic_sp > 0 && (val32 & (1U << s->eic_cicr))) {
+            if ((s->eic_icr & 0x0001U) && s->eic_sp > 0 && ((val32 & was_pending) & (1U << (s->eic_cicr & 0x1FU)))) {
                 s->eic_sp--;
                 s->eic_cipr = s->eic_prio_stack[s->eic_sp];
                 s->eic_cicr = s->eic_cicr_stack[s->eic_sp];
@@ -2425,6 +2426,9 @@ static void str71x_wdg_tick(void *opaque)
     if (s->wdg_cr & 0x0001) { /* Watchdog Enable (WE=1): always resets CPU */
         s->wdg_cnt = 0;
         s->wdg_epoch_cnt = 0;
+        if (s->wdg_mr & 0x0001) {
+            str71x_eic_raise(s, STR71X_IRQ_WDG);
+        }
         qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
     } else if (s->wdg_cr & 0x0002) { /* Free-running Timer Mode (WE=0, SC=1) */
         s->wdg_cnt = s->wdg_vr;

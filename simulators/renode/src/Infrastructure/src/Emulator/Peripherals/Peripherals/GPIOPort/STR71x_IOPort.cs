@@ -48,7 +48,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             RegistersCollection.Reset();
             Array.Clear(externalDriven, 0, externalDriven.Length);
             pc0 = 0xFFFF;
-            pc1 = 0;
+            pc1 = 0xFFFF;
             pc2 = 0;
             pd = defaultPd;
             var outputMask = GetOutputMask();
@@ -130,10 +130,12 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                     valueProviderCallback: _ =>
                     {
                         var outputMask = GetOutputMask();
-                        var result = (ushort)(pd & outputMask);
+                        var hizAinMask = (ushort)(~pc2 & ~pc1 & ~pc0);
+                        var latchReadMask = (ushort)(outputMask | hizAinMask);
+                        var result = (ushort)(pd & latchReadMask);
                         for(var i = 0; i < NumberOfPins; i++)
                         {
-                            if((outputMask & (1 << i)) == 0)
+                            if((latchReadMask & (1 << i)) == 0)
                             {
                                 var pinHigh = externalDriven[i] ? State[i] : (((pd | defaultPd) & (1 << i)) != 0);
                                 if(pinHigh)
