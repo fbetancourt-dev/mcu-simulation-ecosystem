@@ -1,0 +1,191 @@
+//
+// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
+//
+// This file is licensed under the MIT License.
+// Full license text is available in 'licenses/MIT.txt'.
+//
+using System;
+
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Core.Structure.Registers;
+using Antmicro.Renode.Peripherals.Bus;
+
+namespace Antmicro.Renode.Peripherals.USB
+{
+    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
+    public class STR71x_USB : BasicDoubleWordPeripheral, IKnownSize
+    {
+        public STR71x_USB(IMachine machine) : base(machine)
+        {
+            IRQ = new GPIO();
+            LowPriorityIRQ = new GPIO();
+            DefineRegisters();
+            Reset();
+        }
+
+        public override void Reset()
+        {
+            base.Reset();
+            cntr = 0x0003;
+            istr = 0x0000;
+            fnr = 0x0000;
+            daddr = 0x0000;
+            btable = 0x0000;
+            Array.Clear(epr, 0, epr.Length);
+            Array.Clear(pma, 0, pma.Length);
+            UpdateInterrupts();
+        }
+
+        public GPIO IRQ { get; }
+        public GPIO LowPriorityIRQ { get; }
+
+        public long Size => 0x1000;
+
+        private void UpdateInterrupts()
+        {
+            var active = (istr & (cntr & 0xFF00)) != 0;
+            LowPriorityIRQ.Set(active);
+            IRQ.Set(false);
+        }
+
+        private void DefineRegisters()
+        {
+            for(var i = 0; i < 256; i++)
+            {
+                var idx = i;
+                RegistersCollection.DefineRegister(idx * 4)
+                    .WithValueField(0, 16,
+                        valueProviderCallback: _ => pma[idx],
+                        writeCallback: (_, val) => pma[idx] = (ushort)val,
+                        name: $"USB_PMA_{idx}")
+                    .WithReservedBits(16, 16);
+            }
+
+            for(var i = 0; i < 8; i++)
+            {
+                var ep = i;
+                RegistersCollection.DefineRegister(0x800 + (ep * 4))
+                    .WithValueField(0, 16,
+                        valueProviderCallback: _ => epr[ep],
+                        writeCallback: (_, val) =>
+                        {
+                            if((cntr & 0x0003) != 0)
+                            {
+                                return;
+                            }
+                            var v = (ushort)val;
+                            var cur = epr[ep];
+                            var rw = (ushort)(v & 0x070F);
+                            var toggle = (ushort)((cur ^ v) & 0x7070);
+                            var rcW0 = (ushort)((cur & v) & 0x8080);
+                            epr[ep] = (ushort)(rw | toggle | rcW0);
+
+                            if(((epr[ep] & 0x0030) == 0x0030) && ((daddr & 0x0080) != 0))
+                            {
+                                epr[ep] = (ushort)((epr[ep] & ~0x0030) | 0x00A0);
+                                istr = (ushort)((istr & ~0x001F) | 0x8000 | ep);
+                            }
+                            else
+                            {
+                                var activeEp = -1;
+                                for(var j = 0; j < 8; j++)
+                                {
+                                    if((epr[j] & 0x8080) != 0)
+                                    {
+                                        activeEp = j;
+                                        break;
+                                    }
+                                }
+                                if(activeEp >= 0)
+                                {
+                                    istr = (ushort)((istr & ~0x000F) | 0x8000 | activeEp);
+                                }
+                                else
+                                {
+                                    istr &= unchecked((ushort)~0x8000);
+                                }
+                            }
+                            UpdateInterrupts();
+                        }, name: $"USB_EP{ep}R")
+                    .WithReservedBits(16, 16);
+            }
+
+            Registers.CNTR.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => cntr,
+                    writeCallback: (_, val) =>
+                    {
+                        var oldCntr = cntr;
+                        cntr = (ushort)val;
+                        if((cntr & 0x0001) != 0)
+                        {
+                            istr = 0;
+                            daddr = 0;
+                            btable = 0;
+                            Array.Clear(epr, 0, epr.Length);
+                        }
+                        else if(((oldCntr & 0x0001) != 0) && ((cntr & 0x0400) != 0))
+                        {
+                            istr |= 0x0400; // RESET
+                        }
+                        UpdateInterrupts();
+                    }, name: "USB_CNTR")
+                .WithReservedBits(16, 16);
+
+            Registers.ISTR.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => istr,
+                    writeCallback: (_, val) =>
+                    {
+                        istr &= (ushort)val; // rc_w0
+                        UpdateInterrupts();
+                    }, name: "USB_ISTR")
+                .WithReservedBits(16, 16);
+
+            Registers.FNR.Define(this)
+                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => fnr, name: "USB_FNR")
+                .WithReservedBits(16, 16);
+
+            Registers.DADDR.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => daddr,
+                    writeCallback: (_, val) =>
+                    {
+                        if((cntr & 0x0003) == 0)
+                        {
+                            daddr = (ushort)(val & 0x00FF);
+                        }
+                    }, name: "USB_DADDR")
+                .WithReservedBits(16, 16);
+
+            Registers.BTABLE.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => btable,
+                    writeCallback: (_, val) =>
+                    {
+                        if((cntr & 0x0003) == 0)
+                        {
+                            btable = (ushort)(val & 0xFFF8);
+                        }
+                    }, name: "USB_BTABLE")
+                .WithReservedBits(16, 16);
+        }
+
+        private readonly ushort[] epr = new ushort[8];
+        private readonly ushort[] pma = new ushort[256];
+        private ushort cntr;
+        private ushort istr;
+        private ushort fnr;
+        private ushort daddr;
+        private ushort btable;
+
+        private enum Registers : long
+        {
+            CNTR   = 0x840,
+            ISTR   = 0x844,
+            FNR    = 0x848,
+            DADDR  = 0x84C,
+            BTABLE = 0x850,
+        }
+    }
+}

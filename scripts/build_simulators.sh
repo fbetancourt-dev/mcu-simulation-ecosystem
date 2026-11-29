@@ -224,7 +224,10 @@ if [ "$BUILD_RENODE" -eq 1 ]; then
         fi
         
         mkdir -p "$HOME/.local/bin"
-        if [ -f "$INSTALL_PREFIX/renode/renode" ]; then
+        if [ -f "$INSTALL_PREFIX/renode/Renode.dll" ]; then
+            rm -f "$INSTALL_PREFIX/renode/renode"
+            printf '#!/usr/bin/env bash\nexec dotnet "$(dirname "$(readlink -f "$0")")/Renode.dll" "$@"\n' > "$INSTALL_PREFIX/renode/renode"
+            chmod +x "$INSTALL_PREFIX/renode/renode"
             ln -sf "$INSTALL_PREFIX/renode/renode" "$HOME/.local/bin/renode"
         fi
         echo -e "${GREEN}✅ Renode installed in $INSTALL_PREFIX/renode and linked to ~/.local/bin/renode${NC}"

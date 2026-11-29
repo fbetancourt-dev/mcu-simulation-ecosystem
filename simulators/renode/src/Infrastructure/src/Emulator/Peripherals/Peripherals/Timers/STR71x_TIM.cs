@@ -1,0 +1,182 @@
+//
+// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
+//
+// This file is licensed under the MIT License.
+// Full license text is available in 'licenses/MIT.txt'.
+//
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Core.Structure.Registers;
+using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Time;
+
+namespace Antmicro.Renode.Peripherals.Timers
+{
+    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
+    public class STR71x_TIM : BasicDoubleWordPeripheral, IKnownSize
+    {
+        public STR71x_TIM(IMachine machine, ulong frequency = 48000000) : base(machine)
+        {
+            IRQ = new GPIO();
+            OverflowIRQ = new GPIO();
+            OutputCompare1IRQ = new GPIO();
+            OutputCompare2IRQ = new GPIO();
+
+            timer = new LimitTimer(
+                machine.ClockSource,
+                frequency,
+                this,
+                "STR71x_TIM",
+                limit: 0xFFFF,
+                direction: Direction.Ascending,
+                enabled: false,
+                eventEnabled: true,
+                autoUpdate: true);
+            timer.LimitReached += OnLimitReached;
+
+            DefineRegisters();
+            Reset();
+        }
+
+        public override void Reset()
+        {
+            base.Reset();
+            timer.Reset();
+            timer.Divider = 1;
+            icar = 0;
+            icbr = 0;
+            ocar = 0;
+            ocbr = 0;
+            cr1 = 0;
+            cr2 = 0;
+            sr = 0;
+            UpdateInterrupts();
+        }
+
+        public GPIO IRQ { get; }
+        public GPIO OverflowIRQ { get; }
+        public GPIO OutputCompare1IRQ { get; }
+        public GPIO OutputCompare2IRQ { get; }
+
+        public long Size => 0x1000;
+
+        private void OnLimitReached()
+        {
+            sr |= BitTOF;
+            if((cr1 & BitOCAE) != 0 || ocar != 0)
+            {
+                sr |= BitOCFA;
+            }
+            if((cr1 & BitOCBE) != 0 || ocbr != 0)
+            {
+                sr |= BitOCFB;
+            }
+            UpdateInterrupts();
+        }
+
+        private void UpdateInterrupts()
+        {
+            var tofPending = (sr & BitTOF) != 0 && (cr2 & BitTOIE) != 0;
+            var oc1Pending = (sr & BitOCFA) != 0 && (cr2 & BitOC1IE) != 0;
+            var oc2Pending = (sr & BitOCFB) != 0 && (cr2 & BitOC2IE) != 0;
+
+            OverflowIRQ.Set(tofPending);
+            OutputCompare1IRQ.Set(oc1Pending);
+            OutputCompare2IRQ.Set(oc2Pending);
+            IRQ.Set(tofPending || oc1Pending || oc2Pending);
+        }
+
+        private void DefineRegisters()
+        {
+            Registers.ICAR.Define(this)
+                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => icar, name: "ICAR")
+                .WithReservedBits(16, 16);
+
+            Registers.ICBR.Define(this)
+                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => icbr, name: "ICBR")
+                .WithReservedBits(16, 16);
+
+            Registers.OCAR.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => ocar,
+                    writeCallback: (_, val) => ocar = (ushort)val,
+                    name: "OCAR")
+                .WithReservedBits(16, 16);
+
+            Registers.OCBR.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => ocbr,
+                    writeCallback: (_, val) => ocbr = (ushort)val,
+                    name: "OCBR")
+                .WithReservedBits(16, 16);
+
+            Registers.CNTR.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => (ushort)timer.Value,
+                    writeCallback: (_, __) => timer.Value = 0xFFFC,
+                    name: "CNTR")
+                .WithReservedBits(16, 16);
+
+            Registers.CR1.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => cr1,
+                    writeCallback: (_, val) =>
+                    {
+                        cr1 = (ushort)val;
+                        timer.Enabled = (cr1 & BitEN) != 0;
+                    }, name: "CR1")
+                .WithReservedBits(16, 16);
+
+            Registers.CR2.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => cr2,
+                    writeCallback: (_, val) =>
+                    {
+                        cr2 = (ushort)val;
+                        timer.Divider = (ulong)((cr2 & 0xFF) + 1);
+                        UpdateInterrupts();
+                    }, name: "CR2")
+                .WithReservedBits(16, 16);
+
+            Registers.SR.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => sr,
+                    writeCallback: (_, val) =>
+                    {
+                        sr &= (ushort)val; // rc_w0
+                        UpdateInterrupts();
+                    }, name: "SR")
+                .WithReservedBits(16, 16);
+        }
+
+        private readonly LimitTimer timer;
+        private ushort icar;
+        private ushort icbr;
+        private ushort ocar;
+        private ushort ocbr;
+        private ushort cr1;
+        private ushort cr2;
+        private ushort sr;
+
+        private const ushort BitOCAE  = 1 << 6;
+        private const ushort BitOCBE  = 1 << 7;
+        private const ushort BitEN    = 1 << 15;
+        private const ushort BitOC2IE = 1 << 11;
+        private const ushort BitTOIE  = 1 << 13;
+        private const ushort BitOC1IE = 1 << 14;
+        private const ushort BitOCFB  = 1 << 11;
+        private const ushort BitTOF   = 1 << 13;
+        private const ushort BitOCFA  = 1 << 14;
+
+        private enum Registers : long
+        {
+            ICAR = 0x00,
+            ICBR = 0x04,
+            OCAR = 0x08,
+            OCBR = 0x0C,
+            CNTR = 0x10,
+            CR1  = 0x14,
+            CR2  = 0x18,
+            SR   = 0x1C,
+        }
+    }
+}

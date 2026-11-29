@@ -67,9 +67,14 @@ def test_qemu():
     for c in commands:
         p.stdin.write(c + "\n")
         p.stdin.flush()
-        time.sleep(0.08)
+        time.sleep(0.15)
 
-    time.sleep(1.0)
+    # Wait until the final telemetry command ("s") finishes printing "Total IRQs:"
+    wait_start = time.time()
+    while time.time() - wait_start < 8.0:
+        if any("Total IRQs:" in l for l in stdout_buf):
+            break
+        time.sleep(0.1)
     p.kill()
     p.wait()
     stdout = "".join(stdout_buf)
@@ -165,7 +170,7 @@ def test_renode():
             except Exception:
                 time.sleep(0.1)
 
-        load_out = send_cmd(f"s @{RESC_PATH}", timeout_sec=6.0, expected_prompt="(str710)")
+        load_out = send_cmd(f"s @{RESC_PATH}", timeout_sec=15.0, expected_prompt="(str710)")
         assert "Platform loaded successfully" in load_out or "(str710)" in load_out, f"Failed to load resc in Renode: {load_out}"
 
         pc = send_cmd("sysbus.cpu PC", timeout_sec=1.0)
@@ -197,7 +202,19 @@ def test_renode():
         assert "0xFFFC" in tim0_cntr, f"Unexpected Renode TIM0_CNTR reset on write: {tim0_cntr}"
         assert "0x0060" in adc_csr or "0x0040" in adc_csr, f"Unexpected Renode ADC_CSR EOC: {adc_csr}"
 
-        print("[PASS] Renode v1.17.0 Simulation: ARM7TDMI, Flash, SRAM, APB1/APB2 Peripherals validated successfully!\n")
+        # Verify native C# EIC alias coherence + autonomous LimitTimer physical IRQ delivery
+        send_cmd("sysbus WriteDoubleWord 0xE000F820 0x20000001", 0.3)
+        eic_alias_ier = send_cmd("sysbus ReadDoubleWord 0xFFFFF820", 0.3)
+        assert "0x20000001" in eic_alias_ier, f"EIC alias coherence failed: {eic_alias_ier}"
+
+        send_cmd("sysbus WriteWord 0xE0009018 0x2000", 0.3)  # TIM0_CR2: TOIE=1
+        send_cmd("sysbus WriteWord 0xE0009010 0x0000", 0.3)  # TIM0_CNTR -> 0xFFFC
+        send_cmd("sysbus WriteWord 0xE0009014 0x8000", 0.3)  # TIM0_CR1: EN=1
+        send_cmd("emulation RunFor \"0.002\"", 0.8)
+        eic_ipr = send_cmd("sysbus ReadDoubleWord 0xE000F840", 0.3)
+        assert "0x20000001" in eic_ipr, f"TIM0 physical IRQ not delivered to EIC_IPR: {eic_ipr}"
+
+        print("[PASS] Renode v1.17.0 Simulation: ARM7TDMI, Flash, SRAM, Native C# APB1/APB2 & EIC Physical IRQ validated successfully!\n")
     finally:
         proc.kill()
 

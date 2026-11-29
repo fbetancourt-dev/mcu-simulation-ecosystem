@@ -1,0 +1,48 @@
+//
+// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
+//
+// This file is licensed under the MIT License.
+// Full license text is available in 'licenses/MIT.txt'.
+//
+using System;
+
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Core.Structure.Registers;
+using Antmicro.Renode.Peripherals.Bus;
+
+namespace Antmicro.Renode.Peripherals.MemoryControllers
+{
+    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
+    public class STR71x_EMI : BasicDoubleWordPeripheral, IKnownSize
+    {
+        public STR71x_EMI(IMachine machine) : base(machine)
+        {
+            DefineRegisters();
+            Reset();
+        }
+
+        public override void Reset()
+        {
+            base.Reset();
+            Array.Clear(bcon, 0, bcon.Length);
+        }
+
+        public long Size => 0x1000;
+
+        private void DefineRegisters()
+        {
+            for(var i = 0; i < 4; i++)
+            {
+                var idx = i;
+                RegistersCollection.DefineRegister(idx * 4)
+                    .WithValueField(0, 16,
+                        valueProviderCallback: _ => bcon[idx],
+                        writeCallback: (_, val) => bcon[idx] = (ushort)val,
+                        name: $"EMI_BCON{idx}")
+                    .WithReservedBits(16, 16);
+            }
+        }
+
+        private readonly ushort[] bcon = new ushort[4];
+    }
+}

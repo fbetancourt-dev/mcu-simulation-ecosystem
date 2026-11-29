@@ -1,0 +1,242 @@
+//
+// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
+//
+// This file is licensed under the MIT License.
+// Full license text is available in 'licenses/MIT.txt'.
+//
+using System.Collections.Generic;
+
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Core.Structure.Registers;
+using Antmicro.Renode.Peripherals.Bus;
+
+namespace Antmicro.Renode.Peripherals.UART
+{
+    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
+    public class STR71x_UART : UARTBase, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
+    {
+        public STR71x_UART(IMachine machine) : base(machine)
+        {
+            IRQ = new GPIO();
+            RegistersCollection = new DoubleWordRegisterCollection(this);
+            DefineRegisters();
+            Reset();
+        }
+
+        public uint ReadDoubleWord(long offset)
+        {
+            return RegistersCollection.Read(offset);
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            RegistersCollection.Write(offset, value);
+        }
+
+        public override void Reset()
+        {
+            base.Reset();
+            RegistersCollection.Reset();
+            br = 0x0024;
+            cr = 0x0003;
+            ier = 0x0001;
+            sr = 0x0182;
+            gtr = 0x0000;
+            tor = 0x0000;
+            loopbackQueue.Clear();
+            UpdateInterrupt();
+        }
+
+        public GPIO IRQ { get; }
+
+        public DoubleWordRegisterCollection RegistersCollection { get; }
+
+        public long Size => 0x1000;
+
+        public override Bits StopBits => Bits.One;
+
+        public override Parity ParityBit => Parity.None;
+
+        public override uint BaudRate => 115200;
+
+        protected override void CharWritten()
+        {
+            sr |= BitRxBufNotEmpty;
+            UpdateInterrupt();
+        }
+
+        protected override void QueueEmptied()
+        {
+            if(loopbackQueue.Count == 0)
+            {
+                sr &= unchecked((ushort)~BitRxBufNotEmpty);
+            }
+            UpdateInterrupt();
+        }
+
+        private void UpdateInterrupt()
+        {
+            var effectiveSr = (ushort)(sr | BitTxEmpty | BitTxHalfEmpty | BitTxFull);
+            if(Count > 0 || loopbackQueue.Count > 0)
+            {
+                effectiveSr |= BitRxBufNotEmpty;
+            }
+            IRQ.Set((effectiveSr & ier) != 0);
+        }
+
+        private void DefineRegisters()
+        {
+            Registers.BR.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => br,
+                    writeCallback: (_, val) => br = (ushort)val,
+                    name: "UART_BR")
+                .WithReservedBits(16, 16);
+
+            Registers.TxBUFR.Define(this)
+                .WithValueField(0, 16, FieldMode.Write,
+                    writeCallback: (_, val) =>
+                    {
+                        if((cr & BitRun) != 0)
+                        {
+                            var ch = (byte)(val & 0xFF);
+                            if((cr & BitLoopBack) != 0)
+                            {
+                                if(loopbackQueue.Count < 64)
+                                {
+                                    loopbackQueue.Enqueue(ch);
+                                    sr |= BitRxBufNotEmpty;
+                                }
+                                else
+                                {
+                                    sr |= BitOverrun;
+                                }
+                            }
+                            else
+                            {
+                                TransmitCharacter(ch);
+                            }
+                            UpdateInterrupt();
+                        }
+                    }, name: "UART_TxBUFR")
+                .WithReservedBits(16, 16);
+
+            Registers.RxBUFR.Define(this)
+                .WithValueField(0, 16, FieldMode.Read,
+                    valueProviderCallback: _ =>
+                    {
+                        ushort val = 0;
+                        if(loopbackQueue.Count > 0)
+                        {
+                            val = loopbackQueue.Dequeue();
+                        }
+                        else if(TryGetCharacter(out var b))
+                        {
+                            val = b;
+                        }
+                        sr &= unchecked((ushort)~BitOverrun);
+                        if(loopbackQueue.Count == 0 && Count == 0)
+                        {
+                            sr &= unchecked((ushort)~BitRxBufNotEmpty);
+                        }
+                        UpdateInterrupt();
+                        return val;
+                    }, name: "UART_RxBUFR")
+                .WithReservedBits(16, 16);
+
+            Registers.CR.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => cr,
+                    writeCallback: (_, val) => cr = (ushort)val,
+                    name: "UART_CR")
+                .WithReservedBits(16, 16);
+
+            Registers.IER.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => ier,
+                    writeCallback: (_, val) =>
+                    {
+                        ier = (ushort)val;
+                        UpdateInterrupt();
+                    }, name: "UART_IER")
+                .WithReservedBits(16, 16);
+
+            Registers.SR.Define(this)
+                .WithValueField(0, 16, FieldMode.Read,
+                    valueProviderCallback: _ =>
+                    {
+                        var effective = (ushort)(sr | 0x0182);
+                        if(Count > 0 || loopbackQueue.Count > 0)
+                        {
+                            effective |= BitRxBufNotEmpty;
+                        }
+                        return effective;
+                    }, name: "UART_SR")
+                .WithReservedBits(16, 16);
+
+            Registers.GTR.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => gtr,
+                    writeCallback: (_, val) => gtr = (ushort)(val & 0xFF),
+                    name: "UART_GTR")
+                .WithReservedBits(16, 16);
+
+            Registers.TOR.Define(this)
+                .WithValueField(0, 16,
+                    valueProviderCallback: _ => tor,
+                    writeCallback: (_, val) => tor = (ushort)(val & 0xFF),
+                    name: "UART_TOR")
+                .WithReservedBits(16, 16);
+
+            Registers.TxRSTR.Define(this)
+                .WithValueField(0, 16, FieldMode.Write,
+                    writeCallback: (_, __) =>
+                    {
+                        sr |= 0x0182;
+                        UpdateInterrupt();
+                    }, name: "UART_TxRSTR")
+                .WithReservedBits(16, 16);
+
+            Registers.RxRSTR.Define(this)
+                .WithValueField(0, 16, FieldMode.Write,
+                    writeCallback: (_, __) =>
+                    {
+                        loopbackQueue.Clear();
+                        ClearBuffer();
+                        sr &= unchecked((ushort)~(BitOverrun | BitRxBufNotEmpty));
+                        UpdateInterrupt();
+                    }, name: "UART_RxRSTR")
+                .WithReservedBits(16, 16);
+        }
+
+        private readonly Queue<byte> loopbackQueue = new Queue<byte>();
+        private ushort br;
+        private ushort cr;
+        private ushort ier;
+        private ushort sr;
+        private ushort gtr;
+        private ushort tor;
+
+        private const ushort BitRxBufNotEmpty = 0x0001;
+        private const ushort BitTxEmpty       = 0x0002;
+        private const ushort BitTxFull        = 0x0080;
+        private const ushort BitTxHalfEmpty   = 0x0100;
+        private const ushort BitOverrun       = 0x0800;
+        private const ushort BitRun           = 0x0080;
+        private const ushort BitLoopBack      = 0x0400;
+
+        private enum Registers : long
+        {
+            BR     = 0x00,
+            TxBUFR = 0x04,
+            RxBUFR = 0x08,
+            CR     = 0x0C,
+            IER    = 0x10,
+            SR     = 0x14,
+            GTR    = 0x18,
+            TOR    = 0x1C,
+            TxRSTR = 0x20,
+            RxRSTR = 0x24,
+        }
+    }
+}
