@@ -45,7 +45,7 @@ namespace Antmicro.Renode.Peripherals.I2C
         {
             var ite = (cr & 0x0001) != 0;
             var eventPending = (sr1 & 0x009B) != 0;
-            var errorPending = (sr2 & 0x001F) != 0;
+            var errorPending = (sr2 & 0x00B0) != 0; // BERR (0x10) | ARLO (0x20) | AF (0x80)
             IRQ.Set(ite && eventPending);
             ErrorIRQ.Set(ite && errorPending);
         }

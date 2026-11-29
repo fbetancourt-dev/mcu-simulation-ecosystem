@@ -9,6 +9,8 @@ using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Timers;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.USB
 {
@@ -19,6 +21,17 @@ namespace Antmicro.Renode.Peripherals.USB
         {
             IRQ = new GPIO();
             LowPriorityIRQ = new GPIO();
+            sofTimer = new LimitTimer(
+                machine.ClockSource,
+                1000, // 1 ms USB Full-Speed SOF frame interval
+                this,
+                "STR71x_USB_SOF",
+                limit: 1,
+                direction: Direction.Ascending,
+                enabled: false,
+                eventEnabled: true,
+                autoUpdate: true);
+            sofTimer.LimitReached += OnSofTick;
             DefineRegisters();
             Reset();
         }
@@ -26,6 +39,7 @@ namespace Antmicro.Renode.Peripherals.USB
         public override void Reset()
         {
             base.Reset();
+            sofTimer.Reset();
             cntr = 0x0003;
             istr = 0x0000;
             fnr = 0x0000;
@@ -40,6 +54,17 @@ namespace Antmicro.Renode.Peripherals.USB
         public GPIO LowPriorityIRQ { get; }
 
         public long Size => 0x1000;
+
+        private void OnSofTick()
+        {
+            if((cntr & 0x0003) != 0)
+            {
+                return;
+            }
+            fnr = (ushort)((fnr + 1) & 0x07FF);
+            istr |= 0x0200; // SOF
+            UpdateInterrupts();
+        }
 
         private void UpdateInterrupts()
         {
@@ -128,6 +153,7 @@ namespace Antmicro.Renode.Peripherals.USB
                         {
                             istr |= 0x0400; // RESET
                         }
+                        sofTimer.Enabled = (cntr & 0x0003) == 0;
                         UpdateInterrupts();
                     }, name: "USB_CNTR")
                 .WithReservedBits(16, 16);
@@ -171,6 +197,7 @@ namespace Antmicro.Renode.Peripherals.USB
                 .WithReservedBits(16, 16);
         }
 
+        private readonly LimitTimer sofTimer;
         private readonly ushort[] epr = new ushort[8];
         private readonly ushort[] pma = new ushort[256];
         private ushort cntr;

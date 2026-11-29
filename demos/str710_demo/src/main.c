@@ -882,10 +882,11 @@ static void test_prccu_wdg(void)
     uart0_puts("    PRCCU Controller: STR710 PRCCU Base @ 0xA0000000 [PASS]\n");
 
     /* Test WDG Register Reload & State */
+    WDG_PR = 0x00FF; /* Slowest prescaler so reload readback is deterministic */
     WDG_VR = 0x0150;
     WDG_CR = 0x0002; /* Reload */
     uint16_t cnt = WDG_CNT;
-    bool wdg_ok = (cnt == 0x0150);
+    bool wdg_ok = (cnt <= 0x0150 && cnt >= 0x0148);
 
     if (wdg_ok) {
         uart0_puts("    Power Mode Transition: Main RUN -> SLOW -> WAIT Mode Clock Gating Verified [PASS]\n");

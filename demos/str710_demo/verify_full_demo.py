@@ -272,7 +272,57 @@ def test_renode():
         adc_csr_reset = send_cmd("sysbus ReadWord 0xE0007000", 1.5)
         assert "0x0000" in adc_csr_reset, f"APB2 SWRES did not reset ADC: {adc_csr_reset}"
 
-        print("[PASS] Renode v1.17.0 Simulation: ARM7TDMI, Flash/FMI, BOOTCR Remap, SRAM, Native C# APB1/APB2 & EIC Physical IRQ validated successfully!\n")
+        # USB: FRES=1 lockout NC + 1ms SOF FNR progression when enabled
+        send_cmd("sysbus WriteWord 0xC000884C 0x0085", 1.5)  # DADDR while FRES=1
+        usb_daddr_locked = send_cmd("sysbus ReadWord 0xC000884C", 1.5)
+        assert "0x0000" in usb_daddr_locked, f"USB FRES=1 failed to gate DADDR: {usb_daddr_locked}"
+        send_cmd("sysbus WriteWord 0xC0008840 0x0000", 1.5)  # Clear FRES/PDWN
+        send_cmd("emulation RunFor \"0.003\"", 1.5)
+        usb_fnr = send_cmd("sysbus ReadWord 0xC0008848", 1.5)
+        assert "0x0000" not in usb_fnr, f"USB SOF FNR did not increment: {usb_fnr}"
+
+        # CAN: MXtd/Xtd format mismatch rejection in loopback
+        send_cmd("sysbus WriteWord 0xC0009000 0x0081", 1.5)  # CR: Init + Test
+        send_cmd("sysbus WriteWord 0xC0009014 0x0010", 1.5)  # TESTR: LBack
+        # Configure RX mailbox #2 (std ID 0x100, UMask=1, MXtd=1, MsgVal=1, Dir=RX)
+        send_cmd("sysbus WriteWord 0xC0009028 0x0000", 1.5)  # IF1_MSK1
+        send_cmd("sysbus WriteWord 0xC000902C 0x9FFC", 1.5)  # IF1_MSK2 (MXtd=1 + std mask)
+        send_cmd("sysbus WriteWord 0xC0009030 0x0000", 1.5)  # IF1_ARB1
+        send_cmd("sysbus WriteWord 0xC0009034 0x8400", 1.5)  # IF1_ARB2 (MsgVal=1, Xtd=0, Dir=0, ID=0x100)
+        send_cmd("sysbus WriteWord 0xC0009038 0x1408", 1.5)  # IF1_MCTRL (UMask=1, RxIE=1, DLC=8)
+        send_cmd("sysbus WriteWord 0xC0009024 0x00F0", 1.5)  # IF1_CMR (WR + Mask + Arb + Ctrl)
+        send_cmd("sysbus WriteWord 0xC0009020 0x0002", 1.5)  # Msg 2
+        # Transmit extended frame (Xtd=1) on mailbox #1 -> must NOT match RX mailbox #2
+        send_cmd("sysbus WriteWord 0xC0009034 0xE400", 1.5)  # MsgVal=1, Xtd=1, Dir=TX
+        send_cmd("sysbus WriteWord 0xC0009038 0x0108", 1.5)  # TxRqst=1, DLC=8
+        send_cmd("sysbus WriteWord 0xC0009024 0x00B4", 1.5)  # WR + Arb + Ctrl + TxRqst
+        send_cmd("sysbus WriteWord 0xC0009020 0x0001", 1.5)  # Msg 1
+        # Read back mailbox #2 MCTRL -> NewDat (bit 15) must remain 0
+        send_cmd("sysbus WriteWord 0xC0009024 0x0010", 1.5)  # RD Ctrl
+        send_cmd("sysbus WriteWord 0xC0009020 0x0002", 1.5)  # Msg 2
+        can_rx_mctrl = send_cmd("sysbus ReadWord 0xC0009038", 1.5)
+        assert "0x1408" in can_rx_mctrl, f"CAN MXtd/Xtd mismatch leaked to RX mailbox: {can_rx_mctrl}"
+
+        # WDG: WE=1 sticky bit cannot be cleared by software
+        send_cmd("sysbus WriteWord 0xE000E000 0x0001", 1.5)
+        send_cmd("sysbus WriteWord 0xE000E000 0x0000", 1.5)
+        wdg_cr_sticky = send_cmd("sysbus ReadWord 0xE000E000", 1.5)
+        assert "0x0001" in wdg_cr_sticky, f"WDG WE bit was not sticky: {wdg_cr_sticky}"
+
+        # Snapshot Save/Load serialization verification
+        snap_path = "/tmp/str710_renode.save"
+        if os.path.exists(snap_path):
+            os.remove(snap_path)
+        send_cmd("sysbus WriteDoubleWord 0x20000200 0xA55A5AA5", 1.5)
+        send_cmd(f"Save @{snap_path}", 5.0, expected_prompt="(str710)")
+        send_cmd("Clear", 3.0, expected_prompt="(monitor)")
+        send_cmd(f"Load @{snap_path}", 12.0, expected_prompt="(str710)")
+        snap_word = send_cmd("sysbus ReadDoubleWord 0x20000200", 2.0)
+        assert "0xA55A5AA5" in snap_word, f"Snapshot Save/Load lost SRAM state: {snap_word}"
+        if os.path.exists(snap_path):
+            os.remove(snap_path)
+
+        print("[PASS] Renode v1.17.0 Simulation: ARM7TDMI, Flash/FMI, BOOTCR Remap, SRAM, USB SOF, CAN MXtd, WDG Sticky, Save/Load & EIC Physical IRQ validated successfully!\n")
     finally:
         proc.kill()
 
