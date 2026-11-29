@@ -85,10 +85,10 @@ index a15909e07..26476949b 100644
              do_interrupt(env);
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs
 new file mode 100644
-index 000000000..34fa15f7c
+index 000000000..16f26c5a9
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Analog/STR71x_ADC.cs
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,111 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -100,18 +100,33 @@ index 000000000..34fa15f7c
 +using Antmicro.Renode.Core;
 +using Antmicro.Renode.Core.Structure.Registers;
 +using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
 +
 +namespace Antmicro.Renode.Peripherals.Analog
 +{
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_ADC : BasicDoubleWordPeripheral, IKnownSize
 +    {
-+        public STR71x_ADC(IMachine machine) : base(machine)
++        public STR71x_ADC(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
 +        {
++            this.apb = apb;
++            this.apbBit = apbBit;
 +            IRQ = new GPIO();
 +            DefineRegisters();
 +            Reset();
 +        }
++
++        public override void WriteDoubleWord(long offset, uint value)
++        {
++            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
++            {
++                return;
++            }
++            base.WriteDoubleWord(offset, value);
++        }
++
++        private readonly STR71x_APBBridge apb;
++        private readonly int apbBit;
 +
 +        public override void Reset()
 +        {
@@ -187,10 +202,10 @@ index 000000000..34fa15f7c
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/CAN/STR71x_CAN.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/CAN/STR71x_CAN.cs
 new file mode 100644
-index 000000000..5d88a71ec
+index 000000000..63fbd1b0e
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/CAN/STR71x_CAN.cs
-@@ -0,0 +1,418 @@
+@@ -0,0 +1,433 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -202,18 +217,33 @@ index 000000000..5d88a71ec
 +using Antmicro.Renode.Core;
 +using Antmicro.Renode.Core.Structure.Registers;
 +using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
 +
 +namespace Antmicro.Renode.Peripherals.CAN
 +{
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_CAN : BasicDoubleWordPeripheral, IKnownSize
 +    {
-+        public STR71x_CAN(IMachine machine) : base(machine)
++        public STR71x_CAN(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
 +        {
++            this.apb = apb;
++            this.apbBit = apbBit;
 +            IRQ = new GPIO();
 +            DefineRegisters();
 +            Reset();
 +        }
++
++        public override void WriteDoubleWord(long offset, uint value)
++        {
++            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
++            {
++                return;
++            }
++            base.WriteDoubleWord(offset, value);
++        }
++
++        private readonly STR71x_APBBridge apb;
++        private readonly int apbBit;
 +
 +        public override void Reset()
 +        {
@@ -734,10 +764,10 @@ index 000000000..74cebe8d5
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/STR71x_IOPort.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/STR71x_IOPort.cs
 new file mode 100644
-index 000000000..d4670a640
+index 000000000..216f7aa96
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/GPIOPort/STR71x_IOPort.cs
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,201 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -749,15 +779,18 @@ index 000000000..d4670a640
 +using Antmicro.Renode.Core.Structure.Registers;
 +using Antmicro.Renode.Logging;
 +using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
 +
 +namespace Antmicro.Renode.Peripherals.GPIOPort
 +{
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_IOPort : BaseGPIOPort, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
 +    {
-+        public STR71x_IOPort(IMachine machine, ushort defaultPd = 0x3000) : base(machine, NumberOfPins)
++        public STR71x_IOPort(IMachine machine, ushort defaultPd = 0x3000, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine, NumberOfPins)
 +        {
 +            this.defaultPd = defaultPd;
++            this.apb = apb;
++            this.apbBit = apbBit;
 +            RegistersCollection = new DoubleWordRegisterCollection(this);
 +            DefineRegisters();
 +            Reset();
@@ -770,8 +803,15 @@ index 000000000..d4670a640
 +
 +        public void WriteDoubleWord(long offset, uint value)
 +        {
++            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
++            {
++                return;
++            }
 +            RegistersCollection.Write(offset, value);
 +        }
++
++        private readonly STR71x_APBBridge apb;
++        private readonly int apbBit;
 +
 +        public override void OnGPIO(int number, bool value)
 +        {
@@ -931,10 +971,10 @@ index 000000000..d4670a640
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs
 new file mode 100644
-index 000000000..1cc0a721f
+index 000000000..c56670b8b
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/I2C/STR71x_I2C.cs
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,306 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -947,15 +987,18 @@ index 000000000..1cc0a721f
 +using Antmicro.Renode.Core.Structure;
 +using Antmicro.Renode.Core.Structure.Registers;
 +using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
 +
 +namespace Antmicro.Renode.Peripherals.I2C
 +{
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_I2C : SimpleContainer<II2CPeripheral>, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
 +    {
-+        public STR71x_I2C(IMachine machine, ushort defaultDeviceId = 0x00C7) : base(machine)
++        public STR71x_I2C(IMachine machine, ushort defaultDeviceId = 0x00C7, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
 +        {
 +            this.defaultDeviceId = defaultDeviceId;
++            this.apb = apb;
++            this.apbBit = apbBit;
 +            IRQ = new GPIO();
 +            ErrorIRQ = new GPIO();
 +            RegistersCollection = new DoubleWordRegisterCollection(this);
@@ -970,8 +1013,15 @@ index 000000000..1cc0a721f
 +
 +        public void WriteDoubleWord(long offset, uint value)
 +        {
++            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
++            {
++                return;
++            }
 +            RegistersCollection.Write(offset, value);
 +        }
++
++        private readonly STR71x_APBBridge apb;
++        private readonly int apbBit;
 +
 +        public override void Reset()
 +        {
@@ -1233,10 +1283,10 @@ index 000000000..1cc0a721f
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs
 new file mode 100644
-index 000000000..1ac3191b2
+index 000000000..b8fc4c996
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_EIC.cs
-@@ -0,0 +1,288 @@
+@@ -0,0 +1,303 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -1249,14 +1299,17 @@ index 000000000..1ac3191b2
 +using Antmicro.Renode.Core.Structure.Registers;
 +using Antmicro.Renode.Logging;
 +using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
 +
 +namespace Antmicro.Renode.Peripherals.IRQControllers
 +{
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_EIC : BasicDoubleWordPeripheral, IIRQController, IKnownSize
 +    {
-+        public STR71x_EIC(IMachine machine) : base(machine)
++        public STR71x_EIC(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
 +        {
++            this.apb = apb;
++            this.apbBit = apbBit;
 +            IRQ = new GPIO();
 +            FIQ = new GPIO();
 +            sir = new uint[NumberOfChannels];
@@ -1265,6 +1318,18 @@ index 000000000..1ac3191b2
 +            DefineRegisters();
 +            Reset();
 +        }
++
++        public override void WriteDoubleWord(long offset, uint value)
++        {
++            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
++            {
++                return;
++            }
++            base.WriteDoubleWord(offset, value);
++        }
++
++        private readonly STR71x_APBBridge apb;
++        private readonly int apbBit;
 +
 +        public void OnGPIO(int number, bool value)
 +        {
@@ -1527,10 +1592,10 @@ index 000000000..1ac3191b2
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_XTI.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_XTI.cs
 new file mode 100644
-index 000000000..a4d0ce2cb
+index 000000000..18c433da1
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/IRQControllers/STR71x_XTI.cs
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,188 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -1540,18 +1605,33 @@ index 000000000..a4d0ce2cb
 +using Antmicro.Renode.Core;
 +using Antmicro.Renode.Core.Structure.Registers;
 +using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
 +
 +namespace Antmicro.Renode.Peripherals.IRQControllers
 +{
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_XTI : BasicDoubleWordPeripheral, IGPIOReceiver, IKnownSize
 +    {
-+        public STR71x_XTI(IMachine machine) : base(machine)
++        public STR71x_XTI(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
 +        {
++            this.apb = apb;
++            this.apbBit = apbBit;
 +            IRQ = new GPIO();
 +            DefineRegisters();
 +            Reset();
 +        }
++
++        public override void WriteDoubleWord(long offset, uint value)
++        {
++            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
++            {
++                return;
++            }
++            base.WriteDoubleWord(offset, value);
++        }
++
++        private readonly STR71x_APBBridge apb;
++        private readonly int apbBit;
 +
 +        public void OnGPIO(int number, bool value)
 +        {
@@ -2128,15 +2208,23 @@ index 000000000..14bfd14cf
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs
 new file mode 100644
-index 000000000..29815846a
+index 000000000..24e56a3fb
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_APBBridge.cs
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,153 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
 +// This file is licensed under the MIT License.
 +// Full license text is available in 'licenses/MIT.txt'.
++//
++// Silicon Limitations & Errata Notes (STR71xF Datasheet Rev 12 / RM0002):
++// - No standalone Errata Sheet: STMicroelectronics integrated STR71x silicon
++//   limitations into RM0002, the STR71xF Datasheet, and AN1782 / AN2100 / Flash manual.
++// - HDLC: removed from later RM0002 revisions due to silicon issues (inverted REN/TEN, FM0/Manchester).
++// - I2C/BSPI/HDLC Mux (Datasheet Sec. 3.1): I2C0 shares pins with HDLC (P1.13/P1.14);
++//   I2C1 is muxed with BSPI (at most 2x SPI + 1x I2C or 1x SPI + 2x I2C active at once).
++// - JTAG Recovery: if firmware repurposes JTAG pins, recovery requires an alternate BOOT mode or holding RESET.
 +//
 +using System;
 +
@@ -2196,9 +2284,22 @@ index 000000000..29815846a
 +            }
 +            if(busBaseAddress == 0xE0000000)
 +            {
-+                return (bit == 15)
-+                    ? 0xE000F800ul // EIC (contract)
-+                    : (busBaseAddress + ((ulong)bit * 0x1000ul));
++                switch(bit)
++                {
++                case 0: return 0xE0001000ul;  // XTI
++                case 2: return 0xE0003000ul;  // IOPORT0
++                case 3: return 0xE0004000ul;  // IOPORT1
++                case 4: return 0xE0005000ul;  // IOPORT2
++                case 6: return 0xE0007000ul;  // ADC
++                case 7: return 0xE0008000ul;  // CKOUT
++                case 8: return 0xE0009000ul;  // TIM0
++                case 9: return 0xE000A000ul;  // TIM1
++                case 10: return 0xE000B000ul; // TIM2
++                case 11: return 0xE000C000ul; // TIM3
++                case 12: return 0xE000D000ul; // RTC
++                case 14: return 0xFFFFF800ul; // EIC (RM0002 Table 55)
++                default: return null;
++                }
 +            }
 +            return busBaseAddress + ((ulong)bit * 0x1000ul);
 +        }
@@ -2266,10 +2367,10 @@ index 000000000..29815846a
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs
 new file mode 100644
-index 000000000..f7b90b11d
+index 000000000..bc59fe128
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_HDLC.cs
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,96 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -2287,12 +2388,26 @@ index 000000000..f7b90b11d
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_HDLC : BasicDoubleWordPeripheral, IKnownSize
 +    {
-+        public STR71x_HDLC(IMachine machine) : base(machine)
++        public STR71x_HDLC(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
 +        {
++            this.apb = apb;
++            this.apbBit = apbBit;
 +            IRQ = new GPIO();
 +            DefineRegisters();
 +            Reset();
 +        }
++
++        public override void WriteDoubleWord(long offset, uint value)
++        {
++            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
++            {
++                return;
++            }
++            base.WriteDoubleWord(offset, value);
++        }
++
++        private readonly STR71x_APBBridge apb;
++        private readonly int apbBit;
 +
 +        public override void Reset()
 +        {
@@ -2307,12 +2422,13 @@ index 000000000..f7b90b11d
 +
 +        private void UpdateInterrupt()
 +        {
-+            IRQ.Set((regs[3] & 0x0001) != 0 && (regs[2] & 0x0001) != 0); // ISR & IER
++            IRQ.Set((regs[19] & 0x0001) != 0 && (regs[20] & 0x0001) != 0); // ISR (0x4C) & IMR (0x50)
 +        }
 +
 +        private void DefineRegisters()
 +        {
-+            for(var i = 0; i < 16; i++)
++            // RM0002 Table 61: HDLC registers 0x00 (PARH) .. 0x50 (IMR)
++            for(var i = 0; i < 21; i++)
 +            {
 +                var idx = i;
 +                RegistersCollection.DefineRegister(idx * 4)
@@ -2320,26 +2436,26 @@ index 000000000..f7b90b11d
 +                        valueProviderCallback: _ => regs[idx],
 +                        writeCallback: (_, val) =>
 +                        {
-+                            if(idx == 6) // RXR (0x18) is read-only
++                            if(idx == 15) // RX buffer (0x3C) is read-only
 +                            {
 +                                return;
 +                            }
 +                            var v = (ushort)val;
-+                            if(idx == 3) // ISR (0x0C): rc_w0
++                            if(idx == 19) // HDLC_ISR (0x4C): rc_w0
 +                            {
-+                                regs[3] &= v;
++                                regs[19] &= v;
 +                                UpdateInterrupt();
 +                                return;
 +                            }
 +                            regs[idx] = v;
-+                            if(idx == 2) // IER (0x08)
++                            if(idx == 20) // HDLC_IMR (0x50)
 +                            {
 +                                UpdateInterrupt();
 +                            }
-+                            else if(idx == 5 && (regs[0] & 0x0001) != 0) // TXR (0x14) with CCR.0 loopback
++                            else if(idx == 14 && (regs[18] & 0x0001) != 0) // TX (0x38) with PCR.0 (0x48) loopback
 +                            {
-+                                regs[6] = v; // RXR (0x18)
-+                                regs[3] |= 0x0001; // ISR
++                                regs[15] = v; // RX (0x3C)
++                                regs[19] |= 0x0001; // ISR (0x4C)
 +                                UpdateInterrupt();
 +                            }
 +                        },
@@ -2348,7 +2464,7 @@ index 000000000..f7b90b11d
 +            }
 +        }
 +
-+        private readonly ushort[] regs = new ushort[16];
++        private readonly ushort[] regs = new ushort[21];
 +    }
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_PRCCU.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/STR71x_PRCCU.cs
@@ -2672,10 +2788,10 @@ index 000000000..cdccaad40
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/SPI/STR71x_BSPI.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/SPI/STR71x_BSPI.cs
 new file mode 100644
-index 000000000..79bb26e2f
+index 000000000..b26acdc73
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/SPI/STR71x_BSPI.cs
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,202 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -2688,14 +2804,17 @@ index 000000000..79bb26e2f
 +using Antmicro.Renode.Core.Structure;
 +using Antmicro.Renode.Core.Structure.Registers;
 +using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
 +
 +namespace Antmicro.Renode.Peripherals.SPI
 +{
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_BSPI : SimpleContainer<ISPIPeripheral>, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
 +    {
-+        public STR71x_BSPI(IMachine machine) : base(machine)
++        public STR71x_BSPI(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
 +        {
++            this.apb = apb;
++            this.apbBit = apbBit;
 +            IRQ = new GPIO();
 +            RegistersCollection = new DoubleWordRegisterCollection(this);
 +            DefineRegisters();
@@ -2709,8 +2828,15 @@ index 000000000..79bb26e2f
 +
 +        public void WriteDoubleWord(long offset, uint value)
 +        {
++            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
++            {
++                return;
++            }
 +            RegistersCollection.Write(offset, value);
 +        }
++
++        private readonly STR71x_APBBridge apb;
++        private readonly int apbBit;
 +
 +        public override void Reset()
 +        {
@@ -2870,10 +2996,10 @@ index 000000000..79bb26e2f
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs
 new file mode 100644
-index 000000000..ca6566f94
+index 000000000..3ccc2a321
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_RTC.cs
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,215 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -2883,6 +3009,7 @@ index 000000000..ca6566f94
 +using Antmicro.Renode.Core;
 +using Antmicro.Renode.Core.Structure.Registers;
 +using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
 +using Antmicro.Renode.Time;
 +
 +namespace Antmicro.Renode.Peripherals.Timers
@@ -2890,8 +3017,10 @@ index 000000000..ca6566f94
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_RTC : BasicDoubleWordPeripheral, IKnownSize
 +    {
-+        public STR71x_RTC(IMachine machine, ulong frequency = 32768) : base(machine)
++        public STR71x_RTC(IMachine machine, ulong frequency = 32768, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
 +        {
++            this.apb = apb;
++            this.apbBit = apbBit;
 +            IRQ = new GPIO();
 +            timer = new LimitTimer(
 +                machine.ClockSource,
@@ -2910,6 +3039,18 @@ index 000000000..ca6566f94
 +            DefineRegisters();
 +            Reset();
 +        }
++
++        public override void WriteDoubleWord(long offset, uint value)
++        {
++            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
++            {
++                return;
++            }
++            base.WriteDoubleWord(offset, value);
++        }
++
++        private readonly STR71x_APBBridge apb;
++        private readonly int apbBit;
 +
 +        public override void Reset()
 +        {
@@ -3460,7 +3601,7 @@ index 000000000..71882db09
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_WDG.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_WDG.cs
 new file mode 100644
-index 000000000..ac14ba3b9
+index 000000000..4345a0408
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Timers/STR71x_WDG.cs
 @@ -0,0 +1,214 @@
@@ -3482,7 +3623,7 @@ index 000000000..ac14ba3b9
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_WDG : BasicDoubleWordPeripheral, IKnownSize
 +    {
-+        public STR71x_WDG(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, STR71x_APBBridge apb2 = null, int apbBit = 14) : base(machine)
++        public STR71x_WDG(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, STR71x_APBBridge apb2 = null, int apbBit = -1) : base(machine)
 +        {
 +            this.prccu = prccu;
 +            IRQ = new GPIO();
@@ -3758,10 +3899,10 @@ index 821877018..eaea61269 100644
          private IFlagRegisterField transmitComplete;
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/STR71x_UART.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/STR71x_UART.cs
 new file mode 100644
-index 000000000..ef7a313ad
+index 000000000..f6e20b024
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/UART/STR71x_UART.cs
-@@ -0,0 +1,279 @@
+@@ -0,0 +1,294 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -3773,14 +3914,17 @@ index 000000000..ef7a313ad
 +using Antmicro.Renode.Core;
 +using Antmicro.Renode.Core.Structure.Registers;
 +using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
 +
 +namespace Antmicro.Renode.Peripherals.UART
 +{
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_UART : UARTBase, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
 +    {
-+        public STR71x_UART(IMachine machine) : base(machine)
++        public STR71x_UART(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
 +        {
++            this.apb = apb;
++            this.apbBit = apbBit;
 +            IRQ = new GPIO();
 +            RegistersCollection = new DoubleWordRegisterCollection(this);
 +            DefineRegisters();
@@ -3794,8 +3938,15 @@ index 000000000..ef7a313ad
 +
 +        public void WriteDoubleWord(long offset, uint value)
 +        {
++            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
++            {
++                return;
++            }
 +            RegistersCollection.Write(offset, value);
 +        }
++
++        private readonly STR71x_APBBridge apb;
++        private readonly int apbBit;
 +
 +        public override void Reset()
 +        {
@@ -3829,6 +3980,11 @@ index 000000000..ef7a313ad
 +            {
 +                ClearBuffer();
 +                return;
++            }
++            var maxDepth = (cr & BitFifoEnable) != 0 ? 16 : 1;
++            if(Count > maxDepth)
++            {
++                sr |= BitOverrun;
 +            }
 +            sr |= BitRxBufNotEmpty;
 +            UpdateInterrupt();
@@ -4023,8 +4179,8 @@ index 000000000..ef7a313ad
 +        private const ushort BitTxFull        = 0x0200;
 +        private const ushort BitRun           = 0x0080;
 +        private const ushort BitRxEnable      = 0x0100;
-+        private const ushort BitLoopBack      = 0x0400;
-+        private const ushort BitFifoEnable    = 0x0040;
++        private const ushort BitLoopBack      = 0x0040;
++        private const ushort BitFifoEnable    = 0x0400;
 +
 +        private enum Registers : long
 +        {
@@ -4043,10 +4199,10 @@ index 000000000..ef7a313ad
 +}
 diff --git a/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/USB/STR71x_USB.cs b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/USB/STR71x_USB.cs
 new file mode 100644
-index 000000000..931a959e1
+index 000000000..6359d1f66
 --- /dev/null
 +++ b/simulators/renode/src/Infrastructure/src/Emulator/Peripherals/Peripherals/USB/STR71x_USB.cs
-@@ -0,0 +1,245 @@
+@@ -0,0 +1,260 @@
 +//
 +// Copyright (c) 2026 Antmicro / MCU Simulation Ecosystem
 +//
@@ -4058,6 +4214,7 @@ index 000000000..931a959e1
 +using Antmicro.Renode.Core;
 +using Antmicro.Renode.Core.Structure.Registers;
 +using Antmicro.Renode.Peripherals.Bus;
++using Antmicro.Renode.Peripherals.Miscellaneous;
 +using Antmicro.Renode.Peripherals.Timers;
 +using Antmicro.Renode.Time;
 +
@@ -4066,8 +4223,10 @@ index 000000000..931a959e1
 +    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
 +    public class STR71x_USB : BasicDoubleWordPeripheral, IKnownSize
 +    {
-+        public STR71x_USB(IMachine machine) : base(machine)
++        public STR71x_USB(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
 +        {
++            this.apb = apb;
++            this.apbBit = apbBit;
 +            IRQ = new GPIO();
 +            LowPriorityIRQ = new GPIO();
 +            sofTimer = new LimitTimer(
@@ -4085,6 +4244,18 @@ index 000000000..931a959e1
 +            DefineRegisters();
 +            Reset();
 +        }
++
++        public override void WriteDoubleWord(long offset, uint value)
++        {
++            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
++            {
++                return;
++            }
++            base.WriteDoubleWord(offset, value);
++        }
++
++        private readonly STR71x_APBBridge apb;
++        private readonly int apbBit;
 +
 +        public override void Reset()
 +        {

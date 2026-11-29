@@ -3,6 +3,20 @@
  *
  * Copyright (c) 2026 Francisco Betancourt
  * SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Silicon Limitations & Errata Notes (STR71xF Datasheet Rev 12 / RM0002):
+ * - No standalone Errata Sheet: STMicroelectronics documented STR71x silicon
+ *   limitations directly inside RM0002 revisions, the STR71xF Datasheet, and
+ *   Application Notes (AN1782 for I2C, AN2100 for power management, and the
+ *   STR7 Flash Programming Reference Manual).
+ * - HDLC Peripheral: Deprecated/removed from later RM0002 revisions ("Refer to
+ *   separate HDLC reference manual") due to silicon implementation issues
+ *   (e.g. inverted REN/TEN readback bits and FM0/Manchester limitations).
+ * - I2C/BSPI/HDLC Pin Multiplexing (Datasheet Sec. 3.1): I2C0 shares pins
+ *   with HDLC (P1.13/P1.14) and I2C1 is multiplexed with BSPI; physical silicon
+ *   supports at most 2x SPI + 1x I2C or 1x SPI + 2x I2C simultaneously.
+ * - JTAG / Debug Recovery: If firmware repurposes JTAG pins, debugger
+ *   recovery requires selecting an alternate BOOT mode or holding RESET.
  */
 
 #include "qemu/osdep.h"
@@ -791,7 +805,7 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
             return;
         }
         uint8_t ch = (uint8_t)(val64 & 0xFF);
-        if (u->cr & 0x0400) { /* LoopBack=1 (bit 10) */
+        if (u->cr & 0x0040) { /* LoopBack=1 (bit 6, RM0002 §11.4.4) */
             uint8_t next_head = (u->rx_head + 1) % sizeof(u->rx_buf);
             if (next_head != u->rx_tail) {
                 u->rx_buf[u->rx_head] = ch;
@@ -1099,13 +1113,13 @@ static uint64_t str71x_hdlc_read(STR71xSoCState *s, hwaddr hoff, unsigned size)
 {
     STR71xHDLCState *h = &s->hdlc;
     switch (hoff & ~3U) {
-    case 0x00: return str71x_reg16_read(h->ccr, hoff, size);
-    case 0x04: return str71x_reg16_read(h->csr, hoff, size);
-    case 0x08: return str71x_reg16_read(h->ier, hoff, size);
-    case 0x0C: return str71x_reg16_read(h->isr, hoff, size);
-    case 0x10: return str71x_reg16_read(h->oar, hoff, size);
-    case 0x14: return str71x_reg16_read(h->txr, hoff, size);
-    case 0x18: return str71x_reg16_read(h->rxr, hoff, size);
+    case 0x00: return str71x_reg16_read(h->oar, hoff, size); /* HDLC_PARH */
+    case 0x38: return str71x_reg16_read(h->txr, hoff, size); /* HDLC TX */
+    case 0x3C: return str71x_reg16_read(h->rxr, hoff, size); /* HDLC RX */
+    case 0x40: return str71x_reg16_read(h->csr, hoff, size); /* HDLC_TFBCR */
+    case 0x48: return str71x_reg16_read(h->ccr, hoff, size); /* HDLC_PCR */
+    case 0x4C: return str71x_reg16_read(h->isr, hoff, size); /* HDLC_ISR */
+    case 0x50: return str71x_reg16_read(h->ier, hoff, size); /* HDLC_IMR */
     default:   return 0;
     }
 }
@@ -1117,33 +1131,33 @@ static void str71x_hdlc_write(STR71xSoCState *s, hwaddr hoff, uint64_t val64, un
     }
     STR71xHDLCState *h = &s->hdlc;
     switch (hoff & ~3U) {
-    case 0x00: h->ccr = str71x_reg16_merge(h->ccr, val64, hoff, size); break;
-    case 0x04: h->csr = str71x_reg16_merge(h->csr, val64, hoff, size); break;
-    case 0x08:
-        h->ier = str71x_reg16_merge(h->ier, val64, hoff, size);
-        if ((h->isr & h->ier) & 0x0001U) {
-            str71x_eic_raise(s, STR71X_IRQ_HDLC);
-        } else {
-            s->eic_ipr &= ~(1U << STR71X_IRQ_HDLC);
-            str71x_update_irq(s);
+    case 0x00: h->oar = str71x_reg16_merge(h->oar, val64, hoff, size); break;
+    case 0x38:
+        h->txr = str71x_reg16_merge(h->txr, val64, hoff, size);
+        if (h->ccr & 0x0001) { /* Loopback/Echo via HDLC_PCR.0 */
+            h->rxr = h->txr;
+            h->isr |= 0x0001;
+            if (h->ier & 0x0001) {
+                str71x_eic_raise(s, STR71X_IRQ_HDLC);
+            }
         }
         break;
-    case 0x0C:
+    case 0x40: h->csr = str71x_reg16_merge(h->csr, val64, hoff, size); break;
+    case 0x48: h->ccr = str71x_reg16_merge(h->ccr, val64, hoff, size); break;
+    case 0x4C:
         h->isr &= str71x_reg16_merge(0xFFFF, val64, hoff, size); /* rc_w0 */
         if (!((h->isr & h->ier) & 0x0001U)) {
             s->eic_ipr &= ~(1U << STR71X_IRQ_HDLC);
             str71x_update_irq(s);
         }
         break;
-    case 0x10: h->oar = str71x_reg16_merge(h->oar, val64, hoff, size); break;
-    case 0x14:
-        h->txr = str71x_reg16_merge(h->txr, val64, hoff, size);
-        if (h->ccr & 0x0001) { /* Loopback/Echo */
-            h->rxr = h->txr;
-            h->isr |= 0x0001;
-            if (h->ier & 0x0001) {
-                str71x_eic_raise(s, STR71X_IRQ_HDLC);
-            }
+    case 0x50:
+        h->ier = str71x_reg16_merge(h->ier, val64, hoff, size);
+        if ((h->isr & h->ier) & 0x0001U) {
+            str71x_eic_raise(s, STR71X_IRQ_HDLC);
+        } else {
+            s->eic_ipr &= ~(1U << STR71X_IRQ_HDLC);
+            str71x_update_irq(s);
         }
         break;
     default: break;
