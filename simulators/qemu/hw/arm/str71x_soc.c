@@ -57,7 +57,7 @@ static const uint32_t str71x_tim_ck_bits[STR71X_NUM_TIM] = {
 };
 
 static const int str71x_tim_irqs[STR71X_NUM_TIM] = {
-    STR71X_IRQ_T0TOI, STR71X_IRQ_T1TIMI,
+    STR71X_IRQ_T0TIMI, STR71X_IRQ_T1TIMI,
     STR71X_IRQ_T2TIMI, STR71X_IRQ_T3TIMI
 };
 
@@ -1545,13 +1545,19 @@ static void str71x_tim_tick(void *opaque)
     if (span > 0 && (uint16_t)(t->ocar - prev) > 0 && (uint16_t)(t->ocar - prev) <= span) {
         t->sr |= (1U << 14); /* OCFA */
         if (t->cr2 & (1U << 14)) { /* OC1IE */
-            str71x_eic_raise(s, (t->index == 0) ? STR71X_IRQ_T0OC1 : str71x_tim_irqs[t->index]);
+            str71x_eic_raise(s, str71x_tim_irqs[t->index]);
+            if (t->index == 0) {
+                str71x_eic_raise(s, STR71X_IRQ_T0OC1);
+            }
         }
     }
     if (span > 0 && (uint16_t)(t->ocbr - prev) > 0 && (uint16_t)(t->ocbr - prev) <= span) {
         t->sr |= (1U << 11); /* OCFB */
         if (t->cr2 & (1U << 11)) { /* OC2IE (RM0002 bit 11) */
-            str71x_eic_raise(s, (t->index == 0) ? STR71X_IRQ_T0OC2 : str71x_tim_irqs[t->index]);
+            str71x_eic_raise(s, str71x_tim_irqs[t->index]);
+            if (t->index == 0) {
+                str71x_eic_raise(s, STR71X_IRQ_T0OC2);
+            }
         }
     }
     if (cntr == 0 || cntr < prev) {
@@ -1559,6 +1565,9 @@ static void str71x_tim_tick(void *opaque)
         t->epoch_val = 0;
         if (t->cr2 & (1U << 13)) { /* TOIE */
             str71x_eic_raise(s, str71x_tim_irqs[t->index]);
+            if (t->index == 0) {
+                str71x_eic_raise(s, STR71X_IRQ_T0TOI);
+            }
         }
     } else {
         t->epoch_val = cntr;
