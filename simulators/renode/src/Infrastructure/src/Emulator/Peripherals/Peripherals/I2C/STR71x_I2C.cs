@@ -119,9 +119,15 @@ namespace Antmicro.Renode.Peripherals.I2C
                         {
                             if((cr & 0x0002) != 0) // STOP (bit 1)
                             {
+                                if(activeSlave != null && activeReadMode)
+                                {
+                                    var lastBytes = activeSlave.Read(1);
+                                    dr = (lastBytes != null && lastBytes.Length > 0) ? lastBytes[0] : (ushort)0xFF;
+                                }
                                 FlushActiveTransfer(true);
+                                activeReadMode = false;
                                 cr &= unchecked((ushort)~0x0002);
-                                sr1 &= unchecked((ushort)~0x0032); // Clear M/SL, BUSY, TRA
+                                sr1 &= unchecked((ushort)~0x00BB); // Clear EVF, TRA, BUSY, BTF, M/SL, SB
                             }
                             if((cr & 0x0008) != 0) // START (bit 3)
                             {

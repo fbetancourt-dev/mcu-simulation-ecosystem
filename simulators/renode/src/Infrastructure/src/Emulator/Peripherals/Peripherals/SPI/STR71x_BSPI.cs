@@ -143,6 +143,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                                 slave.FinishTransmission();
                             }
                             rxFifo.Clear();
+                            csr2Latched = false;
                             csr2 = (ushort)((csr2 & ~0x003C) | 0x0040);
                         }
                         UpdateInterrupt();

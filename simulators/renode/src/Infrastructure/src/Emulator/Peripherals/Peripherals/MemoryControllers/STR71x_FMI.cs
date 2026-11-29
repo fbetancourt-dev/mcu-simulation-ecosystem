@@ -170,6 +170,11 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                 return;
             }
 
+            if(rel + (uint)count > (ulong)target.Size)
+            {
+                er |= BitSEQER | BitERR;
+                return;
+            }
             var buf = new byte[count];
             target.ReadBytes(rel, count, buf, 0);
             for(var i = 0; i < count; i++)
