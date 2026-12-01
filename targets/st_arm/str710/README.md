@@ -34,3 +34,26 @@ When bringing up a real board firmware image (`.elf` / `.out`):
 - **Display & Keypad**: Confirm whether the LCD uses GPIO bit-banging or an EMI chip-select bank, and map `IOPORT` pins accordingly.
 - **USB Host (if present)**: STR710's internal `STR71x_USB` (`0xC0008000`) is **Device-only**; external USB Host controllers (such as Maxim `MAX3421E`) attach to `bspi0` or `bspi1` with a GPIO `CS#` and `XTI`/`EIC` interrupt.
 - **Board Peripherals**: Map any external I2C EEPROM/RTC, CAN transceiver, or ADC channels used by the application.
+
+## Simulation Performance & Accelerating Beyond Real Time
+
+By default, Renode runs *as fast as possible* rather than locked 1:1 to wall-clock time. Heavy GPIO bit-banging runs slower than real time due to per-pin MMIO callbacks, whereas normal execution or `WFI` idle can match or exceed real-time speed.
+
+To **accelerate virtual time (10x–100x+ faster than real time)** for long timers, RTC, or soak tests:
+
+1. **Lower `PerformanceInMips`** (fewer instructions advance 1 virtual second):
+   ```resc
+   cpu PerformanceInMips 5
+   ```
+2. **Skip `WFI` idle time immediately**:
+   ```resc
+   emulation SetGlobalAdvanceImmediately true
+   ```
+3. **Run headless and step in blocks** (`--disable-gui --plain`):
+   ```resc
+   emulation RunFor "3600"
+   ```
+4. **Minimize MMIO/logging overhead**:
+   - Silence noisy high-frequency peripheral logs (`logLevel 3 sysbus.ioport0`).
+   - Increase global quantum when tight cross-bus sync isn't required (`emulation SetGlobalQuantum "0.001"`).
+   - Remove or shorten busy-wait `delay_cycles()` in simulation builds.
