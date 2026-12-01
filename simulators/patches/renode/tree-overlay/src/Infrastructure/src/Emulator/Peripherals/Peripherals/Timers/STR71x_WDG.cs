@@ -16,7 +16,7 @@ namespace Antmicro.Renode.Peripherals.Timers
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_WDG : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_WDG(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, STR71x_APBBridge apb2 = null, int apbBit = 14) : base(machine)
+        public STR71x_WDG(IMachine machine, ulong frequency = 48000000, STR71x_PRCCU prccu = null, STR71x_APBBridge apb2 = null, int apbBit = -1) : base(machine)
         {
             this.prccu = prccu;
             IRQ = new GPIO();

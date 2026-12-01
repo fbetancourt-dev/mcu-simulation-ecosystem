@@ -35,7 +35,7 @@ def connect_renode(port=12395):
             pass
     return None
 
-def send_renode_cmd(s, cmd_str, wait_sec=0.3, expected_prompt=None):
+def send_renode_cmd(s, cmd_str, wait_sec=0.3, expected_prompt=None, socket_timeout=12.0):
     # Drain any leftover prompt or echo before sending the command
     s.settimeout(0.05)
     while True:
@@ -49,17 +49,21 @@ def send_renode_cmd(s, cmd_str, wait_sec=0.3, expected_prompt=None):
     s.sendall((cmd_str + "\n").encode("utf-8"))
     time.sleep(wait_sec)
     out = ""
-    s.settimeout(2.0)
+    s.settimeout(socket_timeout)
     while True:
         try:
             data = s.recv(4096).decode("utf-8", errors="ignore")
             if not data:
                 break
             out += data
+            stripped_lines = [ln.strip() for ln in out.replace("\r", "").split("\n") if ln.strip()]
             if expected_prompt:
-                if expected_prompt in out:
+                if expected_prompt in out and (
+                    not expected_prompt.startswith("(")
+                    or (len(stripped_lines) >= 2 and stripped_lines[-1] == expected_prompt)
+                ):
                     break
-            elif any(p in out for p in ["(str710)", "(atsame70-demo)", "(frdm-k64f)", "(monitor)"]):
+            elif len(stripped_lines) >= 2 and stripped_lines[-1] in ["(str710)", "(atsame70-demo)", "(frdm-k64f)", "(monitor)"]:
                 break
         except socket.timeout:
             break
@@ -97,7 +101,8 @@ def test_renode_quantum_sweep(target_name, resc_relpath, port=12395):
             q_out = send_renode_cmd(s, f'emulation SetGlobalQuantum "{q}"', 0.2, expected_prompt="(monitor)")
             assert "error" not in q_out.lower(), f"Failed setting quantum {q}: {q_out}"
 
-            send_renode_cmd(s, f"s @{resc_file}", 1.0, expected_prompt="(str710)")
+            send_renode_cmd(s, f"s @{resc_file}", 1.0, expected_prompt="Platform loaded successfully")
+            time.sleep(0.2)
             
             # Record initial execution state
             out_inst1 = send_renode_cmd(s, "sysbus.cpu ExecutedInstructions", 0.4, expected_prompt="(str710)")
@@ -157,7 +162,8 @@ def test_renode_snapshot_restore(resc_relpath, port=12396):
         assert s is not None, f"Could not connect to Renode on port {port}"
         s.recv(4096)
 
-        send_renode_cmd(s, f"s @{resc_file}", 1.5)
+        send_renode_cmd(s, f"s @{resc_file}", 1.5, expected_prompt="Platform loaded successfully")
+        time.sleep(0.2)
         send_renode_cmd(s, "start", 0.5)
         time.sleep(0.5)
         send_renode_cmd(s, "pause", 0.2)
@@ -205,7 +211,7 @@ def test_renode_snapshot_restore(resc_relpath, port=12396):
         assert "No such command or device" in check_cleared, \
             f"Machine peripherals still accessible after Clear! Response: {check_cleared}"
 
-        load_out = send_renode_cmd(s, f"Load @{snapshot_file}", 1.5)
+        load_out = send_renode_cmd(s, f"Load @{snapshot_file}", 1.5, expected_prompt="(str710)")
         assert "error" not in load_out.lower(), f"Failed loading snapshot file: {load_out}"
 
         out_pc_after = send_renode_cmd(s, "sysbus.cpu PC", 0.2)

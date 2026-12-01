@@ -35,6 +35,7 @@ prccu: Miscellaneous.STR71x_PRCCU @ sysbus 0xA0000000
     flash: flash
     sram: sram
     emi: emi_mem
+    emiController: emi
     IRQ -> eic@2
 
 // APB1 Bus Bridge & Peripherals (0xC0000000)
@@ -131,6 +132,8 @@ adc: Analog.STR71x_ADC @ sysbus 0xE0007000
     apb: apb2_ctrl
     apbBit: 6
     IRQ -> eic@18
+
+ckout: Miscellaneous.STR71x_CKOUT @ sysbus 0xE0008000
 
 tim0: Timers.STR71x_TIM @ sysbus 0xE0009000
     frequency: 48000000

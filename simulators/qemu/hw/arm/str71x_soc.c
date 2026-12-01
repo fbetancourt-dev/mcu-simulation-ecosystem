@@ -112,6 +112,24 @@ static inline uint16_t str71x_reg16_merge(uint16_t cur, uint64_t val, hwaddr off
     return (uint16_t)val;
 }
 
+static inline uint64_t str71x_reg32_read(uint32_t reg, hwaddr off, unsigned size)
+{
+    uint32_t shift = (off & 3U) * 8U;
+    uint32_t mask = (size == 1) ? 0xFFU : (size == 2) ? 0xFFFFU : 0xFFFFFFFFU;
+    return (reg >> shift) & mask;
+}
+
+static inline uint32_t str71x_reg32_merge(uint32_t cur, uint64_t val, hwaddr off, unsigned size)
+{
+    if (size >= 4 && (off & 3U) == 0) {
+        return (uint32_t)val;
+    }
+    uint32_t shift = (off & 3U) * 8U;
+    uint32_t mask = (size == 1) ? 0xFFU : 0xFFFFU;
+    uint32_t shifted_mask = mask << shift;
+    return (cur & ~shifted_mask) | (((uint32_t)val & mask) << shift);
+}
+
 /* ========================================================================== */
 /* EIC Arbitration (Single Source of Truth for IRQ & IVR)                     */
 /* ========================================================================== */
@@ -174,8 +192,8 @@ static void str71x_eic_raise(STR71xSoCState *s, int ch)
 
 static void str71x_uart_reset(STR71xUARTState *u)
 {
-    u->br = 0;
-    u->cr = 0;
+    u->br = 0x0024;
+    u->cr = 0x0003;
     u->ier = 0;
     u->sr = 0x0006; /* TxEmpty (bit 1) | TxHalfEmpty (bit 2) */
     u->gtr = 0;
@@ -200,8 +218,8 @@ static void str71x_i2c_reset(STR71xI2CState *i2c, int idx)
 static void str71x_bspi_reset(STR71xBSPIState *b)
 {
     b->csr1 = 0;
-    b->csr2 = 0;
-    b->clk = 0;
+    b->csr2 = 0x0040;
+    b->clk = 0x0006;
     b->rx_count = 0;
     b->rx_head = 0;
     b->rx_tail = 0;
@@ -289,7 +307,7 @@ static void str71x_xti_reset(STR71xSoCState *s)
 static void str71x_adc_reset(STR71xSoCState *s)
 {
     s->adc_csr = 0x0000;
-    s->adc_cpr = 0x0000;
+    s->adc_cpr = 0x0005;
     s->adc_data0 = 0x0000;
     s->adc_data1 = 0x0000;
     s->adc_data2 = 0x0000;
@@ -437,20 +455,23 @@ static void str71x_reclock_timers(STR71xSoCState *s)
 static uint64_t str71x_prccu_read(void *opaque, hwaddr offset, unsigned size)
 {
     STR71xSoCState *s = opaque;
-    switch (offset) {
-    case 0x00: return s->rccu_ccr;
-    case 0x08: return s->rccu_cfr;
-    case 0x18: return s->rccu_pll1cr;
-    case 0x1C: return s->rccu_per;
-    case 0x20: return s->rccu_smr;
-    case 0x40: return s->pcu_mdivr;
-    case 0x44: return s->pcu_pdivr;
-    case 0x48: return s->pcu_rstr;
-    case 0x4C: return s->pcu_pll2cr;
-    case 0x50: return s->bootcr;
-    case 0x54: return s->pcu_pwrcr;
+    hwaddr reg = offset & ~3U;
+    uint32_t val = 0;
+    switch (reg) {
+    case 0x00: val = s->rccu_ccr; break;
+    case 0x08: val = s->rccu_cfr; break;
+    case 0x18: val = s->rccu_pll1cr; break;
+    case 0x1C: val = s->rccu_per; break;
+    case 0x20: val = s->rccu_smr; break;
+    case 0x40: val = s->pcu_mdivr; break;
+    case 0x44: val = s->pcu_pdivr; break;
+    case 0x48: val = s->pcu_rstr; break;
+    case 0x4C: val = s->pcu_pll2cr; break;
+    case 0x50: val = s->bootcr; break;
+    case 0x54: val = s->pcu_pwrcr; break;
     default:   return 0;
     }
+    return str71x_reg32_read(val, offset, size);
 }
 
 static void str71x_apply_bootcr(STR71xSoCState *s)
@@ -472,9 +493,11 @@ static void str71x_apply_bootcr(STR71xSoCState *s)
 static void str71x_prccu_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 {
     STR71xSoCState *s = opaque;
-    uint32_t val = (uint32_t)value;
+    hwaddr reg = offset & ~3U;
+    uint32_t cur = (uint32_t)str71x_prccu_read(opaque, reg, 4);
+    uint32_t val = str71x_reg32_merge(cur, value, offset, size);
 
-    switch (offset) {
+    switch (reg) {
     case 0x00: /* RCCU_CCR */
         s->rccu_ccr = val;
         break;
@@ -562,7 +585,7 @@ static const MemoryRegionOps str71x_prccu_ops = {
     .read = str71x_prccu_read,
     .write = str71x_prccu_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 2, .max_access_size = 4 },
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
 };
 
 /* ========================================================================== */
@@ -805,7 +828,7 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
             return;
         }
         uint8_t ch = (uint8_t)(val64 & 0xFF);
-        if (u->cr & 0x0040) { /* LoopBack=1 (bit 6, RM0002 §11.4.4) */
+        if ((u->cr & 0x0040) && (u->cr & 0x0100)) { /* LoopBack=1 & RxEnable=1 */
             uint8_t next_head = (u->rx_head + 1) % sizeof(u->rx_buf);
             if (next_head != u->rx_tail) {
                 u->rx_buf[u->rx_head] = ch;
@@ -976,7 +999,7 @@ static void str71x_bspi_write(STR71xSoCState *s, int idx, hwaddr boff, uint64_t 
                               idx, tx);
             }
         }
-        if (b->csr1 & 0x0008) { /* RIE */
+        if (b->csr1 & 0x000C) { /* RIE */
             str71x_eic_raise(s, str71x_bspi_irqs[idx]);
         }
         return;
@@ -987,7 +1010,7 @@ static void str71x_bspi_write(STR71xSoCState *s, int idx, hwaddr boff, uint64_t 
             b->rx_count = 0;
             b->rx_head = 0;
             b->rx_tail = 0;
-            b->csr2 &= ~0x3C; /* Clear RFF, TFF, RFNE, ROFL */
+            b->csr2 = (b->csr2 & ~0x3C) | 0x0040; /* Clear RFF, TFF, RFNE, ROFL; set TFE */
             b->sd_spi.active = false;
             b->sd_spi.receiving_data = false;
             b->sd_spi.cmd_idx = 0;
@@ -1010,6 +1033,10 @@ static void str71x_bspi_write(STR71xSoCState *s, int idx, hwaddr boff, uint64_t 
 
 static uint64_t str71x_i2c_read(STR71xSoCState *s, int idx, hwaddr ioff, unsigned size)
 {
+    if (ioff & 2U) {
+        return 0;
+    }
+
     STR71xI2CState *i2c = &s->i2c[idx];
     hwaddr reg = ioff & ~3U;
 
@@ -1030,6 +1057,10 @@ static void str71x_i2c_write(STR71xSoCState *s, int idx, hwaddr ioff, uint64_t v
         qemu_log_mask(LOG_GUEST_ERROR,
                       "STR710 I2C%d: MMIO write discarded while clock-gated (APB1_CKDIS=0x%08x)\n",
                       idx, s->apb1_ckdis);
+        return;
+    }
+
+    if (ioff & 2U) {
         return;
     }
 
@@ -1111,6 +1142,14 @@ static void str71x_i2c_write(STR71xSoCState *s, int idx, hwaddr ioff, uint64_t v
 
 static uint64_t str71x_hdlc_read(STR71xSoCState *s, hwaddr hoff, unsigned size)
 {
+    if (hoff >= 0x800 && hoff < 0x1000) {
+        hwaddr r = hoff - 0x800;
+        uint64_t v = 0;
+        for (unsigned i = 0; i < size && (r + i) < sizeof(s->hdlc_ram); i++) {
+            v |= ((uint64_t)s->hdlc_ram[r + i]) << (i * 8U);
+        }
+        return v;
+    }
     STR71xHDLCState *h = &s->hdlc;
     switch (hoff & ~3U) {
     case 0x00: return str71x_reg16_read(h->oar, hoff, size); /* HDLC_PARH */
@@ -1126,6 +1165,16 @@ static uint64_t str71x_hdlc_read(STR71xSoCState *s, hwaddr hoff, unsigned size)
 
 static void str71x_hdlc_write(STR71xSoCState *s, hwaddr hoff, uint64_t val64, unsigned size)
 {
+    if (hoff >= 0x800 && hoff < 0x1000) {
+        if (s->apb1_ckdis & STR71X_APB1_CK_HDLC) {
+            return;
+        }
+        hwaddr r = hoff - 0x800;
+        for (unsigned i = 0; i < size && (r + i) < sizeof(s->hdlc_ram); i++) {
+            s->hdlc_ram[r + i] = (uint8_t)((val64 >> (i * 8U)) & 0xFFU);
+        }
+        return;
+    }
     if (s->apb1_ckdis & STR71X_APB1_CK_HDLC) {
         return;
     }
@@ -1611,21 +1660,23 @@ static void str71x_tim_tick(void *opaque)
     if (dist_a == 0) { dist_a = 0x10000ULL; }
     if (dist_b == 0) { dist_b = 0x10000ULL; }
 
-    if (ticks > 0 && dist_a <= ticks) {
-        t->sr |= (1U << 14); /* OCFA */
-        if (t->cr2 & (1U << 14)) { /* OC1IE */
-            str71x_eic_raise(s, str71x_tim_irqs[t->index]);
-            if (t->index == 0) {
-                str71x_eic_raise(s, STR71X_IRQ_T0OC1);
+    if (!(t->cr1 & 0x0010U)) { /* Suppress OCFA/OCFB in PWM mode */
+        if (ticks > 0 && dist_a <= ticks) {
+            t->sr |= (1U << 14); /* OCFA */
+            if (t->cr2 & (1U << 14)) { /* OC1IE */
+                str71x_eic_raise(s, str71x_tim_irqs[t->index]);
+                if (t->index == 0) {
+                    str71x_eic_raise(s, STR71X_IRQ_T0OC1);
+                }
             }
         }
-    }
-    if (ticks > 0 && dist_b <= ticks) {
-        t->sr |= (1U << 11); /* OCFB */
-        if (t->cr2 & (1U << 11)) { /* OC2IE (RM0002 bit 11) */
-            str71x_eic_raise(s, str71x_tim_irqs[t->index]);
-            if (t->index == 0) {
-                str71x_eic_raise(s, STR71X_IRQ_T0OC2);
+        if (ticks > 0 && dist_b <= ticks) {
+            t->sr |= (1U << 11); /* OCFB */
+            if (t->cr2 & (1U << 11)) { /* OC2IE (RM0002 bit 11) */
+                str71x_eic_raise(s, str71x_tim_irqs[t->index]);
+                if (t->index == 0) {
+                    str71x_eic_raise(s, STR71X_IRQ_T0OC2);
+                }
             }
         }
     }
@@ -1813,7 +1864,8 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
 
     /* CKOUT @ 0x8000 */
     if (offset >= 0x8000 && offset < 0x9000) {
-        return (offset == 0x8000) ? s->ckout_ctrl : 0;
+        hwaddr coff = offset - 0x8000;
+        return ((coff & ~3U) == 0x00) ? str71x_reg32_read(s->ckout_ctrl, coff, size) : 0;
     }
 
     /* TIM0..3 @ 0x9000..0xCFFF */
@@ -1863,34 +1915,37 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
     /* EIC @ 0xF800 */
     if (offset >= 0xF800 && offset < 0x10000) {
         hwaddr eoff = offset - 0xF800;
-        if (eoff == 0x00) return s->eic_icr;
-        if (eoff == 0x04) return s->eic_cicr;
-        if (eoff == 0x08) return s->eic_cipr;
-        if (eoff == 0x18) {
-            int best_ch = -1;
-            uint8_t best_prio = 0;
-            uint8_t cur_prio = s->eic_cipr & 0x0F;
-            str71x_eic_best_irq(s, &best_ch, &best_prio);
-            if ((s->eic_icr & 0x0001U) && best_ch >= 0 && best_prio > cur_prio) {
-                if (s->eic_sp < 16) {
-                    s->eic_prio_stack[s->eic_sp] = cur_prio;
-                    s->eic_cicr_stack[s->eic_sp] = (uint8_t)s->eic_cicr;
-                    s->eic_sp++;
+        hwaddr reg = eoff & ~3U;
+        if (reg == 0x00) return str71x_reg32_read(s->eic_icr, eoff, size);
+        if (reg == 0x04) return str71x_reg32_read(s->eic_cicr, eoff, size);
+        if (reg == 0x08) return str71x_reg32_read(s->eic_cipr, eoff, size);
+        if (reg == 0x18) {
+            if ((eoff & 3U) == 0) {
+                int best_ch = -1;
+                uint8_t best_prio = 0;
+                uint8_t cur_prio = s->eic_cipr & 0x0F;
+                str71x_eic_best_irq(s, &best_ch, &best_prio);
+                if ((s->eic_icr & 0x0001U) && best_ch >= 0 && best_prio > cur_prio) {
+                    if (s->eic_sp < 16) {
+                        s->eic_prio_stack[s->eic_sp] = cur_prio;
+                        s->eic_cicr_stack[s->eic_sp] = (uint8_t)s->eic_cicr;
+                        s->eic_sp++;
+                    }
+                    s->eic_cicr = (uint32_t)best_ch;
+                    s->eic_cipr = (uint32_t)best_prio;
+                    uint16_t offset_val = (s->eic_sir[best_ch] >> 16) & 0xFFFF;
+                    s->eic_ivr = (s->eic_ivr & 0xFFFF0000) | offset_val;
                 }
-                s->eic_cicr = (uint32_t)best_ch;
-                s->eic_cipr = (uint32_t)best_prio;
-                uint16_t offset_val = (s->eic_sir[best_ch] >> 16) & 0xFFFF;
-                s->eic_ivr = (s->eic_ivr & 0xFFFF0000) | offset_val;
+                str71x_update_irq(s);
             }
-            str71x_update_irq(s);
-            return s->eic_ivr;
+            return str71x_reg32_read(s->eic_ivr, eoff, size);
         }
-        if (eoff == 0x1C) return s->eic_fir;
-        if (eoff == 0x20) return s->eic_ier;
-        if (eoff == 0x40) return s->eic_ipr;
-        if (eoff >= 0x60 && eoff <= 0xDC) {
+        if (reg == 0x1C) return str71x_reg32_read(s->eic_fir, eoff, size);
+        if (reg == 0x20) return str71x_reg32_read(s->eic_ier, eoff, size);
+        if (reg == 0x40) return str71x_reg32_read(s->eic_ipr, eoff, size);
+        if (eoff >= 0x60 && eoff <= 0xDF) {
             int ch = (eoff - 0x60) / 4;
-            if (ch < STR71X_NUM_EIC_IRQS) return s->eic_sir[ch];
+            if (ch < STR71X_NUM_EIC_IRQS) return str71x_reg32_read(s->eic_sir[ch], eoff, size);
         }
         return 0;
     }
@@ -1939,6 +1994,9 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         }
         if (val32 & STR71X_APB2_CK_ADC) {
             str71x_adc_reset(s);
+        }
+        if (val32 & (1U << 7)) { /* CKOUT */
+            s->ckout_ctrl = 0;
         }
         for (int i = 0; i < STR71X_NUM_TIM; i++) {
             if (val32 & str71x_tim_ck_bits[i]) str71x_tim_reset(&s->tim[i]);
@@ -1993,17 +2051,24 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         hwaddr aoff = offset - 0x7000;
         hwaddr reg = aoff & ~3U;
         if (reg == 0x20) {
-            uint16_t ro_eoc = s->adc_csr & 0x0040U;
-            s->adc_csr = (str71x_reg16_merge(s->adc_csr, value, aoff, size) & ~0x0040U) | ro_eoc;
-            if (s->adc_csr & 0x0020) {
+            uint16_t next = str71x_reg16_merge(s->adc_csr, value, aoff, size);
+            /* EOC (bit 6) is rc_w0; STR (bit 5) triggers immediate conversion and self-clears */
+            if (!(next & 0x0040U)) {
+                s->eic_ipr &= ~(1U << STR71X_IRQ_ADC);
+                str71x_update_irq(s);
+            }
+            s->adc_csr = next & ~0x0020U;
+            if (next & 0x0020U) {
                 s->adc_data0 = 0x07F8;
                 s->adc_data1 = 0x0C00;
                 s->adc_data2 = 0x03FF;
                 s->adc_data3 = 0x0FFF;
-                s->adc_csr |= 0x0040;
-                if (s->adc_csr & 0x0080) {
+                s->adc_csr |= 0x0040U;
+                if (s->adc_csr & 0x0080U) {
                     str71x_eic_raise(s, STR71X_IRQ_ADC);
                 }
+            } else {
+                str71x_update_irq(s);
             }
         } else if (reg == 0x30) {
             s->adc_cpr = str71x_reg16_merge(s->adc_cpr, value, aoff, size);
@@ -2013,8 +2078,9 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
 
     /* CKOUT @ 0x8000 */
     if (offset >= 0x8000 && offset < 0x9000) {
-        if (offset == 0x8000) {
-            s->ckout_ctrl = val32;
+        hwaddr coff = offset - 0x8000;
+        if ((coff & ~3U) == 0x00) {
+            s->ckout_ctrl = str71x_reg32_merge(s->ckout_ctrl, value, coff, size);
         }
         return;
     }
@@ -2078,9 +2144,7 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
             uint16_t new_cr = (uint16_t)((val32 & 0x0003U) | sticky_we);
             s->wdg_cr = new_cr;
             if (!was_running && (new_cr & 0x0003U)) {
-                if (new_cr & 0x0002U) {
-                    s->wdg_cnt = s->wdg_vr;
-                }
+                s->wdg_cnt = s->wdg_vr;
                 if (s->wdg_timer) {
                     uint64_t step_ns = str71x_pclk2_step_ns(s) * ((s->wdg_pr & 0x00FFU) + 1ULL);
                     s->wdg_epoch_cnt = s->wdg_cnt;
@@ -2152,28 +2216,44 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
             return;
         }
         hwaddr eoff = offset - 0xF800;
-        if (eoff == 0x00) { s->eic_icr = val32 & 0x0003U; str71x_update_irq(s); return; }
-        if (eoff == 0x08) {
-            s->eic_cipr = val32 & 0x0F;
+        hwaddr reg = eoff & ~3U;
+        if (reg == 0x00) {
+            s->eic_icr = str71x_reg32_merge(s->eic_icr, val32, eoff, size) & 0x0003U;
+            str71x_update_irq(s);
+            return;
+        }
+        if (reg == 0x08) {
+            s->eic_cipr = str71x_reg32_merge(s->eic_cipr, val32, eoff, size) & 0x0F;
             if (s->eic_cipr == 0) {
                 s->eic_sp = 0;
             }
             str71x_update_irq(s);
             return;
         }
-        if (eoff == 0x18) { s->eic_ivr = (s->eic_ivr & 0xFFFFU) | (val32 & 0xFFFF0000U); return; }
-        if (eoff == 0x1C) {
+        if (reg == 0x18) {
+            uint32_t merged = str71x_reg32_merge(s->eic_ivr, val32, eoff, size);
+            s->eic_ivr = (s->eic_ivr & 0xFFFFU) | (merged & 0xFFFF0000U);
+            return;
+        }
+        if (reg == 0x1C) {
             /* FIE[1:0] = bits [1:0] (RW), FIP[1:0] = bits [3:2] (rc_w1) */
-            s->eic_fir = (s->eic_fir & ~0x0003U) | (val32 & 0x0003U);
-            s->eic_fir &= ~(val32 & 0x000CU);
+            uint32_t wval = str71x_reg32_merge(0, val32, eoff, size);
+            if ((eoff & 3U) == 0) {
+                s->eic_fir = (s->eic_fir & ~0x0003U) | (wval & 0x0003U);
+                s->eic_fir &= ~(wval & 0x000CU);
+                str71x_update_irq(s);
+            }
+            return;
+        }
+        if (reg == 0x20) {
+            s->eic_ier = str71x_reg32_merge(s->eic_ier, val32, eoff, size);
             str71x_update_irq(s);
             return;
         }
-        if (eoff == 0x20) { s->eic_ier = val32; str71x_update_irq(s); return; }
-        if (eoff == 0x40) {
-            uint32_t was_pending = s->eic_ipr;
-            s->eic_ipr &= ~val32;
-            if ((s->eic_icr & 0x0001U) && s->eic_sp > 0 && ((val32 & was_pending) & (1U << (s->eic_cicr & 0x1FU)))) {
+        if (reg == 0x40) {
+            uint32_t clr = str71x_reg32_merge(0, val32, eoff, size);
+            s->eic_ipr &= ~clr;
+            if ((s->eic_icr & 0x0001U) && s->eic_sp > 0 && (clr & (1U << (s->eic_cicr & 0x1FU)))) {
                 s->eic_sp--;
                 s->eic_cipr = s->eic_prio_stack[s->eic_sp];
                 s->eic_cicr = s->eic_cicr_stack[s->eic_sp];
@@ -2181,10 +2261,10 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
             str71x_update_irq(s);
             return;
         }
-        if (eoff >= 0x60 && eoff <= 0xDC) {
+        if (eoff >= 0x60 && eoff <= 0xDF) {
             int ch = (eoff - 0x60) / 4;
             if (ch < STR71X_NUM_EIC_IRQS) {
-                s->eic_sir[ch] = val32 & 0xFFFF000FU;
+                s->eic_sir[ch] = str71x_reg32_merge(s->eic_sir[ch], val32, eoff, size) & 0xFFFF000FU;
                 str71x_update_irq(s);
             }
             return;
@@ -2286,22 +2366,31 @@ static void str71x_load_dflash(STR71xSoCState *s)
 static uint64_t str71x_flash_regs_read(void *opaque, hwaddr offset, unsigned size)
 {
     STR71xSoCState *s = opaque;
-    switch (offset) {
-    case 0x00: return s->flash_cr0;
-    case 0x04: return s->flash_cr1;
-    case 0x08: return s->flash_dr0;
-    case 0x0C: return s->flash_dr1;
-    case 0x10: return s->flash_ar;
-    case 0x14: return s->flash_er;
+    hwaddr reg = offset & ~3U;
+    uint32_t val = 0;
+    switch (reg) {
+    case 0x00: val = s->flash_cr0; break;
+    case 0x04: val = s->flash_cr1; break;
+    case 0x08: val = s->flash_dr0; break;
+    case 0x0C: val = s->flash_dr1; break;
+    case 0x10: val = s->flash_ar; break;
+    case 0x14: val = s->flash_er; break;
+    case 0x18: val = s->flash_nvwpr0; break;
+    case 0x1C: val = s->flash_nvwpr1; break;
+    case 0x20: val = s->flash_nvapr0; break;
+    case 0x24: val = s->flash_nvapr1; break;
     default:   return 0;
     }
+    return str71x_reg32_read(val, offset, size);
 }
 
 static void str71x_flash_regs_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 {
     STR71xSoCState *s = opaque;
-    uint32_t v = (uint32_t)value;
-    switch (offset) {
+    hwaddr reg = offset & ~3U;
+    uint32_t cur = (uint32_t)str71x_flash_regs_read(opaque, reg, 4);
+    uint32_t v = str71x_reg32_merge(cur, value, offset, size);
+    switch (reg) {
     case 0x00:
         s->flash_cr0 = v & ~(1U << 31);
         if (v & (1U << 31)) {
@@ -2406,6 +2495,10 @@ static void str71x_flash_regs_write(void *opaque, hwaddr offset, uint64_t value,
     case 0x0C: s->flash_dr1 = v; break;
     case 0x10: s->flash_ar = v; break;
     case 0x14: s->flash_er &= ~v; break;
+    case 0x18: s->flash_nvwpr0 = v; break;
+    case 0x1C: s->flash_nvwpr1 = v; break;
+    case 0x20: s->flash_nvapr0 = v; break;
+    case 0x24: s->flash_nvapr1 = v; break;
     default: break;
     }
 }
@@ -2466,7 +2559,7 @@ static const MemoryRegionOps str71x_flash_regs_ops = {
     .read = str71x_flash_regs_read,
     .write = str71x_flash_regs_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 4, .max_access_size = 4 },
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
 };
 
 /* ========================================================================== */
@@ -2746,6 +2839,10 @@ static const VMStateDescription vmstate_str71x_soc = {
         VMSTATE_UINT32(flash_dr1, STR71xSoCState),
         VMSTATE_UINT32(flash_ar, STR71xSoCState),
         VMSTATE_UINT32(flash_er, STR71xSoCState),
+        VMSTATE_UINT32(flash_nvwpr0, STR71xSoCState),
+        VMSTATE_UINT32(flash_nvwpr1, STR71xSoCState),
+        VMSTATE_UINT32(flash_nvapr0, STR71xSoCState),
+        VMSTATE_UINT32(flash_nvapr1, STR71xSoCState),
         VMSTATE_END_OF_LIST()
     }
 };
@@ -2789,7 +2886,7 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
         const char *env_tear = getenv("STR710_FAULT_TEAR_BYTES");
         s->nvm_fault_tear_bytes = env_tear ? (uint32_t)strtoul(env_tear, NULL, 0) : 0;
 
-        memory_region_init_io(&s->flash_regs, OBJECT(dev), &str71x_flash_regs_ops, s, "str71x.flash_regs", 0x20);
+        memory_region_init_io(&s->flash_regs, OBJECT(dev), &str71x_flash_regs_ops, s, "str71x.flash_regs", 0x40);
         memory_region_add_subregion(system_memory, 0x40100000, &s->flash_regs);
     } else {
         s->dflash_data = NULL;
@@ -2954,10 +3051,14 @@ static void str71x_soc_reset(DeviceState *dev)
     str71x_eic_reset(s);
     s->flash_cr0 = 0;
     s->flash_cr1 = 0;
-    s->flash_dr0 = 0;
-    s->flash_dr1 = 0;
+    s->flash_dr0 = 0xFFFFFFFFU;
+    s->flash_dr1 = 0xFFFFFFFFU;
     s->flash_ar = 0;
     s->flash_er = 0;
+    s->flash_nvwpr0 = 0xFFFFFFFFU;
+    s->flash_nvwpr1 = 0xFFFFFFFFU;
+    s->flash_nvapr0 = 0xFFFFFFFFU;
+    s->flash_nvapr1 = 0xFFFFFFFFU;
     s->nvm_write_op_count = 0;
     if (s->has_internal_flash) {
         str71x_load_dflash(s);

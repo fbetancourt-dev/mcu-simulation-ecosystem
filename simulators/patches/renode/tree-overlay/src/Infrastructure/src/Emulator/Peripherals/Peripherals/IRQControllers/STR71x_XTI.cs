@@ -7,18 +7,33 @@
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Miscellaneous;
 
 namespace Antmicro.Renode.Peripherals.IRQControllers
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_XTI : BasicDoubleWordPeripheral, IGPIOReceiver, IKnownSize
     {
-        public STR71x_XTI(IMachine machine) : base(machine)
+        public STR71x_XTI(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
         {
+            this.apb = apb;
+            this.apbBit = apbBit;
             IRQ = new GPIO();
             DefineRegisters();
             Reset();
         }
+
+        public override void WriteDoubleWord(long offset, uint value)
+        {
+            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
+            {
+                return;
+            }
+            base.WriteDoubleWord(offset, value);
+        }
+
+        private readonly STR71x_APBBridge apb;
+        private readonly int apbBit;
 
         public void OnGPIO(int number, bool value)
         {
@@ -77,7 +92,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
         {
             Registers.SR.Define(this)
                 .WithValueField(0, 8,
-                    valueProviderCallback: _ => sr,
+                    valueProviderCallback: _ => (byte)(sr | (((pr & mr) != 0) ? 0x01 : 0x00)),
                     writeCallback: (_, val) =>
                     {
                         sr = (byte)val;

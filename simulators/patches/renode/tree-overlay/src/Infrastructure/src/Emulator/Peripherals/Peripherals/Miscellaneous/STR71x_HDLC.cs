@@ -15,12 +15,26 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_HDLC : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_HDLC(IMachine machine) : base(machine)
+        public STR71x_HDLC(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
         {
+            this.apb = apb;
+            this.apbBit = apbBit;
             IRQ = new GPIO();
             DefineRegisters();
             Reset();
         }
+
+        public override void WriteDoubleWord(long offset, uint value)
+        {
+            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
+            {
+                return;
+            }
+            base.WriteDoubleWord(offset, value);
+        }
+
+        private readonly STR71x_APBBridge apb;
+        private readonly int apbBit;
 
         public override void Reset()
         {
@@ -35,12 +49,13 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         private void UpdateInterrupt()
         {
-            IRQ.Set((regs[3] & 0x0001) != 0 && (regs[2] & 0x0001) != 0); // ISR & IER
+            IRQ.Set((regs[19] & 0x0001) != 0 && (regs[20] & 0x0001) != 0); // ISR (0x4C) & IMR (0x50)
         }
 
         private void DefineRegisters()
         {
-            for(var i = 0; i < 16; i++)
+            // RM0002 Table 61: HDLC registers 0x00 (PARH) .. 0x50 (IMR)
+            for(var i = 0; i < 21; i++)
             {
                 var idx = i;
                 RegistersCollection.DefineRegister(idx * 4)
@@ -48,26 +63,26 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         valueProviderCallback: _ => regs[idx],
                         writeCallback: (_, val) =>
                         {
-                            if(idx == 6) // RXR (0x18) is read-only
+                            if(idx == 15) // RX buffer (0x3C) is read-only
                             {
                                 return;
                             }
                             var v = (ushort)val;
-                            if(idx == 3) // ISR (0x0C): rc_w0
+                            if(idx == 19) // HDLC_ISR (0x4C): rc_w0
                             {
-                                regs[3] &= v;
+                                regs[19] &= v;
                                 UpdateInterrupt();
                                 return;
                             }
                             regs[idx] = v;
-                            if(idx == 2) // IER (0x08)
+                            if(idx == 20) // HDLC_IMR (0x50)
                             {
                                 UpdateInterrupt();
                             }
-                            else if(idx == 5 && (regs[0] & 0x0001) != 0) // TXR (0x14) with CCR.0 loopback
+                            else if(idx == 14 && (regs[18] & 0x0001) != 0) // TX (0x38) with PCR.0 (0x48) loopback
                             {
-                                regs[6] = v; // RXR (0x18)
-                                regs[3] |= 0x0001; // ISR
+                                regs[15] = v; // RX (0x3C)
+                                regs[19] |= 0x0001; // ISR (0x4C)
                                 UpdateInterrupt();
                             }
                         },
@@ -76,6 +91,6 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
 
-        private readonly ushort[] regs = new ushort[16];
+        private readonly ushort[] regs = new ushort[21];
     }
 }

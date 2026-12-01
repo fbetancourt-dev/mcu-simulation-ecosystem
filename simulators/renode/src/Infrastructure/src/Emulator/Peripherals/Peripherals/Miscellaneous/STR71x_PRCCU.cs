@@ -17,12 +17,13 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_PRCCU : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_PRCCU(IMachine machine, MappedMemory flash = null, MappedMemory sram = null, MappedMemory emi = null, ulong baseOscillatorHz = 16000000) : base(machine)
+        public STR71x_PRCCU(IMachine machine, MappedMemory flash = null, MappedMemory sram = null, MappedMemory emi = null, ulong baseOscillatorHz = 16000000, MemoryControllers.STR71x_EMI emiController = null) : base(machine)
         {
             this.flash = flash;
             this.sram = sram;
             this.emi = emi;
             this.baseOscillatorHz = baseOscillatorHz;
+            this.EmiController = emiController;
             IRQ = new GPIO();
             DefineRegisters();
             Reset();
@@ -59,8 +60,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             smr = 0x00000001;
             mdivr = 0x00000000;
             pdivr = 0x00000000;
-            // Preserve WDG/SW reset cause bits if already latched, default POR
-            pll2cr = 0x00000007;
+            rstr = 0x00000000;
+            pll2cr = 0x00000000;
             bootcr = 0x00000000;
             pwrcr = 0x00000000;
             IsInLowPowerMode = false;
@@ -73,6 +74,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         }
 
         public GPIO IRQ { get; }
+
+        public MemoryControllers.STR71x_EMI EmiController { get; set; }
 
         public long Size => 0x1000;
 
@@ -232,7 +235,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Registers.PCU_RSTR.Define(this)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => rstr,
-                    writeCallback: (_, val) => rstr = (uint)val & 0x0007u,
+                    writeCallback: (_, val) =>
+                    {
+                        rstr = (uint)val & 0x0007u;
+                        if((rstr & 0x0004u) != 0)
+                        {
+                            EmiController?.Reset();
+                        }
+                    },
                     name: "PCU_RSTR");
 
             Registers.PCU_PLL2CR.Define(this)
@@ -240,8 +250,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => pll2cr,
                     writeCallback: (_, val) =>
                     {
-                        pll2cr = (uint)val & 0x00FFu;
-                        if((pll2cr & (1u << 7)) != 0 && (pll2cr & 0x7u) != 0x7u)
+                        pll2cr = (uint)val & 0x07FFu;
+                        if((pll2cr & (1u << 7)) != 0)
                         {
                             pll2cr |= (1u << 15);
                         }
@@ -269,7 +279,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     writeCallback: (_, val) =>
                     {
                         var v = (uint)val & 0xFFFFu;
-                        if((v & (1u << 15)) != 0) // WREN
+                        var wren = ((v & (1u << 15)) != 0) || ((pwrcr & (1u << 15)) != 0);
+                        if(wren)
                         {
                             pwrcr = v;
                             IsInLowPowerMode = (ccr & 0x0006u) != 0 || (pwrcr & (1u << 6)) != 0;

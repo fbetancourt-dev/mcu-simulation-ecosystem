@@ -9,15 +9,18 @@ using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Miscellaneous;
 
 namespace Antmicro.Renode.Peripherals.GPIOPort
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_IOPort : BaseGPIOPort, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
     {
-        public STR71x_IOPort(IMachine machine, ushort defaultPd = 0x3000) : base(machine, NumberOfPins)
+        public STR71x_IOPort(IMachine machine, ushort defaultPd = 0x3000, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine, NumberOfPins)
         {
             this.defaultPd = defaultPd;
+            this.apb = apb;
+            this.apbBit = apbBit;
             RegistersCollection = new DoubleWordRegisterCollection(this);
             DefineRegisters();
             Reset();
@@ -30,8 +33,15 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
 
         public void WriteDoubleWord(long offset, uint value)
         {
+            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
+            {
+                return;
+            }
             RegistersCollection.Write(offset, value);
         }
+
+        private readonly STR71x_APBBridge apb;
+        private readonly int apbBit;
 
         public override void OnGPIO(int number, bool value)
         {

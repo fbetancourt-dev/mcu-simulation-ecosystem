@@ -10,14 +10,17 @@ using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Miscellaneous;
 
 namespace Antmicro.Renode.Peripherals.SPI
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_BSPI : SimpleContainer<ISPIPeripheral>, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
     {
-        public STR71x_BSPI(IMachine machine) : base(machine)
+        public STR71x_BSPI(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
         {
+            this.apb = apb;
+            this.apbBit = apbBit;
             IRQ = new GPIO();
             RegistersCollection = new DoubleWordRegisterCollection(this);
             DefineRegisters();
@@ -31,8 +34,15 @@ namespace Antmicro.Renode.Peripherals.SPI
 
         public void WriteDoubleWord(long offset, uint value)
         {
+            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
+            {
+                return;
+            }
             RegistersCollection.Write(offset, value);
         }
+
+        private readonly STR71x_APBBridge apb;
+        private readonly int apbBit;
 
         public override void Reset()
         {

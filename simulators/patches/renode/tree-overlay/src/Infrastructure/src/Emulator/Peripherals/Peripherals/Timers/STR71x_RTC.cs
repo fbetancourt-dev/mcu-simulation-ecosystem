@@ -7,6 +7,7 @@
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Miscellaneous;
 using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Timers
@@ -14,8 +15,10 @@ namespace Antmicro.Renode.Peripherals.Timers
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_RTC : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_RTC(IMachine machine, ulong frequency = 32768) : base(machine)
+        public STR71x_RTC(IMachine machine, ulong frequency = 32768, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
         {
+            this.apb = apb;
+            this.apbBit = apbBit;
             IRQ = new GPIO();
             timer = new LimitTimer(
                 machine.ClockSource,
@@ -34,6 +37,18 @@ namespace Antmicro.Renode.Peripherals.Timers
             DefineRegisters();
             Reset();
         }
+
+        public override void WriteDoubleWord(long offset, uint value)
+        {
+            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
+            {
+                return;
+            }
+            base.WriteDoubleWord(offset, value);
+        }
+
+        private readonly STR71x_APBBridge apb;
+        private readonly int apbBit;
 
         public override void Reset()
         {

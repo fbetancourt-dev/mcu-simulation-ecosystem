@@ -248,6 +248,7 @@ struct STR71xSoCState {
     STR71xBSPIState   bspi[STR71X_NUM_BSPI];
     STR71xI2CState    i2c[STR71X_NUM_I2C];
     STR71xHDLCState   hdlc;
+    uint8_t           hdlc_ram[0x800];
 
     /* EIC & XTI */
     uint32_t eic_icr;
@@ -341,6 +342,10 @@ struct STR71xSoCState {
     uint32_t flash_dr1;
     uint32_t flash_ar;
     uint32_t flash_er;
+    uint32_t flash_nvwpr0;
+    uint32_t flash_nvwpr1;
+    uint32_t flash_nvapr0;
+    uint32_t flash_nvapr1;
     uint8_t *dflash_data;
     const char *nvm_backing_path;
     uint32_t nvm_write_op_count;

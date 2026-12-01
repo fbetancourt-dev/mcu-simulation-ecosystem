@@ -92,15 +92,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         private void ApplySoftwareResets(uint newSwres)
         {
-            var rising = newSwres & ~swres;
-            if(rising == 0)
+            if(newSwres == 0)
             {
                 return;
             }
             var sysbus = machine.GetSystemBus(this);
             for(var bit = 0; bit < 16; bit++)
             {
-                if((rising & (1u << bit)) == 0)
+                if((newSwres & (1u << bit)) == 0)
                 {
                     continue;
                 }

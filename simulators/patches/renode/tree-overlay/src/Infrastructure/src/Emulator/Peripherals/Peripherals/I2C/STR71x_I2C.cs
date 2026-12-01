@@ -10,15 +10,18 @@ using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Miscellaneous;
 
 namespace Antmicro.Renode.Peripherals.I2C
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_I2C : SimpleContainer<II2CPeripheral>, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
     {
-        public STR71x_I2C(IMachine machine, ushort defaultDeviceId = 0x00C7) : base(machine)
+        public STR71x_I2C(IMachine machine, ushort defaultDeviceId = 0x00C7, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
         {
             this.defaultDeviceId = defaultDeviceId;
+            this.apb = apb;
+            this.apbBit = apbBit;
             IRQ = new GPIO();
             ErrorIRQ = new GPIO();
             RegistersCollection = new DoubleWordRegisterCollection(this);
@@ -33,8 +36,15 @@ namespace Antmicro.Renode.Peripherals.I2C
 
         public void WriteDoubleWord(long offset, uint value)
         {
+            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
+            {
+                return;
+            }
             RegistersCollection.Write(offset, value);
         }
+
+        private readonly STR71x_APBBridge apb;
+        private readonly int apbBit;
 
         public override void Reset()
         {

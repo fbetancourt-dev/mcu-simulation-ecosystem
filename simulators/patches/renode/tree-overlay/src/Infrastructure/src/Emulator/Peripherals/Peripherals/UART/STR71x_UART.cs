@@ -9,14 +9,17 @@ using System.Collections.Generic;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Miscellaneous;
 
 namespace Antmicro.Renode.Peripherals.UART
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_UART : UARTBase, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
     {
-        public STR71x_UART(IMachine machine) : base(machine)
+        public STR71x_UART(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
         {
+            this.apb = apb;
+            this.apbBit = apbBit;
             IRQ = new GPIO();
             RegistersCollection = new DoubleWordRegisterCollection(this);
             DefineRegisters();
@@ -30,8 +33,15 @@ namespace Antmicro.Renode.Peripherals.UART
 
         public void WriteDoubleWord(long offset, uint value)
         {
+            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
+            {
+                return;
+            }
             RegistersCollection.Write(offset, value);
         }
+
+        private readonly STR71x_APBBridge apb;
+        private readonly int apbBit;
 
         public override void Reset()
         {
@@ -65,6 +75,11 @@ namespace Antmicro.Renode.Peripherals.UART
             {
                 ClearBuffer();
                 return;
+            }
+            var maxDepth = (cr & BitFifoEnable) != 0 ? 16 : 1;
+            if(Count > maxDepth)
+            {
+                sr |= BitOverrun;
             }
             sr |= BitRxBufNotEmpty;
             UpdateInterrupt();
@@ -259,8 +274,8 @@ namespace Antmicro.Renode.Peripherals.UART
         private const ushort BitTxFull        = 0x0200;
         private const ushort BitRun           = 0x0080;
         private const ushort BitRxEnable      = 0x0100;
-        private const ushort BitLoopBack      = 0x0400;
-        private const ushort BitFifoEnable    = 0x0040;
+        private const ushort BitLoopBack      = 0x0040;
+        private const ushort BitFifoEnable    = 0x0400;
 
         private enum Registers : long
         {

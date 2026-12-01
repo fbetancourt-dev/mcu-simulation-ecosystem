@@ -178,8 +178,13 @@ def test_renode():
             except Exception:
                 time.sleep(0.1)
 
-        load_out = send_cmd(f"s @{RESC_PATH}", timeout_sec=15.0, expected_prompt="(str710)")
-        assert "Platform loaded successfully" in load_out or "(str710)" in load_out, f"Failed to load resc in Renode: {load_out}"
+        load_out = send_cmd(f"s @{RESC_PATH}", timeout_sec=15.0, expected_prompt="Platform loaded successfully")
+        time.sleep(0.3)
+        try:
+            load_out += s.recv(4096).decode("utf-8", errors="ignore")
+        except Exception:
+            pass
+        assert "Platform loaded successfully" in load_out, f"Failed to load resc in Renode: {load_out}"
 
         pc = send_cmd("sysbus.cpu PC", timeout_sec=1.0)
         sp = send_cmd("sysbus.cpu SP", timeout_sec=1.0)

@@ -92,7 +92,7 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
         {
             Registers.SR.Define(this)
                 .WithValueField(0, 8,
-                    valueProviderCallback: _ => sr,
+                    valueProviderCallback: _ => (byte)(sr | (((pr & mr) != 0) ? 0x01 : 0x00)),
                     writeCallback: (_, val) =>
                     {
                         sr = (byte)val;
