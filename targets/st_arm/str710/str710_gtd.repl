@@ -1,0 +1,37 @@
+using "./str710.repl"
+
+keypad: Miscellaneous.GTD_KeypadMatrix @ sysbus
+    0 -> ioport1@3
+    1 -> ioport1@4
+    2 -> ioport1@5
+    3 -> ioport1@6
+
+uc1608: Miscellaneous.UC1608_Parallel @ sysbus
+    keypad: keypad
+    tcpPort: 12390
+
+ioport0:
+    0 -> uc1608@0
+    1 -> uc1608@1
+    2 -> uc1608@2
+    3 -> uc1608@3
+    4 -> uc1608@4
+    5 -> uc1608@5
+    6 -> uc1608@6
+    7 -> uc1608@7
+    8 -> uc1608@8
+    9 -> uc1608@9
+    10 -> uc1608@10
+    11 -> uc1608@11
+    12 -> uc1608@12
+
+ioport1:
+    0 -> keypad@0
+    1 -> keypad@1
+    2 -> keypad@2
+
+max3421e: USB.MAX3421E_USBHost @ bspi0 0
+    IRQ -> xti@0
+
+ioport2:
+    2 -> max3421e@0

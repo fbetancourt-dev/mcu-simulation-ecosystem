@@ -1,0 +1,71 @@
+# Renode Script for STMicroelectronics STR710RZ GTD 1.5 Graphic LCD, Keypad & USB Host Demo
+# Architecture: ARM7TDMI (ARMv4T) @ 66MHz
+# Display: UC1608 240x128 (8-bit bus on IOPORT0)
+# Keypad: 3x4 Matrix (Columns on P1.0..P1.2, Rows on P1.3..P1.6)
+# USB Host: MAX3421E on BSPI0 (FAT32 Mass Storage)
+
+using sysbus
+
+include @../../simulators/patches/renode/tree-overlay/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/GTD_KeypadMatrix.cs
+include @../../simulators/patches/renode/tree-overlay/src/Infrastructure/src/Emulator/Peripherals/Peripherals/Miscellaneous/UC1608_Parallel.cs
+include @../../simulators/patches/renode/tree-overlay/src/Infrastructure/src/Emulator/Peripherals/Peripherals/USB/MAX3421E_USBHost.cs
+
+mach create "str710"
+machine LoadPlatformDescription @../../targets/st_arm/str710/str710_gtd.repl
+
+# Load FAT32 USB drive image into MAX3421E USB Host controller
+sysbus.bspi0.max3421e LoadImage @usb.img
+
+# Silence noisy P0.8/P0.9/P0.10 LED info logs on IOPORT0 (used as LCD CS/CD/WR bus)
+logLevel 3 sysbus.ioport0
+
+# Show UART0 analyzer window / console for live serial events
+showAnalyzer uart0
+
+# Load bare-metal GTD firmware ELF into Flash
+sysbus LoadELF @firmware/build/str710_gtd_demo.elf
+
+# Set initial Program Counter to Reset_Handler (0x00000000)
+cpu PC 0x00000000
+
+# Helper macros to simulate key presses via GTD_KeypadMatrix
+macro $release_keys
+"""
+    sysbus.keypad ReleaseAll
+"""
+
+macro $press_f1
+"""
+    echo "[SIMULATION] Pressing Key: F1 (Col 0, Row 0)"
+    sysbus.keypad PressKey 0 0
+"""
+
+macro $press_menu
+"""
+    echo "[SIMULATION] Pressing Key: MENU (Col 0, Row 1)"
+    sysbus.keypad PressKey 0 1
+"""
+
+macro $press_dfst
+"""
+    echo "[SIMULATION] Pressing Key: DFST (Col 0, Row 2)"
+    sysbus.keypad PressKey 0 2
+"""
+
+macro $press_ssc
+"""
+    echo "[SIMULATION] Pressing Key: SS/CONT (Col 0, Row 3)"
+    sysbus.keypad PressKey 0 3
+"""
+
+echo ""
+echo "=========================================================="
+echo "  STMicroelectronics STR710 GTD 1.5 Display & Keypad Demo"
+echo "  Display: UC1608 240x128 monochrome on IOPORT0 (TCP :12390)"
+echo "  Keypad:  3x4 Matrix on IOPORT1"
+echo "  USB:     MAX3421E USB Host on BSPI0 (usb.img)"
+echo "----------------------------------------------------------"
+echo "  Run 'python3 gtd_panel.py' to open the visual LCD + Keypad."
+echo "  Type 'start' to run emulation."
+echo "=========================================================="
+echo ""
