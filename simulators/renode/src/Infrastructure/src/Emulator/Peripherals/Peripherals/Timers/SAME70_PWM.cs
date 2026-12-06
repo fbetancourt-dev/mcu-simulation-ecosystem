@@ -63,7 +63,17 @@ namespace Antmicro.Renode.Peripherals.Timers
             RegistersCollection.DefineRegister(0x04) // PWM_ENA
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    sr |= (uint)val;
+                    uint v = (uint)val;
+                    sr |= v;
+                    for(int i = 0; i < 4; i++)
+                    {
+                        if((v & (1u << i)) != 0 && cprd[i] > 0)
+                        {
+                            ccnt[i] = 1;
+                            isr1 |= (1u << i);
+                            IRQ.Set((isr1 & imr1) != 0);
+                        }
+                    }
                 }, name: "PWM_ENA");
 
             RegistersCollection.DefineRegister(0x08) // PWM_DIS
@@ -162,7 +172,19 @@ namespace Antmicro.Renode.Peripherals.Timers
                         cprd[ch] = (uint)val;
                     }, name: $"PWM_CPRDUPD{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x14)
-                    .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => ccnt[ch], name: $"PWM_CCNT{ch}");
+                    .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                    {
+                        if((sr & (1u << ch)) != 0 && cprd[ch] > 0)
+                        {
+                            ccnt[ch] = (ccnt[ch] + 1u) % cprd[ch];
+                            if(ccnt[ch] == 0)
+                            {
+                                isr1 |= (1u << ch);
+                                IRQ.Set((isr1 & imr1) != 0);
+                            }
+                        }
+                        return ccnt[ch];
+                    }, name: $"PWM_CCNT{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x18)
                     .WithValueField(0, 32, valueProviderCallback: _ => dt[ch], writeCallback: (_, val) =>
                     {

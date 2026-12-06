@@ -100,6 +100,13 @@ static uint64_t sam_pwm_read(void *opaque, hwaddr offset, unsigned size)
                 val = s->channels[ch].cprd;
                 break;
             case CH_CCNT:
+                if ((s->sr & (1U << ch)) && s->channels[ch].cprd > 0) {
+                    s->channels[ch].ccnt = (s->channels[ch].ccnt + 1U) % s->channels[ch].cprd;
+                    if (s->channels[ch].ccnt == 0) {
+                        s->isr1 |= (1U << ch);
+                        qemu_set_irq(s->irq, (s->isr1 & s->imr1) != 0);
+                    }
+                }
                 val = s->channels[ch].ccnt;
                 break;
             case CH_DT:
@@ -133,6 +140,11 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             s->sr |= val32;
             for (int i = 0; i < 4; i++) {
                 if (val32 & (1U << i)) {
+                    if (s->channels[i].cprd > 0) {
+                        s->channels[i].ccnt = 1;
+                        s->isr1 |= (1U << i);
+                        qemu_set_irq(s->irq, (s->isr1 & s->imr1) != 0);
+                    }
                     sam_pwm_log_channel(s, i);
                 }
             }

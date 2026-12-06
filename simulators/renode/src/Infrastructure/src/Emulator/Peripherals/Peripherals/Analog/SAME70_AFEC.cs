@@ -70,10 +70,18 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         private void ExecuteConversion()
         {
+            if((isr & IsrDrdy) != 0)
+            {
+                isr |= (1u << 25); // GOVRE per DS60001527D §52.6.4
+            }
             for(int ch = 0; ch < NumChannels; ch++)
             {
                 if((chsr & (1u << ch)) != 0)
                 {
+                    if((isr & (1u << ch)) != 0)
+                    {
+                        over |= (1u << ch);
+                    }
                     ushort sample = ch == 0 ? (ushort)0x07F8 : (ch == 1 ? (ushort)0x0BF0 : (ushort)0x0800);
                     cdr[ch] = sample;
                     lcdr = sample | ((uint)ch << 16);
@@ -137,11 +145,22 @@ namespace Antmicro.Renode.Peripherals.Analog
             RegistersCollection.DefineRegister(0x2C) // AFEC_IMR
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "AFEC_IMR");
             RegistersCollection.DefineRegister(0x30) // AFEC_ISR
-                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => isr, name: "AFEC_ISR");
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint v = isr;
+                    isr &= ~(1u << 25); // GOVRE cleared on read
+                    UpdateInterrupts();
+                    return v;
+                }, name: "AFEC_ISR");
 
             // Official SVD offsets: OVER=0x4C, CWR=0x50, CGR=0x54, DIFFR=0x60, CSELR=0x64, CDR=0x68, COCR=0x6C
             RegistersCollection.DefineRegister(0x4C) // AFEC_OVER
-                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => over, name: "AFEC_OVER");
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint v = over;
+                    over = 0;
+                    return v;
+                }, name: "AFEC_OVER");
             RegistersCollection.DefineRegister(0x50) // AFEC_CWR
                 .WithValueField(0, 32, valueProviderCallback: _ => cwr, writeCallback: (_, val) => { if(CheckWriteProtection(0x50)) cwr = (uint)val; }, name: "AFEC_CWR");
             RegistersCollection.DefineRegister(0x54) // AFEC_CGR

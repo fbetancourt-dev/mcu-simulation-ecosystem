@@ -51,9 +51,15 @@ static void sam_afec_update_irq(SamAFECState *s)
 
 static void sam_afec_execute_conversion(SamAFECState *s)
 {
+    if (s->isr & AFEC_ISR_DRDY) {
+        s->isr |= (1U << 25); /* GOVRE: General Overrun Error per DS60001527D §52.6.4 */
+    }
     /* Find enabled channels to convert */
     for (int ch = 0; ch < SAM_AFEC_NUM_CHANNELS; ch++) {
         if (s->chsr & (1U << ch)) {
+            if (s->isr & (1U << ch)) {
+                s->over |= (1U << ch); /* Channel overrun */
+            }
             uint16_t sample;
             if (ch == 0) {
                 sample = 0x07F8; /* 1.64V Nominal CH0 */
@@ -96,8 +102,17 @@ static uint64_t sam_afec_read(void *opaque, hwaddr offset, unsigned size)
         return val;
     }
     case AFEC_IMR:   return s->imr;
-    case AFEC_ISR:   return s->isr;
-    case AFEC_OVER:  return s->over;
+    case AFEC_ISR: {
+        uint32_t val = s->isr;
+        s->isr &= ~(1U << 25); /* GOVRE is cleared on read of AFEC_ISR */
+        sam_afec_update_irq(s);
+        return val;
+    }
+    case AFEC_OVER: {
+        uint32_t val = s->over;
+        s->over = 0; /* OVER flags are cleared on read of AFEC_OVER */
+        return val;
+    }
     case AFEC_CWR:   return s->cwr;
     case AFEC_CGR:   return s->cgr;
     case AFEC_DIFFR: return s->diffr;

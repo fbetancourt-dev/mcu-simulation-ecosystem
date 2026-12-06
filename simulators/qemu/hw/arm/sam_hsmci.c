@@ -122,11 +122,25 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
     case SAM_HSMCI_CR:
         if (val32 & HSMCI_CR_SWRST) {
             s->enabled = false;
+            s->mr = 0;
+            s->dtor = 0;
+            s->sdcr = 0;
+            s->argr = 0;
+            s->cmdr = 0;
+            s->blkr = (1U << 16) | 512;
+            s->cstor = 0;
+            memset(s->rspr, 0, sizeof(s->rspr));
             s->sr = 0x0000C0E5U;
+            s->imr = 0;
+            s->dma = 0;
+            s->cfg = 0;
+            s->wpmr = 0;
+            s->wpsr = 0;
             s->rx_idx = SAM_HSMCI_SECTOR_SIZE;
             s->tx_idx = 0;
             s->write_pending = false;
             s->card_app_cmd = false;
+            sam_hsmci_update_irq(s);
         }
         if (val32 & HSMCI_CR_MCIEN) {
             s->enabled = true;
