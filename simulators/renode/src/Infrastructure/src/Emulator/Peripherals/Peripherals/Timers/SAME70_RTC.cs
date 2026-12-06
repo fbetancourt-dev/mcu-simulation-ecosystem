@@ -35,7 +35,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             IRQ.Unset();
         }
 
-        public long Size => 0x100;
+        public long Size => 0x30;
 
         public GPIO IRQ { get; }
 
@@ -173,18 +173,6 @@ namespace Antmicro.Renode.Peripherals.Timers
 
             RegistersCollection.DefineRegister(0x2C)
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => ver, name: "RTC_VER");
-
-            RegistersCollection.DefineRegister(0xE4) // RTC_WPMR ("RTC" = 0x525443)
-                .WithValueField(0, 32,
-                    valueProviderCallback: _ => wpmr & 1u,
-                    writeCallback: (_, val) =>
-                    {
-                        uint v = (uint)val;
-                        if((v & 0xFFFFFF00u) == 0x52544300u)
-                        {
-                            wpmr = v & 1u;
-                        }
-                    }, name: "RTC_WPMR");
         }
 
         private uint cr;

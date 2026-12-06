@@ -38,6 +38,10 @@ pmc: Miscellaneous.SAME70_PMC @ sysbus 0x400E0600
 wdt: Timers.SAME70_WDT @ sysbus 0x400E1850
     IRQ -> nvic@4
 
+// Reinforced Safety Watchdog Timer (RSWDT @ 0x400E1900) -> IRQ 63
+rswdt: Timers.SAME70_WDT @ sysbus 0x400E1900
+    IRQ -> nvic@63
+
 // Embedded Flash Controller (EFC / EEFC @ 0x400E0C00) -> IRQ 6 (per ATSAME70Q21.svd)
 eefc: Miscellaneous.SAME70_EEFC @ sysbus 0x400E0C00
     IRQ -> nvic@6

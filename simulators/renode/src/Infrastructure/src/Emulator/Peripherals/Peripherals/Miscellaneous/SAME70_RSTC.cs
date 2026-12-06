@@ -48,7 +48,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 }, name: "RSTC_CR");
 
             RegistersCollection.DefineRegister(0x04)
-                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "RSTC_SR");
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint v = sr;
+                    sr &= ~1u; // URSTS is cleared on read per DS60001527D §16.5.2
+                    return v;
+                }, name: "RSTC_SR");
 
             RegistersCollection.DefineRegister(0x08)
                 .WithValueField(0, 32,

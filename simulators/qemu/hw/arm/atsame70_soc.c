@@ -242,6 +242,35 @@ static const MemoryRegionOps sam_wdt_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+/* RSWDT (Reinforced Safety Watchdog Timer @ 0x400E1900) */
+static uint64_t sam_rswdt_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    switch (offset) {
+    case WDT_MR: return s->rswdt_mr;
+    case WDT_SR: return 0;
+    default:     return 0;
+    }
+}
+
+static void sam_rswdt_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    if (offset == WDT_MR) {
+        if (!s->rswdt_mr_written) {
+            s->rswdt_mr = (uint32_t)value;
+            s->rswdt_mr_written = true;
+        }
+    }
+}
+
+static const MemoryRegionOps sam_rswdt_ops = {
+    .read = sam_rswdt_read,
+    .write = sam_rswdt_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
 /* EEFC (Embedded Flash Controller) registers */
 #define EEFC_FMR  0x00
 #define EEFC_FCR  0x04
@@ -996,10 +1025,14 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     memory_region_add_subregion(system_memory, ATSAME70_PMC_BASE, &s->pmc_iomem);
     s->pmc_irq = qdev_get_gpio_in(armv7m, 5);
 
-    /* 7. WDT Peripheral (0x400E1850) */
+    /* 7. WDT Peripheral (0x400E1850) & RSWDT Peripheral (0x400E1900) */
     memory_region_init_io(&s->wdt_iomem, OBJECT(dev), &sam_wdt_ops, s,
                           "atsame70.wdt", 0x20);
     memory_region_add_subregion(system_memory, ATSAME70_WDT_BASE, &s->wdt_iomem);
+
+    memory_region_init_io(&s->rswdt_iomem, OBJECT(dev), &sam_rswdt_ops, s,
+                          "atsame70.rswdt", 0x20);
+    memory_region_add_subregion(system_memory, ATSAME70_RSWDT_BASE, &s->rswdt_iomem);
 
     /* 8. PIOA..PIOE Peripherals (0x400E0E00..0x400E1600) -> IRQs 10, 11, 12, 16, 17 */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->pioa), errp)) {
@@ -1254,6 +1287,8 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->pmc_wpsr = 0;
     s->wdt_mr = 0x3FFF2FFF; /* Default reset value with WDDIS=0 */
     s->wdt_mr_written = false;
+    s->rswdt_mr = 0x3FFF2FFF;
+    s->rswdt_mr_written = false;
     s->gpnvm = 0x02;        /* GPNVM1 = 1 (Boot from Flash) */
     s->rstc_sr = (3U << 8) | (1U << 16); /* RSTTYP = 3, NRSTL = 1 */
     s->rstc_mr = 0x01;

@@ -47,6 +47,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_TC0_CH1_IRQ  24
 #define ATSAME70_TC0_CH2_IRQ  25
 #define ATSAME70_WDT_BASE     0x400E1850
+#define ATSAME70_RSWDT_BASE   0x400E1900
 #define ATSAME70_PWM0_BASE    0x40020000
 #define ATSAME70_MCAN0_BASE   0x40030000
 #define ATSAME70_MCAN1_BASE   0x40034000
@@ -98,6 +99,7 @@ struct ATSAME70SoCState {
 
     MemoryRegion pmc_iomem;
     MemoryRegion wdt_iomem;
+    MemoryRegion rswdt_iomem;
     MemoryRegion eefc_iomem;
     MemoryRegion rstc_iomem;
     MemoryRegion supc_iomem;
@@ -154,6 +156,8 @@ struct ATSAME70SoCState {
     uint32_t pmc_wpsr;
     uint32_t wdt_mr;
     bool wdt_mr_written;
+    uint32_t rswdt_mr;
+    bool rswdt_mr_written;
     uint32_t gpnvm;
     uint32_t rstc_sr;
     uint32_t eefc_fmr;

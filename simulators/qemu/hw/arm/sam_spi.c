@@ -77,7 +77,7 @@ static void sam_spi_write(void *opaque, hwaddr offset, uint64_t value,
     switch (offset) {
     case SPI_CR:
         if (s->wpmr & (1U << 2)) { /* WPCREN */
-            s->wpsr = 1U;
+            s->wpsr = 1U | ((uint32_t)offset << 8);
             return;
         }
         if (val32 & (1U << 7)) { /* SWRST */
