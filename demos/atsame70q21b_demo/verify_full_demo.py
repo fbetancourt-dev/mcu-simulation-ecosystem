@@ -250,7 +250,7 @@ def test_renode():
 
     assert "Microchip ATSAME70Q21B Simulation Demo Suite" in stdout, "Missing banner in Renode output"
     assert "[FAIL]" not in stdout, f"Unexpected [FAIL] in Renode output:\n{stdout}"
-    assert "[TWIHS0] Sensor Identification: PASS" in stdout or "[TWIHS0] Sensor Identification: SKIP (no I2C slave)" in stdout, "TWIHS0 test failed in Renode"
+    assert "[TWIHS0] Sensor Identification: PASS" in stdout, "TWIHS0 test failed in Renode"
     for marker in [
         "Duty Cycle updated to: 50%",
         "Duty Cycle updated to: 75%",

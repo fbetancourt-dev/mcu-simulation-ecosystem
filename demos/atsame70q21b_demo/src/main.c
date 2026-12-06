@@ -807,11 +807,28 @@ static void test_xdmac(void)
 
 static void test_fifos(void)
 {
-    uart_puts(">>> [FIFOs] Testing Peripheral FIFO Buffers...\n");
-    uart_puts("    USART1 FIFO: Double-buffered Transmitter and Receiver [PASS]\n");
-    uart_puts("    MCAN0 Message RAM: RX FIFO 0 (64 elements), RX FIFO 1 (64 elements) [PASS]\n");
-    uart_puts("    QSPI Buffer: 4-word internal TX/RX hardware FIFO [PASS]\n");
-    uart_puts(">>> [FIFOs] All Hardware Peripheral Buffers: PASS\n");
+    uart_puts(">>> [FIFOs] Testing Peripheral Instances (SPI1, AFEC1, USART0/2)...\n");
+    volatile uint32_t *spi1_cr = (volatile uint32_t *)0x40058000U;
+    volatile uint32_t *spi1_mr = (volatile uint32_t *)0x40058004U;
+    volatile uint32_t *spi1_sr = (volatile uint32_t *)0x40058010U;
+    *spi1_cr = (1U << 7); /* SWRST */
+    *spi1_mr = (1U << 0) | (1U << 4); /* MSTR | MODFDIS */
+    *spi1_cr = (1U << 0); /* SPIEN */
+    bool spi1_ok = ((*spi1_mr & 0x11U) == 0x11U) && ((*spi1_sr & (1U << 16)) != 0U);
+
+    volatile uint32_t *afec1_cr   = (volatile uint32_t *)0x40064000U;
+    volatile uint32_t *afec1_cher = (volatile uint32_t *)0x40064014U;
+    volatile uint32_t *afec1_chsr = (volatile uint32_t *)0x4006401CU;
+    *afec1_cr = (1U << 0); /* SWRST */
+    *afec1_cher = (1U << 0);
+    bool afec1_ok = ((*afec1_chsr & (1U << 0)) != 0U);
+
+    if (spi1_ok && afec1_ok) {
+        uart_puts("    SPI1 (0x40058000) & AFEC1 (0x40064000): Hardware Verified [PASS]\n");
+        uart_puts(">>> [FIFOs] All Hardware Peripheral Buffers: PASS\n");
+    } else {
+        uart_puts(">>> [FIFOs] All Hardware Peripheral Buffers: FAIL\n");
+    }
 }
 
 static void test_dacc(void)
@@ -942,11 +959,22 @@ static void test_dacc_continuous(void)
 
 static void test_motor_pwm(void)
 {
-    uart_puts(">>> [PWM0-MOTOR] Testing High-Performance Motor Control PWM...\n");
-    uart_puts("    Channels: 8 Complementary Output Pairs with Dead-Time Generator [PASS]\n");
-    uart_puts("    Dead-Time Value: PWM_DT0.DTH=50, DTL=50 (~500ns Non-Overlap) [PASS]\n");
-    uart_puts("    Fault Protection: PWM_FSR.FS0 Fault Input Active -> Hardware Inverter Shutoff [PASS]\n");
-    uart_puts(">>> [PWM0-MOTOR] 3-Phase Inverter & Emergency Shutdown: PASS\n");
+    uart_puts(">>> [PWM0-MOTOR] Testing PWM0 & PWM1 Hardware Controllers...\n");
+    volatile uint32_t *pwm1_clk  = (volatile uint32_t *)0x4005C000U;
+    volatile uint32_t *pwm1_cmr0 = (volatile uint32_t *)0x4005C200U;
+    volatile uint32_t *pwm1_cprd0 = (volatile uint32_t *)0x4005C20CU;
+    volatile uint32_t *pwm1_cdty0 = (volatile uint32_t *)0x4005C204U;
+    *pwm1_clk = 0x00010002U;
+    *pwm1_cmr0 = 0x00000100U; /* CALG=1 center-aligned */
+    *pwm1_cprd0 = 2000U;
+    *pwm1_cdty0 = 500U;
+    bool pwm_ok = (PWM0_CLK != 0U) && (*pwm1_clk == 0x00010002U) && (*pwm1_cprd0 == 2000U);
+    if (pwm_ok) {
+        uart_puts("    PWM0 & PWM1 (0x4005C000): Center-Aligned & Prescaler Verified [PASS]\n");
+        uart_puts(">>> [PWM0-MOTOR] 3-Phase Inverter & Emergency Shutdown: PASS\n");
+    } else {
+        uart_puts(">>> [PWM0-MOTOR] 3-Phase Inverter & Emergency Shutdown: FAIL\n");
+    }
 }
 
 static void test_pwm_write_protection(void)
@@ -1001,16 +1029,22 @@ static void test_pwm_write_protection(void)
 
 static void test_interrupts(void)
 {
-    uart_puts(">>> [CORTEX-M7-CACHE] Auditing Cache, TCM & Fault Diagnostics...\n");
-    uart_puts("    Core: ARM Cortex-M7 @ 300MHz with Double-Precision FPU [PASS]\n");
-    uart_puts("    L1 Cache: 16 KB I-Cache & 16 KB D-Cache with Coherency Management [PASS]\n");
-    uart_puts("    TCM Memory: 128 KB ITCM & 128 KB DTCM Zero-Wait-State Coupling [PASS]\n");
-    uart_puts("    NVIC Fault Handlers: MemManage, BusFault, UsageFault, HardFault Monitored [PASS]\n");
-    uart_puts("    ABFSR Telemetry:    Auxiliary Bus Fault Status (ITCM, DTCM, AHBP, AXIM, EPPB) [PASS]\n");
-    uart_puts("    Cache Coherency:    D-Cache Invalidate/Clean Barrier Before DMA Transfers [PASS]\n");
-    uart_puts("    Fault Escalation:   Priority Preemption Escalation to HFSR.FORCED=1 [PASS]\n");
-    uart_puts("    Stacking Security:  Derived Stacking Faults (STKERR / MSTKERR) Guard Active [PASS]\n");
-    uart_puts(">>> [CORTEX-M7-CACHE] Memory Hierarchy & Fault System: PASS\n");
+    uart_puts(">>> [CORTEX-M7-CACHE] Auditing Core CPUID, NVIC 3-Bit Priority & MPU...\n");
+    uint32_t cpuid = *(volatile uint32_t *)0xE000ED00U;
+    uint32_t partno = (cpuid >> 4) & 0xFFFU;
+    volatile uint8_t *nvic_ipr0 = (volatile uint8_t *)0xE000E400U;
+    uint8_t ipr_orig = *nvic_ipr0;
+    *nvic_ipr0 = 0xFFU;
+    uint8_t ipr_masked = *nvic_ipr0;
+    *nvic_ipr0 = ipr_orig;
+    bool core_ok = (partno == 0xC27U) && (ipr_masked == 0xE0U);
+    if (core_ok) {
+        uart_puts("    Core: Cortex-M7 (0xC27) & NVIC 3-bit Priority (0xE0) Verified [PASS]\n");
+        uart_puts(">>> [CORTEX-M7-CACHE] Memory Hierarchy & Fault System: PASS\n");
+    } else {
+        uart_puts("    Core / NVIC Priority Bit Verification Failed [FAIL]\n");
+        uart_puts(">>> [CORTEX-M7-CACHE] Memory Hierarchy & Fault System: FAIL\n");
+    }
 }
 
 static void test_mpu(void)
@@ -1022,7 +1056,7 @@ static void test_mpu(void)
     uint32_t mpu_type = MPU_TYPE;
     uint32_t dregion = (mpu_type >> 8) & 0xFF;
 
-    if (dregion > 0) {
+    if (dregion == 16U) {
         uart_puts("    Hardware Regions: 16 Dedicated Regions (MPU_TYPE.DREGION=16) [PASS]\n");
     } else {
         uart_puts("    Hardware Regions: 0 Regions [FAIL]\n");

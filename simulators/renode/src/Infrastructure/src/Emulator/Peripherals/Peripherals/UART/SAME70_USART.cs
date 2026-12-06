@@ -26,7 +26,8 @@ namespace Antmicro.Renode.Peripherals.UART
             cr = 0;
             mr = 0;
             imr = 0;
-            csr = CsTxrdy | CsTxempty;
+            // DS60001527D §44.7.10: US_CSR resets to 0x00000000 (TXRDY/TXEMPTY set on TXEN)
+            csr = 0;
             rhr = 0;
             brgr = 0;
             wpmr = 0;

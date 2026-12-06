@@ -252,8 +252,8 @@ static void sam_uart_reset(DeviceState *dev)
     s->ier = 0;
     s->idr = 0;
     s->imr = 0;
-    /* TXRDY and TXEMPTY are high on reset */
-    s->csr = US_CSR_TXRDY | US_CSR_TXEMPTY;
+    /* DS60001527D §44.7.10: US_CSR resets to 0x00000000 (TXRDY/TXEMPTY set on TXEN) */
+    s->csr = 0;
     s->rts_level = false;
     s->rhr = 0;
     s->thr = 0;
