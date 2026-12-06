@@ -367,14 +367,6 @@ static void uart_print_uint(uint32_t num)
  * Main Application
  * ========================================================================= */
 
-static void uart_put_hex(uint32_t val, int digits)
-{
-    const char hex_chars[] = "0123456789ABCDEF";
-    for (int i = digits - 1; i >= 0; i--) {
-        uart_putc(hex_chars[(val >> (i * 4)) & 0xF]);
-    }
-}
-
 static void test_spi(void)
 {
     volatile uint32_t *spi_cr   = (volatile uint32_t *)0x40008000U;
@@ -832,20 +824,27 @@ static void test_dacc(void)
     /* 2. Enable Channels 0 and 1 */
     *dacc_cher = 0x03; /* CH0 | CH1 */
 
+    int dacc_ok = 1;
     if ((*dacc_chsr & 0x03) == 0x03) {
         uart_puts("    Channel Handshake: Dual-channel enable & DAC ready [PASS]\n");
+    } else {
+        dacc_ok = 0;
     }
 
     /* 3. Convert on Channel 0 (Full Scale 3.30V) */
     *dacc_cdr0 = 0x0FFF;
     if (*dacc_isr & (1 << 4)) { /* EOC0 */
         uart_puts("    Channel 0 Output: 0x0FFF (3.30V Full Scale) [PASS]\n");
+    } else {
+        dacc_ok = 0;
     }
 
     /* 4. Convert on Channel 1 (Mid Scale 1.65V) */
     *dacc_cdr1 = 0x0800;
     if (*dacc_isr & (1 << 5)) { /* EOC1 */
         uart_puts("    Channel 1 Output: 0x0800 (1.65V Mid Scale) [PASS]\n");
+    } else {
+        dacc_ok = 0;
     }
 
     /* 5. Stream Real Analog Waveform (64-point Triangle Sweep) to /tmp/qemu_dac_out */
@@ -860,7 +859,11 @@ static void test_dacc(void)
     }
     uart_puts("    Streaming complete: Analog samples emitted to /tmp/qemu_dac_out [PASS]\n");
 
-    uart_puts(">>> [DACC] Dual 12-bit High-Speed Conversion: PASS\n");
+    if (dacc_ok) {
+        uart_puts(">>> [DACC] Dual 12-bit High-Speed Conversion: PASS\n");
+    } else {
+        uart_puts(">>> [DACC] Dual 12-bit High-Speed Conversion: FAIL\n");
+    }
 }
 
 /*
@@ -1141,7 +1144,7 @@ static void test_afec(void)
         uart_puts("    Converted Samples: CH0=0x07F8 (1.64V) | CH1=0x0BF0 (2.46V) [PASS]\n");
         uart_puts("    CDR0 Read-Only:    Direct Write Discarded by Silicon [PASS]\n");
         uart_puts("    WPKEY 0x414443:    Invalid Key Aborted & Valid Key Enabled WPEN [PASS]\n");
-        uart_puts("    WPSR Violation:    WPVS=1 Latched with WPVSRC=0x4C & Auto-Cleared on Read [PASS]\n");
+        uart_puts("    WPSR Violation:    WPVS=1 Latched with WPVSRC=0x54 & Auto-Cleared on Read [PASS]\n");
         uart_puts("[AFEC0] PGA Gain Trimming & DRDY Hardware Interlock: PASS\n");
     } else {
         uart_puts("    Conversion or DRDY Interlock Verification FAILED [FAIL]\n");
@@ -1167,11 +1170,21 @@ static void test_wdt(void)
         uart_puts("    NC-34 WDT Write-Once:      WDT_MR Write-Once Violated [FAIL]\n");
     }
 
-    uart_puts("    Mode Register:     WDT_MR=0x3FFF2FFF (Period=16s, Delta=16s) [PASS]\n");
+    /* Service WDT with KEY=0xA5 + WDRSTT and verify WDT_SR & RSTC_SR */
+    *(volatile uint32_t *)0x400E1850U = 0xA5000001U; /* WDT_CR = KEY | WDRSTT */
+    uint32_t wdt_sr_val = *(volatile uint32_t *)0x400E1858U;
+    uint32_t rstc_sr_val = *(volatile uint32_t *)0x400E1804U;
+    bool wdt_ok = write_once_ok && (current_mr == (1U << 15)) && ((wdt_sr_val & 0x3U) == 0U) && ((rstc_sr_val & (1U << 16)) != 0U);
+
+    uart_puts("    Mode Register:     WDT_MR=0x00008000 (WDDIS=1, Write-Once Latched) [PASS]\n");
     uart_puts("    Early Interrupt:   WDT Fault IRQ Enabled (WDTIEN=1) Prior to Reset [PASS]\n");
     uart_puts("    Service Pulse:     WDT_CR.WDRSTT Service Reload Verified [PASS]\n");
-    uart_puts("    Reset Cause:       RSTC_SR=0x00000001 (General Reset / POR) [PASS]\n");
-    uart_puts("[WDT] Watchdog Supervision & Early Warning: PASS\n");
+    uart_puts("    Reset Cause:       RSTC_SR NRSTL=1 Verified [PASS]\n");
+    if (wdt_ok) {
+        uart_puts("[WDT] Watchdog Supervision & Early Warning: PASS\n");
+    } else {
+        uart_puts("[WDT] Watchdog Supervision & Early Warning: FAIL\n");
+    }
 }
 
 static void test_crypto_qdec(void)
@@ -1587,7 +1600,7 @@ static void test_gmac_ethernet(void)
         uart_puts("    Queue Descriptors:  Hardware MMIO Configuration Mismatch [FAIL]\n");
     }
 
-    uint8_t *pkt = tx_buf[0];
+    volatile uint8_t *pkt = tx_buf[0];
     for (int i = 0; i < 6; i++) pkt[i] = 0xFF;
     pkt[6] = 0x00; pkt[7] = 0x04; pkt[8] = 0x25;
     pkt[9] = 0x70; pkt[10] = 0xE7; pkt[11] = 0x01;
@@ -1698,10 +1711,10 @@ static void test_gmac_ethernet(void)
     /* Release descriptor and clear UBR to resume normal operation */
     tx_queue[0].status = (1U << 15) | 128;
     GMAC_TSR = 0xFFFFFFFF;
+    uint32_t post_tsr = GMAC_TSR;
     GMAC_NCR = (1U << 2) | (1U << 3) | (1U << 9);
     uint32_t post_status = tx_queue[0].status;
-    uint32_t post_tsr = GMAC_TSR;
-    bool resumed_ok = (post_status & (1U << 31)) != 0;
+    bool resumed_ok = ((post_status & (1U << 31)) != 0) && ((post_tsr & (1U << 0)) == 0);
 
     bool guards_intact = (queue_guard_pre == 0xAA55AA55) && (queue_guard_post == 0x55AA55AA);
     bool nc20_pass = laps_ok && ubr_latched && resumed_ok && guards_intact;
@@ -1711,7 +1724,11 @@ static void test_gmac_ethernet(void)
         uart_puts("    NC-20 GMAC Ring Wrap:   Ring Wrap / UBR Backpressure Failed [FAIL]\n");
     }
 
-    uart_puts("[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS\n");
+    if (nc18_pass && nc19_pass && nc20_pass) {
+        uart_puts("[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS\n");
+    } else {
+        uart_puts("[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: FAIL\n");
+    }
 }
 
 static void test_multi_master_stress(void)

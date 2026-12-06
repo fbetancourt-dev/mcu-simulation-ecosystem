@@ -274,7 +274,7 @@ static void sam_uart_init(Object *obj)
     SamUartState *s = SAM_UART(obj);
     SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
 
-    memory_region_init_io(&s->iomem, obj, &sam_uart_ops, s, TYPE_SAM_UART, 0x200);
+    memory_region_init_io(&s->iomem, obj, &sam_uart_ops, s, TYPE_SAM_UART, 0x100);
     sysbus_init_mmio(sbd, &s->iomem);
     sysbus_init_irq(sbd, &s->irq);
     s->name = g_strdup("UART0");

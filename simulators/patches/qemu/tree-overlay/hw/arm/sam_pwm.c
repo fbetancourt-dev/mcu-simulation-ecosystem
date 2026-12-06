@@ -275,7 +275,7 @@ static void sam_pwm_init(Object *obj)
     SamPwmState *s = SAM_PWM(obj);
     SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
 
-    memory_region_init_io(&s->iomem, obj, &sam_pwm_ops, s, TYPE_SAM_PWM, 0x400);
+    memory_region_init_io(&s->iomem, obj, &sam_pwm_ops, s, TYPE_SAM_PWM, 0x480);
     sysbus_init_mmio(sbd, &s->iomem);
     sysbus_init_irq(sbd, &s->irq);
 }

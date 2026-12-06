@@ -25,7 +25,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             cr = 0;
             mr = 0;
             timr = 0;
-            calr = 0x01210720u; // Official SVD reset value
+            calr = 0x01E11320u; // Rev B reset value per DS60001527D §28.6.4
             timalr = 0;
             calalr = 0x01010000u;
             sr = 0;

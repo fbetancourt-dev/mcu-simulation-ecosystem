@@ -23,6 +23,13 @@ void Reset_Handler(void)
         *dst++ = 0;
     }
 
+    /* Enable Cortex-M7 FPU (CP10 and CP11 Full Access in SCB->CPACR) */
+    *(volatile uint32_t *)0xE000ED88U |= (0xFU << 20);
+    /* Set SCB->VTOR to linked vector table in Flash (0x00400000) */
+    extern const void * const vector_table[];
+    *(volatile uint32_t *)0xE000ED08U = (uint32_t)vector_table;
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+
     main();
 
     while (1) {
@@ -36,7 +43,7 @@ void Default_Handler(void)
 }
 
 __attribute__((section(".vectors"), used))
-const void *vector_table[] = {
+const void * const vector_table[] = {
     (void *)&_estack,
     (void *)Reset_Handler,
     (void *)Default_Handler, /* NMI */
@@ -50,4 +57,24 @@ const void *vector_table[] = {
     0,                       /* Reserved */
     (void *)Default_Handler, /* PendSV */
     (void *)Default_Handler, /* SysTick */
+    /* External Peripheral Interrupts 0..73 (ATSAME70Q21B DS60001527D Table 14-1) */
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler
 };

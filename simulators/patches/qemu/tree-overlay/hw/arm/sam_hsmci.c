@@ -127,7 +127,7 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             s->sdcr = 0;
             s->argr = 0;
             s->cmdr = 0;
-            s->blkr = (1U << 16) | 512;
+            s->blkr = 0; /* Reset value 0x00000000 per DS60001527D §40.14.7 */
             s->cstor = 0;
             memset(s->rspr, 0, sizeof(s->rspr));
             s->sr = 0x0000C0E5U;
@@ -360,7 +360,7 @@ static void sam_hsmci_reset(DeviceState *dev)
     s->sdcr = 0;
     s->argr = 0;
     s->cmdr = 0;
-    s->blkr = (1U << 16) | 512; /* 1 block of 512 bytes */
+    s->blkr = 0; /* Reset value 0x00000000 per DS60001527D §40.14.7 */
     s->cstor = 0;
     memset(s->rspr, 0, sizeof(s->rspr));
     s->sr = 0x0000C0E5U;

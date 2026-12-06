@@ -3,7 +3,7 @@
 MEMORY
 {
     FLASH (rx) : ORIGIN = 0x00400000, LENGTH = 2048K
-    RAM  (rwx) : ORIGIN = 0x20400000, LENGTH = 384K
+    RAM  (rw)  : ORIGIN = 0x20400000, LENGTH = 384K
 }
 
 ENTRY(Reset_Handler)
@@ -12,7 +12,7 @@ SECTIONS
 {
     .vectors :
     {
-        . = ALIGN(4);
+        . = ALIGN(512);
         KEEP(*(.vectors))
         . = ALIGN(4);
     } > FLASH
@@ -45,10 +45,6 @@ SECTIONS
         _ebss = .;
     } > RAM
 
-    .stack (NOLOAD) :
-    {
-        . = ALIGN(8);
-        . = . + 0x4000; /* 16KB stack */
-        _estack = .;
-    } > RAM
+    _estack = ORIGIN(RAM) + LENGTH(RAM);
+    ASSERT(_ebss + 0x4000 <= _estack, "RAM overflow")
 }

@@ -82,7 +82,7 @@ namespace Antmicro.Renode.Peripherals.CAN
             RegistersCollection.DefineRegister(0x14).WithValueField(0, 32, valueProviderCallback: _ => rwd, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) rwd = (uint)v; }, name: "MCAN_RWD");
             RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, valueProviderCallback: _ => cccr, writeCallback: (_, v) =>
             {
-                uint val = (uint)v;
+                uint val = (uint)v & 0x0000F3FFu; // Mask reserved bits [31:16] and [11:10]
                 if((val & 0x01u) == 0) val &= ~0x02u; // Clearing INIT clears CCE
                 val = (val & ~0x08u) | (cccr & 0x08u); // CSA (bit 3) is read-only
                 if((cccr & 0x03u) != 0x03u)
@@ -102,7 +102,13 @@ namespace Antmicro.Renode.Peripherals.CAN
             RegistersCollection.DefineRegister(0x28).WithValueField(0, 32, valueProviderCallback: _ => tocc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) tocc = (uint)v; }, name: "MCAN_TOCC");
             RegistersCollection.DefineRegister(0x2C).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => tocv, name: "MCAN_TOCV");
             RegistersCollection.DefineRegister(0x40).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => ecr, name: "MCAN_ECR");
-            RegistersCollection.DefineRegister(0x44).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => psr, name: "MCAN_PSR");
+            RegistersCollection.DefineRegister(0x44).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+            {
+                uint v = psr;
+                psr = (psr & ~0x7F07u) | 0x0707u; // Read clears PXE/RFDF/RBRS/RESI, resets DLEC/LEC to 7
+                return v;
+            }, name: "MCAN_PSR");
+            RegistersCollection.DefineRegister(0x48).WithValueField(0, 32, valueProviderCallback: _ => tdcr, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) tdcr = (uint)v & 0x00007F7Fu; }, name: "MCAN_TDCR");
             RegistersCollection.DefineRegister(0x50).WithValueField(0, 32, valueProviderCallback: _ => ir, writeCallback: (_, v) => { ir &= ~(uint)v; UpdateInterrupts(); }, name: "MCAN_IR");
             RegistersCollection.DefineRegister(0x54).WithValueField(0, 32, valueProviderCallback: _ => ie, writeCallback: (_, v) => { ie = (uint)v; UpdateInterrupts(); }, name: "MCAN_IE");
             RegistersCollection.DefineRegister(0x58).WithValueField(0, 32, valueProviderCallback: _ => ils, writeCallback: (_, v) => { ils = (uint)v; UpdateInterrupts(); }, name: "MCAN_ILS");
@@ -163,7 +169,7 @@ namespace Antmicro.Renode.Peripherals.CAN
             }
         }
 
-        private uint crel, endn, dbtp, test, rwd, cccr, nbtp, tscc, tscv, tocc, tocv, ecr, psr;
+        private uint crel, endn, dbtp, test, rwd, cccr, nbtp, tscc, tscv, tocc, tocv, ecr, psr, tdcr;
         private uint ir, ie, ils, ile, rxf0c, rxf0s, rxf0a, rxbc, rxf1c, rxf1s, rxf1a;
         private uint txbc, txfqs, txbar, txbcr, txbto, txbcf, txbtie;
         private readonly uint[] msgRam = new uint[0x7C0];

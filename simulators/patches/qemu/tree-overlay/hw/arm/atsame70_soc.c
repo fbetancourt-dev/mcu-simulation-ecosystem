@@ -1025,13 +1025,13 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     memory_region_add_subregion(system_memory, ATSAME70_PMC_BASE, &s->pmc_iomem);
     s->pmc_irq = qdev_get_gpio_in(armv7m, 5);
 
-    /* 7. WDT Peripheral (0x400E1850) & RSWDT Peripheral (0x400E1900) */
+    /* 7. WDT Peripheral (0x400E1850, size 0x10) & RSWDT Peripheral (0x400E1900, size 0x10) */
     memory_region_init_io(&s->wdt_iomem, OBJECT(dev), &sam_wdt_ops, s,
-                          "atsame70.wdt", 0x20);
+                          "atsame70.wdt", 0x10);
     memory_region_add_subregion(system_memory, ATSAME70_WDT_BASE, &s->wdt_iomem);
 
     memory_region_init_io(&s->rswdt_iomem, OBJECT(dev), &sam_rswdt_ops, s,
-                          "atsame70.rswdt", 0x20);
+                          "atsame70.rswdt", 0x10);
     memory_region_add_subregion(system_memory, ATSAME70_RSWDT_BASE, &s->rswdt_iomem);
 
     /* 8. PIOA..PIOE Peripherals (0x400E0E00..0x400E1600) -> IRQs 10, 11, 12, 16, 17 */
@@ -1280,7 +1280,7 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->pmc_mckr = 0x01;     /* Main clock selected */
     s->pmc_usb = 0;
     memset(s->pmc_pck, 0, sizeof(s->pmc_pck));
-    s->pmc_sr = 0x0001000B; /* MOSCXTS | LOCKA | MCKRDY | MOSCRCS | MOSCSELS */
+    s->pmc_sr = 0x00030008; /* MOSCRCS | MOSCSELS | MCKRDY per DS60001527D §31.20.17 */
     s->pmc_imr = 0;
     s->pmc_ocr = 0x00404040U;
     s->pmc_wpmr = 0;        /* Write protection disabled */
@@ -1333,7 +1333,7 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->rtc_cr = 0x00000000;
     s->rtc_mr = 0x00000000;
     s->rtc_timr = 0x00000000;
-    s->rtc_calr = 0x01210720;
+    s->rtc_calr = 0x01E11320; /* Rev B reset value per DS60001527D §28.6.4 */
     s->rtc_timalr = 0x00000000;
     s->rtc_calalr = 0x01010000;
     s->rtc_sr = 0x00000000;

@@ -64,7 +64,14 @@ static uint64_t sam_mcan_read(void *opaque, hwaddr offset, unsigned size)
     case MCAN_ECR:
         return s->ecr;
     case MCAN_PSR:
-        return s->psr;
+    {
+        uint32_t val = s->psr;
+        /* Reading MCAN_PSR clears PXE/RFDF/RBRS/RESI and resets DLEC/LEC to 7 per DS60001527D §49.6.14 */
+        s->psr = (s->psr & ~0x7F07U) | 0x0707U;
+        return val;
+    }
+    case MCAN_TDCR:
+        return s->tdcr;
     case MCAN_IR:
         return s->ir;
     case MCAN_IE:
@@ -139,6 +146,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         }
         break;
     case MCAN_CCCR:
+        val &= 0x0000F3FFU; /* Mask reserved bits [31:16] and [11:10] */
         if ((val & 0x01U) == 0) {
             val &= ~0x02U;
         }
@@ -172,6 +180,11 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
     case MCAN_TOCV:
     case MCAN_ECR:
     case MCAN_PSR:
+        break;
+    case MCAN_TDCR:
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->tdcr = val & 0x00007F7FU;
+        }
         break;
     case MCAN_IR:
         /* Write 1 to clear */

@@ -70,7 +70,7 @@ static void sam_afec_execute_conversion(SamAFECState *s)
             }
 
             s->cdr[ch] = sample;
-            s->lcdr = sample | (((uint32_t)ch) << 16);
+            s->lcdr = sample | ((s->emr & (1U << 24)) ? (((uint32_t)ch) << 24) : 0U); /* CHNB[27:24] when TAG=1 per DS60001527D §52.7.8 */
             s->isr |= (1U << ch); /* End of Conversion (EOC) */
         }
     }
@@ -126,7 +126,10 @@ static uint64_t sam_afec_read(void *opaque, hwaddr offset, unsigned size)
         sam_afec_update_irq(s);
         return s->cdr[ch];
     }
-    case AFEC_COCR:  return s->cocr;
+    case AFEC_COCR: {
+        uint32_t ch = s->cselr & 0x0FU;
+        return (ch < SAM_AFEC_NUM_CHANNELS) ? s->cocr[ch] : 0U;
+    }
     case AFEC_WPMR:  return s->wpen; /* WPKEY reads as 0 per DS60001527 */
     case AFEC_WPSR: {
         uint32_t val = s->wpsr;
@@ -221,9 +224,13 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
     case AFEC_CSELR:
         s->cselr = val32 & 0x0FU;
         break;
-    case AFEC_COCR:
-        s->cocr = val32;
+    case AFEC_COCR: {
+        uint32_t ch = s->cselr & 0x0FU;
+        if (ch < SAM_AFEC_NUM_CHANNELS) {
+            s->cocr[ch] = val32 & 0x3FFU;
+        }
         break;
+    }
     default:
         break;
     }
@@ -257,7 +264,7 @@ static void sam_afec_reset(DeviceState *dev)
     s->cgr = 0;
     s->diffr = 0;
     s->cselr = 0;
-    s->cocr = 0;
+    memset(s->cocr, 0, sizeof(s->cocr));
     s->wpen = 0;
     s->wpsr = 0;
     memset(s->cdr, 0, sizeof(s->cdr));
@@ -298,7 +305,7 @@ static const VMStateDescription vmstate_sam_afec = {
         VMSTATE_UINT32(cgr, SamAFECState),
         VMSTATE_UINT32(diffr, SamAFECState),
         VMSTATE_UINT32(cselr, SamAFECState),
-        VMSTATE_UINT32(cocr, SamAFECState),
+        VMSTATE_UINT32_ARRAY(cocr, SamAFECState, SAM_AFEC_NUM_CHANNELS),
         VMSTATE_UINT32_ARRAY(cdr, SamAFECState, SAM_AFEC_NUM_CHANNELS),
         VMSTATE_UINT32(wpen, SamAFECState),
         VMSTATE_UINT32(wpsr, SamAFECState),

@@ -68,6 +68,22 @@ pioA: Antmicro.Renode.Peripherals.GPIOPort.SAM4S_PIO @ sysbus 0x400E0E00
     statusRegisterResetVal: 0xFFFFFFFF
     IRQ -> nvic@10
 
+pioB: Antmicro.Renode.Peripherals.GPIOPort.SAM4S_PIO @ sysbus 0x400E1000
+    statusRegisterResetVal: 0xFFFFFFFF
+    IRQ -> nvic@11
+
+pioC: Antmicro.Renode.Peripherals.GPIOPort.SAM4S_PIO @ sysbus 0x400E1200
+    statusRegisterResetVal: 0xFFFFFFFF
+    IRQ -> nvic@12
+
+pioD: Antmicro.Renode.Peripherals.GPIOPort.SAM4S_PIO @ sysbus 0x400E1400
+    statusRegisterResetVal: 0xFFFFFFFF
+    IRQ -> nvic@16
+
+pioE: Antmicro.Renode.Peripherals.GPIOPort.SAM4S_PIO @ sysbus 0x400E1600
+    statusRegisterResetVal: 0xFFFFFFFF
+    IRQ -> nvic@17
+
 // User LED on SAM E70 Xplained: Pin PA5 (Active Low: low=ON, high=OFF)
 UserLED: Miscellaneous.LED @ sysbus
     invert: true

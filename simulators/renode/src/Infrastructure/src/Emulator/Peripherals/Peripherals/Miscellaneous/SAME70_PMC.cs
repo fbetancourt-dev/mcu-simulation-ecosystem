@@ -30,9 +30,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             mckr = 0x01; // Main clock selected
             wpmr = 0;
             wpsr = 0;
-            mor = 0x01;  // MOSCXTEN / internal RC ready
+            mor = 0x00000008u;  // MOSCRCEN=1 per DS60001527D §31.20.7
             pllar = 0x3F00;
-            sr = 0x0001000B; // MOSCXTS | LOCKA | MCKRDY | MOSCRCS | OSCSELS
+            sr = 0x00030008u; // MOSCRCS | MOSCSELS | MCKRDY per DS60001527D §31.20.17
             imr = 0;
             UpdateInterrupts();
         }

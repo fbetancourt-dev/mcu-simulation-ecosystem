@@ -29,6 +29,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(SamMCANState, SAM_MCAN)
 #define MCAN_TOCV       0x2C
 #define MCAN_ECR        0x40
 #define MCAN_PSR        0x44
+#define MCAN_TDCR       0x48
 #define MCAN_IR         0x50
 #define MCAN_IE         0x54
 #define MCAN_ILS        0x58
@@ -67,6 +68,7 @@ struct SamMCANState {
     uint32_t tocv;
     uint32_t ecr;
     uint32_t psr;
+    uint32_t tdcr;
     uint32_t ir;
     uint32_t ie;
     uint32_t ils;

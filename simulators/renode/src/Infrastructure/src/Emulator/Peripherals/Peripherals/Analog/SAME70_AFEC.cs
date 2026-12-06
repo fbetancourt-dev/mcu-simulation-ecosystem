@@ -38,7 +38,7 @@ namespace Antmicro.Renode.Peripherals.Analog
             cgr = 0;
             diffr = 0;
             cselr = 0;
-            cocr = 0;
+            System.Array.Clear(cocr, 0, cocr.Length);
             for(int i = 0; i < NumChannels; i++) cdr[i] = 0;
             wpen = 0;
             wpsr = 0;
@@ -84,7 +84,7 @@ namespace Antmicro.Renode.Peripherals.Analog
                     }
                     ushort sample = ch == 0 ? (ushort)0x07F8 : (ch == 1 ? (ushort)0x0BF0 : (ushort)0x0800);
                     cdr[ch] = sample;
-                    lcdr = sample | ((uint)ch << 16);
+                    lcdr = sample | ((emr & (1u << 24)) != 0 ? ((uint)ch << 24) : 0u); // CHNB[27:24] when TAG=1
                     isr |= (1u << ch); // EOC[ch]
                 }
             }
@@ -178,8 +178,21 @@ namespace Antmicro.Renode.Peripherals.Analog
                     UpdateInterrupts();
                     return cdr[ch];
                 }, name: "AFEC_CDR");
-            RegistersCollection.DefineRegister(0x6C) // AFEC_COCR
-                .WithValueField(0, 32, valueProviderCallback: _ => cocr, writeCallback: (_, val) => { if(CheckWriteProtection(0x6C)) cocr = (uint)val; }, name: "AFEC_COCR");
+            RegistersCollection.DefineRegister(0x6C) // AFEC_COCR (multiplexed by CSELR)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ =>
+                    {
+                        int ch = (int)(cselr & 0xFu);
+                        return (ch < NumChannels) ? cocr[ch] : 0u;
+                    },
+                    writeCallback: (_, val) =>
+                    {
+                        if(CheckWriteProtection(0x6C))
+                        {
+                            int ch = (int)(cselr & 0xFu);
+                            if(ch < NumChannels) cocr[ch] = (uint)val & 0x3FFu;
+                        }
+                    }, name: "AFEC_COCR");
 
             RegistersCollection.DefineRegister(0xE4) // AFEC_WPMR
                 .WithValueField(0, 32,
@@ -203,7 +216,8 @@ namespace Antmicro.Renode.Peripherals.Analog
         }
 
         private uint cr, mr, emr, seq1r, seq2r, chsr, lcdr, imr, isr;
-        private uint over, cwr, cgr, diffr, cselr, cocr;
+        private uint over, cwr, cgr, diffr, cselr;
+        private readonly uint[] cocr = new uint[NumChannels];
         private readonly uint[] cdr = new uint[NumChannels];
         private uint wpen, wpsr;
 
