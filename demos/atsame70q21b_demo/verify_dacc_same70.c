@@ -25,8 +25,10 @@
 /* UART0 Console Registers (0x400E0800) */
 #define UART0_BASE       0x400E0800
 #define UART0_CR         (*(volatile uint32_t *)(UART0_BASE + 0x00))
+#define UART0_MR         (*(volatile uint32_t *)(UART0_BASE + 0x04))
 #define UART0_CSR        (*(volatile uint32_t *)(UART0_BASE + 0x14))
 #define UART0_THR        (*(volatile uint32_t *)(UART0_BASE + 0x1C))
+#define UART0_BRGR       (*(volatile uint32_t *)(UART0_BASE + 0x20))
 
 #define US_CSR_TXRDY     (1U << 1)
 
@@ -103,6 +105,8 @@ static void print_fail(const char *test_name, const char *reason)
 void Reset_Handler(void)
 {
     /* 0. Init Console UART0 */
+    UART0_MR = 0x0800U;
+    UART0_BRGR = 162U;
     UART0_CR = (1U << 4) | (1U << 6); /* RXEN | TXEN */
 
     uint32_t passes = 0;
@@ -127,7 +131,7 @@ void Reset_Handler(void)
         uint32_t ver = DACC_VERSION;
 
         if (mr == 0 && trigr == 0 && chsr == 0 && imr == 0 &&
-            (isr & (DACC_INT_TXRDY0 | DACC_INT_TXRDY1)) == (DACC_INT_TXRDY0 | DACC_INT_TXRDY1) &&
+            isr == 0 &&
             wpsr == 0 && ver == 0x00000101) {
             print_pass("TEST 1: Reset Defaults Invariant Verified");
             passes++;
@@ -209,23 +213,28 @@ void Reset_Handler(void)
      * TEST 5: Word Transfer Mode (MR.WORD=1)
      * ------------------------------------------------------------- */
     {
-        /* Enable Word Transfer Mode */
+        /* Clear stale EOC flags and disable channels before changing WORD mode */
+        (void)DACC_ISR;
+        DACC_CHDR = DACC_CH_CH0 | DACC_CH_CH1;
         DACC_MR |= DACC_MR_WORD;
+        DACC_CHER = DACC_CH_CH0;
 
-        /* Write single 32-bit word: Ch0 = 0x0555, Ch1 = 0x0AAA */
+        /* Write single 32-bit word: two 12-bit samples into Ch0 FIFO */
         uint32_t packed_data = (0x0AAAU << 16) | 0x0555U;
         DACC_CDR0 = packed_data;
 
         uint32_t isr = DACC_ISR;
 
-        /* Restore normal half-word mode */
+        /* Restore normal half-word mode and both channels */
+        DACC_CHDR = DACC_CH_CH0;
         DACC_MR &= ~DACC_MR_WORD;
+        DACC_CHER = DACC_CH_CH0 | DACC_CH_CH1;
 
-        if ((isr & DACC_INT_EOC0) && (isr & DACC_INT_EOC1)) {
-            print_pass("TEST 5: Word Transfer Mode Verified (Single 32-bit CDR0 access)");
+        if ((isr & DACC_INT_EOC0) && (isr & DACC_INT_TXRDY0)) {
+            print_pass("TEST 5: Word Transfer Mode Verified (Two samples queued on Ch0)");
             passes++;
         } else {
-            print_fail("TEST 5: Word Transfer Mode", "Word transfer did not assert EOC0 and EOC1");
+            print_fail("TEST 5: Word Transfer Mode", "Word transfer did not assert EOC0/TXRDY0");
             failures++;
         }
     }
@@ -308,8 +317,10 @@ void Reset_Handler(void)
         uint32_t chsr_reset = DACC_CHSR;
         uint32_t mr_reset = DACC_MR;
 
-        bool ro_immutable = (isr_before == isr_after) && ((isr_after & DACC_INT_EOC0) != 0);
-        bool swrst_clean = (isr_reset == (DACC_INT_TXRDY0 | DACC_INT_TXRDY1)) &&
+        bool ro_immutable = ((isr_before & DACC_INT_EOC0) != 0) &&
+                            ((isr_after & DACC_INT_EOC0) == 0) && /* EOC0 cleared on read */
+                            ((isr_after & DACC_INT_TXRDY0) != 0);
+        bool swrst_clean = (isr_reset == 0) &&
                            (chsr_reset == 0) && (mr_reset == 0);
 
         if (ro_immutable && swrst_clean) {
@@ -338,6 +349,6 @@ void Reset_Handler(void)
 /* Vector Table */
 __attribute__((section(".vectors"), used))
 void (* const vectors[])(void) = {
-    (void (*)(void))0x20060000, /* SP (384KB SRAM Top: 0x20000000 + 384KB) */
+    (void (*)(void))0x20460000, /* SP (384KB System SRAM Top: 0x20400000 + 384KB) */
     Reset_Handler
 };

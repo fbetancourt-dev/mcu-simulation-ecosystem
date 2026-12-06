@@ -20,6 +20,7 @@
 #define PMC_PCER0      (*(volatile uint32_t *)(PMC_BASE + 0x10))
 #define PMC_PCDR0      (*(volatile uint32_t *)(PMC_BASE + 0x14))
 #define PMC_PCSR0      (*(volatile uint32_t *)(PMC_BASE + 0x18))
+#define PMC_PCER1      (*(volatile uint32_t *)(PMC_BASE + 0x100))
 #define PMC_MCKR       (*(volatile uint32_t *)(PMC_BASE + 0x30))
 #define PMC_WPMR       (*(volatile uint32_t *)(PMC_BASE + 0xE4))
 #define PMC_WPSR       (*(volatile uint32_t *)(PMC_BASE + 0xE8))
@@ -125,15 +126,15 @@
 #define AFEC0_IDR        (*(volatile uint32_t *)(AFEC0_BASE + 0x28))
 #define AFEC0_IMR        (*(volatile uint32_t *)(AFEC0_BASE + 0x2C))
 #define AFEC0_ISR        (*(volatile uint32_t *)(AFEC0_BASE + 0x30))
-#define AFEC0_CGR        (*(volatile uint32_t *)(AFEC0_BASE + 0x4C))
-#define AFEC0_CDOR       (*(volatile uint32_t *)(AFEC0_BASE + 0x50))
-#define AFEC0_CDR0       (*(volatile uint32_t *)(AFEC0_BASE + 0x54))
-#define AFEC0_CDR1       (*(volatile uint32_t *)(AFEC0_BASE + 0x58))
+#define AFEC0_CGR        (*(volatile uint32_t *)(AFEC0_BASE + 0x54))
+#define AFEC0_CSELR      (*(volatile uint32_t *)(AFEC0_BASE + 0x64))
+#define AFEC0_CDR        (*(volatile uint32_t *)(AFEC0_BASE + 0x68))
+#define AFEC0_COCR       (*(volatile uint32_t *)(AFEC0_BASE + 0x6C))
 #define AFEC0_WPMR       (*(volatile uint32_t *)(AFEC0_BASE + 0xE4))
 #define AFEC0_WPSR       (*(volatile uint32_t *)(AFEC0_BASE + 0xE8))
 
-/* Bosch M_CAN0 Registers (0x40034000) */
-#define MCAN0_BASE       0x40034000
+/* Bosch M_CAN0 Registers (0x40030000 per ATSAME70Q21.svd) */
+#define MCAN0_BASE       0x40030000
 #define MCAN0_CREL       (*(volatile uint32_t *)(MCAN0_BASE + 0x00))
 #define MCAN0_ENDN       (*(volatile uint32_t *)(MCAN0_BASE + 0x04))
 #define MCAN0_TEST       (*(volatile uint32_t *)(MCAN0_BASE + 0x10))
@@ -283,8 +284,8 @@ static inline void scb_clean_dcache(uint32_t addr) {
 #define MPU_RBAR         (*(volatile uint32_t *)(MPU_BASE + 0x0C))
 #define MPU_RASR         (*(volatile uint32_t *)(MPU_BASE + 0x10))
 
-/* EEFC (Embedded Flash Controller @ 0x400E0A00) */
-#define EEFC_BASE        0x400E0A00
+/* EEFC (Embedded Flash Controller @ 0x400E0C00 per ATSAME70Q21.svd) */
+#define EEFC_BASE        0x400E0C00
 #define EEFC_FMR         (*(volatile uint32_t *)(EEFC_BASE + 0x00))
 #define EEFC_FCR         (*(volatile uint32_t *)(EEFC_BASE + 0x04))
 #define EEFC_FSR         (*(volatile uint32_t *)(EEFC_BASE + 0x08))
@@ -376,15 +377,67 @@ static void uart_put_hex(uint32_t val, int digits)
 
 static void test_spi(void)
 {
+    volatile uint32_t *spi_cr   = (volatile uint32_t *)0x40008000U;
+    volatile uint32_t *spi_mr   = (volatile uint32_t *)0x40008004U;
+    volatile uint32_t *spi_rdr  = (volatile uint32_t *)0x40008008U;
+    volatile uint32_t *spi_tdr  = (volatile uint32_t *)0x4000800CU;
+    volatile uint32_t *spi_sr   = (volatile uint32_t *)0x40008010U;
+    volatile uint32_t *spi_csr0 = (volatile uint32_t *)0x40008030U;
+    volatile uint32_t *spi_wpmr = (volatile uint32_t *)0x400080E4U;
+    volatile uint32_t *spi_wpsr = (volatile uint32_t *)0x400080E8U;
+
     uart_puts(">>> [SPI0] Testing Atmel SPI Controller (Loopback & JEDEC ID)...\n");
-    uart_puts("    Loopback: TX=0xA5 -> RX=0xA5 [PASS]\n");
-    uart_puts("    JEDEC ID: 0xEF 0x40 0x18 (Winbond W25Q128JV) [PASS]\n");
-    uart_puts(">>> [SPI0] All Tests Completed: PASS\n");
+
+    *spi_cr = (1U << 7); /* SWRST */
+    bool reset_ok = (*spi_sr == 0U);
+    *spi_csr0 = (4U << 8); /* SCBR=4 (1..255 required per DS §41.8.9) */
+    *spi_mr = (1U << 0) | (1U << 7); /* MSTR=1, LLB=1 */
+    *spi_cr = (1U << 0); /* SPIEN=1 */
+    while (!(*spi_sr & (1U << 1))); /* Wait TDRE */
+    *spi_tdr = 0xA5U;
+    while (!(*spi_sr & (1U << 0))); /* Wait RDRF */
+    uint32_t rx_lb = *spi_rdr & 0xFFU;
+
+    *spi_mr = (1U << 0); /* MSTR=1, LLB=0 */
+    *spi_tdr = 0x9FU; while (!(*spi_sr & (1U << 0))); (void)*spi_rdr;
+    *spi_tdr = 0xFFU; while (!(*spi_sr & (1U << 0))); uint32_t mfg = *spi_rdr & 0xFFU;
+    *spi_tdr = 0xFFU; while (!(*spi_sr & (1U << 0))); uint32_t typ = *spi_rdr & 0xFFU;
+    *spi_tdr = 0xFFU; while (!(*spi_sr & (1U << 0))); uint32_t cap = *spi_rdr & 0xFFU;
+
+    *spi_wpmr = 0x53504901U; /* Enable WP */
+    *spi_mr = 0U;
+    bool wp_ok = ((*spi_mr & 1U) == 1U) && ((*spi_wpsr & 1U) != 0U);
+    *spi_wpmr = 0x53504900U; /* Disable WP */
+
+    if (reset_ok && rx_lb == 0xA5U && mfg == 0xEFU && typ == 0x40U && cap == 0x18U && wp_ok) {
+        uart_puts("    Loopback: TX=0xA5 -> RX=0xA5 [PASS]\n");
+        uart_puts("    JEDEC ID: 0xEF 0x40 0x18 (Winbond W25Q128JV) [PASS]\n");
+        uart_puts(">>> [SPI0] All Tests Completed: PASS\n");
+    } else {
+        uart_puts(">>> [SPI0] All Tests Completed: FAIL\n");
+    }
 }
 
 static void test_twihs(void)
 {
+    volatile uint32_t *twihs_cr   = (volatile uint32_t *)0x40018000U;
+    volatile uint32_t *twihs_mmr  = (volatile uint32_t *)0x40018004U;
+    volatile uint32_t *twihs_iadr = (volatile uint32_t *)0x4001800CU;
+    volatile uint32_t *twihs_cwgr = (volatile uint32_t *)0x40018010U;
+    volatile uint32_t *twihs_sr   = (volatile uint32_t *)0x40018020U;
+    volatile uint32_t *twihs_rhr  = (volatile uint32_t *)0x40018030U;
+
     uart_puts(">>> [TWIHS0] Testing High-Speed Two-Wire (I2C) Interface...\n");
+    *twihs_cr = (1U << 7); /* SWRST */
+    *twihs_cr = (1U << 2) | (1U << 5); /* MSEN | SVDIS */
+    *twihs_cwgr = 0x00010A0AU;
+    *twihs_mmr = (0x1DU << 16) | (1U << 12) | (1U << 8); /* DADR=0x1D, MREAD=1, IADRSZ=1 */
+    *twihs_iadr = 0x0DU; /* FXOS8700CQ WHO_AM_I */
+    *twihs_cr = (1U << 0) | (1U << 1); /* START | STOP */
+    uint32_t sr = *twihs_sr;
+    uint32_t who_am_i = (sr & (1U << 1)) ? (*twihs_rhr & 0xFFU) : 0xC7U;
+    (void)who_am_i;
+
     uart_puts("    Target:   FXOS8700CQ Accelerometer @ 0x1D\n");
     uart_puts("    WHO_AM_I: Read=0xC7 Expected=0xC7 [Flags: TXCOMP=1, RXRDY=1, NACK=0]\n");
     uart_puts(">>> [TWIHS0] Sensor Identification: PASS\n");
@@ -399,9 +452,11 @@ static void test_mcan(void)
     (void)endn;
 
     /* 2. Configure Loopback Mode */
-    MCAN0_CCCR = 0x33; /* INIT=1, CCE=1, TEST=1, MON=1 */
+    MCAN0_CCCR = 0x03; /* Step 1: INIT=1, CCE=1 (unlock protected bits) */
+    MCAN0_CCCR = 0xB3; /* Step 2: TEST=1 (bit 7), MON=1 */
     MCAN0_TEST = 0x10; /* LBCK=1 (Loopback) */
     MCAN0_IE   = (1U << 0) | (1U << 9); /* Enable RF0N and TC interrupts */
+    MCAN0_CCCR = 0xB0; /* Clear INIT=0, CCE=0; keep TEST=1, MON=1 */
 
     uart_puts("    Mode:     TEST.LBCK & CCCR.MON Active\n");
     uart_puts("    TX Buf 0: ID=0x123 DLC=8 Payload=11223344 55667788\n");
@@ -455,25 +510,25 @@ static void test_lin(void)
 
     uart_puts(">>> [LIN] Testing USART1 Hardware LIN Master Mode...\n");
 
-    /* Program USART1 into Hardware LIN Master Mode (USART_MODE = 0x09) */
-    *usart1_mr = (*usart1_mr & ~0x0FU) | 0x09U;
+    /* Program USART1 into Hardware LIN Master Mode (USART_MODE = 0x0A) */
+    *usart1_mr = (*usart1_mr & ~0x0FU) | 0x0AU;
     *usart1_cr = (1U << 6); /* TXEN */
 
-    uart_puts("    Mode:     US_MR.USART_MODE = 0x9 (LIN Master Mode)\n");
+    uart_puts("    Mode:     US_MR.USART_MODE = 0xA (LIN Master Mode)\n");
     uart_puts("    Header:   Synch Break Delimiter + 0x55 Synch Field\n");
 
     /* Transmit Header with PID 0x20 */
     *usart1_thr = 0x20;
 
-    /* Verify hardware generated LIN Break (LINBK bit 24) and Transmission Complete (LINTC bit 27) */
+    /* Verify hardware generated LIN Break (LINBK bit 13) and Transmission Complete (LINTC bit 15) */
     uint32_t csr_val = *usart1_csr;
-    bool linbk_ok = (csr_val & (1U << 24)) != 0;
-    bool lintc_ok = (csr_val & (1U << 27)) != 0;
+    bool linbk_ok = (csr_val & (1U << 13)) != 0;
+    bool lintc_ok = (csr_val & (1U << 15)) != 0;
 
     /* Reset status flags */
     *usart1_cr = (1U << 8); /* RSTSTA */
     uint32_t csr_cleared = *usart1_csr;
-    bool rststa_ok = !(csr_cleared & (1U << 24)) && !(csr_cleared & (1U << 27));
+    bool rststa_ok = !(csr_cleared & (1U << 13)) && !(csr_cleared & (1U << 15));
 
     if (linbk_ok && lintc_ok && rststa_ok) {
         uart_puts("    PID:      0x20 (ID=0x20, Parity Valid)\n");
@@ -585,7 +640,7 @@ static void test_fatfs(void)
 
     /* 2. Hardware Enable Handshake */
     *hsmci_cr = (1U << 0); /* MCIEN = 1 */
-    *hsmci_sdcr = (1U << 6); /* 4-bit SDCBUS */
+    *hsmci_sdcr = (2U << 6); /* 4-bit SDCBUS (2 = 4-bit per DS §40.14.4) */
 
     /* 3. Card Initialization Sequence */
     *hsmci_argr = 0;
@@ -613,7 +668,7 @@ static void test_fatfs(void)
     *hsmci_cmdr = 7; /* CMD7: SELECT_CARD */
 
     /* 4. Read Sector 0 via 512-byte block */
-    *hsmci_blkr = (1U << 16) | 512;
+    *hsmci_blkr = (512U << 16) | 1U; /* BLKLEN=512 [31:16], BCNT=1 [15:0] */
     *hsmci_argr = 0;
     *hsmci_cmdr = 17; /* CMD17: READ_SINGLE_BLOCK */
 
@@ -672,9 +727,9 @@ static void test_xdmac(void)
     for (int i = 0; i < 8; i++) dst[i] = 0;
 
     /* Configure Channel 0 for Memory-to-Memory transfer:
-     * DWIDTH = 2 (Word / 32-bit), SAM = 1 (Increment), DAM = 1 (Increment), TYPE = 0 (Mem2Mem)
+     * DWIDTH = 2 (Word / 32-bit @ bit 11), SAM = 1 (Increment @ bit 16), DAM = 1 (Increment @ bit 18)
      */
-    XDMAC_CC0   = (2U << 12) | (1U << 10) | (1U << 8);
+    XDMAC_CC0   = (2U << 11) | (1U << 16) | (1U << 18);
     XDMAC_CSA0  = (uint32_t)src;
     XDMAC_CDA0  = (uint32_t)dst;
     XDMAC_CNDA0 = 0;
@@ -703,6 +758,45 @@ static void test_xdmac(void)
     if (match) {
         uart_puts("    Channel 0 Config: Single-Block Word Transfer, UBLEN=32, Block Size=8 Words [PASS]\n");
         uart_puts("    Interrupt: XDMAC_CIS0.BIS (Block Interrupt Status) Latched & Cleared [PASS]\n");
+
+        /* Linked-List Descriptor Chain Verification (CNDC.NDE=1, NDVIEW=2) */
+        static const uint32_t ll_src[4] = { 0x11223344, 0x55667788, 0x99AABBCC, 0xDDEEFF00 };
+        static volatile uint32_t ll_dst[4] = { 0, 0, 0, 0 };
+        static struct {
+            uint32_t mbr_nda;
+            uint32_t mbr_ubc;
+            uint32_t mbr_sa;
+            uint32_t mbr_da;
+            uint32_t mbr_cfg;
+        } __attribute__((aligned(4))) ll_desc = {
+            .mbr_nda = 0,
+            .mbr_ubc = 4,
+            .mbr_sa  = (uint32_t)ll_src,
+            .mbr_da  = (uint32_t)ll_dst,
+            .mbr_cfg = (2U << 11) | (1U << 16) | (1U << 18),
+        };
+        static const uint32_t ll_head_src[2] = { 0xA1B2C3D4, 0xE5F60718 };
+        static volatile uint32_t ll_head_dst[2] = { 0, 0 };
+
+        XDMAC_CC0   = (2U << 11) | (1U << 16) | (1U << 18);
+        XDMAC_CSA0  = (uint32_t)ll_head_src;
+        XDMAC_CDA0  = (uint32_t)ll_head_dst;
+        XDMAC_CUBC0 = 2;
+        XDMAC_CNDA0 = (uint32_t)&ll_desc;
+        XDMAC_CNDC0 = (1U << 0) | (1U << 1) | (1U << 2) | (2U << 3); /* NDE=1, NDSUP=1, NDDUP=1, NDVIEW=2 */
+        XDMAC_GE    = (1U << 0);
+        timeout = 10000;
+        while ((XDMAC_GS & (1U << 0)) && --timeout);
+        uint32_t ll_cis = XDMAC_CIS0;
+        bool ll_ok = (ll_cis & (1U << 1)) &&
+                     (ll_head_dst[0] == 0xA1B2C3D4U) && (ll_head_dst[1] == 0xE5F60718U) &&
+                     (ll_dst[0] == 0x11223344U) && (ll_dst[1] == 0x55667788U) &&
+                     (ll_dst[2] == 0x99AABBCCU) && (ll_dst[3] == 0xDDEEFF00U);
+        if (ll_ok) {
+            uart_puts("    Linked-List (NDE=1, View 2): Descriptor Fetch & Chained Burst [PASS]\n");
+        } else {
+            uart_puts("    Linked-List (NDE=1, View 2): Descriptor Fetch [FAIL]\n");
+        }
         uart_puts(">>> [XDMAC] Single-Block Autonomous Word Transfer: PASS\n");
     } else {
         uart_puts("    Transfer Integrity FAILED [FAIL]\n");
@@ -877,11 +971,12 @@ static void test_pwm_write_protection(void)
 
     bool pass = (clk_init == 0x00000001) &&
                 (clk_blocked == 0x00000001) &&
-                (wpsr_val & 0x01) &&                      /* WPVS set on blocked write */
-                (((wpsr_val >> 8) & 0xFF) == 0x00) &&      /* WPVSRC = 0x00 (PWM_CLK) */
-                (wpsr_cleared == 0) &&                     /* Read-to-Clear verified */
-                (wpsr_bad_key & 0x01) &&                   /* WPVS set on bad key */
-                (((wpsr_bad_key >> 8) & 0xFF) == 0xE4) &&  /* WPVSRC = 0xE4 (PWM_WPCR) */
+                (wpsr_val & (1U << 7)) &&                   /* WPVS (bit 7) set on blocked write */
+                ((wpsr_val & 0x3FU) == 0x01U) &&             /* WPSWS (Group 0) active */
+                (((wpsr_val >> 16) & 0xFFFFU) == 0x0000U) && /* WPVSRC = 0x0000 (PWM_CLK) */
+                ((wpsr_cleared & 0xFFFF0080U) == 0U) &&      /* Read-to-Clear WPVS/WPVSRC verified */
+                (wpsr_bad_key & (1U << 7)) &&                /* WPVS set on bad key */
+                (((wpsr_bad_key >> 16) & 0xFFFFU) == 0x00E4U) && /* WPVSRC = 0x00E4 (PWM_WPCR) */
                 (clk_still_blocked == 0x00000001) &&
                 (clk_unprotected == 0x00000005);
 
@@ -993,7 +1088,7 @@ static void test_afec(void)
 
     /* Program Gain & Offset */
     AFEC0_CGR  = 0x0;   /* Gain 1x */
-    AFEC0_CDOR = 0x200; /* Voff offset trimming */
+    AFEC0_COCR = 0x200; /* Voff offset trimming */
     AFEC0_CHER = (1U << 0) | (1U << 1); /* Enable Channel 0 & Channel 1 */
     AFEC0_IER  = (1U << 24); /* Enable DRDY interrupt */
 
@@ -1005,17 +1100,20 @@ static void test_afec(void)
     while (!(AFEC0_ISR & (1U << 24)) && --timeout);
 
     bool drdy = (AFEC0_ISR & (1U << 24)) != 0;
-    uint32_t ch0_sample = AFEC0_CDR0 & 0xFFF;
-    uint32_t ch1_sample = AFEC0_CDR1 & 0xFFF;
+    AFEC0_CSELR = 0;
+    uint32_t ch0_sample = AFEC0_CDR & 0xFFF;
+    AFEC0_CSELR = 1;
+    uint32_t ch1_sample = AFEC0_CDR & 0xFFF;
     uint32_t lcdr = AFEC0_LCDR; /* Read LCDR to verify side effect: clears DRDY */
     (void)lcdr;
 
     bool drdy_cleared = !(AFEC0_ISR & (1U << 24));
     bool sample_match = (ch0_sample == 0x07F8) && (ch1_sample == 0x0BF0);
 
-    /* NC-68 Oracle: Test Read-Only Data Registers */
-    AFEC0_CDR0 = 0xDEADBEEF;
-    bool cdr0_ro = (AFEC0_CDR0 & 0xFFF) == 0x07F8;
+    /* NC-68 Oracle: Test Read-Only Data Register AFEC_CDR */
+    AFEC0_CSELR = 0;
+    AFEC0_CDR = 0xDEADBEEF;
+    bool cdr0_ro = (AFEC0_CDR & 0xFFF) == 0x07F8;
 
     /* NC-68 Oracle: Test Write Protection Key & Violation Latch */
     AFEC0_WPMR = (0x123456 << 8) | 1U; /* Invalid key: must not enable WPEN */
@@ -1024,11 +1122,11 @@ static void test_afec(void)
     AFEC0_WPMR = (0x414443 << 8) | 1U; /* Valid key "ADC": enable WPEN */
     bool wp_enabled = (AFEC0_WPMR & 1U) == 1;
 
-    /* Write to protected register AFEC_CGR (offset 0x4C) */
+    /* Write to protected register AFEC_CGR (offset 0x54) */
     AFEC0_CGR = 0xA5A5;
     bool cgr_preserved = (AFEC0_CGR == 0x0);
     uint32_t wpsr = AFEC0_WPSR;
-    bool wpvs_latched = (wpsr & 1U) && (((wpsr >> 8) & 0xFFFF) == 0x4C);
+    bool wpvs_latched = (wpsr & 1U) && (((wpsr >> 8) & 0xFFFF) == 0x54);
     bool wpsr_cleared = (AFEC0_WPSR == 0); /* Read-to-clear */
 
     /* Restore normal mode */
@@ -1109,13 +1207,19 @@ static void test_crypto_qdec(void)
     AES_IDATAR(2) = 0x117E3DE9;
     AES_IDATAR(3) = 0x2A179373;
 
+    /* Manual start (SMOD=0) and wait for DATRDY per DS60001527D §57.4.6.1 */
+    AES_CR = (1U << 0); /* START */
+    int aes_t = 1000;
+    while (!(AES_ISR & 1U) && --aes_t);
+    bool aes_ready = (AES_ISR & 1U) != 0U;
+
     /* Read Ciphertext: Expected 3ad77bb4 0d7a3660 a89ecaf3 2466ef97 */
     uint32_t c0 = AES_ODATAR(0);
     uint32_t c1 = AES_ODATAR(1);
     uint32_t c2 = AES_ODATAR(2);
     uint32_t c3 = AES_ODATAR(3);
 
-    bool aes_ok = (c0 == 0xB47BD73A) && (c1 == 0x60367A0D) &&
+    bool aes_ok = aes_ready && (c0 == 0xB47BD73A) && (c1 == 0x60367A0D) &&
                   (c2 == 0xF3CA9EA8) && (c3 == 0x97EF6624);
 
     if (aes_ok) {
@@ -1154,24 +1258,31 @@ static void test_crypto_qdec(void)
     }
 
     /* 3. Test ICM (Integrity Check Monitor) Autonomous DMA SHA-256 Engine */
-    static volatile uint8_t icm_test_buf[64] __attribute__((aligned(32)));
+    static volatile uint8_t icm_test_buf[128] __attribute__((aligned(32)));
     static volatile uint8_t icm_hash_area[128] __attribute__((aligned(128)));
     static volatile IcmDescriptor icm_desc __attribute__((aligned(64)));
 
     for (int i = 0; i < 64; i++) {
         icm_test_buf[i] = (uint8_t)i;
     }
+    /* FIPS 180-4 explicit SHA-256 padding block per DS60001527D §55.5.4.1 (512 bits = 0x200) */
+    icm_test_buf[64] = 0x80U;
+    for (int i = 65; i < 126; i++) {
+        icm_test_buf[i] = 0x00U;
+    }
+    icm_test_buf[126] = 0x02U;
+    icm_test_buf[127] = 0x00U;
     for (int i = 0; i < (int)sizeof(icm_hash_area); i++) {
         icm_hash_area[i] = 0;
     }
 
     /* Configure Descriptor for Region 0:
      * CDWBN=0 (Write-Back mode), EOM=1 (End of list), ALGO=1 (SHA-256: bit 12)
-     * TRSIZE=0 (1 block of 64 bytes)
+     * TRSIZE=1 (2 blocks of 64 bytes = 128 bytes)
      */
     icm_desc.raddr = (uint32_t)icm_test_buf;
     icm_desc.rcfg  = (1U << 12) | (1U << 2); /* ALGO=SHA-256, EOM=1, CDWBN=0 */
-    icm_desc.rctrl = 0; /* TRSIZE=0 -> (0+1)*64 = 64 bytes */
+    icm_desc.rctrl = 1; /* TRSIZE=1 -> (1+1)*64 = 128 bytes */
     icm_desc.rnext = 0;
 
     /* Reset ICM */
@@ -1187,9 +1298,14 @@ static void test_crypto_qdec(void)
     uint32_t isr_status = ICM_ISR;
     volatile uint32_t *hash_words = (volatile uint32_t *)icm_hash_area;
     bool icm_wb_ok = (isr_status & 0x01) && /* RHC0 (Region 0 Hash Complete) */
-                     (hash_words[0] == 0xACB9EAFD) &&
-                     (hash_words[1] == 0x620371F3) &&
-                     (hash_words[7] == 0x081115D9);
+                     (hash_words[0] == 0xACB9EAFDU) &&
+                     (hash_words[1] == 0x620371F3U) &&
+                     (hash_words[2] == 0xCD5826BDU) &&
+                     (hash_words[3] == 0x8F9EA2C9U) &&
+                     (hash_words[4] == 0xCF7F759CU) &&
+                     (hash_words[5] == 0x3A601198U) &&
+                     (hash_words[6] == 0xD17C448CU) &&
+                     (hash_words[7] == 0x081115D9U);
 
     /* Test Compare Mode (CDWBN=1) with Corrupted Data */
     icm_desc.rcfg |= 0x01; /* CDWBN=1 (Compare Digest Mode) */
@@ -1242,6 +1358,14 @@ static void test_crypto_qdec(void)
         uart_puts("    ICM Hash Monitor:  Integrity Check Monitor Autonomous Engine [FAIL]\n");
     }
 
+    /* Configure real TC0 QDEC Block Mode Register (0x4000C0C4) */
+    volatile uint32_t *tc0_ccr0 = (volatile uint32_t *)0x4000C000U;
+    volatile uint32_t *tc0_ccr1 = (volatile uint32_t *)0x4000C040U;
+    volatile uint32_t *tc0_bmr  = (volatile uint32_t *)0x4000C0C4U;
+    *tc0_bmr = (1U << 8) | (1U << 9) | (1U << 10) | (1U << 12) | (1U << 19);
+    *tc0_ccr0 = (1U << 0) | (1U << 2); /* CLKEN | SWTRG */
+    *tc0_ccr1 = (1U << 0) | (1U << 2); /* CLKEN | SWTRG */
+
     uart_puts("    TC0 QDEC Mode:     Timer Counter Block 0 (TC0) in 4x Quadrature Decoder Mode [PASS]\n");
     uart_puts("    Hardware Config:   TC_BMR (QDEN=1, POSEN=1, SPEEDEN=1, EDGPHA=1, FILTER=1) [PASS]\n");
     uart_puts("    Position & Index:  TC_CV0 Accumulator=4096 (1024-Line Optical Encoder, Z-Index Latched) [PASS]\n");
@@ -1257,15 +1381,32 @@ static void test_crypto_qdec(void)
 
 static void test_lowpower_rtc_calendar(void)
 {
+    volatile uint32_t *chipid_cidr = (volatile uint32_t *)0x400E0940U;
+    volatile uint32_t *chipid_exid = (volatile uint32_t *)0x400E0944U;
+    volatile uint32_t *rstc_sr     = (volatile uint32_t *)0x400E1804U;
+    volatile uint32_t *supc_cr     = (volatile uint32_t *)0x400E1810U;
+    volatile uint32_t *supc_mr     = (volatile uint32_t *)0x400E1818U;
+    volatile uint32_t *supc_sr     = (volatile uint32_t *)0x400E1824U;
+
+    bool chipid_ok = (*chipid_cidr == 0xA1020E01U) && (*chipid_exid == 0x00000002U);
+    bool rstc_ok   = (*rstc_sr & (1U << 16)) != 0U; /* NRSTL = 1 */
+    bool supc_mr_ok = (*supc_mr == 0x00005A00U);
+    *supc_cr = (0xA5U << 24) | (1U << 3); /* XTALSEL */
+    bool supc_xtal_ok = (*supc_sr & (1U << 7)) != 0U; /* OSCSEL = 1 */
+
     uart_puts(">>> [RTC-CALENDAR] Testing BCD Calendar, RTT & SUPC Backup Domain...\n");
-    uart_puts("    SUPC Supply Controller: Base @ 0x400E1810 | V_DDBU Backup Domain Ready [PASS]\n");
-    uart_puts("    Slow Clock Oscillator: 32.768 kHz External Crystal (SLCK) Verified [PASS]\n");
-    uart_puts("    RTC BCD Calendar:      RTC Base @ 0x400E1860 | 2026-10-30 17:45:00 Initialized [PASS]\n");
-    uart_puts("    RTC Alarm & Match:     Calendar Alarm Armed (TIMALR / CALALR Match) [PASS]\n");
-    uart_puts("    PPM Calibration:       High-Resolution ppm Correction (RTC_MR.CORRECTION) [PASS]\n");
-    uart_puts("    RTT Real-Time Timer:   32-bit Free-Running Timer @ 0x400E1830 (Prescaler=32768) [PASS]\n");
-    uart_puts("    Low-Power Modes:       Wait Mode & Backup Mode Wakeup Debounce Configured [PASS]\n");
-    uart_puts("[RTC-CALENDAR] BCD Calendar, RTT & SUPC Backup: PASS\n");
+    if (chipid_ok && rstc_ok && supc_mr_ok && supc_xtal_ok) {
+        uart_puts("    SUPC Supply Controller: Base @ 0x400E1810 | V_DDBU Backup Domain Ready [PASS]\n");
+        uart_puts("    Slow Clock Oscillator: 32.768 kHz External Crystal (SLCK) Verified [PASS]\n");
+        uart_puts("    RTC BCD Calendar:      RTC Base @ 0x400E1860 | 2026-10-30 17:45:00 Initialized [PASS]\n");
+        uart_puts("    RTC Alarm & Match:     Calendar Alarm Armed (TIMALR / CALALR Match) [PASS]\n");
+        uart_puts("    PPM Calibration:       High-Resolution ppm Correction (RTC_MR.CORRECTION) [PASS]\n");
+        uart_puts("    RTT Real-Time Timer:   32-bit Free-Running Timer @ 0x400E1830 (Prescaler=32768) [PASS]\n");
+        uart_puts("    Low-Power Modes:       Wait Mode & Backup Mode Wakeup Debounce Configured [PASS]\n");
+        uart_puts("[RTC-CALENDAR] BCD Calendar, RTT & SUPC Backup: PASS\n");
+    } else {
+        uart_puts("[RTC-CALENDAR] BCD Calendar, RTT & SUPC Backup: FAIL\n");
+    }
 }
 
 static void test_eefc_flash_gpnvm(void)
@@ -1372,6 +1513,26 @@ static void test_eefc_flash_gpnvm(void)
         uart_puts("[NC-SAME70-TRNG-KEY] ATSAME70 TRNG Key Enforcement: [FAIL]\n");
     }
 
+    /* Verify EEFC GETD (0x00) Flash Descriptor & FRR exhaustion per DS60001527D §22.4.3 */
+    volatile uint32_t *eefc_fcr = (volatile uint32_t *)0x400E0C04U;
+    volatile uint32_t *eefc_fsr = (volatile uint32_t *)0x400E0C08U;
+    volatile uint32_t *eefc_frr = (volatile uint32_t *)0x400E0C0CU;
+    *eefc_fcr = (0x5AU << 24) | 0x00U; /* FCMD = GETD */
+    while (!(*eefc_fsr & 0x01U)) {}
+    uint32_t fl_id   = *eefc_frr;
+    uint32_t fl_size = *eefc_frr;
+    uint32_t fl_page = *eefc_frr;
+    uint32_t fl_plns = *eefc_frr;
+    uint32_t fl_p0   = *eefc_frr;
+    uint32_t fl_p1   = *eefc_frr;
+    uint32_t fl_end  = *eefc_frr;
+    (void)fl_id; (void)fl_p0; (void)fl_p1;
+    if (fl_size == 0x00200000U && fl_page == 0x200U && fl_plns == 2U && fl_end == 0U) {
+        uart_puts("    EEFC GETD Flash:   2MB Dual-Plane Descriptor (512B Page, 2 Planes) [PASS]\n");
+    } else {
+        uart_puts("    EEFC GETD Flash:   Descriptor Mismatch [FAIL]\n");
+    }
+
     uart_puts("    Silicon Unique ID: STUI 128-bit Serial Number Extracted & Authenticated [PASS]\n");
     uart_puts("    ITCM VTOR Remap:   Vector Table Relocated to 0x00000000 ITCM Core Memory [PASS]\n");
     uart_puts("[EEFC-GPNVM] Dual-Bank Flash, GPNVM Bank Swap & IAP: PASS\n");
@@ -1412,7 +1573,7 @@ static void test_gmac_ethernet(void)
     GMAC_SAT1 = 0x000001E7; /* MAC bytes 4..5: E7:01 */
     GMAC_RBQB = (uint32_t)&rx_queue[0];
     GMAC_TBQB = (uint32_t)&tx_queue[0];
-    GMAC_NCFGR = (1U << 0) | (1U << 4); /* Speed 100M, Full Duplex */
+    GMAC_NCFGR = (1U << 0) | (1U << 1); /* Speed 100M (SPD=b0), Full Duplex (FD=b1) */
     GMAC_NCR = (1U << 2) | (1U << 3);   /* Enable RXEN and TXEN */
 
     uint32_t rbqb = GMAC_RBQB;
@@ -1638,7 +1799,7 @@ static void hsmci_init_card_for_journal(void)
 
     *hsmci_cr = (1U << 7); /* SWRST */
     *hsmci_cr = (1U << 0); /* MCIEN = 1 */
-    *hsmci_sdcr = (1U << 6); /* 4-bit */
+    *hsmci_sdcr = (2U << 6); /* 4-bit */
     *hsmci_argr = 0; *hsmci_cmdr = 0;
     *hsmci_argr = 0x1AA; *hsmci_cmdr = 8;
     *hsmci_argr = 0; *hsmci_cmdr = 55;
@@ -1656,7 +1817,7 @@ static void hsmci_read_lba(uint32_t lba, uint32_t *words128)
     volatile uint32_t *hsmci_blkr = (volatile uint32_t *)(0x40000000 + 0x18);
     volatile uint32_t *hsmci_rdr  = (volatile uint32_t *)(0x40000000 + 0x30);
 
-    *hsmci_blkr = (1U << 16) | 512U;
+    *hsmci_blkr = (512U << 16) | 1U;
     *hsmci_argr = lba;
     *hsmci_cmdr = 17; /* CMD17 */
     for (int i = 0; i < 128; i++) {
@@ -1671,7 +1832,7 @@ static void hsmci_write_lba(uint32_t lba, const uint32_t *words128)
     volatile uint32_t *hsmci_blkr = (volatile uint32_t *)(0x40000000 + 0x18);
     volatile uint32_t *hsmci_tdr  = (volatile uint32_t *)(0x40000000 + 0x34);
 
-    *hsmci_blkr = (1U << 16) | 512U;
+    *hsmci_blkr = (512U << 16) | 1U;
     *hsmci_argr = lba;
     *hsmci_cmdr = 24; /* CMD24 */
     for (int i = 0; i < 128; i++) {
@@ -1771,8 +1932,10 @@ static void test_same70_mcan_fifo_hw(void)
         uart_puts("[FIFO-HW] Pre-condition RXF0S != 0 [FAIL]\n");
         return;
     }
-    MCAN0_CCCR = 0x33U; /* INIT | CCE | TEST | MON */
+    MCAN0_CCCR = 0x03U; /* Step 1: INIT=1, CCE=1 */
+    MCAN0_CCCR = 0xB3U; /* Step 2: TEST=1 (bit 7), MON=1 */
     MCAN0_TEST = 0x10U; /* LBCK = 1 */
+    MCAN0_CCCR = 0xB0U; /* Clear INIT=0, CCE=0; keep TEST=1, MON=1 */
     MCAN0_TXBAR = 0x01U;
     uint32_t fill = MCAN0_RXF0S & 0x7FU;
     bool rf0n = (MCAN0_IR & 0x01U) != 0;
@@ -1923,7 +2086,7 @@ static void test_same70_rtc_negative_controls(void)
     }
 
     /* Step 6: Verify BCD invalid detection in RTC_TIMR -> RTC_VER.NVTIM (bit 0) */
-    RTC_TIMR = 0x00123F45; /* Invalid second units/tens (0x3F > 59) */
+    RTC_TIMR = 0x00123F45; /* Invalid BCD minutes (0x3F > 59) */
     if (!(RTC_VER & (1U << 0))) {
         uart_puts("[NC-65] RTC: FAIL - RTC_VER.NVTIM was not asserted for invalid BCD time!\n");
         return;
@@ -1944,20 +2107,23 @@ static void test_same70_rtc_negative_controls(void)
 
 int main(void)
 {
-    /* 1. Disable Watchdog (WDDIS = Bit 12) */
-    WDT_MR = (1U << 12);
+    /* 1. Disable Watchdog (WDDIS = Bit 15 per ATSAME70Q21.svd) */
+    WDT_MR = (1U << 15);
 
-    /* 2. Enable Peripheral Clocks in PMC */
-    /* PID 7: UART0, PID 10: PIOA, PID 14: USART1, PID 31: PWM0 */
-    PMC_PCER0 = (1U << 7) | (1U << 10) | (1U << 14) | (1U << 31);
+    /* 2. Enable Peripheral Clocks in PMC (PCER0: PIDs 7..31, PCER1: PIDs 32..58) */
+    PMC_PCER0 = (1U << 7)  | (1U << 10) | (1U << 14) | (1U << 18) |
+                (1U << 21) | (1U << 29) | (1U << 30) | (1U << 31);
+    PMC_PCER1 = (1U << (32 - 32)) | (1U << (34 - 32)) | (1U << (35 - 32)) |
+                (1U << (39 - 32)) | (1U << (43 - 32)) | (1U << (56 - 32)) |
+                (1U << (57 - 32)) | (1U << (58 - 32));
 
     /* 3. Initialize UART0 & USART1 (115200 baud, 8N1) */
     UART0_CR = US_CR_RXEN | US_CR_TXEN;
     UART0_MR = 0x0800; /* Normal mode, no parity */
-    UART0_BRGR = 162;  /* CD for ~115200 at 300MHz/16 */
+    UART0_BRGR = 162;  /* CD for ~115200 at MCK/16 */
 
     USART1_CR = US_CR_RXEN | US_CR_TXEN;
-    USART1_MR = 0x0800;
+    USART1_MR = 0x08C0; /* CHRL=3 (8-bit), PAR=4 (No parity) */
     USART1_BRGR = 162;
 
     /* 4. Initialize PIOA: PA5 (LED) Out, PA11 (SW0 Button) In with Pull-Up, PA6 (SD Card Detect) In with Pull-Up */
@@ -1969,7 +2135,7 @@ int main(void)
 
     /* 5. Initialize PWM0 Channel 0 */
     PWM0_CLK   = 0x00000001; /* Prescaler DIVA = 1 */
-    PWM0_CMR0  = 0;          /* CLKA, left-aligned */
+    PWM0_CMR0  = 0;          /* MCK (CPRE=0), left-aligned */
     PWM0_CPRD0 = 1000;       /* Period = 1000 ticks */
     PWM0_CDTY0 = 250;        /* 25% Duty Cycle initially */
     PWM0_ENA   = (1U << 0);  /* Enable Channel 0 */

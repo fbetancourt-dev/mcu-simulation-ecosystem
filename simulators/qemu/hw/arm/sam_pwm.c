@@ -74,10 +74,12 @@ static uint64_t sam_pwm_read(void *opaque, hwaddr offset, unsigned size)
             break;
         case PWM_ISR1:
             val = s->isr1;
+            s->isr1 = 0;
+            qemu_set_irq(s->irq, 0);
             break;
         case PWM_WPSR:
-            val = s->wpsr;
-            s->wpsr = 0; /* Silicon Truth: Read-to-Clear (RC) */
+            val = (s->wpcr & 0x3FU) | (s->wpsr & 0xFFFF0080U);
+            s->wpsr = 0; /* Clear WPVS/WPVSRC; keep WPSWS */
             break;
         default:
             break;
@@ -121,7 +123,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         switch (offset) {
         case PWM_CLK:
             if (s->wpcr & 0x01) { /* Group 0 (PWM_CLK) protected */
-                s->wpsr = 0x01 | (PWM_CLK << 8);
+                s->wpsr = (1U << 7) | (PWM_CLK << 16);
                 qemu_log_mask(LOG_GUEST_ERROR, "sam_pwm: write to PWM_CLK blocked by WP\n");
                 return;
             }
@@ -140,9 +142,11 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             break;
         case PWM_IER1:
             s->imr1 |= val32;
+            qemu_set_irq(s->irq, (s->isr1 & s->imr1) != 0);
             break;
         case PWM_IDR1:
             s->imr1 &= ~val32;
+            qemu_set_irq(s->irq, (s->isr1 & s->imr1) != 0);
             break;
         case PWM_WPCR:
             if ((val32 & 0xFFFFFF00U) == PWM_WPKEY) {
@@ -155,7 +159,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
                 }
             } else {
                 /* Silicon Truth: Invalid WPKEY generates violation in WPSR */
-                s->wpsr = 0x01 | (PWM_WPCR << 8);
+                s->wpsr = (1U << 7) | (PWM_WPCR << 16);
                 qemu_log_mask(LOG_GUEST_ERROR,
                               "sam_pwm: invalid WPKEY in WPCR write: 0x%08x\n", val32);
             }
@@ -170,33 +174,58 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         if (ch >= 0 && ch < 4) {
             switch (ch_offset) {
             case CH_CMR:
+                if (s->wpcr & (1U << 2)) {
+                    s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
+                    return;
+                }
                 s->channels[ch].cmr = val32;
                 break;
             case CH_CDTY:
+                if (s->wpcr & (1U << 3)) {
+                    s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
+                    return;
+                }
                 s->channels[ch].cdty = val32;
                 if (s->sr & (1U << ch)) {
                     sam_pwm_log_channel(s, ch);
                 }
                 break;
             case CH_CDTYUPD:
+                if (s->wpcr & (1U << 3)) {
+                    s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
+                    return;
+                }
                 s->channels[ch].cdty = val32;
                 if (s->sr & (1U << ch)) {
                     sam_pwm_log_channel(s, ch);
                 }
                 break;
             case CH_CPRD:
+                if (s->wpcr & (1U << 3)) {
+                    s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
+                    return;
+                }
                 s->channels[ch].cprd = val32;
                 if (s->sr & (1U << ch)) {
                     sam_pwm_log_channel(s, ch);
                 }
                 break;
             case CH_CPRDUPD:
+                if (s->wpcr & (1U << 3)) {
+                    s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
+                    return;
+                }
                 s->channels[ch].cprd = val32;
                 if (s->sr & (1U << ch)) {
                     sam_pwm_log_channel(s, ch);
                 }
                 break;
             case CH_DT:
+            case CH_DTUPD:
+                if (s->wpcr & (1U << 4)) {
+                    s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
+                    return;
+                }
                 s->channels[ch].dt = val32;
                 break;
             default:

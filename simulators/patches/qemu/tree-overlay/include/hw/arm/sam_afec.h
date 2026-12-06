@@ -34,7 +34,9 @@ struct SamAFECState {
     uint32_t over;
     uint32_t cwr;
     uint32_t cgr;
-    uint32_t cdor;
+    uint32_t diffr;
+    uint32_t cselr;
+    uint32_t cocr;
     uint32_t cdr[SAM_AFEC_NUM_CHANNELS];
     uint32_t wpen;
     uint32_t wpsr;

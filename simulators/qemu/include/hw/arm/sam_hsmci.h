@@ -56,8 +56,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(SamHsmciState, SAM_HSMCI)
 #define HSMCI_SR_DTIP     (1U << 4)
 #define HSMCI_SR_NOTBUSY  (1U << 5)
 #define HSMCI_SR_RTOE     (1U << 20)
-#define HSMCI_SR_FIFOEMPTY (1U << 28)
-#define HSMCI_SR_XFRDONE  (1U << 29)
+#define HSMCI_SR_FIFOEMPTY (1U << 26)
+#define HSMCI_SR_XFRDONE  (1U << 27)
 
 #define SAM_HSMCI_SECTOR_SIZE 512
 

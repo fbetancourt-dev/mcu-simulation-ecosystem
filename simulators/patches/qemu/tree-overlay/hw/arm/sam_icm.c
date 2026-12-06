@@ -36,6 +36,61 @@ static void sam_icm_update_irq(SamICMState *s)
     qemu_set_irq(s->irq, level ? 1 : 0);
 }
 
+static const uint32_t sha256_k[64] = {
+    0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U, 0x923f82a4U, 0xab1c5ed5U,
+    0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U, 0x72be5d74U, 0x80deb1feU, 0x9bdc06a7U, 0xc19bf174U,
+    0xe49b69c1U, 0xefbe4786U, 0x0fc19dc6U, 0x240ca1ccU, 0x2de92c6fU, 0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU,
+    0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U, 0xc6e00bf3U, 0xd5a79147U, 0x06ca6351U, 0x14292967U,
+    0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU, 0x53380d13U, 0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U,
+    0xa2bfe8a1U, 0xa81a664bU, 0xc24b8b70U, 0xc76c51a3U, 0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U,
+    0x19a4c116U, 0x1e376c08U, 0x2748774cU, 0x34b0bcb5U, 0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU, 0x682e6ff3U,
+    0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U, 0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U
+};
+
+static inline uint32_t icm_rotr(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
+
+static void sam_icm_raw_sha256(const uint8_t *data, uint32_t len, bool sha224, uint8_t out[32])
+{
+    uint32_t h[8] = {
+        sha224 ? 0xc1059ed8U : 0x6a09e667U, sha224 ? 0x367cd507U : 0xbb67ae85U,
+        sha224 ? 0x3070dd17U : 0x3c6ef372U, sha224 ? 0xf70e5939U : 0xa54ff53aU,
+        sha224 ? 0xffc00b31U : 0x510e527fU, sha224 ? 0x68581511U : 0x9b05688cU,
+        sha224 ? 0x64f98fa7U : 0x1f83d9abU, sha224 ? 0xbefa4fa4U : 0x5be0cd19U
+    };
+    uint32_t w[64];
+    for (uint32_t off = 0; off + 64 <= len; off += 64) {
+        for (int i = 0; i < 16; i++) {
+            uint32_t b = off + i * 4;
+            w[i] = ((uint32_t)data[b] << 24) | ((uint32_t)data[b + 1] << 16) |
+                   ((uint32_t)data[b + 2] << 8) | data[b + 3];
+        }
+        for (int i = 16; i < 64; i++) {
+            uint32_t s0 = icm_rotr(w[i - 15], 7) ^ icm_rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            uint32_t s1 = icm_rotr(w[i - 2], 17) ^ icm_rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = h[0], b0 = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (int i = 0; i < 64; i++) {
+            uint32_t S1 = icm_rotr(e, 6) ^ icm_rotr(e, 11) ^ icm_rotr(e, 25);
+            uint32_t ch = (e & f) ^ (~e & g);
+            uint32_t temp1 = hh + S1 + ch + sha256_k[i] + w[i];
+            uint32_t S0 = icm_rotr(a, 2) ^ icm_rotr(a, 13) ^ icm_rotr(a, 22);
+            uint32_t maj = (a & b0) ^ (a & c) ^ (b0 & c);
+            uint32_t temp2 = S0 + maj;
+            hh = g; g = f; f = e; e = d + temp1;
+            d = c; c = b0; b0 = a; a = temp1 + temp2;
+        }
+        h[0] += a; h[1] += b0; h[2] += c; h[3] += d;
+        h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+    for (int i = 0; i < 8; i++) {
+        out[i * 4 + 0] = (uint8_t)(h[i] >> 24);
+        out[i * 4 + 1] = (uint8_t)(h[i] >> 16);
+        out[i * 4 + 2] = (uint8_t)(h[i] >> 8);
+        out[i * 4 + 3] = (uint8_t)h[i];
+    }
+}
+
 static void sam_icm_process_regions(SamICMState *s)
 {
     if (s->dscr == 0) {
@@ -79,34 +134,23 @@ static void sam_icm_process_regions(SamICMState *s)
             break;
         }
 
-        /* Determine hash algorithm */
+        /* Determine hash algorithm (ICM performs raw SHA block compression per DS §55.5.4.1) */
         uint32_t algo = (rcfg >> 12) & 0x07;
-        GChecksumType ctype;
-        gsize digest_size = 32;
-
-        switch (algo) {
-        case 0: /* SHA-1 */
-            ctype = G_CHECKSUM_SHA1;
-            digest_size = 20;
-            break;
-        case 4: /* SHA-224 (truncated SHA-256 in GLib) */
-            ctype = G_CHECKSUM_SHA256;
-            digest_size = 28;
-            break;
-        case 1: /* SHA-256 */
-        default:
-            ctype = G_CHECKSUM_SHA256;
-            digest_size = 32;
-            break;
-        }
-
-        GChecksum *cs = g_checksum_new(ctype);
-        g_checksum_update(cs, buffer, byte_len);
         uint8_t computed_digest[32];
         memset(computed_digest, 0, sizeof(computed_digest));
-        gsize dlen = digest_size;
-        g_checksum_get_digest(cs, computed_digest, &dlen);
-        g_checksum_free(cs);
+        gsize digest_size = 32;
+
+        if (algo == 0) {
+            GChecksum *cs = g_checksum_new(G_CHECKSUM_SHA1);
+            g_checksum_update(cs, buffer, byte_len);
+            digest_size = 20;
+            gsize dlen = digest_size;
+            g_checksum_get_digest(cs, computed_digest, &dlen);
+            g_checksum_free(cs);
+        } else {
+            digest_size = (algo == 4) ? 28 : 32;
+            sam_icm_raw_sha256(buffer, byte_len, algo == 4, computed_digest);
+        }
         g_free(buffer);
 
         hwaddr hash_slot = s->hash + (region_idx * 32);

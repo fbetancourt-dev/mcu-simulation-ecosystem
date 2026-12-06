@@ -17,6 +17,7 @@
 #include "hw/arm/sam_mcan.h"
 #include "hw/arm/sam_crypto.h"
 #include "hw/arm/sam_icm.h"
+#include "hw/arm/sam_spi.h"
 #include "hw/net/cadence_gem.h"
 #include "qom/object.h"
 
@@ -35,10 +36,20 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_UART0_BASE   0x400E0800
 #define ATSAME70_USART1_BASE  0x40028000
 #define ATSAME70_PIOA_BASE    0x400E0E00
+#define ATSAME70_PIOB_BASE    0x400E1000
+#define ATSAME70_PIOC_BASE    0x400E1200
+#define ATSAME70_PIOD_BASE    0x400E1400
+#define ATSAME70_PIOE_BASE    0x400E1600
+#define ATSAME70_TWIHS0_BASE  0x40018000
+#define ATSAME70_TWIHS0_IRQ   19
+#define ATSAME70_TC0_BASE     0x4000C000
+#define ATSAME70_TC0_CH0_IRQ  23
+#define ATSAME70_TC0_CH1_IRQ  24
+#define ATSAME70_TC0_CH2_IRQ  25
 #define ATSAME70_WDT_BASE     0x400E1850
 #define ATSAME70_PWM0_BASE    0x40020000
-#define ATSAME70_MCAN0_BASE   0x40034000
-#define ATSAME70_MCAN1_BASE   0x40030000
+#define ATSAME70_MCAN0_BASE   0x40030000
+#define ATSAME70_MCAN1_BASE   0x40034000
 #define ATSAME70_USBHS_BASE   0x40038000
 #define ATSAME70_USBHS_IRQ    34
 #define ATSAME70_AFEC0_BASE   0x4003C000
@@ -57,7 +68,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_HSMCI_IRQ    18
 #define ATSAME70_CACHE_BASE   0x40074000
 #define ATSAME70_COHERENT_SRAM_BASE 0x20038000
-#define ATSAME70_EEFC_BASE    0x400E0A00
+#define ATSAME70_EEFC_BASE    0x400E0C00
 #define ATSAME70_QSPI_BASE    0x4007C000
 #define ATSAME70_QSPI_XIP_BASE 0x80000000
 #define ATSAME70_QSPI_IRQ     43
@@ -65,9 +76,12 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_DACC_IRQ     30
 #define ATSAME70_MATRIX_BASE  0x40088000
 #define ATSAME70_RSTC_BASE    0x400E1800
+#define ATSAME70_SUPC_BASE    0x400E1810
 #define ATSAME70_RTT_BASE     0x400E1830
 #define ATSAME70_RTC_BASE     0x400E1860
-#define ATSAME70_RTC_IRQ      3
+#define ATSAME70_RTC_IRQ      2
+#define ATSAME70_SPI0_BASE    0x40008000
+#define ATSAME70_SPI0_IRQ     21
 
 
 struct ATSAME70SoCState {
@@ -86,10 +100,18 @@ struct ATSAME70SoCState {
     MemoryRegion wdt_iomem;
     MemoryRegion eefc_iomem;
     MemoryRegion rstc_iomem;
+    MemoryRegion supc_iomem;
     MemoryRegion rtt_iomem;
     MemoryRegion rtc_iomem;
+    MemoryRegion chipid_iomem;
+    MemoryRegion twihs0_iomem;
+    MemoryRegion tc0_iomem;
 
     SamPioState pioa;
+    SamPioState piob;
+    SamPioState pioc;
+    SamPioState piod;
+    SamPioState pioe;
     SamUartState uart0;
     SamUartState usart1;
     SamPwmState pwm0;
@@ -107,19 +129,67 @@ struct ATSAME70SoCState {
     SamMatrixState matrix;
     SamHsmciState hsmci;
     SamUSBHSState usbhs;
+    SamSpiState spi0;
 
     Clock *sysclk;
 
+    uint32_t pmc_scsr;
     uint32_t pmc_pcsr0;
     uint32_t pmc_pcsr1;
+    uint32_t pmc_ckgr_mor;
+    uint32_t pmc_ckgr_pllar;
     uint32_t pmc_mckr;
+    uint32_t pmc_usb;
+    uint32_t pmc_pck[8];
+    uint32_t pmc_sr;
+    uint32_t pmc_imr;
+    uint32_t pmc_ocr;
+    uint32_t rstc_mr;
+    uint32_t supc_smmr;
+    uint32_t supc_mr;
+    uint32_t supc_wumr;
+    uint32_t supc_wuir;
+    uint32_t supc_sr;
     uint32_t pmc_wpmr;
     uint32_t pmc_wpsr;
     uint32_t wdt_mr;
     bool wdt_mr_written;
     uint32_t gpnvm;
     uint32_t rstc_sr;
+    uint32_t eefc_fmr;
     uint32_t eefc_fsr;
+    uint32_t eefc_wpmr;
+    uint32_t eefc_lock_bits[4];
+    uint32_t eefc_frr_buf[8];
+    uint32_t eefc_frr_idx;
+    uint32_t eefc_frr_len;
+    qemu_irq eefc_irq;
+    qemu_irq pmc_irq;
+    /* TWIHS0 state */
+    uint32_t twihs_mmr;
+    uint32_t twihs_iadr;
+    uint32_t twihs_cwgr;
+    uint32_t twihs_sr;
+    uint32_t twihs_imr;
+    uint8_t  twihs_rhr;
+    uint8_t  twihs_thr;
+    uint8_t  twihs_reg_ptr;
+    bool     twihs_reg_latched;
+    qemu_irq twihs0_irq;
+    /* TC0 state (3 channels + QDEC block) */
+    uint32_t tc_cmr[3];
+    uint32_t tc_cv[3];
+    uint32_t tc_ra[3];
+    uint32_t tc_rb[3];
+    uint32_t tc_rc[3];
+    uint32_t tc_sr[3];
+    uint32_t tc_imr[3];
+    uint32_t tc_bmr;
+    uint32_t tc_qimr;
+    uint32_t tc_qisr;
+    uint32_t tc_fmr;
+    uint32_t tc_wpmr;
+    qemu_irq tc0_irq[3];
     uint32_t rtt_mr;
     uint32_t rtt_ar;
     uint32_t rtt_vr;

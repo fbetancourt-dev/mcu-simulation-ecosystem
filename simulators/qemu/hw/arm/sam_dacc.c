@@ -46,7 +46,7 @@ static void sam_dacc_reset_defaults(SamDaccState *s)
     s->cdr[0] = 0;
     s->cdr[1] = 0;
     s->imr = 0;
-    s->isr = DACC_INT_TXRDY0 | DACC_INT_TXRDY1;
+    s->isr = 0; /* Reset value is 0 per DS60001527D §53.7.11 */
     s->acr = 0;
     s->wpmr = 0;
     s->wpsr = 0;
@@ -90,6 +90,8 @@ static uint64_t sam_dacc_read(void *opaque, hwaddr offset, unsigned size)
         break;
     case DACC_ISR:
         ret = s->isr;
+        s->isr &= ~(DACC_INT_EOC0 | DACC_INT_EOC1);
+        sam_dacc_update_irq(s);
         break;
     case DACC_ACR:
         ret = s->acr;
@@ -144,10 +146,15 @@ static void sam_dacc_write(void *opaque, hwaddr offset, uint64_t val64, unsigned
         }
         break;
 
-    case DACC_MR:
-        s->mr = val & (DACC_MR_MAXS0 | DACC_MR_MAXS1 | DACC_MR_WORD |
-                       DACC_MR_REFRESH_MASK | DACC_MR_DIFF | DACC_MR_PRESCALER_MASK);
+    case DACC_MR: {
+        uint32_t next_mr = val & (DACC_MR_MAXS0 | DACC_MR_MAXS1 | DACC_MR_WORD |
+                                  DACC_MR_REFRESH_MASK | DACC_MR_DIFF | DACC_MR_PRESCALER_MASK);
+        if (s->chsr != 0) {
+            next_mr = (next_mr & ~DACC_MR_WORD) | (s->mr & DACC_MR_WORD);
+        }
+        s->mr = next_mr;
         break;
+    }
 
     case DACC_TRIGR:
         s->trigr = val;
@@ -191,21 +198,15 @@ static void sam_dacc_write(void *opaque, hwaddr offset, uint64_t val64, unsigned
 
         s->cdr[ch] = val;
 
-        if ((s->mr & DACC_MR_WORD) && ch == 0) {
-            /* Word Transfer Mode: CDR0 contains both Channel 0 and Channel 1 data */
+        if (s->mr & DACC_MR_WORD) {
+            /* Word Transfer Mode: two 12-bit samples into selected channel's FIFO */
             uint16_t d0 = val & 0x0FFF;
             uint16_t d1 = (val >> 16) & 0x0FFF;
-
-            if (s->chsr & DACC_CH_CH0) {
-                s->ch_output[0] = d0;
-                s->isr |= DACC_INT_EOC0 | DACC_INT_TXRDY0;
-                sam_dacc_emit_sample(s, 0, d0);
-            }
-            if (s->chsr & DACC_CH_CH1) {
-                s->ch_output[1] = d1;
-                s->isr |= DACC_INT_EOC1 | DACC_INT_TXRDY1;
-                sam_dacc_emit_sample(s, 1, d1);
-            }
+            s->ch_output[ch] = d1;
+            s->isr |= (ch == 0) ? (DACC_INT_EOC0 | DACC_INT_TXRDY0) :
+                                  (DACC_INT_EOC1 | DACC_INT_TXRDY1);
+            sam_dacc_emit_sample(s, ch, d0);
+            sam_dacc_emit_sample(s, ch, d1);
         } else {
             /* Single Half-Word Conversion */
             uint16_t data = val & 0x0FFF;

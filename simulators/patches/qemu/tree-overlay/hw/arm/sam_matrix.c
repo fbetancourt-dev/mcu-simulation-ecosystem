@@ -179,8 +179,8 @@ static void sam_matrix_reset(DeviceState *dev)
         s->prbs[i] = 0;
     }
     s->mrcr = 0;
-    s->ccfg_can0 = 0;
-    s->ccfg_sysio = 0;
+    s->ccfg_can0 = 0x2040019DU;
+    s->ccfg_sysio = 0x20400000U;
     s->ccfg_smcnfcs = 0;
     s->wpmr = 0;
     s->wpsr = 0;

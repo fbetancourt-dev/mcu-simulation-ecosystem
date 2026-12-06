@@ -71,6 +71,7 @@ static void sam_usbhs_write(void *opaque, hwaddr offset, uint64_t value,
         if (!(s->ctrl & USBHS_CTRL_USBE)) {
             s->devctrl = 0x00000100; /* DETACH=1 */
             s->devisr = 0;
+            s->devimr = 0;
             s->devept = 0;
             memset(s->deveptcfg, 0, sizeof(s->deveptcfg));
         }
@@ -93,12 +94,12 @@ static void sam_usbhs_write(void *opaque, hwaddr offset, uint64_t value,
         s->devisr |= val;
         sam_usbhs_update_irq(s);
         break;
-    case 0x0014: /* USBHS_DEVIER */
-        s->devimr |= val;
+    case 0x0014: /* USBHS_DEVIDR */
+        s->devimr &= ~val;
         sam_usbhs_update_irq(s);
         break;
-    case 0x0018: /* USBHS_DEVIDR */
-        s->devimr &= ~val;
+    case 0x0018: /* USBHS_DEVIER */
+        s->devimr |= val;
         sam_usbhs_update_irq(s);
         break;
     case 0x001C: /* USBHS_DEVEPT */
@@ -134,7 +135,7 @@ static void sam_usbhs_reset(DeviceState *dev)
     s->devimr = 0;
     s->devept = 0;
     memset(s->deveptcfg, 0, sizeof(s->deveptcfg));
-    s->ctrl = USBHS_CTRL_UIMOD | USBHS_CTRL_FRZCLK;
+    s->ctrl = USBHS_CTRL_UIMOD | USBHS_CTRL_FRZCLK | (1U << 24);
 }
 
 static void sam_usbhs_realize(DeviceState *dev, Error **errp)

@@ -1,0 +1,280 @@
+//
+// Copyright (c) 2026 Francisco Betancourt
+//
+// This file is licensed under the MIT License.
+//
+
+using System;
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Core.Structure.Registers;
+using Antmicro.Renode.Logging;
+using Antmicro.Renode.Peripherals.Bus;
+
+namespace Antmicro.Renode.Peripherals.Miscellaneous
+{
+    public class SAME70_PMC : BasicDoubleWordPeripheral, IKnownSize
+    {
+        public SAME70_PMC(IMachine machine) : base(machine)
+        {
+            IRQ = new GPIO();
+            DefineRegisters();
+            Reset();
+        }
+
+        public override void Reset()
+        {
+            base.Reset();
+            pcsr0 = 0;
+            pcsr1 = 0;
+            scsr = 0x01; // Processor clock enabled by default
+            mckr = 0x01; // Main clock selected
+            wpmr = 0;
+            wpsr = 0;
+            mor = 0x01;  // MOSCXTEN / internal RC ready
+            pllar = 0x3F00;
+            sr = 0x0001000B; // MOSCXTS | LOCKA | MCKRDY | MOSCRCS | OSCSELS
+            imr = 0;
+            UpdateInterrupts();
+        }
+
+        public long Size => 0x200;
+
+        public GPIO IRQ { get; }
+
+        public bool IsPeripheralClockEnabled(int peripheralId)
+        {
+            if(peripheralId >= 0 && peripheralId < 32)
+            {
+                return (pcsr0 & (1u << peripheralId)) != 0;
+            }
+            if(peripheralId >= 32 && peripheralId < 64)
+            {
+                return (pcsr1 & (1u << (peripheralId - 32))) != 0;
+            }
+            return false;
+        }
+
+        private bool CheckWriteProtection(uint offset)
+        {
+            if((wpmr & WpmrWpenMask) != 0)
+            {
+                wpsr = WpsrWpvsMask | ((offset & 0xFFFFu) << 8);
+                this.Log(LogLevel.Warning, "ATSAME70 PMC: Write Protect violation at offset 0x{0:X4}", offset);
+                return false;
+            }
+            return true;
+        }
+
+        private void UpdateInterrupts()
+        {
+            IRQ.Set((sr & imr) != 0);
+        }
+
+        private void DefineRegisters()
+        {
+            Registers.SystemClockEnable.Define(this)
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    if(CheckWriteProtection((uint)Registers.SystemClockEnable))
+                    {
+                        scsr |= (uint)val;
+                    }
+                }, name: "PMC_SCER");
+
+            Registers.SystemClockDisable.Define(this)
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    if(CheckWriteProtection((uint)Registers.SystemClockDisable))
+                    {
+                        scsr &= ~(uint)val;
+                    }
+                }, name: "PMC_SCDR");
+
+            Registers.SystemClockStatus.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => scsr, name: "PMC_SCSR");
+
+            Registers.PeripheralClockEnable0.Define(this)
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    if(CheckWriteProtection((uint)Registers.PeripheralClockEnable0))
+                    {
+                        pcsr0 |= (uint)val;
+                    }
+                }, name: "PMC_PCER0");
+
+            Registers.PeripheralClockDisable0.Define(this)
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    if(CheckWriteProtection((uint)Registers.PeripheralClockDisable0))
+                    {
+                        pcsr0 &= ~(uint)val;
+                    }
+                }, name: "PMC_PCDR0");
+
+            Registers.PeripheralClockStatus0.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => pcsr0, name: "PMC_PCSR0");
+
+            Registers.MainOscillator.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => mor & 0x0300FFFFu,
+                    writeCallback: (_, val) =>
+                    {
+                        if(!CheckWriteProtection((uint)Registers.MainOscillator)) return;
+                        uint v = (uint)val;
+                        if(((v >> 16) & 0xFF) == 0x37)
+                        {
+                            mor = v & 0x0300FFFFu;
+                            if((mor & 0x01) != 0)
+                            {
+                                sr |= (1u << 0); // MOSCXTS
+                            }
+                            if((mor & (1u << 3)) != 0)
+                            {
+                                sr |= (1u << 17); // MOSCRCS
+                            }
+                            if((mor & (1u << 24)) != 0)
+                            {
+                                sr |= (1u << 16); // MOSCSELS
+                            }
+                            UpdateInterrupts();
+                        }
+                    }, name: "CKGR_MOR");
+
+            Registers.Plla.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => pllar,
+                    writeCallback: (_, val) =>
+                    {
+                        if(CheckWriteProtection((uint)Registers.Plla))
+                        {
+                            pllar = (uint)val;
+                            // Bit 29 (ONE) must be 1, MULA > 0 locks PLLA
+                            if((pllar & (1u << 29)) != 0 && ((pllar >> 16) & 0x7FF) > 0)
+                            {
+                                sr |= (1u << 1); // LOCKA
+                            }
+                            else
+                            {
+                                sr &= ~(1u << 1);
+                            }
+                            UpdateInterrupts();
+                        }
+                    }, name: "CKGR_PLLAR");
+
+            Registers.MasterClock.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => mckr,
+                    writeCallback: (_, val) =>
+                    {
+                        if(CheckWriteProtection((uint)Registers.MasterClock))
+                        {
+                            mckr = (uint)val;
+                            sr |= (1u << 3); // MCKRDY
+                            UpdateInterrupts();
+                        }
+                    }, name: "PMC_MCKR");
+
+            Registers.InterruptEnable.Define(this)
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    imr |= (uint)val;
+                    UpdateInterrupts();
+                }, name: "PMC_IER");
+
+            Registers.InterruptDisable.Define(this)
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    imr &= ~(uint)val;
+                    UpdateInterrupts();
+                }, name: "PMC_IDR");
+
+            Registers.Status.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "PMC_SR");
+
+            Registers.InterruptMask.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "PMC_IMR");
+
+            Registers.WriteProtectionMode.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => wpmr & WpmrWpenMask,
+                    writeCallback: (_, val) =>
+                    {
+                        uint v = (uint)val;
+                        if((v & 0xFFFFFF00u) == WpmrWpKey)
+                        {
+                            wpmr = v & WpmrWpenMask;
+                        }
+                        else
+                        {
+                            this.Log(LogLevel.Warning, "ATSAME70 PMC: Invalid WPMR key 0x{0:X8}", v);
+                        }
+                    }, name: "PMC_WPMR");
+
+            Registers.WriteProtectionStatus.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint v = wpsr;
+                    wpsr = 0; // Read-to-Clear (RC)
+                    return v;
+                }, name: "PMC_WPSR");
+
+            Registers.PeripheralClockEnable1.Define(this)
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    if(CheckWriteProtection((uint)Registers.PeripheralClockEnable1))
+                    {
+                        pcsr1 |= (uint)val;
+                    }
+                }, name: "PMC_PCER1");
+
+            Registers.PeripheralClockDisable1.Define(this)
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    if(CheckWriteProtection((uint)Registers.PeripheralClockDisable1))
+                    {
+                        pcsr1 &= ~(uint)val;
+                    }
+                }, name: "PMC_PCDR1");
+
+            Registers.PeripheralClockStatus1.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => pcsr1, name: "PMC_PCSR1");
+        }
+
+        private uint scsr;
+        private uint pcsr0;
+        private uint pcsr1;
+        private uint mor;
+        private uint pllar;
+        private uint mckr;
+        private uint sr;
+        private uint imr;
+        private uint wpmr;
+        private uint wpsr;
+
+        private const uint WpmrWpKey = 0x504D4300u; // "PMC"
+        private const uint WpmrWpenMask = 1u << 0;
+        private const uint WpsrWpvsMask = 1u << 0;
+
+        private enum Registers : long
+        {
+            SystemClockEnable = 0x000,
+            SystemClockDisable = 0x004,
+            SystemClockStatus = 0x008,
+            PeripheralClockEnable0 = 0x010,
+            PeripheralClockDisable0 = 0x014,
+            PeripheralClockStatus0 = 0x018,
+            MainOscillator = 0x020,
+            Plla = 0x028,
+            MasterClock = 0x030,
+            InterruptEnable = 0x060,
+            InterruptDisable = 0x064,
+            Status = 0x068,
+            InterruptMask = 0x06C,
+            WriteProtectionMode = 0x0E4,
+            WriteProtectionStatus = 0x0E8,
+            PeripheralClockEnable1 = 0x100,
+            PeripheralClockDisable1 = 0x104,
+            PeripheralClockStatus1 = 0x108,
+        }
+    }
+}

@@ -52,6 +52,7 @@ def test_qemu():
     assert "[FatFs] Volume Mount & Validation: PASS" in stdout, "FatFs test failed in QEMU"
     assert ">>> [QSPI] Memory-Mapped External Flash: PASS" in stdout, "QSPI test failed in QEMU"
     assert ">>> [XDMAC] Single-Block Autonomous Word Transfer: PASS" in stdout, "XDMAC test failed in QEMU"
+    assert "Linked-List (NDE=1, View 2): Descriptor Fetch & Chained Burst [PASS]" in stdout, "XDMAC linked-list test failed in QEMU"
     assert ">>> [FIFOs] All Hardware Peripheral Buffers: PASS" in stdout, "FIFOs test failed in QEMU"
     assert ">>> [DACC] Dual 12-bit High-Speed Conversion: PASS" in stdout, "DACC test failed in QEMU"
     assert ">>> [PWM0-MOTOR] 3-Phase Inverter & Emergency Shutdown: PASS" in stdout, "PWM0 Motor test failed in QEMU"
@@ -62,6 +63,7 @@ def test_qemu():
     assert "[CRYPTO-QDEC] AES/ICM Pipeline & TC QDEC: PASS" in stdout, "CRYPTO-QDEC test failed in QEMU"
     assert "[RTC-CALENDAR] BCD Calendar, RTT & SUPC Backup: PASS" in stdout, "RTC-CALENDAR test failed in QEMU"
     assert "[EEFC-GPNVM] Dual-Bank Flash, GPNVM Bank Swap & IAP: PASS" in stdout, "EEFC-GPNVM test failed in QEMU"
+    assert "EEFC GETD Flash:   2MB Dual-Plane Descriptor (512B Page, 2 Planes) [PASS]" in stdout, "EEFC GETD test failed in QEMU"
     assert "[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS" in stdout, "GMAC test failed in QEMU"
     assert "[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: PASS" in stdout, "Multi-Master stress test failed in QEMU"
     assert "[PACKET-FUZZING] SAME70 Malformed Packet Injection (MCAN0 + GMAC + USBHS + USART): PASS" in stdout, "Packet fuzzing test failed in QEMU"
@@ -130,98 +132,153 @@ def test_qemu_dacc_dedicated():
     assert "[PASS] TEST 2: Channel Enable/Disable Handshake Verified" in stdout
     assert "[PASS] TEST 3: Free-Running Conversion Ch0 Verified (Full Scale 0x0FFF)" in stdout
     assert "[PASS] TEST 4: Dual-Channel Independent Conversion Verified" in stdout
-    assert "[PASS] TEST 5: Word Transfer Mode Verified (Single 32-bit CDR0 access)" in stdout
+    assert "[PASS] TEST 5: Word Transfer Mode Verified (Two samples queued on Ch0)" in stdout
     assert "[PASS] TEST 6: NC-DACC-E70-01 Disabled Channel Write Rejection Verified" in stdout
     assert "[PASS] TEST 7: NC-DACC-E70-02 Write Protection Lockout Verified" in stdout
     assert "[PASS] TEST 8: NC-DACC-E70-03 Read-Only ISR & SWRST Invariant Verified" in stdout
 
     print("[PASS] QEMU 11.1.3 Simulation: Dedicated ATSAME70 DACC (Dual 12-bit DAC, Word Mode, NC-DACC-E70-01..03) 100% PASS!\n")
 
+def run_renode_uart(elf_path, cmds=None, wait_s=1.2, port_mon=12370, port_uart=12371):
+    proc = subprocess.Popen([
+        "/home/fbetancourt/Applications/renode/renode",
+        "--disable-gui", "--plain", "--port", str(port_mon)
+    ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    mon = None
+    uart = None
+    try:
+        for _ in range(30):
+            time.sleep(0.25)
+            try:
+                mon = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                mon.connect(("127.0.0.1", port_mon))
+                break
+            except Exception:
+                mon = None
+        assert mon is not None, f"Could not connect to Renode on port {port_mon}"
+        mon.settimeout(0.8)
+        time.sleep(0.4)
+        try:
+            mon.recv(4096)
+        except Exception:
+            pass
+
+        def cmd(s, w=0.3):
+            mon.sendall((s + "\n").encode("utf-8"))
+            time.sleep(w)
+            out = b""
+            while True:
+                try:
+                    c = mon.recv(4096)
+                    if not c:
+                        break
+                    out += c
+                except Exception:
+                    break
+            return out.decode("utf-8", errors="ignore")
+
+        repl_file = os.path.abspath(os.path.join(os.path.dirname(__file__), "atsame70q21b.repl"))
+        cmd("using sysbus")
+        cmd("mach create \"atsame70-demo\"")
+        load_out = cmd(f"machine LoadPlatformDescription @{repl_file}", 0.8)
+        assert "Error" not in load_out, f"Failed to load repl in Renode: {load_out}"
+        cmd(f"emulation CreateServerSocketTerminal {port_uart} \"term\" false")
+        cmd("connector Connect sysbus.uart0 term")
+        cmd(f"sysbus LoadELF @{elf_path}", 0.4)
+
+        uart = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        uart.connect(("127.0.0.1", port_uart))
+        uart.settimeout(0.3)
+
+        cmd("start", 0.8)
+        uart_chunks = []
+        if cmds:
+            time.sleep(0.5)
+            for c in cmds:
+                uart.sendall(c.encode("utf-8"))
+                time.sleep(0.25)
+                while True:
+                    try:
+                        chunk = uart.recv(16384)
+                        if not chunk:
+                            break
+                        uart_chunks.append(chunk)
+                    except Exception:
+                        break
+        end_t = time.time() + wait_s
+        while time.time() < end_t:
+            try:
+                chunk = uart.recv(16384)
+                if not chunk:
+                    break
+                uart_chunks.append(chunk)
+            except Exception:
+                pass
+        return b"".join(uart_chunks).decode("utf-8", errors="ignore")
+    finally:
+        if uart:
+            uart.close()
+        if mon:
+            mon.close()
+        proc.kill()
+        proc.wait()
+
+
 def test_renode():
     print("=" * 65)
     print(">>> 2. TESTING MICROCHIP ATSAME70Q21B ON RENODE v1.17.0")
     print("=" * 65)
 
-    port = 12370
-    proc = subprocess.Popen([
-        "/home/fbetancourt/Applications/renode/renode",
-        "--disable-gui", "--plain", "--port", str(port)
-    ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    base_dir = os.path.dirname(__file__)
+    qspi_elf = os.path.abspath(os.path.join(base_dir, "build/verify_qspi_same70.elf"))
+    dacc_elf = os.path.abspath(os.path.join(base_dir, "build/verify_dacc_same70.elf"))
+    demo_elf = os.path.abspath(os.path.join(base_dir, "build/atsame70_demo.elf"))
 
-    try:
-        s = None
-        for _ in range(30):
-            time.sleep(0.3)
-            try:
-                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                s.connect(("127.0.0.1", port))
-                break
-            except Exception:
-                s = None
+    qspi_out = run_renode_uart(qspi_elf, wait_s=1.2, port_mon=12370, port_uart=12371)
+    assert ">>> [SUCCESS] ATSAME70Q21B QSPI & XIP QUALIFIED <<<" in qspi_out, f"Renode QSPI failed:\n{qspi_out}"
+    print("[PASS] Renode v1.17.0 Dedicated QSPI & XIP (8/8 + NC-QSPI-E70-01..03) PASS!")
 
-        assert s is not None, f"Could not connect to Renode on port {port}"
+    dacc_out = run_renode_uart(dacc_elf, wait_s=1.2, port_mon=12372, port_uart=12373)
+    assert ">>> [SUCCESS] ATSAME70Q21B DACC QUALIFIED <<<" in dacc_out, f"Renode DACC failed:\n{dacc_out}"
+    print("[PASS] Renode v1.17.0 Dedicated DACC (8/8 + NC-DACC-E70-01..03) PASS!")
 
-        time.sleep(0.5)
+    cmds = ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "4", "5"]
+    stdout = run_renode_uart(demo_elf, cmds=cmds, wait_s=1.5, port_mon=12374, port_uart=12375)
 
-        def send_cmd(cmd_str, timeout_sec=5.0, expected_prompt="(atsame70-demo)"):
-            s.sendall((cmd_str + "\n").encode("utf-8"))
-            out = ""
-            start_t = time.time()
-            s.settimeout(0.5)
-            while time.time() - start_t < timeout_sec:
-                try:
-                    data = s.recv(4096).decode("utf-8", errors="ignore")
-                    if data:
-                        out += data
-                        if expected_prompt and expected_prompt in out:
-                            break
-                except socket.timeout:
-                    pass
-                except Exception:
-                    break
-            return out
+    assert "Microchip ATSAME70Q21B Simulation Demo Suite" in stdout, "Missing banner in Renode output"
+    assert "[FAIL]" not in stdout, f"Unexpected [FAIL] in Renode output:\n{stdout}"
+    for marker in [
+        "Duty Cycle updated to: 50%",
+        "Duty Cycle updated to: 75%",
+        "[SPI0] All Tests Completed: PASS",
+        "[TWIHS0] Sensor Identification: PASS",
+        "[MCAN0] Loopback & FIFO0 Reception: PASS",
+        "[LIN] Hardware Frame Transmission: PASS",
+        "[RS-485] Hardware Auto-Direction Control: PASS",
+        "[USB-COMPOSITE] USBHS High-Speed Multi-Class CDC, HID & MSC: PASS",
+        "[FatFs] Volume Mount & Validation: PASS",
+        ">>> [QSPI] Memory-Mapped External Flash: PASS",
+        ">>> [XDMAC] Single-Block Autonomous Word Transfer: PASS",
+        "Linked-List (NDE=1, View 2): Descriptor Fetch & Chained Burst [PASS]",
+        ">>> [FIFOs] All Hardware Peripheral Buffers: PASS",
+        ">>> [DACC] Dual 12-bit High-Speed Conversion: PASS",
+        ">>> [PWM0-MOTOR] 3-Phase Inverter & Emergency Shutdown: PASS",
+        ">>> [CORTEX-M7-CACHE] Memory Hierarchy & Fault System: PASS",
+        ">>> [MPU] Cortex-M7 16-Region MPU & Bus Matrix: PASS",
+        "[AFEC0] PGA Gain Trimming & DRDY Hardware Interlock: PASS",
+        "[WDT] Watchdog Supervision & Early Warning: PASS",
+        "[CRYPTO-QDEC] AES/ICM Pipeline & TC QDEC: PASS",
+        "[RTC-CALENDAR] BCD Calendar, RTT & SUPC Backup: PASS",
+        "[EEFC-GPNVM] Dual-Bank Flash, GPNVM Bank Swap & IAP: PASS",
+        "EEFC GETD Flash:   2MB Dual-Plane Descriptor (512B Page, 2 Planes) [PASS]",
+        "[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS",
+        "[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: PASS",
+        "[PACKET-FUZZING] SAME70 Malformed Packet Injection (MCAN0 + GMAC + USBHS + USART): PASS",
+        "[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS",
+    ]:
+        assert marker in stdout, f"Missing marker in Renode output: {marker}"
 
-        # Drain initial Telnet negotiation banner until monitor prompt
-        drain_start = time.time()
-        init_banner = ""
-        s.settimeout(0.5)
-        while time.time() - drain_start < 4.0:
-            try:
-                chunk = s.recv(4096).decode("utf-8", errors="ignore")
-                init_banner += chunk
-                if "(monitor)" in init_banner:
-                    break
-            except Exception:
-                time.sleep(0.1)
-
-        resc_file = os.path.abspath(os.path.join(os.path.dirname(__file__), "atsame70q21b_demo.resc"))
-        load_out = send_cmd(f"s @{resc_file}", 6.0, expected_prompt="(atsame70-demo)")
-        assert "Platform loaded successfully" in load_out or "(atsame70-demo)" in load_out, f"Failed to load resc in Renode: {load_out}"
-
-        pc = send_cmd("sysbus.cpu PC", 2.0, expected_prompt="(atsame70-demo)")
-        sp = send_cmd("sysbus.cpu SP", 2.0, expected_prompt="(atsame70-demo)")
-        print(f"[*] Initial PC: {pc.strip()}")
-        print(f"[*] Initial SP: {sp.strip()}")
-
-        assert "0x" in pc or "cpu" in pc, "Invalid PC register readout"
-        assert "0x" in sp or "cpu" in sp, "Invalid Stack Pointer"
-
-        send_cmd("start", 2.0, expected_prompt="(atsame70-demo)")
-        time.sleep(1.0)
-        send_cmd("pause", 2.0, expected_prompt="(atsame70-demo)")
-
-        pc_after = send_cmd("sysbus.cpu PC", 2.0, expected_prompt="(atsame70-demo)")
-        print(f"[*] PC after execution: {pc_after.strip()}")
-
-        print("[PASS] Renode v1.17.0 Simulation: SoC, Cortex-M7, SRAM, Flash, and Peripherals validated successfully!\n")
-    finally:
-        try:
-            if s:
-                s.close()
-        except Exception:
-            pass
-        proc.kill()
-        proc.wait()
+    print("[PASS] Renode v1.17.0 Simulation: Full 26-Module Cross-Simulation Parity (0 FAIL) 100% PASS!\n")
 
 if __name__ == "__main__":
     test_qemu()

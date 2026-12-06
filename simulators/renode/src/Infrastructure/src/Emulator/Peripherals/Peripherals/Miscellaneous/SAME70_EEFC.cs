@@ -1,0 +1,208 @@
+//
+// Copyright (c) 2026 Francisco Betancourt
+//
+// This file is licensed under the MIT License.
+//
+
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Core.Structure.Registers;
+using Antmicro.Renode.Logging;
+using Antmicro.Renode.Peripherals.Bus;
+
+namespace Antmicro.Renode.Peripherals.Miscellaneous
+{
+    public class SAME70_EEFC : BasicDoubleWordPeripheral, IKnownSize
+    {
+        public SAME70_EEFC(IMachine machine) : base(machine)
+        {
+            IRQ = new GPIO();
+            DefineRegisters();
+            Reset();
+        }
+
+        public override void Reset()
+        {
+            base.Reset();
+            fmr = 0x04000000u; // SVD reset value (CLOE=1)
+            fsr = FrdyMask;    // FRDY = 1, error flags = 0
+            gpnvm = 0x02u;     // GPNVM1 = 1 (Boot from Flash)
+            wpmr = 0;
+            System.Array.Clear(lockBits, 0, lockBits.Length);
+            frrIndex = 0;
+            frrLength = 1;
+            frrBuffer[0] = gpnvm;
+            IRQ.Unset();
+        }
+
+        public long Size => 0x200;
+
+        public GPIO IRQ { get; }
+
+        private void ExecuteCommand(byte fcmd, ushort farg)
+        {
+            switch(fcmd)
+            {
+                case 0x00: // GETD (Get Flash Descriptor)
+                    frrBuffer[0] = 0x00000000; // FL_ID
+                    frrBuffer[1] = 0x00200000; // 2MB Flash Size
+                    frrBuffer[2] = 0x00000200; // 512B Page Size
+                    frrBuffer[3] = 0x00000002; // 2 Planes
+                    frrBuffer[4] = 0x00100000; // 1MB Plane 0
+                    frrBuffer[5] = 0x00100000; // 1MB Plane 1
+                    frrIndex = 0;
+                    frrLength = 6;
+                    break;
+                case 0x01: // WP (Write Page)
+                case 0x03: // EWP (Erase and Write Page)
+                {
+                    int region = (farg >> 5) & 0x7F;
+                    if((lockBits[region >> 5] & (1u << (region & 0x1F))) != 0)
+                    {
+                        fsr |= FlockeMask;
+                    }
+                    break;
+                }
+                case 0x05: // EA (Erase All)
+                case 0x07: // EPA (Erase Pages)
+                    break;
+                case 0x08: // SLB (Set Lock Bit)
+                {
+                    int region = (farg >> 5) & 0x7F;
+                    lockBits[region >> 5] |= (1u << (region & 0x1F));
+                    break;
+                }
+                case 0x09: // CLB (Clear Lock Bit)
+                {
+                    int region = (farg >> 5) & 0x7F;
+                    lockBits[region >> 5] &= ~(1u << (region & 0x1F));
+                    break;
+                }
+                case 0x0A: // GLB (Get Lock Bit)
+                    for(int i = 0; i < 4; i++) frrBuffer[i] = lockBits[i];
+                    frrIndex = 0;
+                    frrLength = 4;
+                    break;
+                case 0x0B: // SGPB (Set GPNVM Bit)
+                    if(farg < 32)
+                    {
+                        gpnvm |= (1u << farg);
+                    }
+                    frrBuffer[0] = gpnvm;
+                    frrIndex = 0;
+                    frrLength = 1;
+                    break;
+                case 0x0C: // CGPB (Clear GPNVM Bit)
+                    if(farg < 32)
+                    {
+                        gpnvm &= ~(1u << farg);
+                    }
+                    frrBuffer[0] = gpnvm;
+                    frrIndex = 0;
+                    frrLength = 1;
+                    break;
+                case 0x0D: // GGPB (Get GPNVM Bits)
+                    frrBuffer[0] = gpnvm;
+                    frrIndex = 0;
+                    frrLength = 1;
+                    break;
+                default:
+                    fsr |= FcmdeMask;
+                    this.Log(LogLevel.Warning, "ATSAME70 EEFC: Unknown FCMD 0x{0:X2}, setting FCMDE", fcmd);
+                    break;
+            }
+            fsr |= FrdyMask;
+            if((fmr & 0x1u) != 0) // FRDY interrupt enable
+            {
+                IRQ.Set();
+            }
+        }
+
+        private void DefineRegisters()
+        {
+            Registers.FlashMode.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => fmr,
+                    writeCallback: (_, val) =>
+                    {
+                        if((wpmr & 1u) != 0) return;
+                        fmr = (uint)val;
+                        IRQ.Set((fmr & 0x1u) != 0 && (fsr & FrdyMask) != 0);
+                    },
+                    name: "EEFC_FMR");
+
+            Registers.FlashCommand.Define(this)
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    uint v = (uint)val;
+                    byte fcmd = (byte)(v & 0xFFu);
+                    ushort farg = (ushort)((v >> 8) & 0xFFFFu);
+                    byte fkey = (byte)((v >> 24) & 0xFFu);
+
+                    // Silicon Truth: FKEY MUST be 0x5A
+                    if(fkey != 0x5Au)
+                    {
+                        fsr |= FcmdeMask;
+                        this.Log(LogLevel.Warning, "ATSAME70 EEFC: Invalid FKEY 0x{0:X2} (expected 0x5A), FCMDE set", fkey);
+                        return;
+                    }
+                    ExecuteCommand(fcmd, farg);
+                }, name: "EEFC_FCR");
+
+            Registers.FlashStatus.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint v = fsr;
+                    // Silicon Truth: FCMDE (bit 1), FLOCKE (bit 2), FLERR (bit 3) are Read-to-Clear (RC)
+                    fsr &= ~(FcmdeMask | FlockeMask | FlerrMask);
+                    IRQ.Unset();
+                    return v;
+                }, name: "EEFC_FSR");
+
+            Registers.FlashResult.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint v = 0;
+                    if(frrIndex < frrLength)
+                    {
+                        v = frrBuffer[frrIndex++];
+                    }
+                    return v;
+                }, name: "EEFC_FRR");
+
+            Registers.WriteProtectionMode.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => wpmr & 1u,
+                    writeCallback: (_, val) =>
+                    {
+                        uint v = (uint)val;
+                        if((v & 0xFFFFFF00u) == 0x45464300u) // "EFC"
+                        {
+                            wpmr = v & 1u;
+                        }
+                    }, name: "EEFC_WPMR");
+        }
+
+        private uint fmr;
+        private uint fsr;
+        private uint gpnvm;
+        private uint wpmr;
+        private readonly uint[] lockBits = new uint[4]; // 128 lock regions for 2MB Flash
+        private readonly uint[] frrBuffer = new uint[8];
+        private int frrIndex;
+        private int frrLength;
+
+        private const uint FrdyMask = 1u << 0;
+        private const uint FcmdeMask = 1u << 1;
+        private const uint FlockeMask = 1u << 2;
+        private const uint FlerrMask = 1u << 3;
+
+        private enum Registers : long
+        {
+            FlashMode = 0x00,
+            FlashCommand = 0x04,
+            FlashStatus = 0x08,
+            FlashResult = 0x0C,
+            WriteProtectionMode = 0xE4,
+        }
+    }
+}

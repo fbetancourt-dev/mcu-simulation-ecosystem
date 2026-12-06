@@ -63,6 +63,7 @@ struct SamAESState {
     uint32_t isr;
     uint32_t key[8];
     uint32_t idatar[4];
+    uint32_t smod2_idx;
     uint32_t odatar[4];
     uint32_t ivr[4];
     uint8_t  input_idx;

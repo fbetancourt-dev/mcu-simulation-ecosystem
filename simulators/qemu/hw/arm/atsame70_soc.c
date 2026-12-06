@@ -9,6 +9,7 @@
 #include "system/address-spaces.h"
 #include "system/system.h"
 #include "hw/arm/atsame70_soc.h"
+#include "hw/core/irq.h"
 #include "hw/core/qdev-clock.h"
 #include "hw/misc/unimp.h"
 #include "qemu/log.h"
@@ -21,26 +22,62 @@
 #define PMC_PCER0  0x0010 /* Peripheral Clock Enable Register 0 */
 #define PMC_PCDR0  0x0014 /* Peripheral Clock Disable Register 0 */
 #define PMC_PCSR0  0x0018 /* Peripheral Clock Status Register 0 */
+#define CKGR_MOR   0x0020 /* Main Oscillator Register */
+#define CKGR_MCFR  0x0024 /* Main Clock Frequency Register */
+#define CKGR_PLLAR 0x0028 /* PLLA Register */
 #define PMC_MCKR   0x0030 /* Master Clock Register */
+#define PMC_USB    0x0038 /* USB Clock Register */
+#define PMC_PCK0   0x0040 /* Programmable Clock 0 */
+#define PMC_PCK7   0x005C /* Programmable Clock 7 */
+#define PMC_IER    0x0060 /* Interrupt Enable Register */
+#define PMC_IDR    0x0064 /* Interrupt Disable Register */
+#define PMC_SR     0x0068 /* Status Register */
+#define PMC_IMR    0x006C /* Interrupt Mask Register */
 #define PMC_WPMR   0x00E4 /* Write Protection Mode Register */
 #define PMC_WPSR   0x00E8 /* Write Protection Status Register */
 #define PMC_PCER1  0x0100 /* Peripheral Clock Enable Register 1 */
 #define PMC_PCDR1  0x0104 /* Peripheral Clock Disable Register 1 */
 #define PMC_PCSR1  0x0108 /* Peripheral Clock Status Register 1 */
+#define PMC_OCR    0x0110 /* Oscillator Calibration Register */
 
 #define PMC_WPMR_WPKEY 0x504D4300 /* "PMC" in bits [31:8] */
 #define PMC_WPMR_WPEN  (1U << 0)
+#define CKGR_MOR_KEY   0x00370000U
+
+static void sam_pmc_update_irq(ATSAME70SoCState *s)
+{
+    qemu_set_irq(s->pmc_irq, (s->pmc_sr & s->pmc_imr) ? 1 : 0);
+}
 
 static uint64_t sam_pmc_read(void *opaque, hwaddr offset, unsigned size)
 {
     ATSAME70SoCState *s = opaque;
+    if (offset >= PMC_PCK0 && offset <= PMC_PCK7) {
+        return s->pmc_pck[(offset - PMC_PCK0) >> 2];
+    }
     switch (offset) {
+    case PMC_SCSR:
+        return s->pmc_scsr;
     case PMC_PCSR0:
         return s->pmc_pcsr0;
     case PMC_PCSR1:
         return s->pmc_pcsr1;
+    case CKGR_MOR:
+        return s->pmc_ckgr_mor & 0x0300FFFFU; /* KEY reads as 0 */
+    case CKGR_MCFR:
+        return (1U << 16) | 6000U; /* MAINFRDY=1, MAINF for 12 MHz vs 32.768 kHz */
+    case CKGR_PLLAR:
+        return s->pmc_ckgr_pllar;
     case PMC_MCKR:
         return s->pmc_mckr;
+    case PMC_USB:
+        return s->pmc_usb;
+    case PMC_SR:
+        return s->pmc_sr;
+    case PMC_IMR:
+        return s->pmc_imr;
+    case PMC_OCR:
+        return s->pmc_ocr;
     case PMC_WPMR:
         return s->pmc_wpmr & PMC_WPMR_WPEN; /* WPKEY reads as 0 */
     case PMC_WPSR:
@@ -70,10 +107,11 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
 
     /* Check Write-Protection */
     if (s->pmc_wpmr & PMC_WPMR_WPEN) {
-        /* Protected registers: PCER0, PCDR0, PCER1, PCDR1, MCKR, SCER, SCDR */
+        bool is_pck = (offset >= PMC_PCK0 && offset <= PMC_PCK7);
         if (offset == PMC_PCER0 || offset == PMC_PCDR0 ||
             offset == PMC_PCER1 || offset == PMC_PCDR1 ||
-            offset == PMC_MCKR  || offset == PMC_SCER  || offset == PMC_SCDR) {
+            offset == PMC_MCKR  || offset == PMC_SCER  || offset == PMC_SCDR ||
+            offset == CKGR_MOR  || offset == CKGR_PLLAR || offset == PMC_USB || is_pck) {
             s->pmc_wpsr = (1U << 0) | (((uint32_t)offset & 0xFFFF) << 8);
             qemu_log_mask(LOG_GUEST_ERROR,
                           "ATSAME70 PMC: Write Protect violation at offset 0x%04x\n", (uint32_t)offset);
@@ -81,7 +119,21 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         }
     }
 
+    if (offset >= PMC_PCK0 && offset <= PMC_PCK7) {
+        uint32_t idx = (offset - PMC_PCK0) >> 2;
+        s->pmc_pck[idx] = val32;
+        s->pmc_sr |= (1U << (8 + idx)); /* PCKRDY[0..7] */
+        sam_pmc_update_irq(s);
+        return;
+    }
+
     switch (offset) {
+    case PMC_SCER:
+        s->pmc_scsr |= (val32 & 0x0000FFFFU);
+        break;
+    case PMC_SCDR:
+        s->pmc_scsr &= ~(val32 & 0x0000FFFFU);
+        break;
     case PMC_PCER0:
         s->pmc_pcsr0 |= val32;
         break;
@@ -94,8 +146,46 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
     case PMC_PCDR1:
         s->pmc_pcsr1 &= ~val32;
         break;
+    case CKGR_MOR:
+        if ((val32 & 0x00FF0000U) == CKGR_MOR_KEY) {
+            s->pmc_ckgr_mor = val32 & 0x0300FFFFU;
+            if (val32 & (1U << 0)) {
+                s->pmc_sr |= (1U << 0); /* MOSCXTS */
+            }
+            if (val32 & (1U << 3)) {
+                s->pmc_sr |= (1U << 17); /* MOSCRCS */
+            }
+            s->pmc_sr |= (1U << 16); /* MOSCSELS */
+            sam_pmc_update_irq(s);
+        }
+        break;
+    case CKGR_PLLAR:
+        s->pmc_ckgr_pllar = val32;
+        if (((val32 >> 16) & 0x7FFU) > 0 && (val32 & 0xFFU) > 0) {
+            s->pmc_sr |= (1U << 1); /* LOCKA */
+        } else {
+            s->pmc_sr &= ~(1U << 1);
+        }
+        sam_pmc_update_irq(s);
+        break;
     case PMC_MCKR:
         s->pmc_mckr = val32;
+        s->pmc_sr |= (1U << 3); /* MCKRDY */
+        sam_pmc_update_irq(s);
+        break;
+    case PMC_USB:
+        s->pmc_usb = val32;
+        break;
+    case PMC_IER:
+        s->pmc_imr |= val32;
+        sam_pmc_update_irq(s);
+        break;
+    case PMC_IDR:
+        s->pmc_imr &= ~val32;
+        sam_pmc_update_irq(s);
+        break;
+    case PMC_OCR:
+        s->pmc_ocr = val32;
         break;
     default:
         break;
@@ -152,25 +242,37 @@ static const MemoryRegionOps sam_wdt_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
-/* EEFC (Embedded Flash Controller) registers: EEFC_FMR (0x00), EEFC_FCR (0x04), EEFC_FSR (0x08), EEFC_FRR (0x0C) */
-#define EEFC_FMR 0x00
-#define EEFC_FCR 0x04
-#define EEFC_FSR 0x08
-#define EEFC_FRR 0x0C
+/* EEFC (Embedded Flash Controller) registers */
+#define EEFC_FMR  0x00
+#define EEFC_FCR  0x04
+#define EEFC_FSR  0x08
+#define EEFC_FRR  0x0C
+#define EEFC_WPMR 0xE4
 
 static uint64_t sam_eefc_read(void *opaque, hwaddr offset, unsigned size)
 {
     ATSAME70SoCState *s = opaque;
     switch (offset) {
+    case EEFC_FMR:
+        return s->eefc_fmr;
     case EEFC_FSR:
     {
         uint32_t val = s->eefc_fsr;
-        /* Silicon Truth: FCMDE (bit 1) and FLERR/FLOCKE are cleared on read (Read-to-Clear) */
+        /* Silicon Truth: FCMDE (bit 1) and FLOCKE/FLERR are cleared on read */
         s->eefc_fsr &= ~((1U << 1) | (1U << 2) | (1U << 3));
+        qemu_set_irq(s->eefc_irq, 0);
         return val;
     }
     case EEFC_FRR:
-        return s->gpnvm;   /* Return GPNVM bits on GGPB command result */
+    {
+        uint32_t val = 0;
+        if (s->eefc_frr_idx < s->eefc_frr_len) {
+            val = s->eefc_frr_buf[s->eefc_frr_idx++];
+        }
+        return val;
+    }
+    case EEFC_WPMR:
+        return s->eefc_wpmr & 0x1U;
     default:
         return 0;
     }
@@ -179,11 +281,26 @@ static uint64_t sam_eefc_read(void *opaque, hwaddr offset, unsigned size)
 static void sam_eefc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 {
     ATSAME70SoCState *s = opaque;
+    uint32_t val32 = value;
+
+    if (offset == EEFC_WPMR) {
+        if ((val32 & 0xFFFFFF00U) == 0x45464300U) { /* "EFC" */
+            s->eefc_wpmr = val32 & 0x1U;
+        }
+        return;
+    }
+    if (offset == EEFC_FMR) {
+        if (s->eefc_wpmr & 0x1U) {
+            return;
+        }
+        s->eefc_fmr = val32;
+        qemu_set_irq(s->eefc_irq, (s->eefc_fmr & 0x1U) && (s->eefc_fsr & 0x1U) ? 1 : 0);
+        return;
+    }
     if (offset == EEFC_FCR) {
-        uint32_t val32 = value;
-        uint8_t fcmd = val32 & 0xFF;
-        uint8_t farg = (val32 >> 8) & 0xFF;
-        uint8_t fkey = (val32 >> 24) & 0xFF;
+        uint8_t fcmd = val32 & 0xFFU;
+        uint16_t farg = (val32 >> 8) & 0xFFFFU;
+        uint8_t fkey = (val32 >> 24) & 0xFFU;
 
         /* Silicon Truth: FKEY MUST be 0x5A. Any other key rejects command and latches FCMDE (bit 1) */
         if (fkey != 0x5A) {
@@ -194,17 +311,75 @@ static void sam_eefc_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         }
 
         switch (fcmd) {
+        case 0x00: /* GETD: Get Flash Descriptor */
+            s->eefc_frr_buf[0] = 0x00000000U; /* FL_ID */
+            s->eefc_frr_buf[1] = 0x00200000U; /* 2 MB Flash Size */
+            s->eefc_frr_buf[2] = 0x00000200U; /* 512 B Page Size */
+            s->eefc_frr_buf[3] = 0x00000002U; /* 2 Planes */
+            s->eefc_frr_buf[4] = 0x00100000U; /* 1 MB Plane 0 */
+            s->eefc_frr_buf[5] = 0x00100000U; /* 1 MB Plane 1 */
+            s->eefc_frr_idx = 0;
+            s->eefc_frr_len = 6;
+            break;
+        case 0x01: /* WP: Write Page */
+        case 0x03: /* EWP: Erase and Write Page */
+        {
+            uint32_t region = (farg >> 5) & 0x7FU;
+            if (s->eefc_lock_bits[region >> 5] & (1U << (region & 0x1FU))) {
+                s->eefc_fsr |= (1U << 2); /* FLOCKE */
+            }
+            break;
+        }
+        case 0x05: /* EA: Erase All */
+        case 0x07: /* EPA: Erase Pages */
+            break;
+        case 0x08: /* SLB: Set Lock Bit */
+        {
+            uint32_t region = (farg >> 5) & 0x7FU;
+            s->eefc_lock_bits[region >> 5] |= (1U << (region & 0x1FU));
+            break;
+        }
+        case 0x09: /* CLB: Clear Lock Bit */
+        {
+            uint32_t region = (farg >> 5) & 0x7FU;
+            s->eefc_lock_bits[region >> 5] &= ~(1U << (region & 0x1FU));
+            break;
+        }
+        case 0x0A: /* GLB: Get Lock Bits */
+            for (int i = 0; i < 4; i++) {
+                s->eefc_frr_buf[i] = s->eefc_lock_bits[i];
+            }
+            s->eefc_frr_idx = 0;
+            s->eefc_frr_len = 4;
+            break;
         case 0x0B: /* SGPB: Set GPNVM bit */
-            if (farg < 32) s->gpnvm |= (1U << farg);
+            if (farg < 32) {
+                s->gpnvm |= (1U << farg);
+            }
+            s->eefc_frr_buf[0] = s->gpnvm;
+            s->eefc_frr_idx = 0;
+            s->eefc_frr_len = 1;
             break;
         case 0x0C: /* CGPB: Clear GPNVM bit */
-            if (farg < 32) s->gpnvm &= ~(1U << farg);
+            if (farg < 32) {
+                s->gpnvm &= ~(1U << farg);
+            }
+            s->eefc_frr_buf[0] = s->gpnvm;
+            s->eefc_frr_idx = 0;
+            s->eefc_frr_len = 1;
             break;
         case 0x0D: /* GGPB: Get GPNVM bits -> result in FRR */
+            s->eefc_frr_buf[0] = s->gpnvm;
+            s->eefc_frr_idx = 0;
+            s->eefc_frr_len = 1;
             break;
         default:
             s->eefc_fsr |= (1U << 1); /* Invalid command code -> FCMDE */
             break;
+        }
+        s->eefc_fsr |= (1U << 0); /* FRDY = 1 */
+        if (s->eefc_fmr & 0x1U) {
+            qemu_set_irq(s->eefc_irq, 1);
         }
     }
 }
@@ -226,10 +401,14 @@ static uint64_t sam_rstc_read(void *opaque, hwaddr offset, unsigned size)
     ATSAME70SoCState *s = opaque;
     switch (offset) {
     case RSTC_SR:
+    {
         /* Bit [10:8] RSTTYP: 0=General/POR, 1=Backup, 2=Watchdog, 3=Software, 4=User */
-        return s->rstc_sr;
+        uint32_t val = s->rstc_sr;
+        s->rstc_sr &= ~(1U << 0); /* URSTS is cleared on read */
+        return val;
+    }
     case RSTC_MR:
-        return 0x01;
+        return s->rstc_mr;
     default:
         return 0;
     }
@@ -238,16 +417,80 @@ static uint64_t sam_rstc_read(void *opaque, hwaddr offset, unsigned size)
 static void sam_rstc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 {
     ATSAME70SoCState *s = opaque;
+    uint32_t val32 = value;
     if (offset == RSTC_CR) {
-        uint32_t val32 = value;
         /* KEY = 0xA5 in bits [31:24] */
         if ((val32 >> 24) == 0xA5) {
             if (val32 & (1U << 0)) { /* PROCRST */
-                s->rstc_sr = (3U << 8); /* RSTTYP = 3 (Software Reset) */
+                s->rstc_sr = (3U << 8) | (1U << 16); /* RSTTYP = 3, NRSTL = 1 */
             }
+        }
+    } else if (offset == RSTC_MR) {
+        if ((val32 >> 24) == 0xA5) {
+            s->rstc_mr = val32 & 0x00000F11U;
         }
     }
 }
+
+static uint64_t sam_supc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    switch (offset) {
+    case 0x04: return s->supc_smmr;
+    case 0x08: return s->supc_mr;
+    case 0x0C: return s->supc_wumr;
+    case 0x10: return s->supc_wuir;
+    case 0x14: return s->supc_sr;
+    default: return 0;
+    }
+}
+
+static void sam_supc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    uint32_t val32 = value;
+    switch (offset) {
+    case 0x00: /* SUPC_CR */
+        if ((val32 >> 24) == 0xA5U && (val32 & (1U << 3))) {
+            s->supc_sr |= (1U << 7); /* OSCSEL = 1 */
+        }
+        break;
+    case 0x04: s->supc_smmr = val32; break;
+    case 0x08:
+        if ((val32 >> 24) == 0xA5U) {
+            s->supc_mr = val32 & 0x00FFFFFFU;
+        }
+        break;
+    case 0x0C: s->supc_wumr = val32; break;
+    case 0x10: s->supc_wuir = val32; break;
+    default: break;
+    }
+}
+
+static const MemoryRegionOps sam_supc_ops = {
+    .read = sam_supc_read,
+    .write = sam_supc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
+static uint64_t sam_chipid_read(void *opaque, hwaddr offset, unsigned size)
+{
+    switch (offset) {
+    case 0x00: /* CHIPID_CIDR: ATSAME70Q21B (Rev B) */
+        return 0xA1020E01U;
+    case 0x04: /* CHIPID_EXID: SAME70Q21 */
+        return 0x00000002U;
+    default:
+        return 0;
+    }
+}
+
+static const MemoryRegionOps sam_chipid_ops = {
+    .read = sam_chipid_read,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
 
 static const MemoryRegionOps sam_rstc_ops = {
     .read = sam_rstc_read,
@@ -458,18 +701,242 @@ static const MemoryRegionOps sam_rtc_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+/* TWIHS0 (Two-Wire Interface High Speed @ 0x40018000) with simulated FXOS8700CQ @ 0x1D */
+#define TWIHS_CR   0x00
+#define TWIHS_MMR  0x04
+#define TWIHS_IADR 0x0C
+#define TWIHS_CWGR 0x10
+#define TWIHS_SR   0x20
+#define TWIHS_IER  0x24
+#define TWIHS_IDR  0x28
+#define TWIHS_IMR  0x2C
+#define TWIHS_RHR  0x30
+#define TWIHS_THR  0x34
+
+static void sam_twihs_update_irq(ATSAME70SoCState *s)
+{
+    qemu_set_irq(s->twihs0_irq, (s->twihs_sr & s->twihs_imr) ? 1 : 0);
+}
+
+static uint64_t sam_twihs_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    switch (offset) {
+    case TWIHS_MMR:  return s->twihs_mmr;
+    case TWIHS_IADR: return s->twihs_iadr;
+    case TWIHS_CWGR: return s->twihs_cwgr;
+    case TWIHS_SR:
+    {
+        uint32_t val = s->twihs_sr;
+        s->twihs_sr &= ~(1U << 8); /* NACK cleared on read */
+        return val;
+    }
+    case TWIHS_IMR:  return s->twihs_imr;
+    case TWIHS_RHR:
+        s->twihs_sr &= ~(1U << 1); /* RXRDY cleared on RHR read */
+        sam_twihs_update_irq(s);
+        return s->twihs_rhr;
+    default:         return 0;
+    }
+}
+
+static void sam_twihs_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    uint32_t val32 = value;
+    uint8_t dadr = (s->twihs_mmr >> 16) & 0x7FU;
+    bool mread = (s->twihs_mmr & (1U << 12)) != 0;
+
+    switch (offset) {
+    case TWIHS_CR:
+        if (val32 & (1U << 7)) { /* SWRST */
+            s->twihs_mmr = 0;
+            s->twihs_iadr = 0;
+            s->twihs_cwgr = 0;
+            s->twihs_sr = 0x0000F009U; /* TXCOMP=1, TXRDY=1 */
+            s->twihs_imr = 0;
+            s->twihs_rhr = 0;
+            s->twihs_reg_ptr = 0;
+            s->twihs_reg_latched = false;
+        }
+        if ((val32 & (1U << 0)) && mread) { /* START in Master Read */
+            if (dadr == 0x1DU) {
+                uint8_t reg = s->twihs_reg_latched ? s->twihs_reg_ptr : (uint8_t)(s->twihs_iadr & 0xFFU);
+                s->twihs_rhr = (reg == 0x0DU) ? 0xC7U : 0x00U; /* FXOS8700CQ WHO_AM_I */
+                s->twihs_sr |= (1U << 1) | (1U << 0); /* RXRDY | TXCOMP */
+                s->twihs_sr &= ~(1U << 8);
+            } else {
+                s->twihs_sr |= (1U << 8) | (1U << 0); /* NACK | TXCOMP */
+                s->twihs_sr &= ~(1U << 1);
+            }
+            sam_twihs_update_irq(s);
+        }
+        break;
+    case TWIHS_MMR:
+        s->twihs_mmr = val32;
+        break;
+    case TWIHS_IADR:
+        s->twihs_iadr = val32;
+        break;
+    case TWIHS_CWGR:
+        s->twihs_cwgr = val32;
+        break;
+    case TWIHS_IER:
+        s->twihs_imr |= val32;
+        sam_twihs_update_irq(s);
+        break;
+    case TWIHS_IDR:
+        s->twihs_imr &= ~val32;
+        sam_twihs_update_irq(s);
+        break;
+    case TWIHS_THR:
+        s->twihs_thr = (uint8_t)val32;
+        if (dadr == 0x1DU) {
+            s->twihs_reg_ptr = s->twihs_thr;
+            s->twihs_reg_latched = true;
+            s->twihs_sr |= (1U << 2) | (1U << 0); /* TXRDY | TXCOMP */
+            s->twihs_sr &= ~(1U << 8);
+        } else {
+            s->twihs_sr |= (1U << 8) | (1U << 0); /* NACK */
+        }
+        sam_twihs_update_irq(s);
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps sam_twihs_ops = {
+    .read = sam_twihs_read,
+    .write = sam_twihs_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
+/* TC0 (Timer Counter 0 @ 0x4000C000, 3 channels + QDEC block) */
+static uint64_t sam_tc_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    if (offset < 0xC0) {
+        uint32_t ch = offset >> 6;
+        uint32_t reg = offset & 0x3F;
+        switch (reg) {
+        case 0x04: return s->tc_cmr[ch];
+        case 0x10: return s->tc_cv[ch];
+        case 0x14: return s->tc_ra[ch];
+        case 0x18: return s->tc_rb[ch];
+        case 0x1C: return s->tc_rc[ch];
+        case 0x20:
+        {
+            uint32_t val = s->tc_sr[ch];
+            s->tc_sr[ch] &= ~(0xFFU); /* Flags cleared on read, CLKSTA kept */
+            qemu_set_irq(s->tc0_irq[ch], 0);
+            return val;
+        }
+        case 0x2C: return s->tc_imr[ch];
+        default:   return 0;
+        }
+    }
+    switch (offset) {
+    case 0xC4: return s->tc_bmr;
+    case 0xD0: return s->tc_qimr;
+    case 0xD4:
+    {
+        uint32_t val = s->tc_qisr;
+        s->tc_qisr &= ~(0x0FU); /* IDX, DIRCHG, QERR, MPE cleared on read */
+        return val;
+    }
+    case 0xD8: return s->tc_fmr;
+    case 0xE4: return s->tc_wpmr & 0x1U;
+    default:   return 0;
+    }
+}
+
+static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    uint32_t val32 = value;
+    if (offset == 0xE4) { /* TC_WPMR */
+        if ((val32 & 0xFFFFFF00U) == 0x54494D00U) { /* "TIM" */
+            s->tc_wpmr = val32 & 0x1U;
+        }
+        return;
+    }
+    if (offset < 0xC0) {
+        uint32_t ch = offset >> 6;
+        uint32_t reg = offset & 0x3F;
+        switch (reg) {
+        case 0x00: /* TC_CCR */
+            if (val32 & (1U << 0)) {
+                s->tc_sr[ch] |= (1U << 16); /* CLKSTA = 1 */
+            }
+            if (val32 & (1U << 1)) {
+                s->tc_sr[ch] &= ~(1U << 16);
+            }
+            if ((val32 & (1U << 2)) && (s->tc_sr[ch] & (1U << 16))) { /* SWTRG */
+                if ((s->tc_bmr & (1U << 8)) && (s->tc_bmr & (1U << 9)) && ch == 0) {
+                    s->tc_cv[0] = 4096U; /* 1024-line 4x QDEC position */
+                    s->tc_qisr |= (1U << 0); /* IDX */
+                }
+                if ((s->tc_bmr & (1U << 8)) && (s->tc_bmr & (1U << 10)) && ch == 1) {
+                    s->tc_cv[1] = 1500U; /* Velocity capture */
+                }
+            }
+            break;
+        case 0x04: s->tc_cmr[ch] = val32; break;
+        case 0x14: s->tc_ra[ch] = val32; break;
+        case 0x18: s->tc_rb[ch] = val32; break;
+        case 0x1C: s->tc_rc[ch] = val32; break;
+        case 0x24: s->tc_imr[ch] |= val32; break;
+        case 0x28: s->tc_imr[ch] &= ~val32; break;
+        default:   break;
+        }
+        return;
+    }
+    switch (offset) {
+    case 0xC0: /* TC_BCR SYNC */
+        if (val32 & 0x1U) {
+            if ((s->tc_bmr & (1U << 8)) && (s->tc_bmr & (1U << 9))) {
+                s->tc_cv[0] = 4096U;
+                s->tc_qisr |= (1U << 0); /* IDX */
+            }
+            if ((s->tc_bmr & (1U << 8)) && (s->tc_bmr & (1U << 10))) {
+                s->tc_cv[1] = 1500U;
+            }
+        }
+        break;
+    case 0xC4: s->tc_bmr = val32; break;
+    case 0xC8: s->tc_qimr |= val32; break;
+    case 0xCC: s->tc_qimr &= ~val32; break;
+    case 0xD8: s->tc_fmr = val32; break;
+    default:   break;
+    }
+}
+
+static const MemoryRegionOps sam_tc_ops = {
+    .read = sam_tc_read,
+    .write = sam_tc_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
 static void atsame70_soc_init(Object *obj)
 {
     ATSAME70SoCState *s = ATSAME70_SOC(obj);
 
     object_initialize_child(obj, "armv7m", &s->armv7m, TYPE_ARMV7M);
     object_initialize_child(obj, "pioa", &s->pioa, TYPE_SAM_PIO);
+    object_initialize_child(obj, "piob", &s->piob, TYPE_SAM_PIO);
+    object_initialize_child(obj, "pioc", &s->pioc, TYPE_SAM_PIO);
+    object_initialize_child(obj, "piod", &s->piod, TYPE_SAM_PIO);
+    object_initialize_child(obj, "pioe", &s->pioe, TYPE_SAM_PIO);
     object_initialize_child(obj, "uart0", &s->uart0, TYPE_SAM_UART);
     object_initialize_child(obj, "usart1", &s->usart1, TYPE_SAM_UART);
     object_initialize_child(obj, "pwm0", &s->pwm0, TYPE_SAM_PWM);
     object_initialize_child(obj, "afec0", &s->afec0, TYPE_SAM_AFEC);
     object_initialize_child(obj, "xdmac", &s->xdmac, TYPE_SAM_XDMAC);
     object_initialize_child(obj, "gmac", &s->gmac, TYPE_CADENCE_GEM);
+    object_initialize_child(obj, "spi0", &s->spi0, TYPE_SAM_SPI);
     object_initialize_child(obj, "mcan0", &s->mcan0, TYPE_SAM_MCAN);
     object_initialize_child(obj, "mcan1", &s->mcan1, TYPE_SAM_MCAN);
     object_initialize_child(obj, "usbhs", &s->usbhs, TYPE_SAM_USBHS);
@@ -523,23 +990,47 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
         return;
     }
 
-    /* 6. PMC Peripheral (0x400E0600) */
+    /* 6. PMC Peripheral (0x400E0600) -> IRQ 5 */
     memory_region_init_io(&s->pmc_iomem, OBJECT(dev), &sam_pmc_ops, s,
                           "atsame70.pmc", 0x200);
     memory_region_add_subregion(system_memory, ATSAME70_PMC_BASE, &s->pmc_iomem);
+    s->pmc_irq = qdev_get_gpio_in(armv7m, 5);
 
     /* 7. WDT Peripheral (0x400E1850) */
     memory_region_init_io(&s->wdt_iomem, OBJECT(dev), &sam_wdt_ops, s,
                           "atsame70.wdt", 0x20);
     memory_region_add_subregion(system_memory, ATSAME70_WDT_BASE, &s->wdt_iomem);
 
-    /* 8. PIOA Peripheral (0x400E0E00) -> IRQ 10 */
+    /* 8. PIOA..PIOE Peripherals (0x400E0E00..0x400E1600) -> IRQs 10, 11, 12, 16, 17 */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->pioa), errp)) {
         return;
     }
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->pioa), 0, ATSAME70_PIOA_BASE);
-    sysbus_connect_irq(SYS_BUS_DEVICE(&s->pioa), 0,
-                       qdev_get_gpio_in(armv7m, 10));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->pioa), 0, qdev_get_gpio_in(armv7m, 10));
+
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->piob), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->piob), 0, ATSAME70_PIOB_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->piob), 0, qdev_get_gpio_in(armv7m, 11));
+
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->pioc), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->pioc), 0, ATSAME70_PIOC_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->pioc), 0, qdev_get_gpio_in(armv7m, 12));
+
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->piod), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->piod), 0, ATSAME70_PIOD_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->piod), 0, qdev_get_gpio_in(armv7m, 16));
+
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->pioe), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->pioe), 0, ATSAME70_PIOE_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->pioe), 0, qdev_get_gpio_in(armv7m, 17));
 
     /* 9. UART0 Peripheral (0x400E0800) -> IRQ 7 */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->uart0), errp)) {
@@ -585,7 +1076,7 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     qdev_connect_gpio_out_named(DEVICE(&s->afec0), "dma-req", 0,
                                 qdev_get_gpio_in_named(DEVICE(&s->xdmac), "request", 35));
 
-    /* 14. GMAC Peripheral (Cadence GEM @ 0x40050000) -> IRQ 39 (Queue 0), IRQ 40 (Queue 1) */
+    /* 14. GMAC Peripheral (Cadence GEM @ 0x40050000) -> IRQ 39 (Queue 0), IRQ 66 (Queue 1 per DS60001527D §14.1) */
     object_property_set_link(OBJECT(&s->gmac), "dma",
                              OBJECT(system_memory), &error_fatal);
     qdev_prop_set_uint8(DEVICE(&s->gmac), "num-priority-queues", 2);
@@ -596,9 +1087,9 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->gmac), 0,
                        qdev_get_gpio_in(armv7m, 39));
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->gmac), 1,
-                       qdev_get_gpio_in(armv7m, 40));
+                       qdev_get_gpio_in(armv7m, 66));
 
-    /* 15. MCAN0 Peripheral (Bosch M_CAN @ 0x40034000) -> IRQ 35 (Line 0), IRQ 36 (Line 1) */
+    /* 15. MCAN0 Peripheral (Bosch M_CAN @ 0x40030000) -> IRQ 35 (Line 0), IRQ 36 (Line 1) */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->mcan0), errp)) {
         return;
     }
@@ -608,7 +1099,7 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->mcan0), 1,
                        qdev_get_gpio_in(armv7m, 36));
 
-    /* 16. MCAN1 Peripheral (Bosch M_CAN @ 0x40030000) -> IRQ 37 (Line 0), IRQ 38 (Line 1) */
+    /* 16. MCAN1 Peripheral (Bosch M_CAN @ 0x40034000) -> IRQ 37 (Line 0), IRQ 38 (Line 1) */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->mcan1), errp)) {
         return;
     }
@@ -634,13 +1125,13 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->trng), 0,
                        qdev_get_gpio_in(armv7m, 57));
 
-    /* 18. AES Peripheral (0x4006C000) -> IRQ 33 */
+    /* 18. AES Peripheral (0x4006C000) -> IRQ 56 */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->aes), errp)) {
         return;
     }
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->aes), 0, ATSAME70_AES_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->aes), 0,
-                       qdev_get_gpio_in(armv7m, 33));
+                       qdev_get_gpio_in(armv7m, 56));
 
     /* 19. ICM Peripheral (0x40048000) -> IRQ 32 */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->icm), errp)) {
@@ -650,10 +1141,11 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->icm), 0,
                        qdev_get_gpio_in(armv7m, 32));
 
-    /* 20. EEFC Flash Controller (0x400E0A00) */
+    /* 20. EEFC Flash Controller (0x400E0C00) -> IRQ 6 (per ATSAME70Q21.svd) */
     memory_region_init_io(&s->eefc_iomem, OBJECT(dev), &sam_eefc_ops, s,
                           "atsame70.eefc", 0x200);
     memory_region_add_subregion(system_memory, ATSAME70_EEFC_BASE, &s->eefc_iomem);
+    s->eefc_irq = qdev_get_gpio_in(armv7m, 6);
 
     /* 21. Cache & DMA Visibility Controller (0x40074000) & Coherent SRAM (0x20038000) */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->cache), errp)) {
@@ -682,10 +1174,20 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     qdev_connect_gpio_out_named(DEVICE(&s->dacc), "dma-req", 0,
                                 qdev_get_gpio_in_named(DEVICE(&s->xdmac), "request", 30));
 
-    /* 24. RSTC Reset Controller (0x400E1800, size 0x30) */
+    /* 24. RSTC Reset Controller (0x400E1800, size 0x10) */
     memory_region_init_io(&s->rstc_iomem, OBJECT(dev), &sam_rstc_ops, s,
-                          "atsame70.rstc", 0x30);
+                          "atsame70.rstc", 0x10);
     memory_region_add_subregion(system_memory, ATSAME70_RSTC_BASE, &s->rstc_iomem);
+
+    /* 24a. SUPC Supply Controller (0x400E1810, size 0x20) */
+    memory_region_init_io(&s->supc_iomem, OBJECT(dev), &sam_supc_ops, s,
+                          "atsame70.supc", 0x20);
+    memory_region_add_subregion(system_memory, ATSAME70_SUPC_BASE, &s->supc_iomem);
+
+    /* 24b. CHIPID (0x400E0940, size 0x20) - priority 1 to override UART0 window */
+    memory_region_init_io(&s->chipid_iomem, OBJECT(dev), &sam_chipid_ops, s,
+                          "atsame70.chipid", 0x20);
+    memory_region_add_subregion_overlap(system_memory, 0x400E0940, &s->chipid_iomem, 1);
 
     /* 25. RTT Real-Time Timer (0x400E1830, size 0x20) */
     memory_region_init_io(&s->rtt_iomem, OBJECT(dev), &sam_rtt_ops, s,
@@ -710,21 +1212,85 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->hsmci), 0, ATSAME70_HSMCI_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->hsmci), 0,
                        qdev_get_gpio_in(armv7m, ATSAME70_HSMCI_IRQ));
+
+    /* 29. SPI0 Peripheral (0x40008000, IRQ 21) */
+    if (!sysbus_realize(SYS_BUS_DEVICE(&s->spi0), errp)) {
+        return;
+    }
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->spi0), 0, ATSAME70_SPI0_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->spi0), 0,
+                       qdev_get_gpio_in(armv7m, ATSAME70_SPI0_IRQ));
+
+    /* 30. TWIHS0 Peripheral (0x40018000, IRQ 19) */
+    memory_region_init_io(&s->twihs0_iomem, OBJECT(dev), &sam_twihs_ops, s,
+                          "atsame70.twihs0", 0x128);
+    memory_region_add_subregion(system_memory, ATSAME70_TWIHS0_BASE, &s->twihs0_iomem);
+    s->twihs0_irq = qdev_get_gpio_in(armv7m, ATSAME70_TWIHS0_IRQ);
+
+    /* 31. TC0 Peripheral (0x4000C000, IRQs 23, 24, 25) */
+    memory_region_init_io(&s->tc0_iomem, OBJECT(dev), &sam_tc_ops, s,
+                          "atsame70.tc0", 0x100);
+    memory_region_add_subregion(system_memory, ATSAME70_TC0_BASE, &s->tc0_iomem);
+    s->tc0_irq[0] = qdev_get_gpio_in(armv7m, ATSAME70_TC0_CH0_IRQ);
+    s->tc0_irq[1] = qdev_get_gpio_in(armv7m, ATSAME70_TC0_CH1_IRQ);
+    s->tc0_irq[2] = qdev_get_gpio_in(armv7m, ATSAME70_TC0_CH2_IRQ);
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
 {
     ATSAME70SoCState *s = ATSAME70_SOC(dev);
+    s->pmc_scsr = 0x01;     /* Processor clock enabled */
     s->pmc_pcsr0 = 0;
     s->pmc_pcsr1 = 0;
+    s->pmc_ckgr_mor = 0x08; /* MOSCRCEN = 1 */
+    s->pmc_ckgr_pllar = 0x3F00;
     s->pmc_mckr = 0x01;     /* Main clock selected */
+    s->pmc_usb = 0;
+    memset(s->pmc_pck, 0, sizeof(s->pmc_pck));
+    s->pmc_sr = 0x0001000B; /* MOSCXTS | LOCKA | MCKRDY | MOSCRCS | MOSCSELS */
+    s->pmc_imr = 0;
+    s->pmc_ocr = 0x00404040U;
     s->pmc_wpmr = 0;        /* Write protection disabled */
     s->pmc_wpsr = 0;
     s->wdt_mr = 0x3FFF2FFF; /* Default reset value with WDDIS=0 */
     s->wdt_mr_written = false;
     s->gpnvm = 0x02;        /* GPNVM1 = 1 (Boot from Flash) */
-    s->rstc_sr = (3U << 8); /* RSTTYP = 3 (Software Reset post-boot) */
+    s->rstc_sr = (3U << 8) | (1U << 16); /* RSTTYP = 3, NRSTL = 1 */
+    s->rstc_mr = 0x01;
+    s->supc_smmr = 0;
+    s->supc_mr = 0x00005A00U;
+    s->supc_wumr = 0;
+    s->supc_wuir = 0;
+    s->supc_sr = 0;
+    s->eefc_fmr = 0x04000000; /* SVD reset value (CLOE=1) */
     s->eefc_fsr = 0x01;     /* FRDY = 1, error flags = 0 */
+    s->eefc_wpmr = 0;
+    memset(s->eefc_lock_bits, 0, sizeof(s->eefc_lock_bits));
+    memset(s->eefc_frr_buf, 0, sizeof(s->eefc_frr_buf));
+    s->eefc_frr_buf[0] = s->gpnvm;
+    s->eefc_frr_idx = 0;
+    s->eefc_frr_len = 1;
+    s->twihs_mmr = 0;
+    s->twihs_iadr = 0;
+    s->twihs_cwgr = 0;
+    s->twihs_sr = 0x0000F009U;
+    s->twihs_imr = 0;
+    s->twihs_rhr = 0;
+    s->twihs_thr = 0;
+    s->twihs_reg_ptr = 0;
+    s->twihs_reg_latched = false;
+    memset(s->tc_cmr, 0, sizeof(s->tc_cmr));
+    memset(s->tc_cv, 0, sizeof(s->tc_cv));
+    memset(s->tc_ra, 0, sizeof(s->tc_ra));
+    memset(s->tc_rb, 0, sizeof(s->tc_rb));
+    memset(s->tc_rc, 0, sizeof(s->tc_rc));
+    memset(s->tc_sr, 0, sizeof(s->tc_sr));
+    memset(s->tc_imr, 0, sizeof(s->tc_imr));
+    s->tc_bmr = 0;
+    s->tc_qimr = 0;
+    s->tc_qisr = 0;
+    s->tc_fmr = 0;
+    s->tc_wpmr = 0;
     s->rtt_mr = 0x00008000; /* Default RTPRES = 0x8000 */
     s->rtt_ar = 0xFFFFFFFF;
     s->rtt_vr = 0x00000000;
@@ -732,7 +1298,7 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->rtc_cr = 0x00000000;
     s->rtc_mr = 0x00000000;
     s->rtc_timr = 0x00000000;
-    s->rtc_calr = 0x01E11220;
+    s->rtc_calr = 0x01210720;
     s->rtc_timalr = 0x00000000;
     s->rtc_calalr = 0x01010000;
     s->rtc_sr = 0x00000000;

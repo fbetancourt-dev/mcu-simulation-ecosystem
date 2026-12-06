@@ -89,10 +89,10 @@ static void sam_xdmac_transfer_channel(SamXDMACState *s, int ch_idx, bool periph
         return;
     }
 
-    uint32_t dwidth_code = (c->cc >> 12) & 0x03;
+    uint32_t dwidth_code = (c->cc >> 11) & 0x03;
     uint32_t width = (dwidth_code == 0) ? 1 : (dwidth_code == 1 ? 2 : 4);
-    uint32_t sam_mode = (c->cc >> 10) & 0x03;
-    uint32_t dam_mode = (c->cc >> 8) & 0x03;
+    uint32_t sam_mode = (c->cc >> 16) & 0x03;
+    uint32_t dam_mode = (c->cc >> 18) & 0x03;
     uint32_t src_inc = (sam_mode == 1) ? width : 0;
     uint32_t dst_inc = (dam_mode == 1) ? width : 0;
     uint32_t type = c->cc & 0x01; /* 0 = mem2mem, 1 = per2mem/mem2per */
@@ -146,8 +146,52 @@ static void sam_xdmac_transfer_channel(SamXDMACState *s, int ch_idx, bool periph
 
     /* Check block completion */
     if (ublen == 0) {
+        c->cis |= XDMAC_CIS_BIS;
+        if ((c->cndc & 0x01U) && (c->cnda & ~0x3U)) {
+            uint32_t desc_addr = c->cnda & ~0x3U;
+            uint32_t nd_view = (c->cndc >> 3) & 0x03U;
+            bool ndsup = (c->cndc & (1U << 1)) != 0;
+            bool nddup = (c->cndc & (1U << 2)) != 0;
+            uint32_t next_cnda = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0;
+            address_space_read(&address_space_memory, desc_addr, MEMTXATTRS_UNSPECIFIED, &next_cnda, 4);
+            address_space_read(&address_space_memory, desc_addr + 4, MEMTXATTRS_UNSPECIFIED, &w1, 4);
+            c->cnda = next_cnda;
+            c->cubc = w1;
+            if (nd_view == 0) {
+                address_space_read(&address_space_memory, desc_addr + 8, MEMTXATTRS_UNSPECIFIED, &w2, 4);
+                if (ndsup) c->csa = w2;
+                if (nddup) c->cda = w2;
+            } else {
+                address_space_read(&address_space_memory, desc_addr + 8, MEMTXATTRS_UNSPECIFIED, &w2, 4);
+                address_space_read(&address_space_memory, desc_addr + 12, MEMTXATTRS_UNSPECIFIED, &w3, 4);
+                if (ndsup) c->csa = w2;
+                if (nddup) c->cda = w3;
+                if (nd_view >= 2) {
+                    address_space_read(&address_space_memory, desc_addr + 16, MEMTXATTRS_UNSPECIFIED, &w4, 4);
+                    c->cc = w4;
+                    if (nd_view == 3) {
+                        uint32_t w5 = 0, w6 = 0, w7 = 0, w8 = 0;
+                        address_space_read(&address_space_memory, desc_addr + 20, MEMTXATTRS_UNSPECIFIED, &w5, 4);
+                        address_space_read(&address_space_memory, desc_addr + 24, MEMTXATTRS_UNSPECIFIED, &w6, 4);
+                        address_space_read(&address_space_memory, desc_addr + 28, MEMTXATTRS_UNSPECIFIED, &w7, 4);
+                        address_space_read(&address_space_memory, desc_addr + 32, MEMTXATTRS_UNSPECIFIED, &w8, 4);
+                        c->cbc = w5;
+                        c->cds_msp = w6;
+                        c->csus = w7;
+                        c->cdus = w8;
+                    }
+                }
+            }
+            c->cis |= XDMAC_CIS_LIS;
+            if ((c->cubc & 0x00FFFFFFU) > 0) {
+                if ((c->cc & 0x01U) == 0) {
+                    sam_xdmac_transfer_channel(s, ch_idx, peripheral_req);
+                }
+                return;
+            }
+        }
         s->gs &= ~(1U << ch_idx);
-        c->cis |= XDMAC_CIS_BIS | XDMAC_CIS_DIS;
+        c->cis |= XDMAC_CIS_DIS;
         sam_xdmac_update_irq(s);
     }
 }

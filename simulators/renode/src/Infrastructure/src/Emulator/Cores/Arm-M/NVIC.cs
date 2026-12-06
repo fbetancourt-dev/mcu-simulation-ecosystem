@@ -26,6 +26,11 @@ using Antmicro.Renode.Utilities;
 
 namespace Antmicro.Renode.Peripherals.IRQControllers
 {
+    public interface ICacheMaintenanceListener : IPeripheral
+    {
+        void OnCacheMaintenance(uint op, uint addr);
+    }
+
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class NVIC : IDoubleWordPeripheral, IHasDivisibleFrequency, IKnownSize, IIRQController, IHasMappedRegisters
     {
@@ -688,6 +693,24 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                     }
                 }
                 SetTrustZoneBankedRegisterValue(isSecure, (val) => cpu.ConfigurationAndControlRegister = val, (val) => cpu.ConfigurationAndControlRegisterNonSecure = val, value);
+                break;
+            case Registers.DCacheInvalidateByMVAToPoCAddress:
+                foreach(var listener in machine.GetPeripheralsOfType<ICacheMaintenanceListener>())
+                {
+                    listener.OnCacheMaintenance(0, value);
+                }
+                break;
+            case Registers.DCacheCleanByMVAToPoCAddress:
+                foreach(var listener in machine.GetPeripheralsOfType<ICacheMaintenanceListener>())
+                {
+                    listener.OnCacheMaintenance(1, value);
+                }
+                break;
+            case Registers.DCacheCleanAndInvalidateByMVAToPoCAddress:
+                foreach(var listener in machine.GetPeripheralsOfType<ICacheMaintenanceListener>())
+                {
+                    listener.OnCacheMaintenance(2, value);
+                }
                 break;
             default:
                 lock(RegisterCollection)

@@ -184,7 +184,7 @@ namespace Antmicro.Renode.Peripherals.Network
                     .WithValueField(2, 30, name: "dma_rx_q_ptr",
                         valueProviderCallback: _ =>
                         {
-                            return rxDescriptorsQueue?.CurrentDescriptor?.LowerDescriptorAddress ?? (rxDescriptorsQueueBase >> 2);
+                            return (rxDescriptorsQueue?.CurrentDescriptor?.LowerDescriptorAddress ?? (uint)rxDescriptorsQueueBase) >> 2;
                         },
                         writeCallback: (oldValue, value) =>
                         {
@@ -222,7 +222,7 @@ namespace Antmicro.Renode.Peripherals.Network
                     .WithValueField(2, 30, name: "dma_tx_q_ptr",
                         valueProviderCallback: _ =>
                         {
-                            return txDescriptorsQueue?.CurrentDescriptor?.LowerDescriptorAddress ?? (txDescriptorsQueueBase >> 2);
+                            return (txDescriptorsQueue?.CurrentDescriptor?.LowerDescriptorAddress ?? (uint)txDescriptorsQueueBase) >> 2;
                         },
                         writeCallback: (oldValue, value) =>
                         {

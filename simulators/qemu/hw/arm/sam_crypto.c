@@ -341,8 +341,17 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
     if (offset >= 0x40 && offset <= 0x4C) {
         int idx = (offset - 0x40) >> 2;
         if (idx >= 0 && idx < 4) {
+            uint32_t smod = (s->mr >> 8) & 0x03U;
+            if (smod == 2U && idx == 0) {
+                s->idatar[s->smod2_idx++] = val;
+                if (s->smod2_idx >= 4U) {
+                    s->smod2_idx = 0;
+                    sam_aes_perform_encryption(s);
+                }
+                return;
+            }
             s->idatar[idx] = val;
-            if (idx == 3 || (s->mr & 0x0100)) { /* SMOD=1 (Auto) or 4th word written */
+            if (smod == 1U && idx == 3) {
                 sam_aes_perform_encryption(s);
             }
         }
@@ -361,8 +370,10 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
     case 0x00: /* AES_CR */
         if (val & (1U << 8)) { /* SWRST (Bit 8 per DS60001527 §42.7.1) */
             s->isr = 0;
+    s->smod2_idx = 0;
             s->imr = 0;
             s->mr = 0;
+            s->smod2_idx = 0;
             memset(s->idatar, 0, sizeof(s->idatar));
             memset(s->odatar, 0, sizeof(s->odatar));
         }
@@ -401,6 +412,7 @@ static void sam_aes_reset(DeviceState *dev)
     s->mr = 0;
     s->imr = 0;
     s->isr = 0;
+    s->smod2_idx = 0;
     memset(s->key, 0, sizeof(s->key));
     memset(s->idatar, 0, sizeof(s->idatar));
     memset(s->odatar, 0, sizeof(s->odatar));

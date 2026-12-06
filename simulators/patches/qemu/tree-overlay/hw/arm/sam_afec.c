@@ -28,11 +28,13 @@
 #define AFEC_IDR   0x28
 #define AFEC_IMR   0x2C
 #define AFEC_ISR   0x30
-#define AFEC_OVER  0x44
-#define AFEC_CWR   0x48
-#define AFEC_CGR   0x4C
-#define AFEC_CDOR  0x50
-#define AFEC_CDR0  0x54
+#define AFEC_OVER  0x4C
+#define AFEC_CWR   0x50
+#define AFEC_CGR   0x54
+#define AFEC_DIFFR 0x60
+#define AFEC_CSELR 0x64
+#define AFEC_CDR   0x68
+#define AFEC_COCR  0x6C
 #define AFEC_WPMR  0xE4
 #define AFEC_WPSR  0xE8
 #define AFEC_WPKEY 0x414443
@@ -78,14 +80,6 @@ static uint64_t sam_afec_read(void *opaque, hwaddr offset, unsigned size)
 {
     SamAFECState *s = opaque;
 
-    if (offset >= AFEC_CDR0 && offset < (AFEC_CDR0 + SAM_AFEC_NUM_CHANNELS * 4)) {
-        int ch = (offset - AFEC_CDR0) / 4;
-        /* Hardware Side-Effect: Reading CDR clears EOC[ch] in ISR */
-        s->isr &= ~(1U << ch);
-        sam_afec_update_irq(s);
-        return s->cdr[ch];
-    }
-
     switch (offset) {
     case AFEC_CR:    return s->cr;
     case AFEC_MR:    return s->mr;
@@ -106,7 +100,18 @@ static uint64_t sam_afec_read(void *opaque, hwaddr offset, unsigned size)
     case AFEC_OVER:  return s->over;
     case AFEC_CWR:   return s->cwr;
     case AFEC_CGR:   return s->cgr;
-    case AFEC_CDOR:  return s->cdor;
+    case AFEC_DIFFR: return s->diffr;
+    case AFEC_CSELR: return s->cselr;
+    case AFEC_CDR: {
+        uint32_t ch = s->cselr & 0x0FU;
+        if (ch >= SAM_AFEC_NUM_CHANNELS) {
+            return 0;
+        }
+        s->isr &= ~(1U << ch);
+        sam_afec_update_irq(s);
+        return s->cdr[ch];
+    }
+    case AFEC_COCR:  return s->cocr;
     case AFEC_WPMR:  return s->wpen; /* WPKEY reads as 0 per DS60001527 */
     case AFEC_WPSR: {
         uint32_t val = s->wpsr;
@@ -124,11 +129,9 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
 
     /*
      * Silicon Rule: Read-Only Data Registers.
-     * AFEC_CDR0..11 and AFEC_LCDR are strictly Read-Only conversion output registers.
-     * Direct CPU writes are discarded by hardware.
+     * AFEC_CDR and AFEC_LCDR are strictly Read-Only conversion output registers.
      */
-    if ((offset >= AFEC_CDR0 && offset < (AFEC_CDR0 + SAM_AFEC_NUM_CHANNELS * 4)) ||
-        offset == AFEC_LCDR || offset == AFEC_WPSR) {
+    if (offset == AFEC_CDR || offset == AFEC_LCDR || offset == AFEC_WPSR) {
         return;
     }
 
@@ -142,14 +145,14 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
 
     /*
      * Silicon Rule: Write Protection Mode.
-     * When WPEN=1, writes to protected registers (MR, EMR, SEQ1R, SEQ2R, CHER, CHDR,
-     * CWR, CGR, CDOR) are aborted and trigger a violation in WPSR.
+     * Note: AFEC_CSELR is NOT write-protected (Errata 2.1).
      */
     if (s->wpen) {
         if (offset == AFEC_MR || offset == AFEC_EMR || offset == AFEC_SEQ1R ||
             offset == AFEC_SEQ2R || offset == AFEC_CHER || offset == AFEC_CHDR ||
-            offset == AFEC_CWR || offset == AFEC_CGR || offset == AFEC_CDOR) {
-            s->wpsr = (((uint32_t)offset & 0xFFFF) << 8) | 1U; /* Latch WPVS=1, WPVSRC=offset */
+            offset == AFEC_CWR || offset == AFEC_CGR || offset == AFEC_DIFFR ||
+            offset == AFEC_COCR) {
+            s->wpsr = (((uint32_t)offset & 0xFFFF) << 8) | 1U;
             return;
         }
     }
@@ -197,8 +200,14 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
     case AFEC_CGR:
         s->cgr = val32;
         break;
-    case AFEC_CDOR:
-        s->cdor = val32;
+    case AFEC_DIFFR:
+        s->diffr = val32;
+        break;
+    case AFEC_CSELR:
+        s->cselr = val32 & 0x0FU;
+        break;
+    case AFEC_COCR:
+        s->cocr = val32;
         break;
     default:
         break;
@@ -231,7 +240,9 @@ static void sam_afec_reset(DeviceState *dev)
     s->over = 0;
     s->cwr = 0;
     s->cgr = 0;
-    s->cdor = 0;
+    s->diffr = 0;
+    s->cselr = 0;
+    s->cocr = 0;
     s->wpen = 0;
     s->wpsr = 0;
     memset(s->cdr, 0, sizeof(s->cdr));
@@ -270,7 +281,9 @@ static const VMStateDescription vmstate_sam_afec = {
         VMSTATE_UINT32(over, SamAFECState),
         VMSTATE_UINT32(cwr, SamAFECState),
         VMSTATE_UINT32(cgr, SamAFECState),
-        VMSTATE_UINT32(cdor, SamAFECState),
+        VMSTATE_UINT32(diffr, SamAFECState),
+        VMSTATE_UINT32(cselr, SamAFECState),
+        VMSTATE_UINT32(cocr, SamAFECState),
         VMSTATE_UINT32_ARRAY(cdr, SamAFECState, SAM_AFEC_NUM_CHANNELS),
         VMSTATE_UINT32(wpen, SamAFECState),
         VMSTATE_UINT32(wpsr, SamAFECState),

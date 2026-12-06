@@ -18,18 +18,12 @@
 
 static void sam_mcan_update_irq(SamMCANState *s)
 {
-    if (!(s->ile & 0x01)) {
-        qemu_set_irq(s->irq[0], 0);
-        qemu_set_irq(s->irq[1], 0);
-        return;
-    }
-
     uint32_t active = s->ir & s->ie;
     uint32_t line0 = active & ~s->ils;
     uint32_t line1 = active & s->ils;
 
-    qemu_set_irq(s->irq[0], line0 ? 1 : 0);
-    qemu_set_irq(s->irq[1], line1 ? 1 : 0);
+    qemu_set_irq(s->irq[0], (s->ile & 0x01) && line0 ? 1 : 0);
+    qemu_set_irq(s->irq[1], (s->ile & 0x02) && line1 ? 1 : 0);
 }
 
 static uint64_t sam_mcan_read(void *opaque, hwaddr offset, unsigned size)
@@ -130,37 +124,54 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         /* Read-only identification registers */
         break;
     case MCAN_DBTP:
-        s->dbtp = val;
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->dbtp = val;
+        }
         break;
     case MCAN_TEST:
-        s->test = val;
+        if (s->cccr & (1U << 7)) {
+            s->test = val;
+        }
         break;
     case MCAN_RWD:
-        s->rwd = val;
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->rwd = val;
+        }
         break;
     case MCAN_CCCR:
+        if ((val & 0x01U) == 0) {
+            val &= ~0x02U;
+        }
+        val = (val & ~0x08U) | (s->cccr & 0x08U); /* CSA (bit 3) is read-only */
+        if ((s->cccr & 0x03U) != 0x03U) {
+            const uint32_t unprot_mask = 0x13U;
+            const uint32_t clear_only_mask = 0xA4U;
+            uint32_t cleared = val & s->cccr & clear_only_mask;
+            uint32_t kept_protected = s->cccr & ~(unprot_mask | clear_only_mask);
+            val = (val & unprot_mask) | cleared | kept_protected;
+        }
         s->cccr = val;
         break;
     case MCAN_NBTP:
-        s->nbtp = val;
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->nbtp = val;
+        }
         break;
     case MCAN_TSCC:
-        s->tscc = val;
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->tscc = val;
+        }
         break;
     case MCAN_TSCV:
-        s->tscv = val;
         break;
     case MCAN_TOCC:
-        s->tocc = val;
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->tocc = val;
+        }
         break;
     case MCAN_TOCV:
-        s->tocv = val;
-        break;
     case MCAN_ECR:
-        s->ecr = val;
-        break;
     case MCAN_PSR:
-        s->psr = val;
         break;
     case MCAN_IR:
         /* Write 1 to clear */
@@ -180,10 +191,11 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         sam_mcan_update_irq(s);
         break;
     case MCAN_RXF0C:
-        s->rxf0c = val;
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->rxf0c = val;
+        }
         break;
     case MCAN_RXF0S:
-        s->rxf0s = val;
         break;
     case MCAN_RXF0A:
         s->rxf0a = val;
@@ -191,36 +203,44 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         s->rxf0s = 0;
         break;
     case MCAN_RXBC:
-        s->rxbc = val;
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->rxbc = val;
+        }
         break;
     case MCAN_RXF1C:
-        s->rxf1c = val;
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->rxf1c = val;
+        }
         break;
     case MCAN_RXF1S:
-        s->rxf1s = val;
         break;
     case MCAN_RXF1A:
         s->rxf1a = val;
         s->rxf1s = 0;
         break;
     case MCAN_TXBC:
-        s->txbc = val;
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->txbc = val;
+            s->txfqs = (s->txbc >> 24) & 0x3FU;
+        }
         break;
     case MCAN_TXFQS:
-        s->txfqs = val;
         break;
     case MCAN_TXBAR:
+        if (s->cccr & 0x01U) {
+            break; /* INIT=1 stops transfer */
+        }
         s->txbar = val;
         if (val & 0x01) {
             /* Transmit Buffer 0 transmission */
             s->txbto |= 0x01;
-            s->txbcf |= 0x01;
+            s->txbcf &= ~0x01U;
             s->ir |= (1U << 9); /* TC: Transmit Completed */
 
-            /* In Loopback Mode (or TEST.LBCK / CCCR.MON), loop packet to RX FIFO 0 */
-            if ((s->test & 0x10) || (s->cccr & 0x20)) {
+            /* In Loopback Mode (TEST.LBCK), loop packet to RX FIFO 0 */
+            if (s->test & 0x10) {
                 s->ir |= (1U << 0); /* RF0N: New Message in RX FIFO 0 */
-                s->rxf0s = (1U << 0) | (1U << 8); /* 1 message in FIFO 0 */
+                s->rxf0s = (1U << 0) | (1U << 16); /* F0FL=1, F0PI=1, F0GI=0 */
 
                 /* Copy TX Buffer 0 element (idx 0..3) to RX FIFO 0 element (idx 16..19) */
                 for (int i = 0; i < 4; i++) {
@@ -236,10 +256,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         s->txbcr = val;
         break;
     case MCAN_TXBTO:
-        s->txbto &= ~val;
-        break;
     case MCAN_TXBCF:
-        s->txbcf &= ~val;
         break;
     case MCAN_TXBTIE:
         s->txbtie = val;
@@ -263,7 +280,7 @@ static void sam_mcan_reset(DeviceState *dev)
 {
     SamMCANState *s = SAM_MCAN(dev);
 
-    s->crel = 0x32140000; /* M_CAN Rel 3.2.1 */
+    s->crel = 0x32150320; /* M_CAN Rel 3.2.1 (SAME70) */
     s->endn = 0x87654321; /* Endianness Test Register */
     s->dbtp = 0x00000A33;
     s->test = 0;
@@ -272,10 +289,10 @@ static void sam_mcan_reset(DeviceState *dev)
     s->nbtp = 0x06000A03;
     s->tscc = 0;
     s->tscv = 0;
-    s->tocc = 0;
+    s->tocc = 0xFFFF0000;
     s->tocv = 0xFFFF;
     s->ecr = 0;
-    s->psr = 0x07; /* Synchronizing */
+    s->psr = 0x00000707; /* LEC=7, DLEC=7 */
     s->ir = 0;
     s->ie = 0;
     s->ils = 0;
@@ -288,7 +305,7 @@ static void sam_mcan_reset(DeviceState *dev)
     s->rxf1s = 0;
     s->rxf1a = 0;
     s->txbc = 0;
-    s->txfqs = 0x00030000; /* 3 free buffers */
+    s->txfqs = 0;
     s->txbar = 0;
     s->txbcr = 0;
     s->txbto = 0;

@@ -25,8 +25,10 @@
 /* UART0 Console Registers (0x400E0800) */
 #define UART0_BASE       0x400E0800
 #define UART0_CR         (*(volatile uint32_t *)(UART0_BASE + 0x00))
+#define UART0_MR         (*(volatile uint32_t *)(UART0_BASE + 0x04))
 #define UART0_CSR        (*(volatile uint32_t *)(UART0_BASE + 0x14))
 #define UART0_THR        (*(volatile uint32_t *)(UART0_BASE + 0x1C))
+#define UART0_BRGR       (*(volatile uint32_t *)(UART0_BASE + 0x20))
 
 #define US_CSR_TXRDY     (1U << 1)
 
@@ -108,6 +110,8 @@ static void print_dec(uint32_t val) {
 
 void Reset_Handler(void) {
     /* 0. Init Console UART0 */
+    UART0_MR = 0x0800U;
+    UART0_BRGR = 162U;
     UART0_CR = (1U << 4) | (1U << 6); /* RXEN | TXEN */
 
     uart_puts("\n=======================================================\n");
@@ -290,6 +294,6 @@ void Reset_Handler(void) {
 /* Vector Table */
 __attribute__((section(".vectors"), used))
 void (* const vectors[])(void) = {
-    (void (*)(void))0x20060000, /* SP (384KB SRAM Top: 0x20000000 + 384KB) */
+    (void (*)(void))0x20460000, /* SP (384KB System SRAM Top: 0x20400000 + 384KB) */
     Reset_Handler
 };

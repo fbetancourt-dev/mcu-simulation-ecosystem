@@ -1,0 +1,182 @@
+//
+// Copyright (c) 2026 Francisco Betancourt
+//
+// This file is licensed under the MIT License.
+//
+
+using System;
+using System.Security.Cryptography;
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Core.Structure.Registers;
+using Antmicro.Renode.Peripherals.Bus;
+
+namespace Antmicro.Renode.Peripherals.Miscellaneous
+{
+    public class SAME70_AES : BasicDoubleWordPeripheral, IKnownSize
+    {
+        public SAME70_AES(IMachine machine) : base(machine)
+        {
+            IRQ = new GPIO();
+            DefineRegisters();
+            Reset();
+        }
+
+        public override void Reset()
+        {
+            base.Reset();
+            mr = 0;
+            imr = 0;
+            isr = 0;
+            smod2Idx = 0;
+            Array.Clear(key, 0, key.Length);
+            Array.Clear(idatar, 0, idatar.Length);
+            Array.Clear(odatar, 0, odatar.Length);
+            Array.Clear(ivr, 0, ivr.Length);
+            IRQ.Unset();
+        }
+
+        public long Size => 0x100;
+
+        public GPIO IRQ { get; }
+
+        private void PerformAes()
+        {
+            uint keySizeCode = (mr >> 10) & 0x03u;
+            int keyLenBytes = keySizeCode == 1 ? 24 : (keySizeCode == 2 ? 32 : 16);
+            byte[] keyBytes = new byte[keyLenBytes];
+            byte[] inBytes = new byte[16];
+            byte[] ivBytes = new byte[16];
+            for(int i = 0; i < keyLenBytes / 4; i++)
+            {
+                Buffer.BlockCopy(BitConverter.GetBytes(key[i]), 0, keyBytes, i * 4, 4);
+            }
+            for(int i = 0; i < 4; i++)
+            {
+                Buffer.BlockCopy(BitConverter.GetBytes(idatar[i]), 0, inBytes, i * 4, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(ivr[i]), 0, ivBytes, i * 4, 4);
+            }
+
+            uint opMod = (mr >> 12) & 0x07u;
+            using(var aes = Aes.Create())
+            {
+                aes.Mode = opMod == 1 ? CipherMode.CBC : CipherMode.ECB;
+                aes.Padding = PaddingMode.None;
+                aes.Key = keyBytes;
+                if(opMod == 1)
+                {
+                    aes.IV = ivBytes;
+                }
+                using(var enc = aes.CreateEncryptor())
+                {
+                    byte[] outBytes = enc.TransformFinalBlock(inBytes, 0, 16);
+                    for(int i = 0; i < 4; i++)
+                    {
+                        odatar[i] = BitConverter.ToUInt32(outBytes, i * 4);
+                    }
+                    if(opMod == 1)
+                    {
+                        for(int i = 0; i < 4; i++) ivr[i] = odatar[i];
+                    }
+                }
+            }
+
+            isr |= 0x01u; // DATRDY
+            IRQ.Set((isr & imr) != 0);
+        }
+
+        private void DefineRegisters()
+        {
+            RegistersCollection.DefineRegister(0x00) // AES_CR
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    uint v = (uint)val;
+                    if((v & (1u << 8)) != 0) // SWRST
+                    {
+                        Reset();
+                        return;
+                    }
+                    if((v & 0x01u) != 0) // START
+                    {
+                        PerformAes();
+                    }
+                }, name: "AES_CR");
+
+            RegistersCollection.DefineRegister(0x04) // AES_MR
+                .WithValueField(0, 32, valueProviderCallback: _ => mr, writeCallback: (_, v) => mr = (uint)v, name: "AES_MR");
+
+            RegistersCollection.DefineRegister(0x10) // AES_IER
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; IRQ.Set((isr & imr) != 0); }, name: "AES_IER");
+
+            RegistersCollection.DefineRegister(0x14) // AES_IDR
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; IRQ.Set((isr & imr) != 0); }, name: "AES_IDR");
+
+            RegistersCollection.DefineRegister(0x18) // AES_IMR
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "AES_IMR");
+
+            RegistersCollection.DefineRegister(0x1C) // AES_ISR
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => isr, name: "AES_ISR");
+
+            for(int i = 0; i < 8; i++)
+            {
+                int idx = i;
+                RegistersCollection.DefineRegister(0x20 + idx * 4) // AES_KEYWRx
+                    .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => key[idx] = (uint)v, name: $"AES_KEYWR{idx}");
+            }
+
+            for(int i = 0; i < 4; i++)
+            {
+                int idx = i;
+                RegistersCollection.DefineRegister(0x40 + idx * 4) // AES_IDATARx
+                    .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) =>
+                    {
+                        uint smod = (mr >> 8) & 0x03u;
+                        if(smod == 2u && idx == 0)
+                        {
+                            idatar[smod2Idx++] = (uint)v;
+                            if(smod2Idx >= 4)
+                            {
+                                smod2Idx = 0;
+                                PerformAes();
+                            }
+                            return;
+                        }
+                        idatar[idx] = (uint)v;
+                        if(smod == 1u && idx == 3)
+                        {
+                            PerformAes();
+                        }
+                    }, name: $"AES_IDATAR{idx}");
+
+                RegistersCollection.DefineRegister(0x50 + idx * 4) // AES_ODATARx
+                    .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                    {
+                        if((isr & 0x01u) == 0)
+                        {
+                            isr |= (1u << 8) | (1u << 12); // URAD=1, URAT=1
+                            IRQ.Set((isr & imr) != 0);
+                            return 0;
+                        }
+                        uint v = odatar[idx];
+                        if(idx == 3)
+                        {
+                            isr &= ~0x01u;
+                            IRQ.Set((isr & imr) != 0);
+                        }
+                        return v;
+                    }, name: $"AES_ODATAR{idx}");
+
+                RegistersCollection.DefineRegister(0x60 + idx * 4) // AES_IVRx
+                    .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => ivr[idx] = (uint)v, name: $"AES_IVR{idx}");
+            }
+        }
+
+        private uint mr;
+        private uint imr;
+        private uint isr;
+        private int smod2Idx;
+        private readonly uint[] key = new uint[8];
+        private readonly uint[] idatar = new uint[4];
+        private readonly uint[] odatar = new uint[4];
+        private readonly uint[] ivr = new uint[4];
+    }
+}

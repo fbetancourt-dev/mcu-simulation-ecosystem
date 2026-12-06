@@ -84,6 +84,8 @@ static uint64_t sam_hsmci_read(void *opaque, hwaddr offset, unsigned size)
         break;
     case SAM_HSMCI_SR:
         val = s->sr;
+        s->sr &= ~HSMCI_SR_BLKE;
+        sam_hsmci_update_irq(s);
         break;
     case SAM_HSMCI_IMR:
         val = s->imr;
@@ -120,7 +122,7 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
     case SAM_HSMCI_CR:
         if (val32 & HSMCI_CR_SWRST) {
             s->enabled = false;
-            s->sr = HSMCI_SR_NOTBUSY | HSMCI_SR_FIFOEMPTY;
+            s->sr = 0x0000C0E5U;
             s->rx_idx = SAM_HSMCI_SECTOR_SIZE;
             s->tx_idx = 0;
             s->write_pending = false;
@@ -148,6 +150,8 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
     case SAM_HSMCI_CMDR:
         /* Clock/Enable Gating: Commands are strictly rejected if MCIEN=0 */
         if (!s->enabled) {
+            s->sr &= ~HSMCI_SR_CMDRDY;
+            s->sr |= HSMCI_SR_RTOE;
             qemu_log_mask(LOG_GUEST_ERROR,
                           "%s: Command write rejected while HSMCI disabled (MCIEN=0)!\n",
                           __func__);
@@ -288,13 +292,23 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         sam_hsmci_update_irq(s);
         break;
     case SAM_HSMCI_DMA:
+        if (s->wpmr & 1U) {
+            s->wpsr = 1U | ((uint32_t)offset << 8);
+            break;
+        }
         s->dma = val32;
         break;
     case SAM_HSMCI_CFG:
+        if (s->wpmr & 1U) {
+            s->wpsr = 1U | ((uint32_t)offset << 8);
+            break;
+        }
         s->cfg = val32;
         break;
     case SAM_HSMCI_WPMR:
-        s->wpmr = val32;
+        if ((val32 & 0xFFFFFF00U) == 0x4D434900U) {
+            s->wpmr = val32 & 1U;
+        }
         break;
     default:
         break;
@@ -335,7 +349,7 @@ static void sam_hsmci_reset(DeviceState *dev)
     s->blkr = (1U << 16) | 512; /* 1 block of 512 bytes */
     s->cstor = 0;
     memset(s->rspr, 0, sizeof(s->rspr));
-    s->sr = HSMCI_SR_NOTBUSY | HSMCI_SR_FIFOEMPTY;
+    s->sr = 0x0000C0E5U;
     s->imr = 0;
     s->dma = 0;
     s->cfg = 0;
