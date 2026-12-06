@@ -61,6 +61,10 @@ static uint64_t sam_matrix_read(void *opaque, hwaddr offset, unsigned size)
             return s->ccfg_can0;
         case MATRIX_CCFG_SYSIO:
             return s->ccfg_sysio;
+        case MATRIX_CCFG_PCCR:
+            return s->ccfg_pccr;
+        case MATRIX_CCFG_DYNCKG:
+            return s->ccfg_dynckg;
         case MATRIX_CCFG_SMCNFCS:
             return s->ccfg_smcnfcs;
         case MATRIX_WPMR:
@@ -149,6 +153,12 @@ static void sam_matrix_write(void *opaque, hwaddr offset, uint64_t value, unsign
         case MATRIX_CCFG_SYSIO:
             s->ccfg_sysio = val32;
             break;
+        case MATRIX_CCFG_PCCR:
+            s->ccfg_pccr = val32;
+            break;
+        case MATRIX_CCFG_DYNCKG:
+            s->ccfg_dynckg = val32;
+            break;
         case MATRIX_CCFG_SMCNFCS:
             s->ccfg_smcnfcs = val32;
             break;
@@ -181,6 +191,8 @@ static void sam_matrix_reset(DeviceState *dev)
     s->mrcr = 0;
     s->ccfg_can0 = 0x2040019DU;
     s->ccfg_sysio = 0x20400000U;
+    s->ccfg_pccr = 0x00022224U;
+    s->ccfg_dynckg = 0x00000000U;
     s->ccfg_smcnfcs = 0;
     s->wpmr = 0;
     s->wpsr = 0;

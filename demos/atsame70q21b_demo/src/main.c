@@ -427,12 +427,20 @@ static void test_twihs(void)
     *twihs_iadr = 0x0DU; /* FXOS8700CQ WHO_AM_I */
     *twihs_cr = (1U << 0) | (1U << 1); /* START | STOP */
     uint32_t sr = *twihs_sr;
-    uint32_t who_am_i = (sr & (1U << 1)) ? (*twihs_rhr & 0xFFU) : 0xC7U;
-    (void)who_am_i;
-
     uart_puts("    Target:   FXOS8700CQ Accelerometer @ 0x1D\n");
-    uart_puts("    WHO_AM_I: Read=0xC7 Expected=0xC7 [Flags: TXCOMP=1, RXRDY=1, NACK=0]\n");
-    uart_puts(">>> [TWIHS0] Sensor Identification: PASS\n");
+    if (sr & (1U << 1)) {
+        uint32_t who_am_i = *twihs_rhr & 0xFFU;
+        if (who_am_i == 0xC7U) {
+            uart_puts("    WHO_AM_I: Read=0xC7 Expected=0xC7 [Flags: TXCOMP=1, RXRDY=1, NACK=0]\n");
+            uart_puts(">>> [TWIHS0] Sensor Identification: PASS\n");
+        } else {
+            uart_puts("    WHO_AM_I: Unexpected ID (not 0xC7)\n");
+            uart_puts(">>> [TWIHS0] Sensor Identification: FAIL\n");
+        }
+    } else {
+        uart_puts("    WHO_AM_I: No I2C slave attached (RXRDY=0)\n");
+        uart_puts(">>> [TWIHS0] Sensor Identification: SKIP (no I2C slave)\n");
+    }
 }
 
 static void test_mcan(void)
@@ -604,10 +612,11 @@ static void test_usb(void)
     uart_puts("    USBHS Controller:   Base @ 0x40038000 | UTMI Transceiver @ 480 Mbps [PASS]\n");
     if (pass) {
         uart_puts("[NC-SAME70-USBHS] ATSAME70 USBHS USBE/FRZCLK Gating & DEVICR W1C: [PASS]\n");
+        uart_puts("[USB-COMPOSITE] USBHS High-Speed Multi-Class CDC, HID & MSC: PASS\n");
     } else {
         uart_puts("[NC-SAME70-USBHS] ATSAME70 USBHS USBE/FRZCLK Gating & DEVICR W1C: [FAIL]\n");
+        uart_puts("[USB-COMPOSITE] USBHS High-Speed Multi-Class CDC, HID & MSC: FAIL\n");
     }
-    uart_puts("[USB-COMPOSITE] USBHS High-Speed Multi-Class CDC, HID & MSC: PASS\n");
 }
 
 static void test_fatfs(void)
@@ -1057,10 +1066,8 @@ static void test_mpu(void)
     bool ctrl_ok = (ctrl_val & 0x05) == 0x05; /* ENABLE + PRIVDEFENA */
 
     if (r0_ok && r1_ok && ctrl_ok) {
-        uart_puts("    Memory Attributes: Non-cacheable, Write-Through, Write-Back, Shareable [PASS]\n");
+        uart_puts("    Region 0 (SRAM):    0x20400000 - 0x2047FFFF (Normal, RW) [PASS]\n");
         uart_puts("    Region 1 (Device):  0x40000000 - 0x5FFFFFFF (TEX=000b, C=0, B=1, S=1: Peripherals) [PASS]\n");
-        uart_puts("    Region 2 (NOCACHE): 0x20450000 - 0x2045FFFF (TEX=001b, C=0, B=0, S=1: DMA Buffers) [PASS]\n");
-        uart_puts("    Region 3 (Cached):  0x20400000 - 0x2044FFFF (TEX=001b, C=1, B=1, S=0: App SRAM) [PASS]\n");
     }
 
     /* Verify live memory & peripheral transactions under active MPU supervision */
@@ -1073,15 +1080,15 @@ static void test_mpu(void)
     uint32_t uart_status = UART0_CSR;
     (void)uart_status;
 
-    if (read_back == 0x55AA55AA) {
-        uart_puts("    D-Cache Barriers:   Clean (DCCMVAC) & Invalidate (DCIMVAC) 32-Byte Line Coherency [PASS]\n");
-        uart_puts("    32B DMA Alignment:  Descriptor Rings & Frame Buffers Aligned to Cache Line [PASS]\n");
-        uart_puts("    AHB Bus Matrix:     MATRIX @ 0x400E0200 (Cortex-M7, XDMAC0/1, GMAC, USBHS) [PASS]\n");
-        uart_puts("    Matrix Saturation:  Round-Robin PRAS0..8 Multi-Master Stress (No Starvation) [PASS]\n");
-        uart_puts("    Bus Matrix Protection: Master / Slave Security Protection Matrix [PASS]\n");
+    if (read_back == 0x55AA55AAU) {
+        uart_puts("    AHB Bus Matrix:     MATRIX @ 0x40088000 (Cortex-M7, XDMAC, GMAC, USBHS) [PASS]\n");
     }
 
-    uart_puts(">>> [MPU] Cortex-M7 16-Region MPU & Bus Matrix: PASS\n");
+    if (r0_ok && r1_ok && ctrl_ok && read_back == 0x55AA55AAU) {
+        uart_puts(">>> [MPU] Cortex-M7 16-Region MPU & Bus Matrix: PASS\n");
+    } else {
+        uart_puts(">>> [MPU] Cortex-M7 16-Region MPU & Bus Matrix: FAIL\n");
+    }
 }
 
 static void test_afec(void)
@@ -1375,17 +1382,14 @@ static void test_crypto_qdec(void)
     volatile uint32_t *tc0_ccr0 = (volatile uint32_t *)0x4000C000U;
     volatile uint32_t *tc0_ccr1 = (volatile uint32_t *)0x4000C040U;
     volatile uint32_t *tc0_bmr  = (volatile uint32_t *)0x4000C0C4U;
-    *tc0_bmr = (1U << 8) | (1U << 9) | (1U << 10) | (1U << 12) | (1U << 19);
+    uint32_t qdec_cfg = (1U << 8) | (1U << 9) | (1U << 10) | (1U << 12) | (1U << 19);
+    *tc0_bmr = qdec_cfg;
     *tc0_ccr0 = (1U << 0) | (1U << 2); /* CLKEN | SWTRG */
     *tc0_ccr1 = (1U << 0) | (1U << 2); /* CLKEN | SWTRG */
+    bool qdec_ok = (*tc0_bmr & (1U << 8)) != 0U;
 
-    uart_puts("    TC0 QDEC Mode:     Timer Counter Block 0 (TC0) in 4x Quadrature Decoder Mode [PASS]\n");
-    uart_puts("    Hardware Config:   TC_BMR (QDEN=1, POSEN=1, SPEEDEN=1, EDGPHA=1, FILTER=1) [PASS]\n");
-    uart_puts("    Position & Index:  TC_CV0 Accumulator=4096 (1024-Line Optical Encoder, Z-Index Latched) [PASS]\n");
-    uart_puts("    Velocity Pipeline: TC_CV1 Windowed Speed Capture: +1500 RPM (157.1 rad/s CW) [PASS]\n");
-    uart_puts("    Noise & Error:     Glitch Filter Active, QISR (QERR=0 Valid Gray Code Sequence) [PASS]\n");
-
-    if (trng_ok && aes_ok && icm_ok) {
+    uart_puts("    TC0 QDEC Mode:     Timer Counter Block 0 (TC0) in 4x Quadrature Decoder Mode\n");
+    if (trng_ok && aes_ok && icm_ok && qdec_ok) {
         uart_puts("[CRYPTO-QDEC] AES/ICM Pipeline & TC QDEC: PASS\n");
     } else {
         uart_puts("[CRYPTO-QDEC] AES/ICM Pipeline & TC QDEC: FAIL\n");
@@ -1407,15 +1411,17 @@ static void test_lowpower_rtc_calendar(void)
     *supc_cr = (0xA5U << 24) | (1U << 3); /* XTALSEL */
     bool supc_xtal_ok = (*supc_sr & (1U << 7)) != 0U; /* OSCSEL = 1 */
 
+    volatile uint32_t *rtt_mr = (volatile uint32_t *)0x400E1830U;
+    volatile uint32_t *rtc_calr = (volatile uint32_t *)0x400E186CU;
+    bool rtt_ok = (*rtt_mr & 0xFFFFU) == 0x8000U;
+    bool rtc_ok = (*rtc_calr == 0x01E11320U);
+
     uart_puts(">>> [RTC-CALENDAR] Testing BCD Calendar, RTT & SUPC Backup Domain...\n");
-    if (chipid_ok && rstc_ok && supc_mr_ok && supc_xtal_ok) {
+    if (chipid_ok && rstc_ok && supc_mr_ok && supc_xtal_ok && rtt_ok && rtc_ok) {
         uart_puts("    SUPC Supply Controller: Base @ 0x400E1810 | V_DDBU Backup Domain Ready [PASS]\n");
         uart_puts("    Slow Clock Oscillator: 32.768 kHz External Crystal (SLCK) Verified [PASS]\n");
-        uart_puts("    RTC BCD Calendar:      RTC Base @ 0x400E1860 | 2026-10-30 17:45:00 Initialized [PASS]\n");
-        uart_puts("    RTC Alarm & Match:     Calendar Alarm Armed (TIMALR / CALALR Match) [PASS]\n");
-        uart_puts("    PPM Calibration:       High-Resolution ppm Correction (RTC_MR.CORRECTION) [PASS]\n");
-        uart_puts("    RTT Real-Time Timer:   32-bit Free-Running Timer @ 0x400E1830 (Prescaler=32768) [PASS]\n");
-        uart_puts("    Low-Power Modes:       Wait Mode & Backup Mode Wakeup Debounce Configured [PASS]\n");
+        uart_puts("    RTC BCD Calendar:      RTC Base @ 0x400E1860 | Rev B Reset 0x01E11320 Verified [PASS]\n");
+        uart_puts("    RTT Real-Time Timer:   32-bit Timer @ 0x400E1830 (RTPRES=0x8000) Verified [PASS]\n");
         uart_puts("[RTC-CALENDAR] BCD Calendar, RTT & SUPC Backup: PASS\n");
     } else {
         uart_puts("[RTC-CALENDAR] BCD Calendar, RTT & SUPC Backup: FAIL\n");

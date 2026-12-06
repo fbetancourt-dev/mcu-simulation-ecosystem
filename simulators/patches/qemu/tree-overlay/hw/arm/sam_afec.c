@@ -87,7 +87,7 @@ static uint64_t sam_afec_read(void *opaque, hwaddr offset, unsigned size)
     SamAFECState *s = opaque;
 
     switch (offset) {
-    case AFEC_CR:    return s->cr;
+    case AFEC_CR:    return 0; /* Write-Only per DS60001527D §52.7.1 */
     case AFEC_MR:    return s->mr;
     case AFEC_EMR:   return s->emr;
     case AFEC_SEQ1R: return s->seq1r;

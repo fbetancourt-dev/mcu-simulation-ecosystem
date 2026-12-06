@@ -40,7 +40,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             IRQ.Unset();
         }
 
-        public long Size => 0x400;
+        public long Size => 0x480;
 
         public GPIO IRQ { get; }
 

@@ -148,7 +148,7 @@ static void sam_dacc_write(void *opaque, hwaddr offset, uint64_t val64, unsigned
 
     case DACC_MR: {
         uint32_t next_mr = val & (DACC_MR_MAXS0 | DACC_MR_MAXS1 | DACC_MR_WORD |
-                                  DACC_MR_REFRESH_MASK | DACC_MR_DIFF | DACC_MR_PRESCALER_MASK);
+                                  DACC_MR_ZERO | DACC_MR_DIFF | DACC_MR_PRESCALER_MASK);
         if (s->chsr != 0) {
             next_mr = (next_mr & ~DACC_MR_WORD) | (s->mr & DACC_MR_WORD);
         }

@@ -38,6 +38,7 @@ namespace Antmicro.Renode.Peripherals.Timers
         public override void Reset()
         {
             base.Reset();
+            blockMode = 0;
             for(int i = 0; i < NumberOfChannels; i++)
             {
                 channels[i].Reset();
@@ -206,23 +207,10 @@ namespace Antmicro.Renode.Peripherals.Timers
             ;
 
             Registers.BlockMode.Define(this)
-                .WithTag("TC0XC0S", 0, 2)
-                .WithTag("TC1XC1S", 2, 2)
-                .WithTag("TC2XC2S", 4, 2)
-                .WithReservedBits(6, 2)
-                .WithTaggedFlag("QDEN", 8)
-                .WithTaggedFlag("POSEN", 9)
-                .WithTaggedFlag("SPEEDEN", 10)
-                .WithTaggedFlag("QDTRANS", 11)
-                .WithTaggedFlag("EDGPHA", 12)
-                .WithTaggedFlag("INVA", 13)
-                .WithTaggedFlag("INVB", 14)
-                .WithTaggedFlag("INVIDX", 15)
-                .WithTaggedFlag("SWAP", 16)
-                .WithTaggedFlag("IDXPHB", 17)
-                .WithReservedBits(18, 2)
-                .WithTag("MAXFILT", 20, 6)
-                .WithReservedBits(26, 6)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => blockMode,
+                    writeCallback: (_, value) => { blockMode = (uint)value & 0x03F3FF3Fu; },
+                    name: "TC_BMR")
             ;
 
             Registers.QdecInterruptEnable.Define(this)
@@ -269,6 +257,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             ;
         }
 
+        private uint blockMode;
         private readonly Channel[] channels;
         private const int NumberOfChannels = 3;
         private const int ChannelSize = 0x40;

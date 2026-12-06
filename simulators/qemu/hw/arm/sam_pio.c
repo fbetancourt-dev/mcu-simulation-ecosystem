@@ -120,11 +120,9 @@ static uint64_t sam_pio_read(void *opaque, hwaddr offset, unsigned size)
     uint32_t val = 0;
 
     switch (offset) {
-    case PIO_PER:
     case PIO_PSR:
         val = s->per;
         break;
-    case PIO_OER:
     case PIO_OSR:
         val = s->oer;
         break;
@@ -178,10 +176,11 @@ static void sam_pio_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         sam_pio_update_pins(s);
         break;
     case PIO_PUER:
-        s->puer |= val32;
+        /* PUSR is active-low per DS60001527D §32.6.1: 0 = pull-up enabled */
+        s->puer &= ~val32;
         break;
     case PIO_PUDR:
-        s->puer &= ~val32;
+        s->puer |= val32;
         break;
     default:
         break;
@@ -217,6 +216,11 @@ static void sam_pio_realize(DeviceState *dev, Error **errp)
 {
     SamPioState *s = SAM_PIO(dev);
 
+    /* Only PIOA owns /tmp/qemu_gpio_in so PIOB..PIOE do not clobber the FIFO inode */
+    if (!s->port_name || strcmp(s->port_name, "PIOA") != 0) {
+        return;
+    }
+
     /* Open Named Pipe /tmp/qemu_gpio_in for external stimulus injection */
     const char *fifo_path = "/tmp/qemu_gpio_in";
     unlink(fifo_path);
@@ -239,7 +243,7 @@ static void sam_pio_reset(DeviceState *dev)
     s->oer = 0x00000000;
     s->odsr = 0x00000000;
     s->pdsr = 0xFFFFFFFF; /* Pull-ups keep input pins high by default */
-    s->puer = 0xFFFFFFFF;
+    s->puer = 0x00000000; /* Active-low PUSR: 0 = pull-ups enabled at reset */
 }
 
 static const Property sam_pio_properties[] = {

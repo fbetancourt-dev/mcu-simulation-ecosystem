@@ -170,8 +170,11 @@ namespace Antmicro.Renode.Peripherals.DMA
                     bool ndsup = (c.Cndc & (1u << 1)) != 0;
                     bool nddup = (c.Cndc & (1u << 2)) != 0;
                     c.LinkedListDepth++;
+                    uint w1 = machine.SystemBus.ReadDoubleWord(descAddr + 4);
                     c.Cnda = machine.SystemBus.ReadDoubleWord(descAddr);
-                    c.Cubc = machine.SystemBus.ReadDoubleWord(descAddr + 4);
+                    c.Cubc = w1;
+                    // Update CNDC from MBR_UBC[28:24] (NDE, NSEN, NDEN, NVIEW) per DS60001527D §36.6.2.1
+                    c.Cndc = (c.Cndc & ~0x1Fu) | ((w1 >> 24) & 0x1Fu);
                     if(ndView == 0)
                     {
                         uint ta = machine.SystemBus.ReadDoubleWord(descAddr + 8);
@@ -216,7 +219,7 @@ namespace Antmicro.Renode.Peripherals.DMA
         private void DefineRegisters()
         {
             RegistersCollection.DefineRegister(0x00) // XDMAC_GTYPE
-                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000018u, name: "XDMAC_GTYPE");
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000017u, name: "XDMAC_GTYPE");
             RegistersCollection.DefineRegister(0x04) // XDMAC_GCFG
                 .WithValueField(0, 32, valueProviderCallback: _ => gcfg, writeCallback: (_, val) => gcfg = (uint)val, name: "XDMAC_GCFG");
             RegistersCollection.DefineRegister(0x08) // XDMAC_GWAC

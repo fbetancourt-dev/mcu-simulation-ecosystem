@@ -186,6 +186,8 @@ static void sam_xdmac_transfer_channel(SamXDMACState *s, int ch_idx, bool periph
             address_space_read(&address_space_memory, desc_addr + 4, MEMTXATTRS_UNSPECIFIED, &w1, 4);
             c->cnda = next_cnda;
             c->cubc = w1;
+            /* Update CNDC from MBR_UBC[28:24] (NDE, NSEN, NDEN, NVIEW) per §36.6.2.1 */
+            c->cndc = (c->cndc & ~0x1FU) | ((w1 >> 24) & 0x1FU);
             if (nd_view == 0) {
                 address_space_read(&address_space_memory, desc_addr + 8, MEMTXATTRS_UNSPECIFIED, &w2, 4);
                 if (ndsup) c->csa = w2;
@@ -253,7 +255,7 @@ static uint64_t sam_xdmac_read(void *opaque, hwaddr offset, unsigned size)
     /* Global Registers */
     if (offset < XDMAC_CH_BASE) {
         switch (offset) {
-        case XDMAC_GTYPE: return 0x00000018; /* 24 channels */
+        case XDMAC_GTYPE: return 0x00000017; /* NB_CH = 23 (24 channels - 1) per DS60001527D §36.6.1.1 */
         case XDMAC_GCFG:  return s->gcfg;
         case XDMAC_GWAC:  return s->gwac;
         case XDMAC_GIM:   return s->gim;
@@ -350,7 +352,7 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             }
             break;
         case XDMAC_GSWS:
-            s->gsws &= ~val32;
+            /* XDMAC_GSWS is Read-Only per DS60001527D §36.6.1.10 */
             break;
         default:
             break;

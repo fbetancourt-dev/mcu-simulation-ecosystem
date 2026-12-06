@@ -83,6 +83,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_RTC_IRQ      2
 #define ATSAME70_SPI0_BASE    0x40008000
 #define ATSAME70_SPI0_IRQ     21
+#define ATSAME70_UTMI_BASE    0x400E0400
+#define ATSAME70_GPBR_BASE    0x400E1890
 
 
 struct ATSAME70SoCState {
@@ -106,6 +108,8 @@ struct ATSAME70SoCState {
     MemoryRegion rtt_iomem;
     MemoryRegion rtc_iomem;
     MemoryRegion chipid_iomem;
+    MemoryRegion utmi_iomem;
+    MemoryRegion gpbr_iomem;
     MemoryRegion twihs0_iomem;
     MemoryRegion tc0_iomem;
 
@@ -207,6 +211,9 @@ struct ATSAME70SoCState {
     uint32_t rtc_sr;
     uint32_t rtc_imr;
     uint32_t rtc_ver;
+    uint32_t utmi_ohciicr;
+    uint32_t utmi_cktrim;
+    uint32_t gpbr[8];
 };
 
 #endif

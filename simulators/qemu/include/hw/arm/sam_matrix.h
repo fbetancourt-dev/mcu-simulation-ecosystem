@@ -29,7 +29,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(SamMatrixState, SAM_MATRIX)
 #define MATRIX_MRCR            0x0100
 #define MATRIX_CCFG_CAN0       0x0110
 #define MATRIX_CCFG_SYSIO      0x0114
-#define MATRIX_CCFG_SMCNFCS    0x011C
+#define MATRIX_CCFG_PCCR       0x0118
+#define MATRIX_CCFG_DYNCKG     0x011C
+#define MATRIX_CCFG_SMCNFCS    0x0124
 #define MATRIX_WPMR            0x01E4
 #define MATRIX_WPSR            0x01E8
 
@@ -58,6 +60,8 @@ struct SamMatrixState {
     uint32_t mrcr;
     uint32_t ccfg_can0;
     uint32_t ccfg_sysio;
+    uint32_t ccfg_pccr;
+    uint32_t ccfg_dynckg;
     uint32_t ccfg_smcnfcs;
     uint32_t wpmr;
     uint32_t wpsr;

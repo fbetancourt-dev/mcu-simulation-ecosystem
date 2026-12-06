@@ -208,6 +208,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 }
                 if((rcfg & (1u << 2)) != 0) // EOM
                 {
+                    isr |= (1u << (16 + regionIdx)); // REC[region]
+                    if((rcfg & (1u << 1)) == 0) // WRAP == 0
+                    {
+                        sr &= ~0x01u;
+                    }
                     break;
                 }
                 descAddr = (rcfg & (1u << 1)) != 0 ? dscr : (rnext != 0 ? rnext : descAddr + 16);

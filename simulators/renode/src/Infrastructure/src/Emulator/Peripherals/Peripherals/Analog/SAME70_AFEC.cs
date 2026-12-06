@@ -95,9 +95,8 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         private void DefineRegisters()
         {
-            RegistersCollection.DefineRegister(0x00) // AFEC_CR
-                .WithValueField(0, 32,
-                    valueProviderCallback: _ => cr,
+            RegistersCollection.DefineRegister(0x00) // AFEC_CR (WO per DS60001527D §52.7.1)
+                .WithValueField(0, 32, FieldMode.Write,
                     writeCallback: (_, val) =>
                     {
                         uint v = (uint)val;

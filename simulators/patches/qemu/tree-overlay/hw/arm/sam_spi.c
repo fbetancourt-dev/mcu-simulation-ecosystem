@@ -28,6 +28,7 @@
 
 #define SPI_SR_RDRF     (1U << 0)
 #define SPI_SR_TDRE     (1U << 1)
+#define SPI_SR_OVRES    (1U << 3)
 #define SPI_SR_TXEMPTY  (1U << 9)
 #define SPI_SR_SPIENS   (1U << 16)
 #define SPI_WPKEY       0x53504900U /* "SPI" */
@@ -51,7 +52,10 @@ static uint64_t sam_spi_read(void *opaque, hwaddr offset, unsigned size)
         sam_spi_update_irq(s);
         return val;
     case SPI_SR:
-        return s->sr;
+        val = s->sr;
+        s->sr &= ~SPI_SR_OVRES; /* Read-to-Clear per DS60001527D §41.8.5 */
+        sam_spi_update_irq(s);
+        return val;
     case SPI_IMR:
         return s->imr;
     case SPI_WPMR:
@@ -108,6 +112,9 @@ static void sam_spi_write(void *opaque, hwaddr offset, uint64_t value,
     case SPI_TDR:
         if (!(s->sr & SPI_SR_SPIENS)) {
             return;
+        }
+        if (s->sr & SPI_SR_RDRF) {
+            s->sr |= SPI_SR_OVRES;
         }
         if (s->mr & (1U << 7)) { /* LLB */
             s->rdr = val32 & 0xFFFFU;

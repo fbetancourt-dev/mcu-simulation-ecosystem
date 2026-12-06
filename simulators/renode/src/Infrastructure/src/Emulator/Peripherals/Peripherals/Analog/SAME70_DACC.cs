@@ -221,7 +221,7 @@ namespace Antmicro.Renode.Peripherals.Analog
                     {
                         if(CheckWriteProtection(0x94))
                         {
-                            acr = (uint)val;
+                            acr = (uint)val & 0x0Fu;
                         }
                     }, name: "DACC_ACR");
 

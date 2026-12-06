@@ -101,6 +101,7 @@ static uint64_t sam_hsmci_read(void *opaque, hwaddr offset, unsigned size)
         break;
     case SAM_HSMCI_WPSR:
         val = s->wpsr;
+        s->wpsr = 0; /* Read-to-Clear */
         break;
     default:
         val = 0;
@@ -345,7 +346,7 @@ static void sam_hsmci_init(Object *obj)
     SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
 
     memory_region_init_io(&s->iomem, obj, &sam_hsmci_ops, s,
-                          TYPE_SAM_HSMCI, 0x400);
+                          TYPE_SAM_HSMCI, 0x1000);
     sysbus_init_mmio(sbd, &s->iomem);
     sysbus_init_irq(sbd, &s->irq);
 }

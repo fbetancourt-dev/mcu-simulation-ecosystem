@@ -141,14 +141,15 @@ static uint64_t sam_trng_read(void *opaque, hwaddr offset, unsigned size)
     SamTRNGState *s = opaque;
 
     switch (offset) {
-    case 0x00:
-        return s->cr;
+    case 0x00: /* TRNG_CR is Write-Only per DS60001527D §44.5.1 */
+        return 0;
     case 0x18:
         return s->imr;
     case 0x1C: {
         /* Silicon Invariant DS60001527: Reading TRNG_ISR atomically clears DATRDY */
         uint32_t val = s->isr;
         s->isr &= ~0x01;
+        qemu_set_irq(s->irq, (s->imr & s->isr) != 0);
         return val;
     }
     case 0x50: {
@@ -186,23 +187,21 @@ static void sam_trng_write(void *opaque, hwaddr offset, uint64_t val64, unsigned
                 s->rng_state = 0x9E3779B9 ^ (uint32_t)qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
                 s->odata = s->rng_state;
                 s->isr |= 0x01; /* DATRDY = 1 */
-                if (s->imr & 0x01) {
-                    qemu_irq_pulse(s->irq);
-                }
+                qemu_set_irq(s->irq, (s->imr & s->isr) != 0);
             } else {
                 s->cr = 0;
                 s->isr &= ~0x01;
+                qemu_set_irq(s->irq, 0);
             }
         }
         break;
     case 0x10: /* TRNG_IER */
         s->imr |= (val & 0x01);
-        if ((s->imr & 0x01) && (s->isr & 0x01)) {
-            qemu_irq_pulse(s->irq);
-        }
+        qemu_set_irq(s->irq, (s->imr & s->isr) != 0);
         break;
     case 0x14: /* TRNG_IDR */
         s->imr &= ~(val & 0x01);
+        qemu_set_irq(s->irq, (s->imr & s->isr) != 0);
         break;
     default:
         break;
@@ -379,6 +378,9 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
             s->mr = 0;
             memset(s->idatar, 0, sizeof(s->idatar));
             memset(s->odatar, 0, sizeof(s->odatar));
+            memset(s->key, 0, sizeof(s->key));
+            memset(s->ivr, 0, sizeof(s->ivr));
+            qemu_set_irq(s->irq, 0);
         }
         if (val & 0x01) { /* START (Bit 0 per DS60001527 §42.7.1) */
             sam_aes_perform_encryption(s);

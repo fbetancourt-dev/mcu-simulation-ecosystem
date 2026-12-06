@@ -29,6 +29,7 @@ nvic: IRQControllers.NVIC @ sysbus 0xE000E000
 cpu: CPU.CortexM @ sysbus
     cpuType: "cortex-m7"
     nvic: nvic
+    numberOfMPURegions: 16
 
 // Power Management Controller (PMC @ 0x400E0600) -> IRQ 5
 pmc: Miscellaneous.SAME70_PMC @ sysbus 0x400E0600

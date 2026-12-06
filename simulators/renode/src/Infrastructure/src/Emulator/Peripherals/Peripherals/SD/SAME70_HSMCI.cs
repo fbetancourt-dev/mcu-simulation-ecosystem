@@ -110,6 +110,11 @@ namespace Antmicro.Renode.Peripherals.SD
                     rspr[0] = 0xC0FF8000u; // Card power up ready + CCS (SDHC)
                     break;
                 case 2: // ALL_SEND_CID
+                    rspr[0] = 0x03534453u; // MID=0x03, OID="SD"
+                    rspr[1] = 0x55303847u; // PNM="U08G"
+                    rspr[2] = 0x80123456u; // PRV=8.0, PSN
+                    rspr[3] = 0x00018A00u; // MDT
+                    break;
                 case 9: // SEND_CSD
                     rspr[0] = 0x400E0032u;
                     rspr[1] = 0x5B590000u;

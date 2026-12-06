@@ -161,7 +161,8 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         break;
     case CKGR_PLLAR:
         s->pmc_ckgr_pllar = val32;
-        if (((val32 >> 16) & 0x7FFU) > 0 && (val32 & 0xFFU) > 0) {
+        /* DS60001527D §31.20.11: bit 29 (ONE) must be 1 for PLLA to lock */
+        if ((val32 & (1U << 29)) && ((val32 >> 16) & 0x7FFU) > 0 && (val32 & 0xFFU) > 0) {
             s->pmc_sr |= (1U << 1); /* LOCKA */
         } else {
             s->pmc_sr &= ~(1U << 1);
@@ -260,6 +261,12 @@ static void sam_rswdt_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         if (!s->rswdt_mr_written) {
             s->rswdt_mr = (uint32_t)value;
             s->rswdt_mr_written = true;
+        }
+    } else if (offset == WDT_CR) {
+        uint32_t val32 = (uint32_t)value;
+        /* KEY = 0xA5 in bits [31:24] required for RSWDT Counter Reload */
+        if ((val32 >> 24) == 0xA5U) {
+            /* Counter reloaded */
         }
     }
 }
@@ -528,6 +535,70 @@ static const MemoryRegionOps sam_rstc_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+/* UTMI (USB High-Speed UTMI+ Interface @ 0x400E0400, DS60001527D §20.3) */
+static uint64_t sam_utmi_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    switch (offset) {
+    case 0x10: /* UTMI_OHCIICR */
+        return s->utmi_ohciicr;
+    case 0x30: /* UTMI_CKTRIM */
+        return s->utmi_cktrim;
+    default:
+        return 0;
+    }
+}
+
+static void sam_utmi_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    uint32_t val32 = (uint32_t)value;
+    switch (offset) {
+    case 0x10:
+        s->utmi_ohciicr = val32;
+        break;
+    case 0x30:
+        s->utmi_cktrim = val32 & 0x00010003U;
+        break;
+    default:
+        break;
+    }
+}
+
+static const MemoryRegionOps sam_utmi_ops = {
+    .read = sam_utmi_read,
+    .write = sam_utmi_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
+/* GPBR (General Purpose Backup Registers @ 0x400E1890, DS60001527D §27.3) */
+static uint64_t sam_gpbr_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    unsigned idx = offset >> 2;
+    if (idx < 8) {
+        return s->gpbr[idx];
+    }
+    return 0;
+}
+
+static void sam_gpbr_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    ATSAME70SoCState *s = opaque;
+    unsigned idx = offset >> 2;
+    if (idx < 8) {
+        s->gpbr[idx] = (uint32_t)value;
+    }
+}
+
+static const MemoryRegionOps sam_gpbr_ops = {
+    .read = sam_gpbr_read,
+    .write = sam_gpbr_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
 /* RTT (Real-Time Timer @ 0x400E1830) registers: RTT_MR (0x00), RTT_AR (0x04), RTT_VR (0x08), RTT_SR (0x0C) */
 #define RTT_MR 0x00
 #define RTT_AR 0x04
@@ -782,7 +853,7 @@ static void sam_twihs_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             s->twihs_mmr = 0;
             s->twihs_iadr = 0;
             s->twihs_cwgr = 0;
-            s->twihs_sr = 0x0000F009U; /* TXCOMP=1, TXRDY=1 */
+            s->twihs_sr = 0x03000009U; /* SDA=1, SCL=1, SVREAD=1, TXCOMP=1 per DS60001527D §43.7 */
             s->twihs_imr = 0;
             s->twihs_rhr = 0;
             s->twihs_reg_ptr = 0;
@@ -1222,6 +1293,16 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
                           "atsame70.chipid", 0x20);
     memory_region_add_subregion_overlap(system_memory, 0x400E0940, &s->chipid_iomem, 1);
 
+    /* 24c. UTMI (0x400E0400, size 0x40) */
+    memory_region_init_io(&s->utmi_iomem, OBJECT(dev), &sam_utmi_ops, s,
+                          "atsame70.utmi", 0x40);
+    memory_region_add_subregion(system_memory, ATSAME70_UTMI_BASE, &s->utmi_iomem);
+
+    /* 24d. GPBR (0x400E1890, size 0x50) */
+    memory_region_init_io(&s->gpbr_iomem, OBJECT(dev), &sam_gpbr_ops, s,
+                          "atsame70.gpbr", 0x50);
+    memory_region_add_subregion(system_memory, ATSAME70_GPBR_BASE, &s->gpbr_iomem);
+
     /* 25. RTT Real-Time Timer (0x400E1830, size 0x20) */
     memory_region_init_io(&s->rtt_iomem, OBJECT(dev), &sam_rtt_ops, s,
                           "atsame70.rtt", 0x20);
@@ -1308,7 +1389,7 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->twihs_mmr = 0;
     s->twihs_iadr = 0;
     s->twihs_cwgr = 0;
-    s->twihs_sr = 0x0000F009U;
+    s->twihs_sr = 0x03000009U; /* SDA=1, SCL=1, SVREAD=1, TXCOMP=1 per DS60001527D §43.7 */
     s->twihs_imr = 0;
     s->twihs_rhr = 0;
     s->twihs_thr = 0;
@@ -1339,6 +1420,9 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->rtc_sr = 0x00000000;
     s->rtc_imr = 0x00000000;
     s->rtc_ver = 0x00000000;
+    s->utmi_ohciicr = 0x00000000;
+    s->utmi_cktrim = 0x00010000U; /* DS60001527D §20.3.2 reset */
+    memset(s->gpbr, 0, sizeof(s->gpbr));
 }
 
 static void atsame70_soc_class_init(ObjectClass *klass, const void *data)

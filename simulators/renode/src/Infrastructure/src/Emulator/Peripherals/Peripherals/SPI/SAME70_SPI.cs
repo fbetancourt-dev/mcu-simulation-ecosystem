@@ -106,6 +106,10 @@ namespace Antmicro.Renode.Peripherals.SPI
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
                     if((sr & SrSpiens) == 0) return;
+                    if((sr & SrRdrf) != 0)
+                    {
+                        sr |= (1u << 3); // OVRES
+                    }
                     uint tx = (uint)val & 0xFFFFu;
                     if((mr & (1u << 7)) != 0) // LLB (Local Loopback)
                     {
@@ -144,8 +148,14 @@ namespace Antmicro.Renode.Peripherals.SPI
                     UpdateInterrupts();
                 }, name: "SPI_TDR");
 
-            RegistersCollection.DefineRegister(0x10) // SPI_SR (RO)
-                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "SPI_SR");
+            RegistersCollection.DefineRegister(0x10) // SPI_SR (RO, OVRES RC)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint val = sr;
+                    sr &= ~(1u << 3); // Clear OVRES on read per DS60001527D §41.8.5
+                    UpdateInterrupts();
+                    return val;
+                }, name: "SPI_SR");
 
             RegistersCollection.DefineRegister(0x14) // SPI_IER
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) =>
