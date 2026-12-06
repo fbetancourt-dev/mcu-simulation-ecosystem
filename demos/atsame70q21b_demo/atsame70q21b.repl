@@ -209,15 +209,15 @@ spi1: SPI.SAME70_SPI @ sysbus 0x40058000
     IRQ -> nvic@42
 
 // TWIHS0..2 (DS60001527D Table 14-1: IRQs 19, 20, 41)
-twihs0: I2C.SAM4S_TWI @ sysbus 0x40018000
+twihs0: I2C.SAME70_TWIHS @ sysbus 0x40018000
     IRQ -> nvic@19
 
 fxos8700: Sensors.FXOS8700 @ twihs0 0x1D
 
-twihs1: I2C.SAM4S_TWI @ sysbus 0x4001C000
+twihs1: I2C.SAME70_TWIHS @ sysbus 0x4001C000
     IRQ -> nvic@20
 
-twihs2: I2C.SAM4S_TWI @ sysbus 0x40060000
+twihs2: I2C.SAME70_TWIHS @ sysbus 0x40060000
     IRQ -> nvic@41
 
 // Timer Counters TC0..TC3 (DS60001527D Table 14-1)
@@ -240,6 +240,25 @@ tc3: Timers.SAM_TC @ sysbus 0x40054000
     0 -> nvic@50
     1 -> nvic@51
     2 -> nvic@52
+
+// Remaining DS60001527D Table 14-1 Peripherals (SMC, SSC, ISI, SDRAMC, I2SC0..1)
+smc: Miscellaneous.SAME70_SMC @ sysbus 0x40080000
+    IRQ -> nvic@9
+
+ssc: Miscellaneous.SAME70_SSC @ sysbus 0x40004000
+    IRQ -> nvic@22
+
+isi: Miscellaneous.SAME70_ISI @ sysbus 0x4004C000
+    IRQ -> nvic@59
+
+sdramc: Miscellaneous.SAME70_SDRAMC @ sysbus 0x40084000
+    IRQ -> nvic@62
+
+i2sc0: Miscellaneous.SAME70_I2SC @ sysbus 0x4008C000
+    IRQ -> nvic@69
+
+i2sc1: Miscellaneous.SAME70_I2SC @ sysbus 0x40090000
+    IRQ -> nvic@70
 
 sysbus:
     init:

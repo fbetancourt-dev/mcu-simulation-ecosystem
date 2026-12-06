@@ -57,26 +57,49 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 Buffer.BlockCopy(BitConverter.GetBytes(ivr[i]), 0, ivBytes, i * 4, 4);
             }
 
+            bool encrypt = (mr & 0x01u) != 0;
             uint opMod = (mr >> 12) & 0x07u;
             using(var aes = Aes.Create())
             {
-                aes.Mode = opMod == 1 ? CipherMode.CBC : CipherMode.ECB;
                 aes.Padding = PaddingMode.None;
                 aes.Key = keyBytes;
-                if(opMod == 1)
+
+                if(opMod == 4) // CTR
                 {
-                    aes.IV = ivBytes;
-                }
-                using(var enc = aes.CreateEncryptor())
-                {
-                    byte[] outBytes = enc.TransformFinalBlock(inBytes, 0, 16);
-                    for(int i = 0; i < 4; i++)
+                    aes.Mode = CipherMode.ECB;
+                    using(var enc = aes.CreateEncryptor())
                     {
-                        odatar[i] = BitConverter.ToUInt32(outBytes, i * 4);
+                        byte[] keystream = enc.TransformFinalBlock(ivBytes, 0, 16);
+                        for(int i = 0; i < 4; i++)
+                        {
+                            uint ksWord = BitConverter.ToUInt32(keystream, i * 4);
+                            odatar[i] = idatar[i] ^ ksWord;
+                        }
                     }
+                    for(int b = 15; b >= 0; b--)
+                    {
+                        if(++ivBytes[b] != 0) break;
+                    }
+                    for(int i = 0; i < 4; i++) ivr[i] = BitConverter.ToUInt32(ivBytes, i * 4);
+                }
+                else
+                {
+                    aes.Mode = opMod == 1 ? CipherMode.CBC : CipherMode.ECB;
                     if(opMod == 1)
                     {
-                        for(int i = 0; i < 4; i++) ivr[i] = odatar[i];
+                        aes.IV = ivBytes;
+                    }
+                    using(var xform = encrypt ? aes.CreateEncryptor() : aes.CreateDecryptor())
+                    {
+                        byte[] outBytes = xform.TransformFinalBlock(inBytes, 0, 16);
+                        for(int i = 0; i < 4; i++)
+                        {
+                            odatar[i] = BitConverter.ToUInt32(outBytes, i * 4);
+                        }
+                        if(opMod == 1)
+                        {
+                            for(int i = 0; i < 4; i++) ivr[i] = encrypt ? odatar[i] : idatar[i];
+                        }
                     }
                 }
             }

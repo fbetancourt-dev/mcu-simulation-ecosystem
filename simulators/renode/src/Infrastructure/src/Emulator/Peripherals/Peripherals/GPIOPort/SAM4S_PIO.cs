@@ -324,6 +324,11 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                         {
                             if(value)
                             {
+                                if((wpmr & 1u) != 0)
+                                {
+                                    wpsr = 1u | (0xA0u << 8);
+                                    return;
+                                }
                                 outputDataWriteEnabled[i].Value = true;
                             }
                         },
@@ -336,6 +341,11 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                         {
                             if(value)
                             {
+                                if((wpmr & 1u) != 0)
+                                {
+                                    wpsr = 1u | (0xA4u << 8);
+                                    return;
+                                }
                                 outputDataWriteEnabled[i].Value = false;
                             }
                         },
@@ -441,17 +451,30 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             ;
 
             Registers.WriteProtectionMode.Define(this)
-                // Those fields are not tags to silence warnings
-                .WithFlag(0, name: "WPEN")
-                .WithReservedBits(1, 7)
-                .WithValueField(8, 24, name: "WPKEY")
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => wpmr & 1u,
+                    writeCallback: (_, val) =>
+                    {
+                        uint v = (uint)val;
+                        if((v & 0xFFFFFF00u) == 0x50494F00u) // "PIO"
+                        {
+                            wpmr = v & 1u;
+                        }
+                        else if((wpmr & 1u) != 0)
+                        {
+                            wpsr = 1u | (0xE4u << 8);
+                        }
+                    }, name: "WPMR")
             ;
 
             Registers.WriteProtectionStatus.Define(this)
-                .WithTaggedFlag("WPVS", 0)
-                .WithReservedBits(1, 7)
-                .WithTag("WPVSRC", 8, 16)
-                .WithReservedBits(24, 8)
+                .WithValueField(0, 32, FieldMode.Read,
+                    valueProviderCallback: _ =>
+                    {
+                        uint v = wpsr;
+                        wpsr = 0;
+                        return v;
+                    }, name: "WPSR")
             ;
 
             Registers.SchmittTrigger.Define(this)
@@ -548,6 +571,8 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         private IFlagRegisterField[] selectFallRiseLowHigh;
         private readonly GPIOInterruptManager irqManager;
         private readonly object innerLock;
+        private uint wpmr;
+        private uint wpsr;
 
         private const int NumberOfPins = 32;
 

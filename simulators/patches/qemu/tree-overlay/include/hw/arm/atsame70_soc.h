@@ -59,6 +59,12 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_TC1_BASE     0x40010000
 #define ATSAME70_TC2_BASE     0x40014000
 #define ATSAME70_TC3_BASE     0x40054000
+#define ATSAME70_SMC_BASE     0x40080000
+#define ATSAME70_SSC_BASE     0x40004000
+#define ATSAME70_ISI_BASE     0x4004C000
+#define ATSAME70_SDRAMC_BASE  0x40084000
+#define ATSAME70_I2SC0_BASE   0x4008C000
+#define ATSAME70_I2SC1_BASE   0x40090000
 #define ATSAME70_WDT_BASE     0x400E1850
 #define ATSAME70_RSWDT_BASE   0x400E1900
 #define ATSAME70_PWM0_BASE    0x40020000
@@ -137,6 +143,12 @@ struct ATSAME70SoCState {
     MemoryRegion tc2_iomem;
     MemoryRegion tc3_iomem;
     MemoryRegion acc_iomem;
+    MemoryRegion smc_iomem;
+    MemoryRegion ssc_iomem;
+    MemoryRegion isi_iomem;
+    MemoryRegion sdramc_iomem;
+    MemoryRegion i2sc0_iomem;
+    MemoryRegion i2sc1_iomem;
 
     SamPioState pioa;
     SamPioState piob;
@@ -261,8 +273,16 @@ struct ATSAME70SoCState {
     qemu_irq rtt_irq;
     qemu_irq wdt_irq;
     qemu_irq rswdt_irq;
+    qemu_irq supc_irq;
+    qemu_irq rstc_irq;
     uint32_t twihs_extra_sr[2];
     uint32_t tc_extra_bmr[3];
+    struct {
+        uint32_t wpkey;
+        uint32_t wpmr;
+        uint32_t wpsr;
+        uint32_t regs[64];
+    } sys_blocks[6];
 };
 
 #endif

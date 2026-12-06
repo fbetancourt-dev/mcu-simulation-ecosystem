@@ -22,11 +22,37 @@
 #define PIO_OSR   0x18 /* Output Status Register */
 #define PIO_SODR  0x30 /* Set Output Data Register */
 #define PIO_CODR  0x34 /* Clear Output Data Register */
-#define PIO_ODSR  0x38 /* Output Data Status Register */
-#define PIO_PDSR  0x3C /* Pin Data Status Register */
-#define PIO_PUER  0x64 /* Pull-up Enable Register */
-#define PIO_PUDR  0x60 /* Pull-up Disable Register */
-#define PIO_PUSR  0x68 /* Pull-up Status Register */
+#define PIO_ODSR    0x38 /* Output Data Status Register */
+#define PIO_PDSR    0x3C /* Pin Data Status Register */
+#define PIO_IER     0x40 /* Interrupt Enable Register */
+#define PIO_IDR     0x44 /* Interrupt Disable Register */
+#define PIO_IMR     0x48 /* Interrupt Mask Register */
+#define PIO_ISR     0x4C /* Interrupt Status Register */
+#define PIO_PUDR    0x60 /* Pull-up Disable Register */
+#define PIO_PUER    0x64 /* Pull-up Enable Register */
+#define PIO_PUSR    0x68 /* Pull-up Status Register */
+#define PIO_ABCDSR1 0x70 /* Peripheral Select Register 1 */
+#define PIO_ABCDSR2 0x74 /* Peripheral Select Register 2 */
+#define PIO_OWER    0xA0 /* Output Write Enable Register */
+#define PIO_OWDR    0xA4 /* Output Write Disable Register */
+#define PIO_OWSR    0xA8 /* Output Write Status Register */
+#define PIO_WPMR    0xE4 /* Write Protection Mode Register */
+#define PIO_WPSR    0xE8 /* Write Protection Status Register */
+#define PIO_WPKEY   0x50494F00U /* "PIO" */
+
+static void sam_pio_update_irq(SamPioState *s)
+{
+    qemu_set_irq(s->irq, (s->isr & s->imr) != 0 ? 1 : 0);
+}
+
+static bool sam_pio_check_wp(SamPioState *s, hwaddr offset)
+{
+    if (s->wpmr & 1U) {
+        s->wpsr = 1U | (((uint32_t)offset & 0xFFFFU) << 8);
+        return false;
+    }
+    return true;
+}
 
 static void sam_pio_update_pins(SamPioState *s)
 {
@@ -47,6 +73,10 @@ static void sam_pio_update_pins(SamPioState *s)
         if (active_outputs & (1U << i)) {
             qemu_set_irq(s->pin_out[i], (s->pdsr >> i) & 1);
         }
+    }
+    if (old_pdsr != s->pdsr) {
+        s->isr |= (old_pdsr ^ s->pdsr);
+        sam_pio_update_irq(s);
     }
 }
 
@@ -82,6 +112,10 @@ static void sam_pio_set_input_pin(void *opaque, int pin, int level)
                    s->port_name, btn_pressed ? "PRESSED (Active Low)" : "RELEASED",
                    (s->pdsr >> 11) & 1);
             fflush(stdout);
+        }
+        if (old_pdsr != s->pdsr) {
+            s->isr |= (old_pdsr ^ s->pdsr);
+            sam_pio_update_irq(s);
         }
     }
 }
@@ -135,6 +169,30 @@ static uint64_t sam_pio_read(void *opaque, hwaddr offset, unsigned size)
     case PIO_PUSR:
         val = s->puer;
         break;
+    case PIO_IMR:
+        val = s->imr;
+        break;
+    case PIO_ISR:
+        val = s->isr;
+        s->isr = 0;
+        sam_pio_update_irq(s);
+        break;
+    case PIO_ABCDSR1:
+        val = s->abcdsr1;
+        break;
+    case PIO_ABCDSR2:
+        val = s->abcdsr2;
+        break;
+    case PIO_OWSR:
+        val = s->owsr;
+        break;
+    case PIO_WPMR:
+        val = s->wpmr & 1U;
+        break;
+    case PIO_WPSR:
+        val = s->wpsr;
+        s->wpsr = 0;
+        break;
     default:
         break;
     }
@@ -148,20 +206,28 @@ static void sam_pio_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
 
     switch (offset) {
     case PIO_PER:
-        s->per |= val32;
-        sam_pio_update_pins(s);
+        if (sam_pio_check_wp(s, offset)) {
+            s->per |= val32;
+            sam_pio_update_pins(s);
+        }
         break;
     case PIO_PDR:
-        s->per &= ~val32;
-        sam_pio_update_pins(s);
+        if (sam_pio_check_wp(s, offset)) {
+            s->per &= ~val32;
+            sam_pio_update_pins(s);
+        }
         break;
     case PIO_OER:
-        s->oer |= val32;
-        sam_pio_update_pins(s);
+        if (sam_pio_check_wp(s, offset)) {
+            s->oer |= val32;
+            sam_pio_update_pins(s);
+        }
         break;
     case PIO_ODR:
-        s->oer &= ~val32;
-        sam_pio_update_pins(s);
+        if (sam_pio_check_wp(s, offset)) {
+            s->oer &= ~val32;
+            sam_pio_update_pins(s);
+        }
         break;
     case PIO_SODR:
         s->odsr |= val32;
@@ -172,15 +238,54 @@ static void sam_pio_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         sam_pio_update_pins(s);
         break;
     case PIO_ODSR:
-        s->odsr = val32;
+        s->odsr = (s->odsr & ~s->owsr) | (val32 & s->owsr);
         sam_pio_update_pins(s);
         break;
+    case PIO_IER:
+        s->imr |= val32;
+        sam_pio_update_irq(s);
+        break;
+    case PIO_IDR:
+        s->imr &= ~val32;
+        sam_pio_update_irq(s);
+        break;
     case PIO_PUER:
-        /* PUSR is active-low per DS60001527D §32.6.1: 0 = pull-up enabled */
-        s->puer &= ~val32;
+        if (sam_pio_check_wp(s, offset)) {
+            /* PUSR is active-low per DS60001527D §32.6.1: 0 = pull-up enabled */
+            s->puer &= ~val32;
+        }
         break;
     case PIO_PUDR:
-        s->puer |= val32;
+        if (sam_pio_check_wp(s, offset)) {
+            s->puer |= val32;
+        }
+        break;
+    case PIO_ABCDSR1:
+        if (sam_pio_check_wp(s, offset)) {
+            s->abcdsr1 = val32;
+        }
+        break;
+    case PIO_ABCDSR2:
+        if (sam_pio_check_wp(s, offset)) {
+            s->abcdsr2 = val32;
+        }
+        break;
+    case PIO_OWER:
+        if (sam_pio_check_wp(s, offset)) {
+            s->owsr |= val32;
+        }
+        break;
+    case PIO_OWDR:
+        if (sam_pio_check_wp(s, offset)) {
+            s->owsr &= ~val32;
+        }
+        break;
+    case PIO_WPMR:
+        if ((val32 & 0xFFFFFF00U) == PIO_WPKEY) {
+            s->wpmr = val32 & 1U;
+        } else if (s->wpmr & 1U) {
+            s->wpsr = 1U | (((uint32_t)offset & 0xFFFFU) << 8);
+        }
         break;
     default:
         break;
@@ -244,6 +349,14 @@ static void sam_pio_reset(DeviceState *dev)
     s->odsr = 0x00000000;
     s->pdsr = 0xFFFFFFFF; /* Pull-ups keep input pins high by default */
     s->puer = 0x00000000; /* Active-low PUSR: 0 = pull-ups enabled at reset */
+    s->imr = 0;
+    s->isr = 0;
+    s->abcdsr1 = 0;
+    s->abcdsr2 = 0;
+    s->owsr = 0;
+    s->wpmr = 0;
+    s->wpsr = 0;
+    sam_pio_update_irq(s);
 }
 
 static const Property sam_pio_properties[] = {

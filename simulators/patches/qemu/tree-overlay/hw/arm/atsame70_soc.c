@@ -1191,6 +1191,50 @@ static const MemoryRegionOps sam_tc_extra_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+static uint64_t sam_wpmr_block_read(void *opaque, hwaddr offset, unsigned size)
+{
+    typeof(((ATSAME70SoCState *)0)->sys_blocks[0]) *blk = opaque;
+    if (offset == 0xE4) {
+        return blk->wpmr & 1U;
+    }
+    if (offset == 0xE8) {
+        uint32_t v = blk->wpsr;
+        blk->wpsr = 0;
+        return v;
+    }
+    uint32_t idx = (uint32_t)(offset >> 2);
+    return (idx < 64) ? blk->regs[idx] : 0;
+}
+
+static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
+{
+    typeof(((ATSAME70SoCState *)0)->sys_blocks[0]) *blk = opaque;
+    uint32_t v = (uint32_t)val;
+    if (offset == 0xE4) {
+        if ((v & 0xFFFFFF00U) == blk->wpkey) {
+            blk->wpmr = v & 1U;
+        } else if (blk->wpmr & 1U) {
+            blk->wpsr = 1U | (0xE4U << 8);
+        }
+        return;
+    }
+    if (blk->wpmr & 1U) {
+        blk->wpsr = 1U | (((uint32_t)offset & 0xFFFFU) << 8);
+        return;
+    }
+    uint32_t idx = (uint32_t)(offset >> 2);
+    if (idx < 64) {
+        blk->regs[idx] = v;
+    }
+}
+
+static const MemoryRegionOps sam_wpmr_block_ops = {
+    .read = sam_wpmr_block_read,
+    .write = sam_wpmr_block_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
 static void atsame70_soc_init(Object *obj)
 {
     ATSAME70SoCState *s = ATSAME70_SOC(obj);
@@ -1492,15 +1536,17 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     qdev_connect_gpio_out_named(DEVICE(&s->dacc), "dma-req", 0,
                                 qdev_get_gpio_in_named(DEVICE(&s->xdmac), "request", 30));
 
-    /* 24. RSTC Reset Controller (0x400E1800, size 0x10) */
+    /* 24. RSTC Reset Controller (0x400E1800, size 0x10, IRQ 1) */
     memory_region_init_io(&s->rstc_iomem, OBJECT(dev), &sam_rstc_ops, s,
                           "atsame70.rstc", 0x10);
     memory_region_add_subregion(system_memory, ATSAME70_RSTC_BASE, &s->rstc_iomem);
+    s->rstc_irq = qdev_get_gpio_in(armv7m, 1);
 
-    /* 24a. SUPC Supply Controller (0x400E1810, size 0x20) */
+    /* 24a. SUPC Supply Controller (0x400E1810, size 0x20, IRQ 0) */
     memory_region_init_io(&s->supc_iomem, OBJECT(dev), &sam_supc_ops, s,
                           "atsame70.supc", 0x20);
     memory_region_add_subregion(system_memory, ATSAME70_SUPC_BASE, &s->supc_iomem);
+    s->supc_irq = qdev_get_gpio_in(armv7m, 0);
 
     /* 24b. CHIPID (0x400E0940, size 0x20) - priority 1 to override UART0 window */
     memory_region_init_io(&s->chipid_iomem, OBJECT(dev), &sam_chipid_ops, s,
@@ -1595,6 +1641,26 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->tc3_iomem, OBJECT(dev), &sam_tc_extra_ops,
                           &s->tc_extra_bmr[2], "atsame70.tc3", 0x100);
     memory_region_add_subregion(system_memory, ATSAME70_TC3_BASE, &s->tc3_iomem);
+
+    /* 32. Remaining DS60001527D Table 14-1 Blocks (SMC, SSC, ISI, SDRAMC, I2SC0..1) */
+    static const struct { const char *name; hwaddr base; uint32_t key; } extra_blocks[6] = {
+        { "atsame70.smc",    ATSAME70_SMC_BASE,    0x534D4300U },
+        { "atsame70.ssc",    ATSAME70_SSC_BASE,    0x53534300U },
+        { "atsame70.isi",    ATSAME70_ISI_BASE,    0x49534900U },
+        { "atsame70.sdramc", ATSAME70_SDRAMC_BASE, 0x53445200U },
+        { "atsame70.i2sc0",  ATSAME70_I2SC0_BASE,  0x49325300U },
+        { "atsame70.i2sc1",  ATSAME70_I2SC1_BASE,  0x49325300U },
+    };
+    MemoryRegion *extra_mrs[6] = {
+        &s->smc_iomem, &s->ssc_iomem, &s->isi_iomem,
+        &s->sdramc_iomem, &s->i2sc0_iomem, &s->i2sc1_iomem
+    };
+    for (int i = 0; i < 6; i++) {
+        s->sys_blocks[i].wpkey = extra_blocks[i].key;
+        memory_region_init_io(extra_mrs[i], OBJECT(dev), &sam_wpmr_block_ops,
+                              &s->sys_blocks[i], extra_blocks[i].name, 0x100);
+        memory_region_add_subregion(system_memory, extra_blocks[i].base, extra_mrs[i]);
+    }
 }
 
 static void atsame70_soc_reset(DeviceState *dev)

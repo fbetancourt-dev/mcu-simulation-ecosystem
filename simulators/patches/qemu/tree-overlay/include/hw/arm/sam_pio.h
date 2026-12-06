@@ -22,11 +22,18 @@ struct SamPioState {
     qemu_irq irq;
     qemu_irq pin_out[32];
 
-    uint32_t per;  /* PIO Enable Register */
-    uint32_t oer;  /* Output Enable Register */
-    uint32_t odsr; /* Output Data Status Register */
-    uint32_t pdsr; /* Pin Data Status Register */
-    uint32_t puer; /* Pull-up Enable Register */
+    uint32_t per;     /* PIO Enable Register */
+    uint32_t oer;     /* Output Enable Register */
+    uint32_t odsr;    /* Output Data Status Register */
+    uint32_t pdsr;    /* Pin Data Status Register */
+    uint32_t puer;    /* Pull-up Enable Register */
+    uint32_t imr;     /* Interrupt Mask Register */
+    uint32_t isr;     /* Interrupt Status Register */
+    uint32_t abcdsr1; /* Peripheral Select Register 1 */
+    uint32_t abcdsr2; /* Peripheral Select Register 2 */
+    uint32_t owsr;    /* Output Write Status Register */
+    uint32_t wpmr;    /* Write Protection Mode Register */
+    uint32_t wpsr;    /* Write Protection Status Register */
 
     char *port_name;
     int fifo_fd;

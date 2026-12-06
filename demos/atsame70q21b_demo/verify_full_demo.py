@@ -73,6 +73,9 @@ def test_qemu():
     assert "[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS" in stdout, "Power-loss resilience test failed in QEMU"
     assert "[NC-SAME70-PWM-WPCR] ATSAME70 PWM Write Protection & WPSR Latching: [PASS]" in stdout, "PWM WPCR failed in QEMU"
     assert "[NC-SAME70-RTC] ATSAME70 RTC Read-Only SR, SCCR Flag Clear & VER BCD Validation: [PASS]" in stdout, "RTC NC failed in QEMU"
+    assert "[NC-SAME70-TWIHS] WO CR, SR=0x03000009 & NACK Read-to-Clear: [PASS]" in stdout, "TWIHS NC failed in QEMU"
+    assert "[NC-SAME70-SYS] PIO WPMR/OWSR, SMC & I2SC0 WPMR Lockout: [PASS]" in stdout, "PIO/SMC/I2SC0 NC failed in QEMU"
+    assert "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]" in stdout, "AES-256 CBC failed in QEMU"
     assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
     print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, UART, SPI, TWIHS, MCAN, LIN, RS485, USB, FatFs, QSPI, XDMAC, FIFOs, DACC, Motor, Cache, MPU, AFEC0, WDT, CRYPTO+QDEC, RTC-CALENDAR, EEFC-GPNVM, GMAC-ETHERNET, MULTI-MASTER-STRESS, PACKET-FUZZING, POWER-LOSS-RESILIENCE 100% PASS!\n")
@@ -305,6 +308,9 @@ def test_renode():
         "[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS",
         "[NC-SAME70-PWM-WPCR] ATSAME70 PWM Write Protection & WPSR Latching: [PASS]",
         "[NC-SAME70-RTC] ATSAME70 RTC Read-Only SR, SCCR Flag Clear & VER BCD Validation: [PASS]",
+        "[NC-SAME70-TWIHS] WO CR, SR=0x03000009 & NACK Read-to-Clear: [PASS]",
+        "[NC-SAME70-SYS] PIO WPMR/OWSR, SMC & I2SC0 WPMR Lockout: [PASS]",
+        "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]",
     ]:
         assert marker in stdout, f"Missing marker in Renode output: {marker}"
 

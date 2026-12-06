@@ -421,7 +421,9 @@ static void test_twihs(void)
 
     uart_puts(">>> [TWIHS0] Testing High-Speed Two-Wire (I2C) Interface...\n");
     *twihs_cr = (1U << 7); /* SWRST */
+    uint32_t sr_reset = *twihs_sr;
     *twihs_cr = (1U << 2) | (1U << 5); /* MSEN | SVDIS */
+    bool cr_wo = (*twihs_cr == 0U);
     *twihs_cwgr = 0x00010A0AU;
     *twihs_mmr = (0x1DU << 16) | (1U << 12) | (1U << 8); /* DADR=0x1D, MREAD=1, IADRSZ=1 */
     *twihs_iadr = 0x0DU; /* FXOS8700CQ WHO_AM_I */
@@ -440,6 +442,18 @@ static void test_twihs(void)
     } else {
         uart_puts("    WHO_AM_I: No I2C slave attached (RXRDY=0)\n");
         uart_puts(">>> [TWIHS0] Sensor Identification: SKIP (no I2C slave)\n");
+    }
+
+    /* NC-TWIHS: Verify CR is Write-Only, SR reset has TXCOMP|SCL|SDA, and NACK is Read-to-Clear */
+    *twihs_mmr = (0x7EU << 16) | (1U << 12); /* Non-existent slave */
+    *twihs_cr = (1U << 0) | (1U << 1);
+    uint32_t sr_nack = *twihs_sr;
+    uint32_t sr_cleared = *twihs_sr;
+    if (cr_wo && ((sr_reset & 0x03000009U) == 0x03000009U) &&
+        (sr_nack & (1U << 8)) && !(sr_cleared & (1U << 8))) {
+        uart_puts("[NC-SAME70-TWIHS] WO CR, SR=0x03000009 & NACK Read-to-Clear: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-TWIHS] TWIHS Silicon Semantics: [FAIL]\n");
     }
 }
 
@@ -828,6 +842,39 @@ static void test_fifos(void)
         uart_puts(">>> [FIFOs] All Hardware Peripheral Buffers: PASS\n");
     } else {
         uart_puts(">>> [FIFOs] All Hardware Peripheral Buffers: FAIL\n");
+    }
+
+    /* NC-PIO-OWSR & WPMR + SMC/I2SC0 WPMR */
+    volatile uint32_t *pioa_ower = (volatile uint32_t *)(PIOA_BASE + 0xA0U);
+    volatile uint32_t *pioa_owsr = (volatile uint32_t *)(PIOA_BASE + 0xA8U);
+    volatile uint32_t *pioa_wpmr = (volatile uint32_t *)(PIOA_BASE + 0xE4U);
+    volatile uint32_t *pioa_wpsr = (volatile uint32_t *)(PIOA_BASE + 0xE8U);
+    volatile uint32_t *smc_wpmr  = (volatile uint32_t *)0x400800E4U;
+    volatile uint32_t *smc_cs0   = (volatile uint32_t *)0x40080000U;
+    volatile uint32_t *i2sc_wpmr = (volatile uint32_t *)0x4008C0E4U;
+    volatile uint32_t *i2sc_mr   = (volatile uint32_t *)0x4008C004U;
+
+    *pioa_wpmr = 0x50494F01U; /* Lock PIOA */
+    *pioa_ower = (1U << 7);   /* Must be rejected while locked */
+    bool pio_wp_ok = ((*pioa_owsr & (1U << 7)) == 0U) && ((*pioa_wpsr & 1U) != 0U);
+    *pioa_wpmr = 0x50494F00U; /* Unlock */
+
+    *smc_cs0 = 0x11223344U;
+    *smc_wpmr = 0x534D4301U;
+    *smc_cs0 = 0xDEADBEEFU;
+    bool smc_ok = (*smc_cs0 == 0x11223344U);
+    *smc_wpmr = 0x534D4300U;
+
+    *i2sc_mr = 0x00000011U;
+    *i2sc_wpmr = 0x49325301U;
+    *i2sc_mr = 0xDEADBEEFU;
+    bool i2sc_ok = (*i2sc_mr == 0x00000011U);
+    *i2sc_wpmr = 0x49325300U;
+
+    if (pio_wp_ok && smc_ok && i2sc_ok) {
+        uart_puts("[NC-SAME70-SYS] PIO WPMR/OWSR, SMC & I2SC0 WPMR Lockout: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-SYS] PIO/SMC/I2SC0 WPMR Lockout: [FAIL]\n");
     }
 }
 
@@ -1305,6 +1352,31 @@ static void test_crypto_qdec(void)
         uart_puts("[NC-SAME70-AES-URAD] ATSAME70 AES URAD Latching & SWRST Clear: [PASS]\n");
     } else {
         uart_puts("[NC-SAME70-AES-URAD] ATSAME70 AES URAD Latching: [FAIL]\n");
+    }
+
+    /* AES-256 CBC Encrypt -> Decrypt Roundtrip Parity Check (QEMU + Renode) */
+    AES_CR = (1U << 8); /* SWRST */
+    AES_MR = (1U << 0) | (2U << 10) | (1U << 12); /* CIPHER=1 (Encrypt), KEYSIZE=2 (256-bit), OPMOD=1 (CBC) */
+    for (int i = 0; i < 8; i++) AES_KEYWR(i) = 0x10203040U + (uint32_t)i;
+    for (int i = 0; i < 4; i++) *(volatile uint32_t *)(AES_BASE + 0x60U + (uint32_t)i * 4U) = 0xA1B2C3D4U + (uint32_t)i;
+    AES_IDATAR(0) = 0x11223344U; AES_IDATAR(1) = 0x55667788U;
+    AES_IDATAR(2) = 0x99AABBCCU; AES_IDATAR(3) = 0xDDEEFF00U;
+    AES_CR = 0x01U;
+    while (!(AES_ISR & 0x01U)) {}
+    uint32_t enc0 = AES_ODATAR(0), enc1 = AES_ODATAR(1), enc2 = AES_ODATAR(2), enc3 = AES_ODATAR(3);
+
+    AES_CR = (1U << 8); /* SWRST */
+    AES_MR = (0U << 0) | (2U << 10) | (1U << 12); /* CIPHER=0 (Decrypt), KEYSIZE=2 (256-bit), OPMOD=1 (CBC) */
+    for (int i = 0; i < 8; i++) AES_KEYWR(i) = 0x10203040U + (uint32_t)i;
+    for (int i = 0; i < 4; i++) *(volatile uint32_t *)(AES_BASE + 0x60U + (uint32_t)i * 4U) = 0xA1B2C3D4U + (uint32_t)i;
+    AES_IDATAR(0) = enc0; AES_IDATAR(1) = enc1; AES_IDATAR(2) = enc2; AES_IDATAR(3) = enc3;
+    AES_CR = 0x01U;
+    while (!(AES_ISR & 0x01U)) {}
+    if (AES_ODATAR(0) == 0x11223344U && AES_ODATAR(1) == 0x55667788U &&
+        AES_ODATAR(2) == 0x99AABBCCU && AES_ODATAR(3) == 0xDDEEFF00U) {
+        uart_puts("[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [FAIL]\n");
     }
 
     /* 3. Test ICM (Integrity Check Monitor) Autonomous DMA SHA-256 Engine */
@@ -2060,6 +2132,7 @@ static void test_same70_usart_overrun_fuzz(void)
     }
     *us1_thr = 0x5AU;
     uint32_t rx = *us1_rhr;
+    *us1_mr = 0x08C0U; /* Restore normal UART mode (exit Local Loopback) */
     if ((rx & 0xFFU) == 0x5AU && !(*us1_csr & (1U << 5))) {
         uart_puts("[FUZZ-HW] ATSAME70 USART1 Clean Recovery 0x5A [PASS]\n");
     } else {

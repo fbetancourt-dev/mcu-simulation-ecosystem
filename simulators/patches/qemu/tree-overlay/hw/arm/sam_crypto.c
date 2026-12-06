@@ -15,6 +15,7 @@
 #include "hw/core/sysbus.h"
 #include "hw/core/irq.h"
 #include "hw/arm/sam_crypto.h"
+#include "crypto/aes.h"
 #include "qemu/timer.h"
 #include "qom/object.h"
 
@@ -254,28 +255,90 @@ static const TypeInfo sam_trng_info = {
 
 static void sam_aes_perform_encryption(SamAESState *s)
 {
-    uint8_t key_bytes[16];
-    uint8_t in_bytes[16];
-    uint8_t out_bytes[16];
-    uint8_t round_keys[176];
+    uint32_t keysize_code = (s->mr >> 10) & 0x03U;
+    int key_bits = (keysize_code == 1) ? 192 : ((keysize_code == 2) ? 256 : 128);
+    int key_words = key_bits / 32;
+    bool encrypt = (s->mr & 0x01U) != 0;
+    uint32_t opmod = (s->mr >> 12) & 0x07U;
 
-    /* Convert 32-bit registers to byte array (Little-Endian) */
-    for (int i = 0; i < 4; i++) {
+    uint8_t key_bytes[32] = {0};
+    uint8_t in_bytes[16];
+    uint8_t iv_bytes[16];
+    uint8_t out_bytes[16];
+    AES_KEY aes_key;
+
+    for (int i = 0; i < key_words; i++) {
         uint32_t k = s->key[i];
         key_bytes[i * 4 + 0] = (uint8_t)(k & 0xFF);
         key_bytes[i * 4 + 1] = (uint8_t)((k >> 8) & 0xFF);
         key_bytes[i * 4 + 2] = (uint8_t)((k >> 16) & 0xFF);
         key_bytes[i * 4 + 3] = (uint8_t)((k >> 24) & 0xFF);
-
+    }
+    for (int i = 0; i < 4; i++) {
         uint32_t d = s->idatar[i];
         in_bytes[i * 4 + 0] = (uint8_t)(d & 0xFF);
         in_bytes[i * 4 + 1] = (uint8_t)((d >> 8) & 0xFF);
         in_bytes[i * 4 + 2] = (uint8_t)((d >> 16) & 0xFF);
         in_bytes[i * 4 + 3] = (uint8_t)((d >> 24) & 0xFF);
+
+        uint32_t iv = s->ivr[i];
+        iv_bytes[i * 4 + 0] = (uint8_t)(iv & 0xFF);
+        iv_bytes[i * 4 + 1] = (uint8_t)((iv >> 8) & 0xFF);
+        iv_bytes[i * 4 + 2] = (uint8_t)((iv >> 16) & 0xFF);
+        iv_bytes[i * 4 + 3] = (uint8_t)((iv >> 24) & 0xFF);
     }
 
-    aes128_key_expansion(key_bytes, round_keys);
-    aes128_encrypt_block(round_keys, in_bytes, out_bytes);
+    if (opmod == 4) { /* CTR: forward encrypt counter block & XOR */
+        uint8_t keystream[16];
+        AES_set_encrypt_key(key_bytes, key_bits, &aes_key);
+        AES_encrypt(iv_bytes, keystream, &aes_key);
+        for (int i = 0; i < 16; i++) {
+            out_bytes[i] = in_bytes[i] ^ keystream[i];
+        }
+        for (int b = 15; b >= 0; b--) {
+            if (++iv_bytes[b] != 0) {
+                break;
+            }
+        }
+        for (int i = 0; i < 4; i++) {
+            s->ivr[i] = (uint32_t)iv_bytes[i * 4 + 0] |
+                         ((uint32_t)iv_bytes[i * 4 + 1] << 8) |
+                         ((uint32_t)iv_bytes[i * 4 + 2] << 16) |
+                         ((uint32_t)iv_bytes[i * 4 + 3] << 24);
+        }
+    } else if (opmod == 1) { /* CBC */
+        if (encrypt) {
+            uint8_t xored[16];
+            for (int i = 0; i < 16; i++) {
+                xored[i] = in_bytes[i] ^ iv_bytes[i];
+            }
+            AES_set_encrypt_key(key_bytes, key_bits, &aes_key);
+            AES_encrypt(xored, out_bytes, &aes_key);
+            for (int i = 0; i < 4; i++) {
+                s->ivr[i] = (uint32_t)out_bytes[i * 4 + 0] |
+                            ((uint32_t)out_bytes[i * 4 + 1] << 8) |
+                            ((uint32_t)out_bytes[i * 4 + 2] << 16) |
+                            ((uint32_t)out_bytes[i * 4 + 3] << 24);
+            }
+        } else {
+            AES_set_decrypt_key(key_bytes, key_bits, &aes_key);
+            AES_decrypt(in_bytes, out_bytes, &aes_key);
+            for (int i = 0; i < 16; i++) {
+                out_bytes[i] ^= iv_bytes[i];
+            }
+            for (int i = 0; i < 4; i++) {
+                s->ivr[i] = s->idatar[i];
+            }
+        }
+    } else { /* ECB (0) */
+        if (encrypt) {
+            AES_set_encrypt_key(key_bytes, key_bits, &aes_key);
+            AES_encrypt(in_bytes, out_bytes, &aes_key);
+        } else {
+            AES_set_decrypt_key(key_bytes, key_bits, &aes_key);
+            AES_decrypt(in_bytes, out_bytes, &aes_key);
+        }
+    }
 
     for (int i = 0; i < 4; i++) {
         s->odatar[i] = (uint32_t)out_bytes[i * 4 + 0] |
