@@ -131,10 +131,10 @@ namespace Antmicro.Renode.Peripherals.USB
             RegistersCollection.DefineRegister(0x0804) // USBHS_SR
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
                 {
-                    uint sr = 0;
+                    uint sr = 0x00000400u; // Reset value per DS60001527D §39.6.2
                     if((ctrl & CtrlUsbe) != 0)
                     {
-                        sr |= (0x2u << 12); // High-Speed
+                        sr |= (0x1u << 12); // SPEED = 1 (High-Speed)
                         if((ctrl & CtrlFrzclk) == 0)
                         {
                             sr |= SrClkUsable;

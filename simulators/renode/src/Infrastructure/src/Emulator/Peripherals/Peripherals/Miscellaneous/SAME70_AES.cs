@@ -28,6 +28,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             imr = 0;
             isr = 0;
             smod2Idx = 0;
+            outputValid = false;
             Array.Clear(key, 0, key.Length);
             Array.Clear(idatar, 0, idatar.Length);
             Array.Clear(odatar, 0, odatar.Length);
@@ -80,6 +81,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 }
             }
 
+            outputValid = true;
             isr |= 0x01u; // DATRDY
             IRQ.Set((isr & imr) != 0);
         }
@@ -136,6 +138,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             if(smod2Idx >= 4)
                             {
                                 smod2Idx = 0;
+            outputValid = false;
                                 PerformAes();
                             }
                             return;
@@ -150,14 +153,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 RegistersCollection.DefineRegister(0x50 + idx * 4) // AES_ODATARx
                     .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
                     {
-                        if((isr & 0x01u) == 0)
+                        if(!outputValid)
                         {
                             isr |= (1u << 8) | (1u << 12); // URAD=1, URAT=1
                             IRQ.Set((isr & imr) != 0);
                             return 0;
                         }
                         uint v = odatar[idx];
-                        if(idx == 3)
+                        if((mr & (1u << 15)) == 0) // LOD == 0
                         {
                             isr &= ~0x01u;
                             IRQ.Set((isr & imr) != 0);
@@ -174,6 +177,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private uint imr;
         private uint isr;
         private int smod2Idx;
+        private bool outputValid;
         private readonly uint[] key = new uint[8];
         private readonly uint[] idatar = new uint[4];
         private readonly uint[] odatar = new uint[4];

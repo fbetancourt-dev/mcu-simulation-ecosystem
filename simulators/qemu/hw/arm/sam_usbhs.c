@@ -42,9 +42,9 @@ static uint64_t sam_usbhs_read(void *opaque, hwaddr offset, unsigned size)
     case 0x0800: /* USBHS_CTRL */
         return s->ctrl;
     case 0x0804: { /* USBHS_SR */
-        uint32_t sr = 0;
+        uint32_t sr = 0x00000400U; /* Reset value per DS60001527D §39.6.2 */
         if (s->ctrl & USBHS_CTRL_USBE) {
-            sr |= (0x2U << 12); /* SPEED = High-Speed */
+            sr |= (0x1U << 12); /* SPEED = 1 (High-Speed) */
             if (!(s->ctrl & USBHS_CTRL_FRZCLK)) {
                 sr |= USBHS_SR_CLKUSABLE;
             }

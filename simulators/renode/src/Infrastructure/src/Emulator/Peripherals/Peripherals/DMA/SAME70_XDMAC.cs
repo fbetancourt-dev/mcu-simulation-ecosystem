@@ -84,6 +84,36 @@ namespace Antmicro.Renode.Peripherals.DMA
             }
 
             uint ublen = c.Cubc & 0x00FFFFFFu;
+            if(ublen == 0 && (c.Cndc & 0x01u) != 0 && (c.Cnda & ~0x3u) != 0 && c.LinkedListDepth < 64)
+            {
+                uint descAddr = c.Cnda & ~0x3u;
+                uint ndView = (c.Cndc >> 3) & 0x03u;
+                bool ndsup = (c.Cndc & (1u << 1)) != 0;
+                bool nddup = (c.Cndc & (1u << 2)) != 0;
+                c.LinkedListDepth++;
+                c.Cnda = machine.SystemBus.ReadDoubleWord(descAddr);
+                uint w1 = machine.SystemBus.ReadDoubleWord(descAddr + 4);
+                c.Cubc = w1;
+                if(ndView == 0)
+                {
+                    uint ta = machine.SystemBus.ReadDoubleWord(descAddr + 8);
+                    if(ndsup) c.Csa = ta;
+                    if(nddup) c.Cda = ta;
+                }
+                else
+                {
+                    uint w2 = machine.SystemBus.ReadDoubleWord(descAddr + 8);
+                    uint w3 = machine.SystemBus.ReadDoubleWord(descAddr + 12);
+                    if(ndsup) c.Csa = w2;
+                    if(nddup) c.Cda = w3;
+                    if(ndView >= 2)
+                    {
+                        c.Cc = machine.SystemBus.ReadDoubleWord(descAddr + 16);
+                    }
+                }
+                c.Cndc = (c.Cndc & ~0x1Fu) | ((w1 >> 24) & 0x1Fu);
+                ublen = c.Cubc & 0x00FFFFFFu;
+            }
             if(ublen == 0)
             {
                 return;

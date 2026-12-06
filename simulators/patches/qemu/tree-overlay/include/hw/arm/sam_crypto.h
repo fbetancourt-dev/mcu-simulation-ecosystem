@@ -67,6 +67,7 @@ struct SamAESState {
     uint32_t odatar[4];
     uint32_t ivr[4];
     uint8_t  input_idx;
+    bool     output_valid;
 };
 
 #endif /* HW_ARM_SAM_CRYPTO_H */

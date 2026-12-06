@@ -84,7 +84,36 @@ static void sam_xdmac_transfer_channel(SamXDMACState *s, int ch_idx, bool periph
         return;
     }
 
+    /* Descriptor-only start per DS60001527D §36.5.4.3 when CUBC.UBLEN == 0 */
     uint32_t ublen = c->cubc & 0x00FFFFFF;
+    if (ublen == 0 && (c->cndc & 0x01U) && (c->cnda & ~0x3U)) {
+        uint32_t desc_addr = c->cnda & ~0x3U;
+        uint32_t nd_view = (c->cndc >> 3) & 0x03U;
+        bool ndsup = (c->cndc & (1U << 1)) != 0;
+        bool nddup = (c->cndc & (1U << 2)) != 0;
+        uint32_t next_cnda = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0;
+        address_space_read(&address_space_memory, desc_addr, MEMTXATTRS_UNSPECIFIED, &next_cnda, 4);
+        address_space_read(&address_space_memory, desc_addr + 4, MEMTXATTRS_UNSPECIFIED, &w1, 4);
+        c->cnda = next_cnda;
+        c->cubc = w1;
+        if (nd_view == 0) {
+            address_space_read(&address_space_memory, desc_addr + 8, MEMTXATTRS_UNSPECIFIED, &w2, 4);
+            if (ndsup) c->csa = w2;
+            if (nddup) c->cda = w2;
+        } else {
+            address_space_read(&address_space_memory, desc_addr + 8, MEMTXATTRS_UNSPECIFIED, &w2, 4);
+            address_space_read(&address_space_memory, desc_addr + 12, MEMTXATTRS_UNSPECIFIED, &w3, 4);
+            if (ndsup) c->csa = w2;
+            if (nddup) c->cda = w3;
+            if (nd_view >= 2) {
+                address_space_read(&address_space_memory, desc_addr + 16, MEMTXATTRS_UNSPECIFIED, &w4, 4);
+                c->cc = w4;
+            }
+        }
+        /* Update CNDC from MBR_UBC[28:24] (NDE, NSEN, NDEN, NVIEW) per §36.6.2.1 */
+        c->cndc = (c->cndc & ~0x1FU) | ((w1 >> 24) & 0x1FU);
+        ublen = c->cubc & 0x00FFFFFF;
+    }
     if (ublen == 0) {
         return;
     }

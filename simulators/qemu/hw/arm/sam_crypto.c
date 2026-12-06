@@ -284,6 +284,7 @@ static void sam_aes_perform_encryption(SamAESState *s)
                        ((uint32_t)out_bytes[i * 4 + 3] << 24);
     }
 
+    s->output_valid = true;
     s->isr |= 0x01; /* DATRDY = 1 */
     if (s->imr & 0x01) {
         qemu_irq_pulse(s->irq);
@@ -298,16 +299,18 @@ static uint64_t sam_aes_read(void *opaque, hwaddr offset, unsigned size)
         int idx = (offset - 0x50) >> 2;
         if (idx >= 0 && idx < 4) {
             /*
-             * DS60001527 §42.7.4: Reading ODATAR before DATRDY=1 asserts
-             * URAD (Unspecified Register Access Detection, bit 8) with URAT=1.
+             * DS60001527 §57.4.3.1.1 & §57.5.6: Reading ODATAR before any
+             * completed output (during processing / before start) sets URAD.
+             * With LOD=0, reading any ODATARx clears DATRDY while keeping all
+             * 4 output words readable.
              */
-            if (!(s->isr & 0x01)) {
+            if (!s->output_valid) {
                 s->isr |= (1U << 8) | (1U << 12); /* URAD=1, URAT=1 */
                 return 0;
             }
             uint32_t val = s->odatar[idx];
-            if (idx == 3) {
-                s->isr &= ~0x01; /* Reading ODATAR3 clears DATRDY */
+            if (!(s->mr & (1U << 15))) { /* LOD == 0 */
+                s->isr &= ~0x01; /* Clear DATRDY on output read */
             }
             return val;
         }
@@ -370,10 +373,10 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
     case 0x00: /* AES_CR */
         if (val & (1U << 8)) { /* SWRST (Bit 8 per DS60001527 §42.7.1) */
             s->isr = 0;
-    s->smod2_idx = 0;
+            s->smod2_idx = 0;
+            s->output_valid = false;
             s->imr = 0;
             s->mr = 0;
-            s->smod2_idx = 0;
             memset(s->idatar, 0, sizeof(s->idatar));
             memset(s->odatar, 0, sizeof(s->odatar));
         }
@@ -413,6 +416,7 @@ static void sam_aes_reset(DeviceState *dev)
     s->imr = 0;
     s->isr = 0;
     s->smod2_idx = 0;
+    s->output_valid = false;
     memset(s->key, 0, sizeof(s->key));
     memset(s->idatar, 0, sizeof(s->idatar));
     memset(s->odatar, 0, sizeof(s->odatar));

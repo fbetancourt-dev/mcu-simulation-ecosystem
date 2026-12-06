@@ -55,6 +55,46 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         };
 
         private static uint RotR(uint x, int n) => (x >> n) | (x << (32 - n));
+        private static uint RotL(uint x, int n) => (x << n) | (x >> (32 - n));
+
+        private static byte[] ComputeRawSha1(byte[] data)
+        {
+            uint[] h = { 0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u };
+            uint[] w = new uint[80];
+            for(int off = 0; off + 64 <= data.Length; off += 64)
+            {
+                for(int i = 0; i < 16; i++)
+                {
+                    int b = off + i * 4;
+                    w[i] = ((uint)data[b] << 24) | ((uint)data[b + 1] << 16) | ((uint)data[b + 2] << 8) | data[b + 3];
+                }
+                for(int i = 16; i < 80; i++)
+                {
+                    w[i] = RotL(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+                }
+                uint a = h[0], b0 = h[1], c = h[2], d = h[3], e = h[4];
+                for(int i = 0; i < 80; i++)
+                {
+                    uint f, k;
+                    if(i < 20) { f = (b0 & c) | ((~b0) & d); k = 0x5A827999u; }
+                    else if(i < 40) { f = b0 ^ c ^ d; k = 0x6ED9EBA1u; }
+                    else if(i < 60) { f = (b0 & c) | (b0 & d) | (c & d); k = 0x8F1BBCDCu; }
+                    else { f = b0 ^ c ^ d; k = 0xCA62C1D6u; }
+                    uint temp = RotL(a, 5) + f + e + k + w[i];
+                    e = d; d = c; c = RotL(b0, 30); b0 = a; a = temp;
+                }
+                h[0] += a; h[1] += b0; h[2] += c; h[3] += d; h[4] += e;
+            }
+            byte[] outBytes = new byte[20];
+            for(int i = 0; i < 5; i++)
+            {
+                outBytes[i * 4 + 0] = (byte)(h[i] >> 24);
+                outBytes[i * 4 + 1] = (byte)(h[i] >> 16);
+                outBytes[i * 4 + 2] = (byte)(h[i] >> 8);
+                outBytes[i * 4 + 3] = (byte)h[i];
+            }
+            return outBytes;
+        }
 
         private static byte[] ComputeRawSha256(byte[] data, bool sha224)
         {
@@ -124,10 +164,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 byte[] digest;
                 if(algo == 0)
                 {
-                    using(HashAlgorithm hasher = SHA1.Create())
-                    {
-                        digest = hasher.ComputeHash(buffer);
-                    }
+                    digest = ComputeRawSha1(buffer);
                 }
                 else
                 {

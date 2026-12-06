@@ -48,6 +48,51 @@ static const uint32_t sha256_k[64] = {
 };
 
 static inline uint32_t icm_rotr(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
+static inline uint32_t icm_rotl(uint32_t x, int n) { return (x << n) | (x >> (32 - n)); }
+
+static void sam_icm_raw_sha1(const uint8_t *data, uint32_t len, uint8_t out[20])
+{
+    uint32_t h[5] = {
+        0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U, 0xC3D2E1F0U
+    };
+    uint32_t w[80];
+    for (uint32_t off = 0; off + 64 <= len; off += 64) {
+        const uint8_t *b = data + off;
+        for (int i = 0; i < 16; i++) {
+            w[i] = ((uint32_t)b[i * 4] << 24) | ((uint32_t)b[i * 4 + 1] << 16) |
+                   ((uint32_t)b[i * 4 + 2] << 8) | (uint32_t)b[i * 4 + 3];
+        }
+        for (int i = 16; i < 80; i++) {
+            w[i] = icm_rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        }
+        uint32_t a = h[0], bb = h[1], c = h[2], d = h[3], e = h[4];
+        for (int i = 0; i < 80; i++) {
+            uint32_t f, k;
+            if (i < 20) {
+                f = (bb & c) | ((~bb) & d);
+                k = 0x5A827999U;
+            } else if (i < 40) {
+                f = bb ^ c ^ d;
+                k = 0x6ED9EBA1U;
+            } else if (i < 60) {
+                f = (bb & c) | (bb & d) | (c & d);
+                k = 0x8F1BBCDCU;
+            } else {
+                f = bb ^ c ^ d;
+                k = 0xCA62C1D6U;
+            }
+            uint32_t temp = icm_rotl(a, 5) + f + e + k + w[i];
+            e = d; d = c; c = icm_rotl(bb, 30); bb = a; a = temp;
+        }
+        h[0] += a; h[1] += bb; h[2] += c; h[3] += d; h[4] += e;
+    }
+    for (int i = 0; i < 5; i++) {
+        out[i * 4]     = (uint8_t)(h[i] >> 24);
+        out[i * 4 + 1] = (uint8_t)(h[i] >> 16);
+        out[i * 4 + 2] = (uint8_t)(h[i] >> 8);
+        out[i * 4 + 3] = (uint8_t)h[i];
+    }
+}
 
 static void sam_icm_raw_sha256(const uint8_t *data, uint32_t len, bool sha224, uint8_t out[32])
 {
@@ -141,12 +186,8 @@ static void sam_icm_process_regions(SamICMState *s)
         gsize digest_size = 32;
 
         if (algo == 0) {
-            GChecksum *cs = g_checksum_new(G_CHECKSUM_SHA1);
-            g_checksum_update(cs, buffer, byte_len);
             digest_size = 20;
-            gsize dlen = digest_size;
-            g_checksum_get_digest(cs, computed_digest, &dlen);
-            g_checksum_free(cs);
+            sam_icm_raw_sha1(buffer, byte_len, computed_digest);
         } else {
             digest_size = (algo == 4) ? 28 : 32;
             sam_icm_raw_sha256(buffer, byte_len, algo == 4, computed_digest);
