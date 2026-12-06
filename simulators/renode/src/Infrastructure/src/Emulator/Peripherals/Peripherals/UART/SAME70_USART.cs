@@ -86,9 +86,9 @@ namespace Antmicro.Renode.Peripherals.UART
 
         private void DefineRegisters()
         {
-            registers.DefineRegister(0x00) // US_CR
+            registers.DefineRegister(0x00) // US_CR (Write-Only per DS60001527D §44.7.1)
                 .WithValueField(0, 32,
-                    valueProviderCallback: _ => cr,
+                    valueProviderCallback: _ => 0,
                     writeCallback: (_, val) =>
                     {
                         uint v = (uint)val;

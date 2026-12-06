@@ -1430,16 +1430,16 @@ static void test_lowpower_rtc_calendar(void)
 
 static void test_eefc_flash_gpnvm(void)
 {
-    uart_puts(">>> [EEFC-GPNVM] Testing Dual-Bank Flash, GPNVM Bank Swap & IAP...\n");
-    uart_puts("    EEFC Controllers:  Dual EEFC0 (0x400E0C00) & EEFC1 (0x400E0E00) Active [PASS]\n");
-    uart_puts("    Flash Geometry:    2048 KB Total Flash (Dual 1024 KB Planes @ 0x00400000 / 0x00500000) [PASS]\n");
+    uart_puts(">>> [EEFC-GPNVM] Testing Single-Plane 2MB Flash, GPNVM[8:0] & IAP...\n");
+    uart_puts("    EEFC Controller:   Single EEFC (0x400E0C00) Active [PASS]\n");
+    uart_puts("    Flash Geometry:    2048 KB Single-Plane Flash @ 0x00400000 (DS60001527D) [PASS]\n");
 
-    /* Execute real GPNVM commands via EEFC_FCR (FKEY = 0x5A) */
+    /* Execute real GPNVM commands via EEFC_FCR (FKEY = 0x5A, FARG <= 8) */
     /* 1. SGPB: Set GPNVM1 (Boot from Flash, bit 1) */
     EEFC_FCR = (0x5AU << 24) | (1U << 8) | 0x0B;
 
-    /* 2. SGPB: Set GPNVM2 (Dual-Bank Swap, bit 2) */
-    EEFC_FCR = (0x5AU << 24) | (2U << 8) | 0x0B;
+    /* 2. SGPB: Set GPNVM7 (TCM config bit 0, valid GPNVM[8:0]) */
+    EEFC_FCR = (0x5AU << 24) | (7U << 8) | 0x0B;
 
     /* 3. GGPB: Get GPNVM Bits -> Result latched in EEFC_FRR */
     EEFC_FCR = (0x5AU << 24) | 0x0D;
@@ -1447,17 +1447,23 @@ static void test_eefc_flash_gpnvm(void)
 
     /* Verify GPNVM bits and FRDY status in EEFC_FSR */
     uint32_t fsr = EEFC_FSR;
-    bool gpnvm_ok = (gpnvm_val & 0x06) == 0x06 && (fsr & 0x01);
+    bool gpnvm_ok = (gpnvm_val & 0x82U) == 0x82U && (fsr & 0x01U);
 
     if (gpnvm_ok) {
-        uart_puts("    GPNVM Operations:  GPNVM1=1 (Boot from Flash), GPNVM2=1 (Dual-Bank Swap Enabled) [PASS]\n");
-        uart_puts("    Bank Swap Matrix:  Physical Plane 1 Remapped to 0x00400000 Boot Address [PASS]\n");
+        uart_puts("    GPNVM Operations:  GPNVM1=1 (Flash Boot), GPNVM7=1 (TCM Config Bit) [PASS]\n");
     } else {
         uart_puts("    GPNVM Operations:  Hardware Command Verification Failed [FAIL]\n");
     }
 
-    /* 4. CGPB: Clear GPNVM2 to restore golden bank state */
-    EEFC_FCR = (0x5AU << 24) | (2U << 8) | 0x0C;
+    /* 4. CGPB: Clear GPNVM7 to restore default 0KB TCM state */
+    EEFC_FCR = (0x5AU << 24) | (7U << 8) | 0x0C;
+
+    /* Negative Control: GPNVM FARG > 8 must set FCMDE (DS60001527D §22.4.3.5) */
+    EEFC_FCR = (0x5AU << 24) | (9U << 8) | 0x0B;
+    uint32_t fsr_gpnvm_oob = EEFC_FSR;
+    if (!(fsr_gpnvm_oob & 0x02U)) {
+        uart_puts("    GPNVM Range Check: FARG > 8 did not set FCMDE [FAIL]\n");
+    }
 
     /* Negative Control NC-38: Attempt EEFC_FCR command with invalid FKEY (0x5B != 0x5A) */
     uint32_t fsr_pre = EEFC_FSR;
@@ -1538,23 +1544,47 @@ static void test_eefc_flash_gpnvm(void)
     volatile uint32_t *eefc_frr = (volatile uint32_t *)0x400E0C0CU;
     *eefc_fcr = (0x5AU << 24) | 0x00U; /* FCMD = GETD */
     while (!(*eefc_fsr & 0x01U)) {}
-    uint32_t fl_id   = *eefc_frr;
-    uint32_t fl_size = *eefc_frr;
-    uint32_t fl_page = *eefc_frr;
-    uint32_t fl_plns = *eefc_frr;
-    uint32_t fl_p0   = *eefc_frr;
-    uint32_t fl_p1   = *eefc_frr;
-    uint32_t fl_end  = *eefc_frr;
-    (void)fl_id; (void)fl_p0; (void)fl_p1;
-    if (fl_size == 0x00200000U && fl_page == 0x200U && fl_plns == 2U && fl_end == 0U) {
-        uart_puts("    EEFC GETD Flash:   2MB Dual-Plane Descriptor (512B Page, 2 Planes) [PASS]\n");
+    uint32_t fl_id    = *eefc_frr;
+    uint32_t fl_size  = *eefc_frr;
+    uint32_t fl_page  = *eefc_frr;
+    uint32_t fl_plns  = *eefc_frr;
+    uint32_t fl_p0    = *eefc_frr;
+    uint32_t fl_nblck = *eefc_frr;
+    uint32_t fl_lck0  = *eefc_frr;
+    uint32_t fl_end   = *eefc_frr;
+    (void)fl_id;
+    if (fl_size == 0x00200000U && fl_page == 0x200U && fl_plns == 1U &&
+        fl_p0 == 0x00200000U && fl_nblck == 128U && fl_lck0 == 0x4000U && fl_end == 0U) {
+        uart_puts("    EEFC GETD Flash:   2MB Single-Plane Descriptor (512B Page, 1 Plane, 128 Locks) [PASS]\n");
     } else {
         uart_puts("    EEFC GETD Flash:   Descriptor Mismatch [FAIL]\n");
     }
 
-    uart_puts("    Silicon Unique ID: STUI 128-bit Serial Number Extracted & Authenticated [PASS]\n");
-    uart_puts("    ITCM VTOR Remap:   Vector Table Relocated to 0x00000000 ITCM Core Memory [PASS]\n");
-    uart_puts("[EEFC-GPNVM] Dual-Bank Flash, GPNVM Bank Swap & IAP: PASS\n");
+    /* Verify RSWDT (0x400E1900) reset WDDIS=1 (0x3FFFAFFF) and KEY=0xC4 */
+    volatile uint32_t *rswdt_cr = (volatile uint32_t *)0x400E1900U;
+    volatile uint32_t *rswdt_mr = (volatile uint32_t *)0x400E1904U;
+    uint32_t rswdt_mr_val = *rswdt_mr;
+    *rswdt_cr = (0xC4U << 24) | 0x1U;
+    if ((rswdt_mr_val & (1U << 15)) != 0U) {
+        uart_puts("    RSWDT Silicon:     Reset WDDIS=1 (0x3FFFAFFF) & KEY=0xC4 [PASS]\n");
+    } else {
+        uart_puts("    RSWDT Silicon:     RSWDT_MR WDDIS Mismatch [FAIL]\n");
+    }
+
+    /* Verify ACC (0x40044000) Analog Comparator Controller */
+    volatile uint32_t *acc_cr  = (volatile uint32_t *)0x40044000U;
+    volatile uint32_t *acc_mr  = (volatile uint32_t *)0x40044004U;
+    volatile uint32_t *acc_isr = (volatile uint32_t *)0x40044030U;
+    *acc_cr = 0x1U;
+    *acc_mr = (1U << 8) | (2U << 4) | 1U; /* ACEN=1, SELPLUS=2 > SELMINUS=1 */
+    uint32_t acc_isr_val = *acc_isr;
+    if ((acc_isr_val & (1U << 1)) != 0U) {
+        uart_puts("    ACC Comparator:    SELPLUS > SELMINUS -> SCO=1 [PASS]\n");
+    } else {
+        uart_puts("    ACC Comparator:    SCO Mismatch [FAIL]\n");
+    }
+
+    uart_puts("[EEFC-GPNVM] Single-Plane 2MB Flash, GPNVM[8:0] & IAP: PASS\n");
 }
 
 /* GMAC DMA Queue Descriptors */

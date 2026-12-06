@@ -34,7 +34,13 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 
 #define ATSAME70_PMC_BASE     0x400E0600
 #define ATSAME70_UART0_BASE   0x400E0800
+#define ATSAME70_UART1_BASE   0x400E0A00
+#define ATSAME70_UART2_BASE   0x400E1A00
+#define ATSAME70_UART3_BASE   0x400E1C00
+#define ATSAME70_UART4_BASE   0x400E1E00
+#define ATSAME70_USART0_BASE  0x40024000
 #define ATSAME70_USART1_BASE  0x40028000
+#define ATSAME70_USART2_BASE  0x4002C000
 #define ATSAME70_PIOA_BASE    0x400E0E00
 #define ATSAME70_PIOB_BASE    0x400E1000
 #define ATSAME70_PIOC_BASE    0x400E1200
@@ -49,11 +55,15 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_WDT_BASE     0x400E1850
 #define ATSAME70_RSWDT_BASE   0x400E1900
 #define ATSAME70_PWM0_BASE    0x40020000
+#define ATSAME70_PWM1_BASE    0x4005C000
 #define ATSAME70_MCAN0_BASE   0x40030000
 #define ATSAME70_MCAN1_BASE   0x40034000
 #define ATSAME70_USBHS_BASE   0x40038000
 #define ATSAME70_USBHS_IRQ    34
 #define ATSAME70_AFEC0_BASE   0x4003C000
+#define ATSAME70_AFEC1_BASE   0x40064000
+#define ATSAME70_ACC_BASE     0x40044000
+#define ATSAME70_ACC_IRQ      33
 #define ATSAME70_XDMAC_BASE   0x40078000
 #define ATSAME70_GMAC_BASE    0x40050000
 #define ATSAME70_AES_BASE     0x4006C000
@@ -83,6 +93,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_RTC_IRQ      2
 #define ATSAME70_SPI0_BASE    0x40008000
 #define ATSAME70_SPI0_IRQ     21
+#define ATSAME70_SPI1_BASE    0x40058000
+#define ATSAME70_SPI1_IRQ     42
 #define ATSAME70_UTMI_BASE    0x400E0400
 #define ATSAME70_GPBR_BASE    0x400E1890
 
@@ -112,6 +124,7 @@ struct ATSAME70SoCState {
     MemoryRegion gpbr_iomem;
     MemoryRegion twihs0_iomem;
     MemoryRegion tc0_iomem;
+    MemoryRegion acc_iomem;
 
     SamPioState pioa;
     SamPioState piob;
@@ -119,9 +132,17 @@ struct ATSAME70SoCState {
     SamPioState piod;
     SamPioState pioe;
     SamUartState uart0;
+    SamUartState uart1;
+    SamUartState uart2;
+    SamUartState uart3;
+    SamUartState uart4;
+    SamUartState usart0;
     SamUartState usart1;
+    SamUartState usart2;
     SamPwmState pwm0;
+    SamPwmState pwm1;
     SamAFECState afec0;
+    SamAFECState afec1;
     SamXDMACState xdmac;
     CadenceGEMState gmac;
     SamMCANState mcan0;
@@ -136,6 +157,7 @@ struct ATSAME70SoCState {
     SamHsmciState hsmci;
     SamUSBHSState usbhs;
     SamSpiState spi0;
+    SamSpiState spi1;
 
     Clock *sysclk;
 
@@ -147,6 +169,8 @@ struct ATSAME70SoCState {
     uint32_t pmc_mckr;
     uint32_t pmc_usb;
     uint32_t pmc_pck[8];
+    uint32_t pmc_fsmr;
+    uint32_t pmc_fspr;
     uint32_t pmc_sr;
     uint32_t pmc_imr;
     uint32_t pmc_ocr;
@@ -214,6 +238,13 @@ struct ATSAME70SoCState {
     uint32_t utmi_ohciicr;
     uint32_t utmi_cktrim;
     uint32_t gpbr[8];
+    uint32_t acc_mr;
+    uint32_t acc_imr;
+    uint32_t acc_isr;
+    uint32_t acc_acr;
+    uint32_t acc_wpmr;
+    uint32_t acc_wpsr;
+    qemu_irq acc_irq;
 };
 
 #endif

@@ -145,7 +145,7 @@ static void sam_spi_write(void *opaque, hwaddr offset, uint64_t value,
             s->wpsr = 1U | ((uint32_t)offset << 8);
             return;
         }
-        s->imr |= val32 & 0x0000170FU;
+        s->imr |= val32 & 0x0000070FU;
         sam_spi_update_irq(s);
         break;
     case SPI_IDR:
@@ -153,7 +153,7 @@ static void sam_spi_write(void *opaque, hwaddr offset, uint64_t value,
             s->wpsr = 1U | ((uint32_t)offset << 8);
             return;
         }
-        s->imr &= ~(val32 & 0x0000170FU);
+        s->imr &= ~(val32 & 0x0000070FU);
         sam_spi_update_irq(s);
         break;
     case SPI_WPMR:

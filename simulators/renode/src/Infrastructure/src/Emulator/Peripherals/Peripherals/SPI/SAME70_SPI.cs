@@ -161,7 +161,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) =>
                 {
                     if((wpmr & (1u << 1)) != 0) { wpsr = 0x01u | (0x14u << 8); return; }
-                    imr |= (uint)v & 0x0000170Fu;
+                    imr |= (uint)v & 0x0000070Fu;
                     UpdateInterrupts();
                 }, name: "SPI_IER");
 
@@ -169,7 +169,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) =>
                 {
                     if((wpmr & (1u << 1)) != 0) { wpsr = 0x01u | (0x18u << 8); return; }
-                    imr &= ~((uint)v & 0x0000170Fu);
+                    imr &= ~((uint)v & 0x0000070Fu);
                     UpdateInterrupts();
                 }, name: "SPI_IDR");
 

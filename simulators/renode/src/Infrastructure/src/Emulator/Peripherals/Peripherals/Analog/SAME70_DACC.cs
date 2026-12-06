@@ -62,7 +62,12 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         private void ConvertChannel(int ch, ushort val12)
         {
-            chOutput[ch] = (ushort)(val12 & 0x0FFFu);
+            ushort masked = (ushort)(val12 & 0x0FFFu);
+            chOutput[ch] = masked;
+            if((mr & (1u << 23)) != 0 && ch == 0) // DACC_MR.DIFF: complementary Ch1 output
+            {
+                chOutput[1] = (ushort)(0x0FFFu - masked);
+            }
             isr |= (ch == 0) ? (IntEoc0 | IntTxrdy0) : (IntEoc1 | IntTxrdy1);
             chsr |= (ch == 0) ? ChsrDacrdy0 : ChsrDacrdy1;
             UpdateInterrupts();

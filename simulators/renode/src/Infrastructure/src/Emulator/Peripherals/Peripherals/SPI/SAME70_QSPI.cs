@@ -119,6 +119,10 @@ namespace Antmicro.Renode.Peripherals.SPI
                     tdr = (uint)val & 0xFFFFu;
                     if(IsEnabled)
                     {
+                        if((sr & SrRdrf) != 0)
+                        {
+                            sr |= (1u << 3); // OVRES
+                        }
                         if((mr & MrLlb) != 0) // Local Loopback
                         {
                             rdr = tdr;

@@ -122,6 +122,9 @@ static void sam_qspi_mmio_write(void *opaque, hwaddr offset, uint64_t val64, uns
 
     case SAM_QSPI_TDR:
         if (s->sr & SAM_QSPI_SR_QSPIENS) {
+            if (s->sr & SAM_QSPI_SR_RDRF) {
+                s->sr |= (1U << 3); /* OVRES: Overrun Error Status */
+            }
             s->tdr = val & 0xFFFF;
             s->sr &= ~(SAM_QSPI_SR_TDRE | SAM_QSPI_SR_TXEMPTY);
 
@@ -203,8 +206,8 @@ static uint64_t sam_qspi_xip_read(void *opaque, hwaddr offset, unsigned size)
 {
     SamQspiState *s = SAM_QSPI(opaque);
 
-    /* Unenabled access rejection (NC-QSPI-E70-02) */
-    if (!(s->sr & SAM_QSPI_SR_QSPIENS)) {
+    /* Unenabled or non-SMM access rejection (NC-QSPI-E70-02) */
+    if (!(s->sr & SAM_QSPI_SR_QSPIENS) || !(s->mr & SAM_QSPI_MR_SMM)) {
         return 0;
     }
 
@@ -230,8 +233,8 @@ static void sam_qspi_xip_write(void *opaque, hwaddr offset, uint64_t val, unsign
 {
     SamQspiState *s = SAM_QSPI(opaque);
 
-    /* Unenabled access rejection (NC-QSPI-E70-02) */
-    if (!(s->sr & SAM_QSPI_SR_QSPIENS)) {
+    /* Unenabled or non-SMM access rejection (NC-QSPI-E70-02) */
+    if (!(s->sr & SAM_QSPI_SR_QSPIENS) || !(s->mr & SAM_QSPI_MR_SMM)) {
         return;
     }
 
@@ -284,9 +287,10 @@ static void sam_qspi_realize(DeviceState *dev, Error **errp)
 {
     SamQspiState *s = SAM_QSPI(dev);
 
-    /* Allocate 16 MB backing buffer for external serial flash XIP */
+    /* Allocate 16 MB backing buffer for external serial flash XIP (0xFF erased state) */
     s->xip_flash_size = SAM_QSPI_XIP_SIZE;
-    s->xip_flash = g_malloc0(s->xip_flash_size);
+    s->xip_flash = g_malloc(s->xip_flash_size);
+    memset(s->xip_flash, 0xFF, s->xip_flash_size);
 
     /* Region 0: APB Control MMIO (0x100 bytes) */
     memory_region_init_io(&s->mmio, OBJECT(s), &sam_qspi_mmio_ops, s,

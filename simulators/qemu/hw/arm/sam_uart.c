@@ -76,7 +76,8 @@ static uint64_t sam_uart_read(void *opaque, hwaddr offset, unsigned size)
 
     switch (offset) {
     case US_CR:
-        val = s->cr;
+        /* DS60001527D §44.7.1: US_CR is Write-Only */
+        val = 0;
         break;
     case US_MR:
         val = s->mr;

@@ -42,15 +42,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             switch(fcmd)
             {
-                case 0x00: // GETD (Get Flash Descriptor)
+                case 0x00: // GETD (Get Flash Descriptor - DS60001527D §22.4.3.1: single 2MB plane)
                     frrBuffer[0] = 0x00000000; // FL_ID
                     frrBuffer[1] = 0x00200000; // 2MB Flash Size
                     frrBuffer[2] = 0x00000200; // 512B Page Size
-                    frrBuffer[3] = 0x00000002; // 2 Planes
-                    frrBuffer[4] = 0x00100000; // 1MB Plane 0
-                    frrBuffer[5] = 0x00100000; // 1MB Plane 1
+                    frrBuffer[3] = 0x00000001; // 1 Plane (Single-Plane 2MB)
+                    frrBuffer[4] = 0x00200000; // 2MB Plane 0
+                    frrBuffer[5] = 0x00000080; // FL_NB_LOCK = 128
+                    frrBuffer[6] = 0x00004000; // FL_LOCK[0] = 16KB region
                     frrIndex = 0;
-                    frrLength = 6;
+                    frrLength = 7;
                     break;
                 case 0x01: // WP (Write Page)
                 case 0x03: // EWP (Erase and Write Page)
@@ -82,19 +83,27 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     frrIndex = 0;
                     frrLength = 4;
                     break;
-                case 0x0B: // SGPB (Set GPNVM Bit)
-                    if(farg < 32)
+                case 0x0B: // SGPB (Set GPNVM Bit - DS60001527D §22.4.3.5: FARG 0..8 only)
+                    if(farg <= 8)
                     {
                         gpnvm |= (1u << farg);
+                    }
+                    else
+                    {
+                        fsr |= FcmdeMask;
                     }
                     frrBuffer[0] = gpnvm;
                     frrIndex = 0;
                     frrLength = 1;
                     break;
-                case 0x0C: // CGPB (Clear GPNVM Bit)
-                    if(farg < 32)
+                case 0x0C: // CGPB (Clear GPNVM Bit - DS60001527D §22.4.3.5: FARG 0..8 only)
+                    if(farg <= 8)
                     {
                         gpnvm &= ~(1u << farg);
+                    }
+                    else
+                    {
+                        fsr |= FcmdeMask;
                     }
                     frrBuffer[0] = gpnvm;
                     frrIndex = 0;
@@ -125,7 +134,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     writeCallback: (_, val) =>
                     {
                         if((wpmr & 1u) != 0) return;
-                        fmr = (uint)val;
+                        // DS60001527D §22.5.1: FRDY(0), FWS(11:8), SCOD(16), CLOE(26)
+                        fmr = (uint)val & 0x04010F01u;
                         IRQ.Set((fmr & 0x1u) != 0 && (fsr & FrdyMask) != 0);
                     },
                     name: "EEFC_FMR");

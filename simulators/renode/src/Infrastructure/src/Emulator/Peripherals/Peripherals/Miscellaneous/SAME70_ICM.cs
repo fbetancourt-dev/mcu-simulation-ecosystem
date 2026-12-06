@@ -239,8 +239,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         cfg = (uint)val;
                     }, name: "ICM_CFG");
 
-            RegistersCollection.DefineRegister(0x04) // ICM_CTRL
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+            RegistersCollection.DefineRegister(0x04) // ICM_CTRL (Write-Only: reading triggers URAD)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ =>
+                    {
+                        isr |= (1u << 24); // URAD
+                        uasr = 4u;         // URAT = unspecified register access
+                        UpdateInterrupts();
+                        return 0u;
+                    },
+                    writeCallback: (_, val) =>
                 {
                     uint v = (uint)val;
                     if((v & (1u << 2)) != 0) // SWRST

@@ -62,12 +62,15 @@ def test_qemu():
     assert "[WDT] Watchdog Supervision & Early Warning: PASS" in stdout, "WDT test failed in QEMU"
     assert "[CRYPTO-QDEC] AES/ICM Pipeline & TC QDEC: PASS" in stdout, "CRYPTO-QDEC test failed in QEMU"
     assert "[RTC-CALENDAR] BCD Calendar, RTT & SUPC Backup: PASS" in stdout, "RTC-CALENDAR test failed in QEMU"
-    assert "[EEFC-GPNVM] Dual-Bank Flash, GPNVM Bank Swap & IAP: PASS" in stdout, "EEFC-GPNVM test failed in QEMU"
-    assert "EEFC GETD Flash:   2MB Dual-Plane Descriptor (512B Page, 2 Planes) [PASS]" in stdout, "EEFC GETD test failed in QEMU"
+    assert "[EEFC-GPNVM] Single-Plane 2MB Flash, GPNVM[8:0] & IAP: PASS" in stdout, "EEFC-GPNVM test failed in QEMU"
+    assert "EEFC GETD Flash:   2MB Single-Plane Descriptor (512B Page, 1 Plane, 128 Locks) [PASS]" in stdout, "EEFC GETD test failed in QEMU"
+    assert "RSWDT Silicon:     Reset WDDIS=1 (0x3FFFAFFF) & KEY=0xC4 [PASS]" in stdout, "RSWDT check failed in QEMU"
+    assert "ACC Comparator:    SCO Mismatch" not in stdout and "ACC Comparator:    SELPLUS > SELMINUS -> SCO=1 [PASS]" in stdout, "ACC check failed in QEMU"
     assert "[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS" in stdout, "GMAC test failed in QEMU"
     assert "[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: PASS" in stdout, "Multi-Master stress test failed in QEMU"
     assert "[PACKET-FUZZING] SAME70 Malformed Packet Injection (MCAN0 + GMAC + USBHS + USART): PASS" in stdout, "Packet fuzzing test failed in QEMU"
     assert "[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS" in stdout, "Power-loss resilience test failed in QEMU"
+    assert "[FAIL]" not in stdout, "Unexpected [FAIL] detected in QEMU output"
 
     print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, UART, SPI, TWIHS, MCAN, LIN, RS485, USB, FatFs, QSPI, XDMAC, FIFOs, DACC, Motor, Cache, MPU, AFEC0, WDT, CRYPTO+QDEC, RTC-CALENDAR, EEFC-GPNVM, GMAC-ETHERNET, MULTI-MASTER-STRESS, PACKET-FUZZING, POWER-LOSS-RESILIENCE 100% PASS!\n")
 
@@ -269,8 +272,10 @@ def test_renode():
         "[WDT] Watchdog Supervision & Early Warning: PASS",
         "[CRYPTO-QDEC] AES/ICM Pipeline & TC QDEC: PASS",
         "[RTC-CALENDAR] BCD Calendar, RTT & SUPC Backup: PASS",
-        "[EEFC-GPNVM] Dual-Bank Flash, GPNVM Bank Swap & IAP: PASS",
-        "EEFC GETD Flash:   2MB Dual-Plane Descriptor (512B Page, 2 Planes) [PASS]",
+        "[EEFC-GPNVM] Single-Plane 2MB Flash, GPNVM[8:0] & IAP: PASS",
+        "EEFC GETD Flash:   2MB Single-Plane Descriptor (512B Page, 1 Plane, 128 Locks) [PASS]",
+        "RSWDT Silicon:     Reset WDDIS=1 (0x3FFFAFFF) & KEY=0xC4 [PASS]",
+        "ACC Comparator:    SELPLUS > SELMINUS -> SCO=1 [PASS]",
         "[GMAC-ETHERNET] GMAC 10/100 (MII/RMII), Ring Queue & Filter: PASS",
         "[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: PASS",
         "[PACKET-FUZZING] SAME70 Malformed Packet Injection (MCAN0 + GMAC + USBHS + USART): PASS",

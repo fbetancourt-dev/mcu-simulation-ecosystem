@@ -32,6 +32,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             wpsr = 0;
             mor = 0x00000008u;  // MOSCRCEN=1 per DS60001527D §31.20.7
             pllar = 0x3F00;
+            usb = 0;
+            System.Array.Clear(pck, 0, pck.Length);
+            fsmr = 0;
+            fspr = 0;
+            ocr = 0x00404040u;
+            pcr = 0;
             sr = 0x00030008u; // MOSCRCS | MOSCSELS | MCKRDY per DS60001527D §31.20.17
             imr = 0;
             UpdateInterrupts();
@@ -75,10 +81,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Registers.SystemClockEnable.Define(this)
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    if(CheckWriteProtection((uint)Registers.SystemClockEnable))
-                    {
-                        scsr |= (uint)val;
-                    }
+                    // DS60001527D §31.19: PMC_SCER is not write-protected by PMC_WPMR
+                    scsr |= (uint)val;
                 }, name: "PMC_SCER");
 
             Registers.SystemClockDisable.Define(this)
@@ -116,14 +120,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
             Registers.MainOscillator.Define(this)
                 .WithValueField(0, 32,
-                    valueProviderCallback: _ => mor & 0x0300FFFFu,
+                    valueProviderCallback: _ => mor & 0x0700FFFFu,
                     writeCallback: (_, val) =>
                     {
                         if(!CheckWriteProtection((uint)Registers.MainOscillator)) return;
                         uint v = (uint)val;
                         if(((v >> 16) & 0xFF) == 0x37)
                         {
-                            mor = v & 0x0300FFFFu;
+                            mor = v & 0x0700FFFFu;
                             if((mor & 0x01) != 0)
                             {
                                 sr |= (1u << 0); // MOSCXTS
@@ -140,6 +144,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         }
                     }, name: "CKGR_MOR");
 
+            Registers.MainClockFreq.Define(this)
+                .WithValueField(0, 32, FieldMode.Read,
+                    valueProviderCallback: _ => (1u << 16) | 6000u,
+                    name: "CKGR_MCFR");
+
             Registers.Plla.Define(this)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => pllar,
@@ -148,8 +157,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         if(CheckWriteProtection((uint)Registers.Plla))
                         {
                             pllar = (uint)val;
-                            // Bit 29 (ONE) must be 1, MULA > 0 locks PLLA
-                            if((pllar & (1u << 29)) != 0 && ((pllar >> 16) & 0x7FF) > 0)
+                            // DS60001527D §31.20.11: Bit 29 (ONE)=1, MULA > 0, and DIVA > 0 required to lock PLLA
+                            if((pllar & (1u << 29)) != 0 && ((pllar >> 16) & 0x7FF) > 0 && (pllar & 0xFFu) > 0)
                             {
                                 sr |= (1u << 1); // LOCKA
                             }
@@ -238,6 +247,84 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
             Registers.PeripheralClockStatus1.Define(this)
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => pcsr1, name: "PMC_PCSR1");
+
+            Registers.UsbClock.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => usb,
+                    writeCallback: (_, val) =>
+                    {
+                        if(CheckWriteProtection((uint)Registers.UsbClock))
+                        {
+                            usb = (uint)val;
+                        }
+                    }, name: "PMC_USB");
+
+            for(int i = 0; i < 8; i++)
+            {
+                int idx = i;
+                ((Registers)((long)Registers.ProgrammableClock0 + idx * 4)).Define(this)
+                    .WithValueField(0, 32,
+                        valueProviderCallback: _ => pck[idx],
+                        writeCallback: (_, val) =>
+                        {
+                            uint off = (uint)((long)Registers.ProgrammableClock0 + idx * 4);
+                            if(CheckWriteProtection(off))
+                            {
+                                pck[idx] = (uint)val;
+                                sr |= (1u << (8 + idx));
+                                UpdateInterrupts();
+                            }
+                        }, name: $"PMC_PCK{idx}");
+            }
+
+            Registers.FastStartupMode.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => fsmr,
+                    writeCallback: (_, val) =>
+                    {
+                        if(CheckWriteProtection((uint)Registers.FastStartupMode))
+                        {
+                            fsmr = (uint)val & 0x003FFFFFu;
+                        }
+                    }, name: "PMC_FSMR");
+
+            Registers.FastStartupPolarity.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => fspr,
+                    writeCallback: (_, val) =>
+                    {
+                        if(CheckWriteProtection((uint)Registers.FastStartupPolarity))
+                        {
+                            fspr = (uint)val & 0x0000FFFFu;
+                        }
+                    }, name: "PMC_FSPR");
+
+            Registers.PeripheralControl.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => pcr,
+                    writeCallback: (_, val) =>
+                    {
+                        uint v = (uint)val;
+                        if((v & (1u << 12)) != 0) // CMD = 1 writes
+                        {
+                            pcr = v;
+                        }
+                        else
+                        {
+                            pcr = (pcr & ~0x7Fu) | (v & 0x7Fu);
+                        }
+                    }, name: "PMC_PCR");
+
+            Registers.OscillatorCalibration.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => ocr,
+                    writeCallback: (_, val) =>
+                    {
+                        if(CheckWriteProtection((uint)Registers.OscillatorCalibration))
+                        {
+                            ocr = (uint)val;
+                        }
+                    }, name: "PMC_OCR");
         }
 
         private uint scsr;
@@ -246,6 +333,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private uint mor;
         private uint pllar;
         private uint mckr;
+        private uint usb;
+        private readonly uint[] pck = new uint[8];
+        private uint fsmr;
+        private uint fspr;
+        private uint ocr;
+        private uint pcr;
         private uint sr;
         private uint imr;
         private uint wpmr;
@@ -264,17 +357,24 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             PeripheralClockDisable0 = 0x014,
             PeripheralClockStatus0 = 0x018,
             MainOscillator = 0x020,
+            MainClockFreq = 0x024,
             Plla = 0x028,
             MasterClock = 0x030,
+            UsbClock = 0x038,
+            ProgrammableClock0 = 0x040,
             InterruptEnable = 0x060,
             InterruptDisable = 0x064,
             Status = 0x068,
             InterruptMask = 0x06C,
+            FastStartupMode = 0x070,
+            FastStartupPolarity = 0x074,
             WriteProtectionMode = 0x0E4,
             WriteProtectionStatus = 0x0E8,
             PeripheralClockEnable1 = 0x100,
             PeripheralClockDisable1 = 0x104,
             PeripheralClockStatus1 = 0x108,
+            PeripheralControl = 0x10C,
+            OscillatorCalibration = 0x110,
         }
     }
 }

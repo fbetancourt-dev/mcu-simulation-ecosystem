@@ -13,8 +13,10 @@ namespace Antmicro.Renode.Peripherals.Timers
 {
     public class SAME70_WDT : BasicDoubleWordPeripheral, IKnownSize
     {
-        public SAME70_WDT(IMachine machine) : base(machine)
+        public SAME70_WDT(IMachine machine, uint key = 0xA5u, uint resetMode = 0x3FFF2FFFu) : base(machine)
         {
+            this.key = key;
+            this.resetMode = resetMode;
             IRQ = new GPIO();
             DefineRegisters();
             Reset();
@@ -23,7 +25,7 @@ namespace Antmicro.Renode.Peripherals.Timers
         public override void Reset()
         {
             base.Reset();
-            mr = 0x3FFF2FFFu; // Default reset value with WDDIS=0
+            mr = resetMode;
             mrWritten = false;
             sr = 0;
             IRQ.Unset();
@@ -39,14 +41,14 @@ namespace Antmicro.Renode.Peripherals.Timers
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
                     uint v = (uint)val;
-                    if((v >> 24) == 0xA5u && (v & 0x1u) != 0)
+                    if((v >> 24) == key && (v & 0x1u) != 0)
                     {
                         // Watchdog counter reloaded
-                        this.Log(LogLevel.Noisy, "ATSAME70 WDT: Counter restarted with key 0xA5");
+                        this.Log(LogLevel.Noisy, "ATSAME70 WDT: Counter restarted with key 0x{0:X2}", key);
                     }
                     else
                     {
-                        this.Log(LogLevel.Warning, "ATSAME70 WDT: Invalid WDT_CR write 0x{0:X8} (expected key 0xA5)", v);
+                        this.Log(LogLevel.Warning, "ATSAME70 WDT: Invalid WDT_CR write 0x{0:X8} (expected key 0x{1:X2})", v, key);
                     }
                 }, name: "WDT_CR");
 
@@ -78,6 +80,8 @@ namespace Antmicro.Renode.Peripherals.Timers
                 }, name: "WDT_SR");
         }
 
+        private readonly uint key;
+        private readonly uint resetMode;
         private uint mr;
         private bool mrWritten;
         private uint sr;

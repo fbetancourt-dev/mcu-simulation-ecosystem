@@ -248,7 +248,19 @@ namespace Antmicro.Renode.Peripherals.DMA
                 }, name: "XDMAC_GE");
 
             RegistersCollection.DefineRegister(0x20) // XDMAC_GD
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => gs &= ~(uint)val, name: "XDMAC_GD");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    uint v = (uint)val;
+                    for(int i = 0; i < NumChannels; i++)
+                    {
+                        if((v & (1u << i)) != 0)
+                        {
+                            gs &= ~(1u << i);
+                            channels[i].Cis |= (1u << 2); // CIS_DIS
+                        }
+                    }
+                    UpdateInterrupts();
+                }, name: "XDMAC_GD");
             RegistersCollection.DefineRegister(0x24) // XDMAC_GS
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => gs, name: "XDMAC_GS");
             RegistersCollection.DefineRegister(0x28) // XDMAC_GRS
@@ -263,6 +275,7 @@ namespace Antmicro.Renode.Peripherals.DMA
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
                     uint v = (uint)val;
+                    gsws |= v;
                     for(int i = 0; i < NumChannels; i++)
                     {
                         if((v & (1u << i)) != 0 && (gs & (1u << i)) != 0)

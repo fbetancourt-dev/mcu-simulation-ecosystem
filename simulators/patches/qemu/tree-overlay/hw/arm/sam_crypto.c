@@ -167,6 +167,7 @@ static uint64_t sam_trng_read(void *opaque, hwaddr offset, unsigned size)
         s->rng_state = x;
         s->odata = x;
         s->isr |= 0x01; /* Next random word ready */
+        qemu_set_irq(s->irq, (s->imr & s->isr) ? 1 : 0);
         return val;
     }
     default:
@@ -285,9 +286,7 @@ static void sam_aes_perform_encryption(SamAESState *s)
 
     s->output_valid = true;
     s->isr |= 0x01; /* DATRDY = 1 */
-    if (s->imr & 0x01) {
-        qemu_irq_pulse(s->irq);
-    }
+    qemu_set_irq(s->irq, (s->imr & s->isr) ? 1 : 0);
 }
 
 static uint64_t sam_aes_read(void *opaque, hwaddr offset, unsigned size)
@@ -305,11 +304,13 @@ static uint64_t sam_aes_read(void *opaque, hwaddr offset, unsigned size)
              */
             if (!s->output_valid) {
                 s->isr |= (1U << 8) | (1U << 12); /* URAD=1, URAT=1 */
+                qemu_set_irq(s->irq, (s->imr & s->isr) ? 1 : 0);
                 return 0;
             }
             uint32_t val = s->odatar[idx];
             if (!(s->mr & (1U << 15))) { /* LOD == 0 */
                 s->isr &= ~0x01; /* Clear DATRDY on output read */
+                qemu_set_irq(s->irq, (s->imr & s->isr) ? 1 : 0);
             }
             return val;
         }

@@ -296,6 +296,10 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         s->blkr = val32;
         break;
     case SAM_HSMCI_CSTOR:
+        if (s->wpmr & 1U) {
+            s->wpsr = 1U | ((uint32_t)offset << 8);
+            break;
+        }
         s->cstor = val32;
         break;
     case SAM_HSMCI_IER:
