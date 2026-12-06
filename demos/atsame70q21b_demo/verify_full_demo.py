@@ -58,6 +58,9 @@ def test_qemu():
     assert ">>> [DACC] Dual 12-bit High-Speed Conversion: PASS" in stdout, "DACC test failed in QEMU"
     assert ">>> [PWM0-MOTOR] 3-Phase Inverter & Emergency Shutdown: PASS" in stdout, "PWM0 Motor test failed in QEMU"
     assert ">>> [CORTEX-M7-CACHE] Memory Hierarchy & Fault System: PASS" in stdout, "Cortex-M7 Cache test failed in QEMU"
+    assert "L1 Cache IDs (CLIDR=0x09000003, D=0x700FE019, I=0x201FE009) [PASS]" in stdout, "Cortex-M7 L1 Cache IDs failed in QEMU"
+    assert "NVIC IRQ10 (PIOA_Handler) End-to-End Dispatch [PASS]" in stdout, "NVIC IRQ10 dispatch failed in QEMU"
+    assert "TC0_WPMR (TIM Key 0x54494D) Write-Protection Lockout [PASS]" in stdout, "TC0_WPMR failed in QEMU"
     assert ">>> [MPU] Cortex-M7 16-Region MPU & Bus Matrix: PASS" in stdout, "MPU test failed in QEMU"
     assert "[AFEC0] PGA Gain Trimming & DRDY Hardware Interlock: PASS" in stdout, "AFEC0 test failed in QEMU"
     assert "[WDT] Watchdog Supervision & Early Warning: PASS" in stdout, "WDT test failed in QEMU"
@@ -293,6 +296,8 @@ def test_renode():
         ">>> [DACC] Dual 12-bit High-Speed Conversion: PASS",
         ">>> [PWM0-MOTOR] 3-Phase Inverter & Emergency Shutdown: PASS",
         ">>> [CORTEX-M7-CACHE] Memory Hierarchy & Fault System: PASS",
+        "NVIC IRQ10 (PIOA_Handler) End-to-End Dispatch [PASS]",
+        "TC0_WPMR (TIM Key 0x54494D) Write-Protection Lockout [PASS]",
         ">>> [MPU] Cortex-M7 16-Region MPU & Bus Matrix: PASS",
         "[AFEC0] PGA Gain Trimming & DRDY Hardware Interlock: PASS",
         "[WDT] Watchdog Supervision & Early Warning: PASS",

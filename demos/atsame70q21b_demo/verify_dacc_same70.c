@@ -104,6 +104,16 @@ static void print_fail(const char *test_name, const char *reason)
 
 void Reset_Handler(void)
 {
+    extern uint32_t _sbss, _ebss;
+    for (uint32_t *dst = &_sbss; dst < &_ebss; dst++) {
+        *dst = 0;
+    }
+    /* Enable Cortex-M7 FPU (CP10/CP11) & VTOR */
+    *(volatile uint32_t *)0xE000ED88U |= (0xFU << 20);
+    extern void (* const vectors[])(void);
+    *(volatile uint32_t *)0xE000ED08U = (uint32_t)vectors;
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+
     /* 0. Init Console UART0 */
     UART0_MR = 0x0800U;
     UART0_BRGR = 162U;

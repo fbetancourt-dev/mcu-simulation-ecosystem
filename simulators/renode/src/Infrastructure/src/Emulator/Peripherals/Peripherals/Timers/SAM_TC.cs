@@ -39,6 +39,7 @@ namespace Antmicro.Renode.Peripherals.Timers
         {
             base.Reset();
             blockMode = 0;
+            wpmr = 0;
             for(int i = 0; i < NumberOfChannels; i++)
             {
                 channels[i].Reset();
@@ -71,7 +72,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             );
 
             Registers.ChannelMode0.DefineManyConditional(this, NumberOfChannels, id => !channels[id].WaveformMode, stepInBytes: ChannelSize, setup: (reg, id) => reg
-                .WithEnumField<DoubleWordRegister, ClockSelection>(0, 3, writeCallback: (_, value) => channels[id].ClockSelected = value, valueProviderCallback: _ => channels[id].ClockSelected, name: "TCCLKS")
+                .WithEnumField<DoubleWordRegister, ClockSelection>(0, 3, writeCallback: (_, value) => { if((wpmr & 1u) == 0) { channels[id].ClockSelected = value; } }, valueProviderCallback: _ => channels[id].ClockSelected, name: "TCCLKS")
                 .WithTaggedFlag("CLKI", 3)
                 .WithTag("BURST", 4, 2)
                 .WithTaggedFlag("LDBSTOP", 6)
@@ -87,15 +88,15 @@ namespace Antmicro.Renode.Peripherals.Timers
             );
 
             Registers.ChannelMode0.DefineManyConditional(this, NumberOfChannels, id => channels[id].WaveformMode, stepInBytes: ChannelSize, setup: (reg, id) => reg
-                .WithEnumField<DoubleWordRegister, ClockSelection>(0, 3, writeCallback: (_, value) => channels[id].ClockSelected = value, valueProviderCallback: _ => channels[id].ClockSelected, name: "TCCLKS")
+                .WithEnumField<DoubleWordRegister, ClockSelection>(0, 3, writeCallback: (_, value) => { if((wpmr & 1u) == 0) { channels[id].ClockSelected = value; } }, valueProviderCallback: _ => channels[id].ClockSelected, name: "TCCLKS")
                 .WithTaggedFlag("CLKI", 3)
                 .WithTag("BURST", 4, 2)
-                .WithFlag(6, writeCallback: (_, value) => channels[id].StopOnC = value, valueProviderCallback: _ => channels[id].StopOnC, name: "CPCSTOP")
+                .WithFlag(6, writeCallback: (_, value) => { if((wpmr & 1u) == 0) { channels[id].StopOnC = value; } }, valueProviderCallback: _ => channels[id].StopOnC, name: "CPCSTOP")
                 .WithTaggedFlag("CPCDIS", 7)
                 .WithTag("EEVTEDG", 8, 2)
                 .WithTag("EEVT", 10, 2)
                 .WithTaggedFlag("ENETRG", 12)
-                .WithEnumField<DoubleWordRegister, WaveSelection>(13, 2, writeCallback: (_, value) => channels[id].WaveformSelected = value, valueProviderCallback: _ => channels[id].WaveformSelected, name: "WAVSEL")
+                .WithEnumField<DoubleWordRegister, WaveSelection>(13, 2, writeCallback: (_, value) => { if((wpmr & 1u) == 0) { channels[id].WaveformSelected = value; } }, valueProviderCallback: _ => channels[id].WaveformSelected, name: "WAVSEL")
                 .WithFlag(15, valueProviderCallback: _ => channels[id].WaveformMode, name: "WAVE")
                 .WithTag("ACPA", 16, 2)
                 .WithTag("ACPC", 18, 2)
@@ -125,15 +126,15 @@ namespace Antmicro.Renode.Peripherals.Timers
             );
 
             Registers.A0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
-                .WithValueField(0, 32, writeCallback: (_, value) => channels[id].A = value, valueProviderCallback: _ => channels[id].A, name: "RA")
+                .WithValueField(0, 32, writeCallback: (_, value) => { if((wpmr & 1u) == 0) { channels[id].A = value; } }, valueProviderCallback: _ => channels[id].A, name: "RA")
             );
 
             Registers.B0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
-                .WithValueField(0, 32, writeCallback: (_, value) => channels[id].B = value, valueProviderCallback: _ => channels[id].B, name: "RB")
+                .WithValueField(0, 32, writeCallback: (_, value) => { if((wpmr & 1u) == 0) { channels[id].B = value; } }, valueProviderCallback: _ => channels[id].B, name: "RB")
             );
 
             Registers.C0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
-                .WithValueField(0, 32, writeCallback: (_, value) => channels[id].C = value, valueProviderCallback: _ => channels[id].C, name: "RC")
+                .WithValueField(0, 32, writeCallback: (_, value) => { if((wpmr & 1u) == 0) { channels[id].C = value; } }, valueProviderCallback: _ => channels[id].C, name: "RC")
             );
 
             Registers.Status0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
@@ -209,7 +210,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             Registers.BlockMode.Define(this)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => blockMode,
-                    writeCallback: (_, value) => { blockMode = (uint)value & 0x03F3FF3Fu; },
+                    writeCallback: (_, value) => { if((wpmr & 1u) == 0) { blockMode = (uint)value & 0x03F3FF3Fu; } },
                     name: "TC_BMR")
             ;
 
@@ -250,14 +251,21 @@ namespace Antmicro.Renode.Peripherals.Timers
             ;
 
             Registers.WriteProtectionMode.Define(this)
-                // Those fields are not tags to silence warnings
-                .WithFlag(0, name: "WPEN")
-                .WithReservedBits(1, 7)
-                .WithValueField(8, 24, name: "WPKEY")
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => wpmr & 1u,
+                    writeCallback: (_, value) =>
+                    {
+                        if(((uint)value & 0xFFFFFF00u) == 0x54494D00u) /* "TIM" */
+                        {
+                            wpmr = (uint)value & 1u;
+                        }
+                    },
+                    name: "TC_WPMR")
             ;
         }
 
         private uint blockMode;
+        private uint wpmr;
         private readonly Channel[] channels;
         private const int NumberOfChannels = 3;
         private const int ChannelSize = 0x40;

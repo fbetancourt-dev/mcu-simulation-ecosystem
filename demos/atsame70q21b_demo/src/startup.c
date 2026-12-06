@@ -51,6 +51,8 @@ void SVC_Handler(void)        __attribute__((weak, alias("Default_Handler")));
 void DebugMon_Handler(void)   __attribute__((weak, alias("Default_Handler")));
 void PendSV_Handler(void)     __attribute__((weak, alias("Default_Handler")));
 void SysTick_Handler(void)    __attribute__((weak, alias("Default_Handler")));
+void PIOA_Handler(void)       __attribute__((weak, alias("Default_Handler")));
+void TC0_Handler(void)        __attribute__((weak, alias("Default_Handler")));
 
 __attribute__((section(".vectors"), used))
 const void * const vector_table[] = {
@@ -70,10 +72,10 @@ const void * const vector_table[] = {
     /* External Peripheral Interrupts 0..73 (ATSAME70Q21B DS60001527D Table 14-1) */
     (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
     (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)PIOA_Handler,    (void *)Default_Handler,
     (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
     (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
-    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
-    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
+    (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)TC0_Handler,
     (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
     (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
     (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,

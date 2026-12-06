@@ -147,6 +147,10 @@ static void cortex_m7_initfn(Object *obj)
     cpu->isar.mvfr0 = 0x10110221;
     cpu->isar.mvfr1 = 0x12000011;
     cpu->isar.mvfr2 = 0x00000040;
+    SET_IDREG(&cpu->isar, CLIDR, 0x09000003);
+    cpu->ctr = 0x8303c003;
+    cpu->ccsidr[0] = 0x700fe019; /* 16KB 4-way 32B L1 D-Cache */
+    cpu->ccsidr[1] = 0x201fe009; /* 16KB 2-way 32B L1 I-Cache */
     SET_IDREG(isar, ID_PFR0, 0x00000030);
     SET_IDREG(isar, ID_PFR1, 0x00000200);
     SET_IDREG(isar, ID_DFR0, 0x00100000);

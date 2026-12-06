@@ -1013,10 +1013,10 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
                 }
             }
             break;
-        case 0x04: s->tc_cmr[ch] = val32; break;
-        case 0x14: s->tc_ra[ch] = val32; break;
-        case 0x18: s->tc_rb[ch] = val32; break;
-        case 0x1C: s->tc_rc[ch] = val32; break;
+        case 0x04: if (!(s->tc_wpmr & 0x1U)) { s->tc_cmr[ch] = val32; } break;
+        case 0x14: if (!(s->tc_wpmr & 0x1U)) { s->tc_ra[ch] = val32; } break;
+        case 0x18: if (!(s->tc_wpmr & 0x1U)) { s->tc_rb[ch] = val32; } break;
+        case 0x1C: if (!(s->tc_wpmr & 0x1U)) { s->tc_rc[ch] = val32; } break;
         case 0x24: s->tc_imr[ch] |= val32; break;
         case 0x28: s->tc_imr[ch] &= ~val32; break;
         default:   break;
@@ -1035,10 +1035,10 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
             }
         }
         break;
-    case 0xC4: s->tc_bmr = val32; break;
+    case 0xC4: if (!(s->tc_wpmr & 0x1U)) { s->tc_bmr = val32; } break;
     case 0xC8: s->tc_qimr |= val32; break;
     case 0xCC: s->tc_qimr &= ~val32; break;
-    case 0xD8: s->tc_fmr = val32; break;
+    case 0xD8: if (!(s->tc_wpmr & 0x1U)) { s->tc_fmr = val32; } break;
     default:   break;
     }
 }

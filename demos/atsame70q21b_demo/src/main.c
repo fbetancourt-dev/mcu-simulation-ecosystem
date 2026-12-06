@@ -1073,9 +1073,17 @@ static void test_pwm_write_protection(void)
     }
 }
 
+static volatile uint32_t pioa_irq_fired = 0;
+
+void PIOA_Handler(void)
+{
+    (void)(*(volatile uint32_t *)(PIOA_BASE + 0x4CU)); /* Read PIO_ISR */
+    pioa_irq_fired++;
+}
+
 static void test_interrupts(void)
 {
-    uart_puts(">>> [CORTEX-M7-CACHE] Auditing Core CPUID, NVIC 3-Bit Priority & MPU...\n");
+    uart_puts(">>> [CORTEX-M7-CACHE] Auditing Core CPUID, NVIC 3-Bit Priority, IRQ10 & TC0_WPMR...\n");
     uint32_t cpuid = *(volatile uint32_t *)0xE000ED00U;
     uint32_t partno = (cpuid >> 4) & 0xFFFU;
     volatile uint8_t *nvic_ipr0 = (volatile uint8_t *)0xE000E400U;
@@ -1084,11 +1092,62 @@ static void test_interrupts(void)
     uint8_t ipr_masked = *nvic_ipr0;
     *nvic_ipr0 = ipr_orig;
     bool core_ok = (partno == 0xC27U) && (ipr_masked == 0xE0U);
-    if (core_ok) {
+
+    /* End-to-end NVIC IRQ10 (PIOA_Handler) firing verification */
+    pioa_irq_fired = 0;
+    *(volatile uint32_t *)0xE000E100U = (1U << 10); /* NVIC_ISER0: Enable IRQ 10 (PIOA) */
+    __asm__ volatile ("cpsie i" ::: "memory");
+    *(volatile uint32_t *)0xE000E200U = (1U << 10); /* NVIC_ISPR0: Pend IRQ 10 */
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+    bool nvic_irq_ok = (pioa_irq_fired == 1U);
+    *(volatile uint32_t *)0xE000E180U = (1U << 10); /* NVIC_ICER0: Disable IRQ 10 */
+
+    /* TC0 Write Protection (TC_WPMR @ 0x4000C0E4, key = "TIM" = 0x54494D00) */
+    volatile uint32_t *tc0_rc0  = (volatile uint32_t *)0x4000C01CU;
+    volatile uint32_t *tc0_wpmr = (volatile uint32_t *)0x4000C0E4U;
+    *tc0_wpmr = 0x54494D00U;
+    *tc0_rc0  = 0x11111111U;
+    uint32_t rc_init = *tc0_rc0;
+    *tc0_wpmr = 0x54494D01U; /* Enable WP */
+    *tc0_rc0  = 0x22222222U; /* Should be blocked */
+    uint32_t rc_blocked = *tc0_rc0;
+    *tc0_wpmr = 0xBAD00000U; /* Bad WPKEY disable should fail */
+    *tc0_rc0  = 0x33333333U;
+    uint32_t rc_still_blocked = *tc0_rc0;
+    *tc0_wpmr = 0x54494D00U; /* Valid WPKEY disable */
+    *tc0_rc0  = 0x44444444U;
+    uint32_t rc_unlocked = *tc0_rc0;
+    *tc0_rc0  = 0U;
+    bool tc_wpmr_ok = (rc_init == 0x11111111U) &&
+                      (rc_blocked == 0x11111111U) &&
+                      (rc_still_blocked == 0x11111111U) &&
+                      (rc_unlocked == 0x44444444U);
+
+    /* L1 Cache Geometry IDs (CLIDR, CSSELR + CCSIDR) */
+    uint32_t clidr = *(volatile uint32_t *)0xE000ED78U;
+    bool cache_id_ok = true;
+    if (clidr != 0U) {
+        *(volatile uint32_t *)0xE000ED84U = 0U; /* CSSELR: L1 D-cache */
+        __asm__ volatile ("dsb\nisb" ::: "memory");
+        uint32_t ccsidr_d = *(volatile uint32_t *)0xE000ED80U;
+        *(volatile uint32_t *)0xE000ED84U = 1U; /* CSSELR: L1 I-cache */
+        __asm__ volatile ("dsb\nisb" ::: "memory");
+        uint32_t ccsidr_i = *(volatile uint32_t *)0xE000ED80U;
+        cache_id_ok = (clidr == 0x09000003U) && (ccsidr_d == 0x700FE019U) && (ccsidr_i == 0x201FE009U);
+        if (cache_id_ok) {
+            uart_puts("    L1 Cache IDs (CLIDR=0x09000003, D=0x700FE019, I=0x201FE009) [PASS]\n");
+        } else {
+            uart_puts("    L1 Cache IDs Mismatch [FAIL]\n");
+        }
+    }
+
+    if (core_ok && nvic_irq_ok && tc_wpmr_ok && cache_id_ok) {
         uart_puts("    Core: Cortex-M7 (0xC27) & NVIC 3-bit Priority (0xE0) Verified [PASS]\n");
+        uart_puts("    NVIC IRQ10 (PIOA_Handler) End-to-End Dispatch [PASS]\n");
+        uart_puts("    TC0_WPMR (TIM Key 0x54494D) Write-Protection Lockout [PASS]\n");
         uart_puts(">>> [CORTEX-M7-CACHE] Memory Hierarchy & Fault System: PASS\n");
     } else {
-        uart_puts("    Core / NVIC Priority Bit Verification Failed [FAIL]\n");
+        uart_puts("    Core / NVIC / TC0_WPMR / Cache Verification Failed [FAIL]\n");
         uart_puts(">>> [CORTEX-M7-CACHE] Memory Hierarchy & Fault System: FAIL\n");
     }
 }
