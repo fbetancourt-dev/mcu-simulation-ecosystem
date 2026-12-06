@@ -392,12 +392,11 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
         break;
     case 0x10: /* AES_IER */
         s->imr |= (val & 0x0101); /* DATRDY (bit 0) and URAD (bit 8) */
-        if ((s->imr & s->isr) != 0) {
-            qemu_irq_pulse(s->irq);
-        }
+        qemu_set_irq(s->irq, (s->imr & s->isr) ? 1 : 0);
         break;
     case 0x14: /* AES_IDR */
         s->imr &= ~(val & 0x0101);
+        qemu_set_irq(s->irq, (s->imr & s->isr) ? 1 : 0);
         break;
     default:
         break;

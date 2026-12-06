@@ -98,6 +98,8 @@ static uint64_t sam_mcan_read(void *opaque, hwaddr offset, unsigned size)
         return s->txbc;
     case MCAN_TXFQS:
         return s->txfqs;
+    case 0xCC: /* MCAN_TXBRP */
+        return 0;
     case MCAN_TXBAR:
         return s->txbar;
     case MCAN_TXBCR:

@@ -11,6 +11,7 @@ import time
 import os
 import sys
 import socket
+import signal
 
 def test_qemu():
     print("=" * 65)
@@ -30,7 +31,7 @@ def test_qemu():
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     time.sleep(0.8)
-    for c in ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "4", "5"]:
+    for c in ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "4", "5", "p", "0", "9"]:
         p.stdin.write(c + "\n")
         p.stdin.flush()
         time.sleep(0.12)
@@ -70,7 +71,9 @@ def test_qemu():
     assert "[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: PASS" in stdout, "Multi-Master stress test failed in QEMU"
     assert "[PACKET-FUZZING] SAME70 Malformed Packet Injection (MCAN0 + GMAC + USBHS + USART): PASS" in stdout, "Packet fuzzing test failed in QEMU"
     assert "[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS" in stdout, "Power-loss resilience test failed in QEMU"
-    assert "[FAIL]" not in stdout, "Unexpected [FAIL] detected in QEMU output"
+    assert "[NC-SAME70-PWM-WPCR] ATSAME70 PWM Write Protection & WPSR Latching: [PASS]" in stdout, "PWM WPCR failed in QEMU"
+    assert "[NC-SAME70-RTC] ATSAME70 RTC Read-Only SR, SCCR Flag Clear & VER BCD Validation: [PASS]" in stdout, "RTC NC failed in QEMU"
+    assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
     print("[PASS] QEMU 11.1.3 Simulation: GPIO, PWM0, UART, SPI, TWIHS, MCAN, LIN, RS485, USB, FatFs, QSPI, XDMAC, FIFOs, DACC, Motor, Cache, MPU, AFEC0, WDT, CRYPTO+QDEC, RTC-CALENDAR, EEFC-GPNVM, GMAC-ETHERNET, MULTI-MASTER-STRESS, PACKET-FUZZING, POWER-LOSS-RESILIENCE 100% PASS!\n")
 
@@ -146,7 +149,7 @@ def run_renode_uart(elf_path, cmds=None, wait_s=1.2, port_mon=12370, port_uart=1
     proc = subprocess.Popen([
         "/home/fbetancourt/Applications/renode/renode",
         "--disable-gui", "--plain", "--port", str(port_mon)
-    ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     mon = None
     uart = None
     try:
@@ -191,16 +194,26 @@ def run_renode_uart(elf_path, cmds=None, wait_s=1.2, port_mon=12370, port_uart=1
 
         uart = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         uart.connect(("127.0.0.1", port_uart))
-        uart.settimeout(0.3)
+        uart.settimeout(0.1)
 
         cmd("start", 0.8)
         uart_chunks = []
         if cmds:
-            time.sleep(0.5)
+            pre_end = time.time() + 1.8
+            while time.time() < pre_end:
+                try:
+                    chunk = uart.recv(16384)
+                    if chunk:
+                        uart_chunks.append(chunk)
+                        if b"Commands available via UART" in b"".join(uart_chunks):
+                            break
+                except Exception:
+                    pass
             for c in cmds:
                 uart.sendall(c.encode("utf-8"))
                 time.sleep(0.25)
-                while True:
+                drain_end = time.time() + 1.0
+                while time.time() < drain_end:
                     try:
                         chunk = uart.recv(16384)
                         if not chunk:
@@ -223,8 +236,14 @@ def run_renode_uart(elf_path, cmds=None, wait_s=1.2, port_mon=12370, port_uart=1
             uart.close()
         if mon:
             mon.close()
-        proc.kill()
-        proc.wait()
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except Exception:
+            proc.kill()
+        try:
+            proc.wait(timeout=3)
+        except Exception:
+            pass
 
 
 def test_renode():
@@ -238,18 +257,22 @@ def test_renode():
     demo_elf = os.path.abspath(os.path.join(base_dir, "build/atsame70_demo.elf"))
 
     qspi_out = run_renode_uart(qspi_elf, wait_s=1.2, port_mon=12370, port_uart=12371)
+    for t in [f"[PASS] TEST {i}:" for i in range(1, 9)]:
+        assert t in qspi_out, f"Renode QSPI missing {t}:\n{qspi_out}"
     assert ">>> [SUCCESS] ATSAME70Q21B QSPI & XIP QUALIFIED <<<" in qspi_out, f"Renode QSPI failed:\n{qspi_out}"
     print("[PASS] Renode v1.17.0 Dedicated QSPI & XIP (8/8 + NC-QSPI-E70-01..03) PASS!")
 
     dacc_out = run_renode_uart(dacc_elf, wait_s=1.2, port_mon=12372, port_uart=12373)
+    for t in [f"[PASS] TEST {i}:" for i in range(1, 9)]:
+        assert t in dacc_out, f"Renode DACC missing {t}:\n{dacc_out}"
     assert ">>> [SUCCESS] ATSAME70Q21B DACC QUALIFIED <<<" in dacc_out, f"Renode DACC failed:\n{dacc_out}"
     print("[PASS] Renode v1.17.0 Dedicated DACC (8/8 + NC-DACC-E70-01..03) PASS!")
 
-    cmds = ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "4", "5"]
-    stdout = run_renode_uart(demo_elf, cmds=cmds, wait_s=1.5, port_mon=12374, port_uart=12375)
+    cmds = ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "4", "5", "p", "0", "9"]
+    stdout = run_renode_uart(demo_elf, cmds=cmds, wait_s=1.8, port_mon=12374, port_uart=12375)
 
     assert "Microchip ATSAME70Q21B Simulation Demo Suite" in stdout, "Missing banner in Renode output"
-    assert "[FAIL]" not in stdout, f"Unexpected [FAIL] in Renode output:\n{stdout}"
+    assert "[FAIL]" not in stdout and "FAILED" not in stdout, f"Unexpected [FAIL]/FAILED in Renode output:\n{stdout}"
     assert "[TWIHS0] Sensor Identification: PASS" in stdout, "TWIHS0 test failed in Renode"
     for marker in [
         "Duty Cycle updated to: 50%",
@@ -280,6 +303,8 @@ def test_renode():
         "[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: PASS",
         "[PACKET-FUZZING] SAME70 Malformed Packet Injection (MCAN0 + GMAC + USBHS + USART): PASS",
         "[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS",
+        "[NC-SAME70-PWM-WPCR] ATSAME70 PWM Write Protection & WPSR Latching: [PASS]",
+        "[NC-SAME70-RTC] ATSAME70 RTC Read-Only SR, SCCR Flag Clear & VER BCD Validation: [PASS]",
     ]:
         assert marker in stdout, f"Missing marker in Renode output: {marker}"
 

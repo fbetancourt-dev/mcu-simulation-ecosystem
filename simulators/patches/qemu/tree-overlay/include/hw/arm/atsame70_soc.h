@@ -48,10 +48,17 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_PIOE_BASE    0x400E1600
 #define ATSAME70_TWIHS0_BASE  0x40018000
 #define ATSAME70_TWIHS0_IRQ   19
+#define ATSAME70_TWIHS1_BASE  0x4001C000
+#define ATSAME70_TWIHS1_IRQ   20
+#define ATSAME70_TWIHS2_BASE  0x40060000
+#define ATSAME70_TWIHS2_IRQ   41
 #define ATSAME70_TC0_BASE     0x4000C000
 #define ATSAME70_TC0_CH0_IRQ  23
 #define ATSAME70_TC0_CH1_IRQ  24
 #define ATSAME70_TC0_CH2_IRQ  25
+#define ATSAME70_TC1_BASE     0x40010000
+#define ATSAME70_TC2_BASE     0x40014000
+#define ATSAME70_TC3_BASE     0x40054000
 #define ATSAME70_WDT_BASE     0x400E1850
 #define ATSAME70_RSWDT_BASE   0x400E1900
 #define ATSAME70_PWM0_BASE    0x40020000
@@ -123,7 +130,12 @@ struct ATSAME70SoCState {
     MemoryRegion utmi_iomem;
     MemoryRegion gpbr_iomem;
     MemoryRegion twihs0_iomem;
+    MemoryRegion twihs1_iomem;
+    MemoryRegion twihs2_iomem;
     MemoryRegion tc0_iomem;
+    MemoryRegion tc1_iomem;
+    MemoryRegion tc2_iomem;
+    MemoryRegion tc3_iomem;
     MemoryRegion acc_iomem;
 
     SamPioState pioa;
@@ -245,6 +257,12 @@ struct ATSAME70SoCState {
     uint32_t acc_wpmr;
     uint32_t acc_wpsr;
     qemu_irq acc_irq;
+    qemu_irq rtc_irq;
+    qemu_irq rtt_irq;
+    qemu_irq wdt_irq;
+    qemu_irq rswdt_irq;
+    uint32_t twihs_extra_sr[2];
+    uint32_t tc_extra_bmr[3];
 };
 
 #endif

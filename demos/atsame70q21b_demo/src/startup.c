@@ -42,21 +42,31 @@ void Default_Handler(void)
     while (1);
 }
 
+void NMI_Handler(void)        __attribute__((weak, alias("Default_Handler")));
+void HardFault_Handler(void)  __attribute__((weak, alias("Default_Handler")));
+void MemManage_Handler(void)  __attribute__((weak, alias("Default_Handler")));
+void BusFault_Handler(void)   __attribute__((weak, alias("Default_Handler")));
+void UsageFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void SVC_Handler(void)        __attribute__((weak, alias("Default_Handler")));
+void DebugMon_Handler(void)   __attribute__((weak, alias("Default_Handler")));
+void PendSV_Handler(void)     __attribute__((weak, alias("Default_Handler")));
+void SysTick_Handler(void)    __attribute__((weak, alias("Default_Handler")));
+
 __attribute__((section(".vectors"), used))
 const void * const vector_table[] = {
     (void *)&_estack,
     (void *)Reset_Handler,
-    (void *)Default_Handler, /* NMI */
-    (void *)Default_Handler, /* HardFault */
-    (void *)Default_Handler, /* MemManage */
-    (void *)Default_Handler, /* BusFault */
-    (void *)Default_Handler, /* UsageFault */
-    0, 0, 0, 0,              /* Reserved */
-    (void *)Default_Handler, /* SVCall */
-    (void *)Default_Handler, /* DebugMon */
-    0,                       /* Reserved */
-    (void *)Default_Handler, /* PendSV */
-    (void *)Default_Handler, /* SysTick */
+    (void *)NMI_Handler,        /* NMI */
+    (void *)HardFault_Handler,  /* HardFault */
+    (void *)MemManage_Handler,  /* MemManage */
+    (void *)BusFault_Handler,   /* BusFault */
+    (void *)UsageFault_Handler, /* UsageFault */
+    0, 0, 0, 0,                 /* Reserved */
+    (void *)SVC_Handler,        /* SVCall */
+    (void *)DebugMon_Handler,   /* DebugMon */
+    0,                          /* Reserved */
+    (void *)PendSV_Handler,     /* PendSV */
+    (void *)SysTick_Handler,    /* SysTick */
     /* External Peripheral Interrupts 0..73 (ATSAME70Q21B DS60001527D Table 14-1) */
     (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,
     (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler, (void *)Default_Handler,

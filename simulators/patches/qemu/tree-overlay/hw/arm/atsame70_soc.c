@@ -1149,6 +1149,48 @@ static const MemoryRegionOps sam_acc_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+static uint64_t sam_twihs_extra_read(void *opaque, hwaddr offset, unsigned size)
+{
+    uint32_t *sr = opaque;
+    return (offset == 0x20) ? *sr : 0;
+}
+
+static void sam_twihs_extra_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
+{
+    uint32_t *sr = opaque;
+    if (offset == 0x00 && (val & (1U << 7))) {
+        *sr = 0x03000009U;
+    }
+}
+
+static const MemoryRegionOps sam_twihs_extra_ops = {
+    .read = sam_twihs_extra_read,
+    .write = sam_twihs_extra_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
+static uint64_t sam_tc_extra_read(void *opaque, hwaddr offset, unsigned size)
+{
+    uint32_t *bmr = opaque;
+    return (offset == 0xC4) ? *bmr : 0;
+}
+
+static void sam_tc_extra_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
+{
+    uint32_t *bmr = opaque;
+    if (offset == 0xC4) {
+        *bmr = (uint32_t)val & 0x03F3FF3FU;
+    }
+}
+
+static const MemoryRegionOps sam_tc_extra_ops = {
+    .read = sam_tc_extra_read,
+    .write = sam_tc_extra_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
 static void atsame70_soc_init(Object *obj)
 {
     ATSAME70SoCState *s = ATSAME70_SOC(obj);
@@ -1240,10 +1282,12 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->wdt_iomem, OBJECT(dev), &sam_wdt_ops, s,
                           "atsame70.wdt", 0x10);
     memory_region_add_subregion(system_memory, ATSAME70_WDT_BASE, &s->wdt_iomem);
+    s->wdt_irq = qdev_get_gpio_in(armv7m, 4);
 
     memory_region_init_io(&s->rswdt_iomem, OBJECT(dev), &sam_rswdt_ops, s,
                           "atsame70.rswdt", 0x10);
     memory_region_add_subregion(system_memory, ATSAME70_RSWDT_BASE, &s->rswdt_iomem);
+    s->rswdt_irq = qdev_get_gpio_in(armv7m, 63);
 
     /* 8. PIOA..PIOE Peripherals (0x400E0E00..0x400E1600) -> IRQs 10, 11, 12, 16, 17 */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->pioa), errp)) {
@@ -1473,15 +1517,17 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
                           "atsame70.gpbr", 0x50);
     memory_region_add_subregion(system_memory, ATSAME70_GPBR_BASE, &s->gpbr_iomem);
 
-    /* 25. RTT Real-Time Timer (0x400E1830, size 0x20) */
+    /* 25. RTT Real-Time Timer (0x400E1830, size 0x20, IRQ 3) */
     memory_region_init_io(&s->rtt_iomem, OBJECT(dev), &sam_rtt_ops, s,
                           "atsame70.rtt", 0x20);
     memory_region_add_subregion(system_memory, ATSAME70_RTT_BASE, &s->rtt_iomem);
+    s->rtt_irq = qdev_get_gpio_in(armv7m, 3);
 
-    /* 26. RTC Real-Time Clock (0x400E1860, size 0x30) */
+    /* 26. RTC Real-Time Clock (0x400E1860, size 0x30, IRQ 2) */
     memory_region_init_io(&s->rtc_iomem, OBJECT(dev), &sam_rtc_ops, s,
                           "atsame70.rtc", 0x30);
     memory_region_add_subregion(system_memory, ATSAME70_RTC_BASE, &s->rtc_iomem);
+    s->rtc_irq = qdev_get_gpio_in(armv7m, ATSAME70_RTC_IRQ);
 
     /* 27. MATRIX AHB Bus Matrix (0x40088000) */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->matrix), errp)) {
@@ -1516,19 +1562,39 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     memory_region_add_subregion(system_memory, ATSAME70_ACC_BASE, &s->acc_iomem);
     s->acc_irq = qdev_get_gpio_in(armv7m, ATSAME70_ACC_IRQ);
 
-    /* 30. TWIHS0 Peripheral (0x40018000, IRQ 19) */
+    /* 30. TWIHS0..2 Peripherals */
     memory_region_init_io(&s->twihs0_iomem, OBJECT(dev), &sam_twihs_ops, s,
                           "atsame70.twihs0", 0x128);
     memory_region_add_subregion(system_memory, ATSAME70_TWIHS0_BASE, &s->twihs0_iomem);
     s->twihs0_irq = qdev_get_gpio_in(armv7m, ATSAME70_TWIHS0_IRQ);
 
-    /* 31. TC0 Peripheral (0x4000C000, IRQs 23, 24, 25) */
+    memory_region_init_io(&s->twihs1_iomem, OBJECT(dev), &sam_twihs_extra_ops,
+                          &s->twihs_extra_sr[0], "atsame70.twihs1", 0x128);
+    memory_region_add_subregion(system_memory, ATSAME70_TWIHS1_BASE, &s->twihs1_iomem);
+
+    memory_region_init_io(&s->twihs2_iomem, OBJECT(dev), &sam_twihs_extra_ops,
+                          &s->twihs_extra_sr[1], "atsame70.twihs2", 0x128);
+    memory_region_add_subregion(system_memory, ATSAME70_TWIHS2_BASE, &s->twihs2_iomem);
+
+    /* 31. TC0..3 Peripherals */
     memory_region_init_io(&s->tc0_iomem, OBJECT(dev), &sam_tc_ops, s,
                           "atsame70.tc0", 0x100);
     memory_region_add_subregion(system_memory, ATSAME70_TC0_BASE, &s->tc0_iomem);
     s->tc0_irq[0] = qdev_get_gpio_in(armv7m, ATSAME70_TC0_CH0_IRQ);
     s->tc0_irq[1] = qdev_get_gpio_in(armv7m, ATSAME70_TC0_CH1_IRQ);
     s->tc0_irq[2] = qdev_get_gpio_in(armv7m, ATSAME70_TC0_CH2_IRQ);
+
+    memory_region_init_io(&s->tc1_iomem, OBJECT(dev), &sam_tc_extra_ops,
+                          &s->tc_extra_bmr[0], "atsame70.tc1", 0x100);
+    memory_region_add_subregion(system_memory, ATSAME70_TC1_BASE, &s->tc1_iomem);
+
+    memory_region_init_io(&s->tc2_iomem, OBJECT(dev), &sam_tc_extra_ops,
+                          &s->tc_extra_bmr[1], "atsame70.tc2", 0x100);
+    memory_region_add_subregion(system_memory, ATSAME70_TC2_BASE, &s->tc2_iomem);
+
+    memory_region_init_io(&s->tc3_iomem, OBJECT(dev), &sam_tc_extra_ops,
+                          &s->tc_extra_bmr[2], "atsame70.tc3", 0x100);
+    memory_region_add_subregion(system_memory, ATSAME70_TC3_BASE, &s->tc3_iomem);
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
@@ -1612,6 +1678,9 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->acc_acr = 0;
     s->acc_wpmr = 0;
     s->acc_wpsr = 0;
+    s->twihs_extra_sr[0] = 0x03000009U;
+    s->twihs_extra_sr[1] = 0x03000009U;
+    memset(s->tc_extra_bmr, 0, sizeof(s->tc_extra_bmr));
 }
 
 static void atsame70_soc_class_init(ObjectClass *klass, const void *data)

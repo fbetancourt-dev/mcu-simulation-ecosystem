@@ -199,10 +199,10 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         s->seq2r = val32;
         break;
     case AFEC_CHER:
-        s->chsr |= val32;
+        s->chsr |= (val32 & 0xFFFU);
         break;
     case AFEC_CHDR:
-        s->chsr &= ~val32;
+        s->chsr &= ~(val32 & 0xFFFU);
         break;
     case AFEC_IER:
         s->imr |= val32;

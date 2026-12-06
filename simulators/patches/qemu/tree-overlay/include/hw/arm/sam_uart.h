@@ -51,6 +51,8 @@ struct SamUartState {
     uint32_t rhr;  /* Receiver Holding Register */
     uint32_t thr;  /* Transmitter Holding Register */
     uint32_t brgr; /* Baud Rate Generator Register */
+    uint32_t wpmr; /* Write Protection Mode Register */
+    uint32_t wpsr; /* Write Protection Status Register */
 
     bool rx_data_valid;
     bool rts_level; /* RS-485 Driver Enable (DE) / RTS physical pin level */

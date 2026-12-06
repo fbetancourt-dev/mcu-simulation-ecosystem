@@ -40,6 +40,7 @@ namespace Antmicro.Renode.Peripherals.SD
             cfg = 0;
             wpmr = 0;
             wpsr = 0;
+            cardAppCmd = false;
             rxIdx = SectorSize;
             txIdx = SectorSize;
             IRQ.Unset();
@@ -99,15 +100,25 @@ namespace Antmicro.Renode.Peripherals.SD
             {
                 case 0: // GO_IDLE_STATE
                     rspr[0] = 0;
+                    cardAppCmd = false;
                     break;
                 case 8: // SEND_IF_COND
                     rspr[0] = argr; // Echo voltage + check pattern (0x1AA)
                     break;
                 case 55: // APP_CMD
+                    cardAppCmd = true;
                     rspr[0] = 0x00000120u; // APP_CMD | READY_FOR_DATA
                     break;
                 case 41: // ACMD41 (SD_SEND_OP_COND)
-                    rspr[0] = 0xC0FF8000u; // Card power up ready + CCS (SDHC)
+                    if(cardAppCmd)
+                    {
+                        rspr[0] = 0xC0FF8000u; // Card power up ready + CCS (SDHC)
+                        cardAppCmd = false;
+                    }
+                    else
+                    {
+                        rspr[0] = 0;
+                    }
                     break;
                 case 2: // ALL_SEND_CID
                     rspr[0] = 0x03534453u; // MID=0x03, OID="SD"
@@ -128,6 +139,7 @@ namespace Antmicro.Renode.Peripherals.SD
                     rspr[0] = 0x00000900u; // TRAN state
                     break;
                 case 17: // READ_SINGLE_BLOCK
+                case 18: // READ_MULTIPLE_BLOCK
                     rspr[0] = 0x00000900u;
                     activeSectorBase = CurrentSectorOffset;
                     rxIdx = 0;
@@ -240,6 +252,7 @@ namespace Antmicro.Renode.Peripherals.SD
         private const uint SrXfrdone = 1u << 27;
 
         private bool enabled;
+        private bool cardAppCmd;
         private uint mr, dtor, sdcr, argr, cmdr, blkr, cstor;
         private readonly uint[] rspr = new uint[4];
         private uint sr, imr, dma, cfg, wpmr, wpsr;

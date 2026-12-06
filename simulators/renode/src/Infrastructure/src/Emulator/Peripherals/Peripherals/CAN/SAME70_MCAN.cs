@@ -133,6 +133,7 @@ namespace Antmicro.Renode.Peripherals.CAN
                 }
             }, name: "MCAN_TXBC");
             RegistersCollection.DefineRegister(0xC4).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => txfqs, name: "MCAN_TXFQS");
+            RegistersCollection.DefineRegister(0xCC).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0u, name: "MCAN_TXBRP");
             RegistersCollection.DefineRegister(0xD0).WithValueField(0, 32, valueProviderCallback: _ => txbar, writeCallback: (_, v) =>
             {
                 if((cccr & 0x01u) != 0) return; // INIT=1 stops transfer

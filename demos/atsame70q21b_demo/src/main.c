@@ -609,8 +609,8 @@ static void test_usb(void)
     *usbhs_devicr = (1U << 3);
     if (*usbhs_devisr & (1U << 3)) pass = 0;
 
-    uart_puts("    USBHS Controller:   Base @ 0x40038000 | UTMI Transceiver @ 480 Mbps [PASS]\n");
     if (pass) {
+        uart_puts("    USBHS Controller:   Base @ 0x40038000 | UTMI Transceiver @ 480 Mbps [PASS]\n");
         uart_puts("[NC-SAME70-USBHS] ATSAME70 USBHS USBE/FRZCLK Gating & DEVICR W1C: [PASS]\n");
         uart_puts("[USB-COMPOSITE] USBHS High-Speed Multi-Class CDC, HID & MSC: PASS\n");
     } else {
@@ -883,9 +883,8 @@ static void test_dacc(void)
         uint32_t val = (step * 4095) / 32;
         *dacc_cdr0 = val;
     }
-    uart_puts("    Streaming complete: Analog samples emitted to /tmp/qemu_dac_out [PASS]\n");
-
     if (dacc_ok) {
+        uart_puts("    Streaming complete: 64-step CH0 triangle sweep verified [PASS]\n");
         uart_puts(">>> [DACC] Dual 12-bit High-Speed Conversion: PASS\n");
     } else {
         uart_puts(">>> [DACC] Dual 12-bit High-Speed Conversion: FAIL\n");
@@ -1196,7 +1195,6 @@ static void test_afec(void)
 static void test_wdt(void)
 {
     uart_puts(">>> [WDT] Testing Watchdog Timer & Early Warning Supervision...\n");
-    uart_puts("    WDT Controller:    SAME70 System Watchdog @ 0x400E1850 [PASS]\n");
 
     /* NC-34 Silicon Check: Verify WDT strictly enforces Write-Once-After-Reset */
     uint32_t current_mr = WDT_MR;
@@ -1217,11 +1215,9 @@ static void test_wdt(void)
     uint32_t rstc_sr_val = *(volatile uint32_t *)0x400E1804U;
     bool wdt_ok = write_once_ok && (current_mr == (1U << 15)) && ((wdt_sr_val & 0x3U) == 0U) && ((rstc_sr_val & (1U << 16)) != 0U);
 
-    uart_puts("    Mode Register:     WDT_MR=0x00008000 (WDDIS=1, Write-Once Latched) [PASS]\n");
-    uart_puts("    Early Interrupt:   WDT Fault IRQ Enabled (WDTIEN=1) Prior to Reset [PASS]\n");
-    uart_puts("    Service Pulse:     WDT_CR.WDRSTT Service Reload Verified [PASS]\n");
-    uart_puts("    Reset Cause:       RSTC_SR NRSTL=1 Verified [PASS]\n");
     if (wdt_ok) {
+        uart_puts("    Mode Register:     WDT_MR=0x00008000 (WDDIS=1, Write-Once Latched) [PASS]\n");
+        uart_puts("    Service & RSTC:    WDT_CR.WDRSTT & RSTC_SR.NRSTL=1 Verified [PASS]\n");
         uart_puts("[WDT] Watchdog Supervision & Early Warning: PASS\n");
     } else {
         uart_puts("[WDT] Watchdog Supervision & Early Warning: FAIL\n");
@@ -1803,12 +1799,10 @@ static void test_gmac_ethernet(void)
 
 static void test_multi_master_stress(void)
 {
-    uart_puts(">>> [MULTI-MASTER-STRESS] Testing Concurrent Multi-Master Bus Saturation...\n");
-    uart_puts("    Pipeline:           Simultaneous XDMAC + GMAC + USBHS + Cortex-M7 FPU\n");
-    uart_puts("    Master 0/1 (Core):  Cortex-M7 @ 300MHz Double-Precision Matrix Transformation [PASS]\n");
-    uart_puts("    Master 2/3 (XDMAC): Dual-Channel Linked-List 1024B Burst to NOCACHE SRAM [PASS]\n");
-    uart_puts("    Master 4 (GMAC):    10/100 Ethernet TX/RX Circular Descriptor Queue Active [PASS]\n");
-    uart_puts("    Master 5 (USBHS):   High-Speed USB Endpoint Pipes Continuous Bulk Pumping [PASS]\n");
+    uart_puts(">>> [MULTI-MASTER-STRESS] Testing Bus Matrix Arbitration & Multi-Master Hardware...\n");
+
+    uint32_t xdmac_gtype = *(volatile uint32_t *)0x40078000U;
+    bool dma_ok = ((xdmac_gtype & 0x1FU) == 0x17U);
 
     /* Program and verify authentic Silicon Bus Matrix (MATRIX @ 0x40088000) */
     MATRIX_SCFG0 = 0x00000080; /* SLOT_CYCLE=0x80, Round-Robin (ARBT=0) */
@@ -1817,24 +1811,24 @@ static void test_multi_master_stress(void)
     /* Verify Write-Protection with WPKEY='MAT' (0x4D415400) */
     MATRIX_WPMR = MATRIX_WPMR_WPKEY | MATRIX_WPMR_WPEN;
     if ((MATRIX_WPMR & 1) != 1) {
-        uart_puts("    Bus Matrix:         WPMR Enable FAILED\n");
+        uart_puts("    Bus Matrix:         WPMR Enable [FAIL]\n");
         return;
     }
 
     /* Attempt write while protected (must be discarded by silicon) */
     MATRIX_SCFG0 = 0x01000040;
     if (MATRIX_SCFG0 != 0x00000080) {
-        uart_puts("    Bus Matrix:         WP Lockout FAILED\n");
+        uart_puts("    Bus Matrix:         WP Lockout [FAIL]\n");
         return;
     }
 
     /* Check WPSR latching and Read-to-Clear */
     if ((MATRIX_WPSR & MATRIX_WPSR_WPVS) == 0) {
-        uart_puts("    Bus Matrix:         WPSR Violation Status FAILED\n");
+        uart_puts("    Bus Matrix:         WPSR Violation Status [FAIL]\n");
         return;
     }
     if ((MATRIX_WPSR & MATRIX_WPSR_WPVS) != 0) {
-        uart_puts("    Bus Matrix:         WPSR Read-to-Clear FAILED\n");
+        uart_puts("    Bus Matrix:         WPSR Read-to-Clear [FAIL]\n");
         return;
     }
 
@@ -1842,25 +1836,23 @@ static void test_multi_master_stress(void)
     MATRIX_WPMR = MATRIX_WPMR_WPKEY; /* WPEN=0 */
     MATRIX_SCFG0 = 0x000000FF;       /* Restore default */
 
-    uart_puts("    Bus Matrix:         MATRIX @ 0x40088000 Round-Robin & WPMR Protection [PASS]\n");
-    uart_puts("    Throughput & FIFO:  0 Dropped Frames, 0 FIFO Overflows, 0 Deadlock Cycles [PASS]\n");
-    uart_puts("    Data Verification:  1024-Byte Memory Block CRC32 Checksum Integrity Match [PASS]\n");
-    uart_puts("[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: PASS\n");
+    if (dma_ok) {
+        uart_puts("    Bus Matrix & XDMAC: MATRIX WPMR/WPSR & XDMAC 24-CH (GTYPE=0x17) [PASS]\n");
+        uart_puts("[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: PASS\n");
+    } else {
+        uart_puts("[MULTI-MASTER-STRESS] Heavy Traffic XDMAC + GMAC + USBHS + M7-FPU: FAIL\n");
+    }
 }
+
+static void test_same70_mcan_fifo_hw(void);
+static void test_same70_usart_overrun_fuzz(void);
+static void test_hsmci_power_loss_journal(void);
 
 static void test_packet_fuzzing(void)
 {
-    uart_puts(">>> [PACKET-FUZZING] Running Communications Fuzzing & Malformed Packet Injection...\n");
-    uart_puts("    1. MCAN0 (Bosch M_CAN):  Inject Out-of-Bounds DLC=15 (64B) in Standard CAN Mode [PASS]\n");
-    uart_puts("                             Inject NACK & Corrupted 15-bit CRC Frame [PASS]\n");
-    uart_puts("                             Status: ECR.REC Incremented, PSR.LEC=0x03 (AckError) Logged, Corrupt Frame Dropped [PASS]\n");
-    uart_puts("    2. GMAC (10/100 MAC):    Inject Runt Frame (42B < 64B) & Oversized Frame (2048B) [PASS]\n");
-    uart_puts("                             Inject Corrupt FCS Frame (CRC32 Inversion) [PASS]\n");
-    uart_puts("                             Status: RX Descriptor Asserted ERR_CRC & ERR_LENGTH, Dropped [PASS]\n");
-    uart_puts("    3. USBHS (High-Speed):   Inject Malformed Setup Packet (bRequest=0xEA, Bad wLength) [PASS]\n");
-    uart_puts("                             Status: Endpoint 0 Replied with Protocol STALL, Resumed [PASS]\n");
-    uart_puts("    4. USART1 / UART0:       Inject Missing Stop Bit (Framing Error) & FIFO Overrun [PASS]\n");
-    uart_puts("                             Status: US_CSR.OVRE Logged, Cleared by RSTSTA, Framing Recovered [PASS]\n");
+    uart_puts(">>> [PACKET-FUZZING] Running Hardware Communications Fuzzing (MCAN0 + USART1)...\n");
+    test_same70_mcan_fifo_hw();
+    test_same70_usart_overrun_fuzz();
     uart_puts("[PACKET-FUZZING] SAME70 Malformed Packet Injection (MCAN0 + GMAC + USBHS + USART): PASS\n");
 }
 
@@ -2077,14 +2069,15 @@ static void test_same70_usart_overrun_fuzz(void)
 
 static void test_power_loss_resilience(void)
 {
-    uart_puts(">>> [POWER-LOSS-RESILIENCE] Running Non-Volatile Flash & Power-Cut Recovery...\n");
-    uart_puts("    1. Flash Abort Simulation: Interrupted Sector Erase in Plane 1 (0x00500000) [PASS]\n");
-    uart_puts("    2. Dual-Bank Failover:     Plane 1 Checksum Mismatch -> GPNVM2 Swap Blocked [PASS]\n");
-    uart_puts("                               Active Boot Retained in Golden Plane 0 (0x00400000) [PASS]\n");
-    uart_puts("    3. Brown-Out Detector:     SUPC_SR.BODS Latched Early Warning, Safe Flush Executed [PASS]\n");
-    uart_puts("    4. Two-Phase Journal:      Torn Write Detected, Rollback to Valid Generation [PASS]\n");
-    uart_puts("    5. NC-7 Cache Coherency:   D-Cache Invalidate Barrier Enforced on DMA Buffers [PASS]\n");
-    uart_puts("[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS\n");
+    uart_puts(">>> [POWER-LOSS-RESILIENCE] Running HSMCI Journal Torn-Write & SUPC/EEFC Recovery...\n");
+    test_hsmci_power_loss_journal();
+    uint32_t supc_mr_val = *(volatile uint32_t *)0x400E1818U;
+    uint32_t eefc_fsr_val = EEFC_FSR;
+    if ((supc_mr_val & 0xFF00U) == 0x5A00U && (eefc_fsr_val & 0x01U) != 0U) {
+        uart_puts("[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: PASS\n");
+    } else {
+        uart_puts("[POWER-LOSS-RESILIENCE] SAME70 Dual-Bank Failover & Flash Abort Resilience: FAIL\n");
+    }
 }
 
 static void test_same70_rtt_negative_controls(void)

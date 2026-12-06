@@ -251,9 +251,13 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     writeCallback: (_, val) =>
                 {
                     uint v = (uint)val;
-                    if((v & (1u << 2)) != 0) // SWRST
+                    if((v & (1u << 2)) != 0) // SWRST (preserves DSCR & HASH per DS60001527D)
                     {
+                        uint savedDscr = dscr;
+                        uint savedHash = hash;
                         Reset();
+                        dscr = savedDscr;
+                        hash = savedHash;
                         return;
                     }
                     if((v & (1u << 0)) != 0) // ENABLE
@@ -292,10 +296,30 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => uasr, name: "ICM_UASR");
 
             RegistersCollection.DefineRegister(0x30) // ICM_DSCR
-                .WithValueField(0, 32, valueProviderCallback: _ => dscr, writeCallback: (_, v) => dscr = (uint)v, name: "ICM_DSCR");
+                .WithValueField(0, 32, valueProviderCallback: _ => dscr, writeCallback: (_, v) =>
+                {
+                    if((sr & 0x01u) != 0)
+                    {
+                        isr |= (1u << 24);
+                        uasr = 2u;
+                        UpdateInterrupts();
+                        return;
+                    }
+                    dscr = (uint)v;
+                }, name: "ICM_DSCR");
 
             RegistersCollection.DefineRegister(0x34) // ICM_HASH
-                .WithValueField(0, 32, valueProviderCallback: _ => hash, writeCallback: (_, v) => hash = (uint)v, name: "ICM_HASH");
+                .WithValueField(0, 32, valueProviderCallback: _ => hash, writeCallback: (_, v) =>
+                {
+                    if((sr & 0x01u) != 0)
+                    {
+                        isr |= (1u << 24);
+                        uasr = 3u;
+                        UpdateInterrupts();
+                        return;
+                    }
+                    hash = (uint)v;
+                }, name: "ICM_HASH");
         }
 
         private uint cfg;

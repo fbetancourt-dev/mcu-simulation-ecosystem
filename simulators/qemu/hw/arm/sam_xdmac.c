@@ -343,6 +343,18 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             }
             sam_xdmac_update_irq(s);
             break;
+        case XDMAC_GRS:
+            s->grs = val32;
+            break;
+        case XDMAC_GWS:
+            s->gws = val32;
+            break;
+        case XDMAC_GRWS:
+            s->grws |= val32;
+            break;
+        case XDMAC_GRWR:
+            s->grws &= ~val32;
+            break;
         case XDMAC_GSWR:
             s->gsws |= val32;
             for (int i = 0; i < SAM_XDMAC_NUM_CHANNELS; i++) {

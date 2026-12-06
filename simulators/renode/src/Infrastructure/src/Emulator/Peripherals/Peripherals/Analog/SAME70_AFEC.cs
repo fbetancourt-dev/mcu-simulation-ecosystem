@@ -121,9 +121,9 @@ namespace Antmicro.Renode.Peripherals.Analog
             RegistersCollection.DefineRegister(0x10) // AFEC_SEQ2R
                 .WithValueField(0, 32, valueProviderCallback: _ => seq2r, writeCallback: (_, val) => { if(CheckWriteProtection(0x10)) seq2r = (uint)val; }, name: "AFEC_SEQ2R");
             RegistersCollection.DefineRegister(0x14) // AFEC_CHER
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { if(CheckWriteProtection(0x14)) chsr |= (uint)val; }, name: "AFEC_CHER");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { if(CheckWriteProtection(0x14)) chsr |= ((uint)val & 0xFFFu); }, name: "AFEC_CHER");
             RegistersCollection.DefineRegister(0x18) // AFEC_CHDR
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { if(CheckWriteProtection(0x18)) chsr &= ~(uint)val; }, name: "AFEC_CHDR");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { if(CheckWriteProtection(0x18)) chsr &= ~((uint)val & 0xFFFu); }, name: "AFEC_CHDR");
             RegistersCollection.DefineRegister(0x1C) // AFEC_CHSR
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => chsr, name: "AFEC_CHSR");
 

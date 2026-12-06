@@ -23,17 +23,23 @@ SECTIONS
         *(.text*)
         *(.rodata*)
         . = ALIGN(4);
-        _etext = .;
     } > FLASH
 
-    .data : AT(_etext)
+    .ARM.exidx :
+    {
+        *(.ARM.exidx* .gnu.linkonce.armexidx.*)
+    } > FLASH
+
+    .data :
     {
         . = ALIGN(4);
         _sdata = .;
         *(.data*)
         . = ALIGN(4);
         _edata = .;
-    } > RAM
+    } > RAM AT> FLASH
+
+    _etext = LOADADDR(.data);
 
     .bss :
     {
