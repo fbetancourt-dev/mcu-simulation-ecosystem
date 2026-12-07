@@ -100,9 +100,11 @@ static uint64_t sam_uart_read(void *opaque, hwaddr offset, unsigned size)
     case 0xE4: /* US_WPMR */
         val = s->wpmr & 1U;
         break;
-    case 0xE8: /* US_WPSR */
-        val = s->wpsr;
-        s->wpsr = 0;
+    case 0xE8: /* US_WPSR (USART only; UART has no WPSR) */
+        if (s->is_usart) {
+            val = s->wpsr;
+            s->wpsr = 0;
+        }
         break;
     default:
         qemu_log_mask(LOG_UNIMP, "%s: Unimplemented read at offset 0x%" HWADDR_PRIx "\n",
@@ -242,11 +244,16 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         s->brgr = val32;
         break;
 
-    case 0xE4: /* US_WPMR */
-        if ((val32 >> 8) == 0x555341U) { /* "USA" */
+    case 0xE4: /* US_WPMR / UART_WPMR */
+    {
+        uint32_t expected_key = s->is_usart ? 0x555341U : 0x554152U; /* "USA" vs "UAR" */
+        if ((val32 >> 8) == expected_key) {
             s->wpmr = val32 & 1U;
+        } else if (s->is_usart && (s->wpmr & 1U)) {
+            s->wpsr = 1U | (0xE4U << 8);
         }
         break;
+    }
 
     default:
         qemu_log_mask(LOG_UNIMP, "%s: Unimplemented write 0x%x at offset 0x%" HWADDR_PRIx "\n",
@@ -307,6 +314,7 @@ static void sam_uart_init(Object *obj)
 static const Property sam_uart_properties[] = {
     DEFINE_PROP_CHR("chardev", SamUartState, chr),
     DEFINE_PROP_STRING("name", SamUartState, name),
+    DEFINE_PROP_BOOL("is-usart", SamUartState, is_usart, false),
 };
 
 static void sam_uart_class_init(ObjectClass *klass, const void *data)

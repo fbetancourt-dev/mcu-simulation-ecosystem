@@ -12,8 +12,9 @@ namespace Antmicro.Renode.Peripherals.UART
 {
     public class SAME70_USART : UARTBase, IDoubleWordPeripheral, IKnownSize
     {
-        public SAME70_USART(IMachine machine) : base(machine)
+        public SAME70_USART(IMachine machine, bool isUart = false) : base(machine)
         {
+            this.isUart = isUart;
             registers = new DoubleWordRegisterCollection(this);
             DefineRegisters();
             Reset();
@@ -225,24 +226,32 @@ namespace Antmicro.Renode.Peripherals.UART
                     brgr = (uint)v;
                 }, name: "US_BRGR");
 
-            registers.DefineRegister(0xE4) // US_WPMR
+            registers.DefineRegister(0xE4) // US_WPMR / UART_WPMR
                 .WithValueField(0, 32, valueProviderCallback: _ => wpmr, writeCallback: (_, v) =>
                 {
                     uint val = (uint)v;
-                    if(((val >> 8) & 0xFFFFFFu) == 0x555341u)
+                    uint expectedKey = isUart ? 0x554152u : 0x555341u; // "UAR" vs "USA"
+                    if(((val >> 8) & 0xFFFFFFu) == expectedKey)
                     {
                         wpmr = val & 0x01u;
                     }
+                    else if(!isUart && (wpmr & 0x01u) != 0)
+                    {
+                        wpsr = (0xE4u << 8) | 0x01u;
+                    }
                 }, name: "US_WPMR");
 
-            registers.DefineRegister(0xE8) // US_WPSR (RC)
+            registers.DefineRegister(0xE8) // US_WPSR (RC, USART only)
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
                 {
+                    if(isUart) return 0u;
                     uint v = wpsr;
                     wpsr = 0;
                     return v;
                 }, name: "US_WPSR");
         }
+
+        private readonly bool isUart;
 
         private readonly DoubleWordRegisterCollection registers;
         private uint cr, mr, imr, csr, rhr, brgr, wpmr, wpsr;

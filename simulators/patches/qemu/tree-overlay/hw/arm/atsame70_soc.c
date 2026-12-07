@@ -1191,6 +1191,8 @@ static void sam_acc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
     case 0xE4:
         if ((val32 & 0xFFFFFF00U) == 0x41434300U) {
             s->acc_wpmr = val32 & 0x1U;
+        } else if (s->acc_wpmr & 0x1U) {
+            s->acc_wpsr = 0x1U | (0xE4U << 8);
         }
         break;
     default:
@@ -1272,6 +1274,9 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
         } else if (blk->wpmr & 1U) {
             blk->wpsr = 1U | (0xE4U << 8);
         }
+        return;
+    }
+    if (offset == 0xE8) { /* WPSR is Read-Only */
         return;
     }
     if (blk->wpmr & 1U) {
@@ -1443,10 +1448,12 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->uart4), 0, ATSAME70_UART4_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->uart4), 0, qdev_get_gpio_in(armv7m, 46));
 
+    qdev_prop_set_bit(DEVICE(&s->usart0), "is-usart", true);
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->usart0), errp)) return;
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->usart0), 0, ATSAME70_USART0_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->usart0), 0, qdev_get_gpio_in(armv7m, 13));
 
+    qdev_prop_set_bit(DEVICE(&s->usart1), "is-usart", true);
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->usart1), errp)) {
         return;
     }
@@ -1454,6 +1461,7 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->usart1), 0,
                        qdev_get_gpio_in(armv7m, 14));
 
+    qdev_prop_set_bit(DEVICE(&s->usart2), "is-usart", true);
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->usart2), errp)) return;
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->usart2), 0, ATSAME70_USART2_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->usart2), 0, qdev_get_gpio_in(armv7m, 15));

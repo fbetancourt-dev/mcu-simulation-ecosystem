@@ -64,7 +64,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 aes.Padding = PaddingMode.None;
                 aes.Key = keyBytes;
 
-                if(opMod == 4) // CTR
+                if(opMod == 2 || opMod == 3 || opMod == 4) // OFB (2), CFB (3), CTR (4)
                 {
                     aes.Mode = CipherMode.ECB;
                     using(var enc = aes.CreateEncryptor())
@@ -75,12 +75,23 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             uint ksWord = BitConverter.ToUInt32(keystream, i * 4);
                             odatar[i] = idatar[i] ^ ksWord;
                         }
+                        if(opMod == 2) // OFB chains keystream
+                        {
+                            for(int i = 0; i < 4; i++) ivr[i] = BitConverter.ToUInt32(keystream, i * 4);
+                        }
+                        else if(opMod == 3) // CFB-128 chains ciphertext
+                        {
+                            for(int i = 0; i < 4; i++) ivr[i] = encrypt ? odatar[i] : idatar[i];
+                        }
+                        else // CTR increments 128-bit big-endian IV
+                        {
+                            for(int b = 15; b >= 0; b--)
+                            {
+                                if(++ivBytes[b] != 0) break;
+                            }
+                            for(int i = 0; i < 4; i++) ivr[i] = BitConverter.ToUInt32(ivBytes, i * 4);
+                        }
                     }
-                    for(int b = 15; b >= 0; b--)
-                    {
-                        if(++ivBytes[b] != 0) break;
-                    }
-                    for(int i = 0; i < 4; i++) ivr[i] = BitConverter.ToUInt32(ivBytes, i * 4);
                 }
                 else
                 {

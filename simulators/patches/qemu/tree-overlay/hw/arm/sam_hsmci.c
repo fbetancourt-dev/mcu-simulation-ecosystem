@@ -343,6 +343,8 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
     case SAM_HSMCI_WPMR:
         if ((val32 & 0xFFFFFF00U) == 0x4D434900U) {
             s->wpmr = val32 & 1U;
+        } else if (s->wpmr & 1U) {
+            s->wpsr = 1U | (0xE4U << 8);
         }
         break;
     default:

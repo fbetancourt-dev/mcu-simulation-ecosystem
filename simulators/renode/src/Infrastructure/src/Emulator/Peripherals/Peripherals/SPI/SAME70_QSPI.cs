@@ -220,6 +220,10 @@ namespace Antmicro.Renode.Peripherals.SPI
                         {
                             wpmr = v & WpmrWpenMask;
                         }
+                        else if((wpmr & WpmrWpenMask) != 0)
+                        {
+                            wpsr = (0xE4u << 8) | 1u;
+                        }
                     }, name: "QSPI_WPMR");
 
             RegistersCollection.DefineRegister(0xE8) // QSPI_WPSR

@@ -56,6 +56,7 @@ struct SamUartState {
 
     bool rx_data_valid;
     bool rts_level; /* RS-485 Driver Enable (DE) / RTS physical pin level */
+    bool is_usart;
     char *name;
 };
 

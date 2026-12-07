@@ -136,6 +136,7 @@ static void sam_usbhs_reset(DeviceState *dev)
     s->devept = 0;
     memset(s->deveptcfg, 0, sizeof(s->deveptcfg));
     s->ctrl = USBHS_CTRL_UIMOD | USBHS_CTRL_FRZCLK | (1U << 24);
+    qemu_set_irq(s->irq, 0);
 }
 
 static void sam_usbhs_realize(DeviceState *dev, Error **errp)

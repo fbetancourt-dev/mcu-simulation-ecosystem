@@ -157,6 +157,8 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         uint32_t key = (val32 >> 8) & 0xFFFFFF;
         if (key == AFEC_WPKEY) {
             s->wpen = val32 & 0x01;
+        } else if (s->wpen) {
+            s->wpsr = (((uint32_t)AFEC_WPMR & 0xFFFF) << 8) | 1U;
         }
         return;
     }

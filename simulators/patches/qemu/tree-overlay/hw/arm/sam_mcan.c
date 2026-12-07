@@ -246,14 +246,13 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
             break; /* INIT=1 stops transfer */
         }
         s->txbar = val;
-        if (val & 0x01) {
-            /* Transmit Buffer 0 transmission */
-            s->txbto |= 0x01;
-            s->txbcf &= ~0x01U;
+        if (val) {
+            s->txbto |= val;
+            s->txbcf &= ~val;
             s->ir |= (1U << 9); /* TC: Transmit Completed */
 
-            /* In Loopback Mode (TEST.LBCK), loop packet to RX FIFO 0 */
-            if (s->test & 0x10) {
+            /* In Loopback Mode (TEST.LBCK), loop Buffer 0 packet to RX FIFO 0 */
+            if ((val & 0x01) && (s->test & 0x10)) {
                 s->ir |= (1U << 0); /* RF0N: New Message in RX FIFO 0 */
                 s->rxf0s = (1U << 0) | (1U << 16); /* F0FL=1, F0PI=1, F0GI=0 */
 
@@ -264,11 +263,13 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
             }
 
             sam_mcan_update_irq(s);
-            s->txbar &= ~0x01;
+            s->txbar &= ~val;
         }
         break;
     case MCAN_TXBCR:
         s->txbcr = val;
+        s->txbcf |= val;
+        s->txbar &= ~val;
         break;
     case MCAN_TXBTO:
     case MCAN_TXBCF:

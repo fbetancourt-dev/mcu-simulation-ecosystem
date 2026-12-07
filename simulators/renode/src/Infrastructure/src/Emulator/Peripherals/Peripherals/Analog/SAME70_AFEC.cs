@@ -203,6 +203,10 @@ namespace Antmicro.Renode.Peripherals.Analog
                         {
                             wpen = v & 0x01u;
                         }
+                        else if(wpen != 0)
+                        {
+                            wpsr = (0xE4u << 8) | 1u;
+                        }
                     }, name: "AFEC_WPMR");
 
             RegistersCollection.DefineRegister(0xE8) // AFEC_WPSR (RO, RC)

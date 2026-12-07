@@ -149,6 +149,10 @@ namespace Antmicro.Renode.Peripherals.Analog
                         {
                             wpmr = v & 0x1u;
                         }
+                        else if((wpmr & 0x1u) != 0)
+                        {
+                            wpsr = 0x1u | (0xE4u << 8);
+                        }
                     }, name: "ACC_WPMR");
 
             RegistersCollection.DefineRegister(0xE8) // ACC_WPSR

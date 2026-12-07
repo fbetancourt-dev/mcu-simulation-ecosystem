@@ -909,6 +909,45 @@ static void test_fifos(void)
     } else {
         uart_puts("[NC-SAME70-R250] CHIPID, PMC_PCR/PIO_PER WPMR & GPBR Parity: [FAIL]\n");
     }
+
+    /* R251-R270: UART("UAR") vs USART("USA") + Invalid-WPKEY WPSR Latching */
+    volatile uint32_t *uart0_wpmr = (volatile uint32_t *)0x400E08E4U;
+    volatile uint32_t *uart0_wpsr = (volatile uint32_t *)0x400E08E8U;
+    uint32_t uart0_mr_orig = UART0_MR;
+    *uart0_wpmr = 0x55415201U; /* "UAR" WPEN=1 */
+    UART0_MR = 0x00000000U;    /* Must be rejected */
+    bool uart_wp_ok = (UART0_MR == uart0_mr_orig) && (*uart0_wpsr == 0U);
+    *uart0_wpmr = 0x55415200U; /* "UAR" WPEN=0 */
+
+    volatile uint32_t *usart1_wpmr = (volatile uint32_t *)0x400280E4U;
+    volatile uint32_t *usart1_wpsr = (volatile uint32_t *)0x400280E8U;
+    *usart1_wpmr = 0x55534101U; /* "USA" WPEN=1 */
+    *usart1_wpmr = 0xBAD00000U; /* Invalid WPKEY -> WPSR WPVS=1, WPVSRC=0xE4 */
+    uint32_t us_wpsr = *usart1_wpsr;
+    bool usart_wp_ok = (us_wpsr == ((0xE4U << 8) | 1U)) && (*usart1_wpsr == 0U);
+    *usart1_wpmr = 0x55534100U;
+
+    volatile uint32_t *afec0_wpmr = (volatile uint32_t *)0x4003C0E4U;
+    volatile uint32_t *afec0_wpsr = (volatile uint32_t *)0x4003C0E8U;
+    *afec0_wpmr = (0x414443U << 8) | 1U;
+    *afec0_wpmr = 0xBAD00000U;
+    uint32_t afec_wpsr = *afec0_wpsr;
+    bool afec_key_ok = (afec_wpsr == ((0xE4U << 8) | 1U)) && (*afec0_wpsr == 0U);
+    *afec0_wpmr = (0x414443U << 8) | 0U;
+
+    volatile uint32_t *spi0_wpmr = (volatile uint32_t *)0x400080E4U;
+    volatile uint32_t *spi0_wpsr = (volatile uint32_t *)0x400080E8U;
+    *spi0_wpmr = 0x53504901U;
+    *spi0_wpmr = 0xBAD00000U;
+    uint32_t spi_wpsr = *spi0_wpsr;
+    bool spi_key_ok = (spi_wpsr == ((0xE4U << 8) | 1U)) && (*spi0_wpsr == 0U);
+    *spi0_wpmr = 0x53504900U;
+
+    if (uart_wp_ok && usart_wp_ok && afec_key_ok && spi_key_ok) {
+        uart_puts("[NC-SAME70-R270] UART/USART WPKEY & Invalid-Key WPSR Latching: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R270] UART/USART WPKEY & Invalid-Key WPSR Latching: [FAIL]\n");
+    }
 }
 
 static void test_dacc(void)

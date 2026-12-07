@@ -114,6 +114,10 @@ static void sam_matrix_write(void *opaque, hwaddr offset, uint64_t value, unsign
         return;
     }
 
+    if (offset == MATRIX_WPSR) {
+        return; /* Strictly Read-Only */
+    }
+
     /* Check Write-Protection on ATSAME70 MATRIX */
     if (s->wpmr & MATRIX_WPMR_WPEN) {
         s->wpsr = MATRIX_WPSR_WPVS | (((uint32_t)offset & 0xFFFF) << 8);

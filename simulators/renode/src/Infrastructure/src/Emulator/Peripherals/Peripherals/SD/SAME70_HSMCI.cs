@@ -236,7 +236,10 @@ namespace Antmicro.Renode.Peripherals.SD
             RegistersCollection.DefineRegister(0x4C).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "HSMCI_IMR");
             RegistersCollection.DefineRegister(0x50).WithValueField(0, 32, valueProviderCallback: _ => dma, writeCallback: (_, v) => { if(CheckWriteProtection(0x50)) dma = (uint)v; }, name: "HSMCI_DMA");
             RegistersCollection.DefineRegister(0x54).WithValueField(0, 32, valueProviderCallback: _ => cfg, writeCallback: (_, v) => { if(CheckWriteProtection(0x54)) cfg = (uint)v; }, name: "HSMCI_CFG");
-            RegistersCollection.DefineRegister(0xE4).WithValueField(0, 32, valueProviderCallback: _ => wpmr & 1u, writeCallback: (_, v) => { if(((uint)v & 0xFFFFFF00u) == 0x4D434900u) wpmr = (uint)v & 1u; }, name: "HSMCI_WPMR");
+            RegistersCollection.DefineRegister(0xE4).WithValueField(0, 32, valueProviderCallback: _ => wpmr & 1u, writeCallback: (_, v) => {
+                if(((uint)v & 0xFFFFFF00u) == 0x4D434900u) wpmr = (uint)v & 1u;
+                else if((wpmr & 1u) != 0) wpsr = (0xE4u << 8) | 1u;
+            }, name: "HSMCI_WPMR");
             RegistersCollection.DefineRegister(0xE8).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => { uint v = wpsr; wpsr = 0; return v; }, name: "HSMCI_WPSR");
         }
 

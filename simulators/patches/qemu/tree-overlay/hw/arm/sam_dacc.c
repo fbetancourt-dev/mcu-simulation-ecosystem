@@ -252,6 +252,8 @@ static void sam_dacc_write(void *opaque, hwaddr offset, uint64_t val64, unsigned
     case DACC_WPMR:
         if ((val & DACC_WPMR_WPKEY_MASK) == DACC_WPMR_WPKEY_PASSWD) {
             s->wpmr = (s->wpmr & ~DACC_WPMR_WPEN) | (val & DACC_WPMR_WPEN);
+        } else if (s->wpmr & DACC_WPMR_WPEN) {
+            s->wpsr = DACC_WPSR_WPVS | (0xE4U << 8);
         }
         break;
 

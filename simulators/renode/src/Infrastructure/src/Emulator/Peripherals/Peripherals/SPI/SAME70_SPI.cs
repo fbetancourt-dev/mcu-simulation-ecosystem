@@ -61,7 +61,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                 {
                     if((wpmr & (1u << 2)) != 0) // WPCREN
                     {
-                        wpsr = 0x01u;
+                        wpsr = (0x00u << 8) | 0x01u;
                         return;
                     }
                     uint v = (uint)val;
@@ -195,6 +195,10 @@ namespace Antmicro.Renode.Peripherals.SPI
                         if(((v >> 8) & 0xFFFFFFu) == 0x535049u) // "SPI"
                         {
                             wpmr = v & 0x07u;
+                        }
+                        else if((wpmr & 0x07u) != 0)
+                        {
+                            wpsr = (0xE4u << 8) | 0x01u;
                         }
                     }, name: "SPI_WPMR");
 

@@ -159,6 +159,8 @@ static void sam_spi_write(void *opaque, hwaddr offset, uint64_t value,
     case SPI_WPMR:
         if ((val32 & 0xFFFFFF00U) == SPI_WPKEY) {
             s->wpmr = val32 & 0x07U;
+        } else if (s->wpmr & 0x07U) {
+            s->wpsr = 1U | (0xE4U << 8);
         }
         break;
     default:

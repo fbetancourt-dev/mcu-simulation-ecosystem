@@ -106,18 +106,23 @@ pioA:
 
 // UART0..4 & USART0..2 (DS60001527D Table 14-1)
 uart0: UART.SAME70_USART @ sysbus 0x400E0800
+    isUart: true
     IRQ -> nvic@7
 
 uart1: UART.SAME70_USART @ sysbus 0x400E0A00
+    isUart: true
     IRQ -> nvic@8
 
 uart2: UART.SAME70_USART @ sysbus 0x400E1A00
+    isUart: true
     IRQ -> nvic@44
 
 uart3: UART.SAME70_USART @ sysbus 0x400E1C00
+    isUart: true
     IRQ -> nvic@45
 
 uart4: UART.SAME70_USART @ sysbus 0x400E1E00
+    isUart: true
     IRQ -> nvic@46
 
 usart0: UART.SAME70_USART @ sysbus 0x40024000
