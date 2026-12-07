@@ -1999,6 +1999,48 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R650] USART1 IF/MAN/WPMR, PWM0 OSS/OSC/FMR/WPCR & M7 CACR/AHBPCR: [FAIL]\n");
     }
     }
+
+    /* R651-R670: PWM0 CMPV/CMPM/WPCR_G1/G4, USART1 LINMR/LINIR & AFEC_ACR Reset */
+    {
+    volatile uint32_t *pwm_elmr0   = (volatile uint32_t *)0x4002007CU;
+    volatile uint32_t *pwm_fpv2    = (volatile uint32_t *)0x400200C0U;
+    volatile uint32_t *pwm_wpcr    = (volatile uint32_t *)0x400200E4U;
+    volatile uint32_t *pwm_wpsr    = (volatile uint32_t *)0x400200E8U;
+    volatile uint32_t *pwm_cmpv0   = (volatile uint32_t *)0x40020130U;
+    volatile uint32_t *pwm_cmpv0u  = (volatile uint32_t *)0x40020134U;
+    volatile uint32_t *pwm_cmpm0   = (volatile uint32_t *)0x40020138U;
+    volatile uint32_t *pwm_cmpm0u  = (volatile uint32_t *)0x4002013CU;
+    *pwm_wpcr = 0x50574D00U | (0x12U << 2) | 0x01U; /* Enable WP groups 1 & 4 */
+    *pwm_elmr0 = 0x05U;  /* Blocked */
+    *pwm_cmpv0 = 0x100U; /* Blocked */
+    *pwm_fpv2  = 0x03U;  /* Blocked -> WPSR 0xC0 */
+    uint32_t pwm_wpsr_v = *pwm_wpsr;
+    *pwm_wpcr = 0x50574D00U | (0x12U << 2) | 0x00U;
+    *pwm_cmpv0u = 0x0123U;
+    *pwm_cmpm0u = 0x0001U;
+    *pwm_elmr0  = 0x05U;
+    *pwm_fpv2   = 0x03U;
+    bool pwm_cmp_ok = (*pwm_cmpv0 == 0x0123U) && (*pwm_cmpm0 == 0x0001U) &&
+                      (*pwm_elmr0 == 0x05U) && (*pwm_fpv2 == 0x03U) &&
+                      ((pwm_wpsr_v & (1U << 7)) != 0U) && (((pwm_wpsr_v >> 16) & 0xFFFFU) == 0xC0U);
+    *pwm_cmpv0 = 0U; *pwm_cmpm0 = 0U; *pwm_elmr0 = 0U; *pwm_fpv2 = 0U;
+
+    volatile uint32_t *us_linmr = (volatile uint32_t *)0x40028054U;
+    volatile uint32_t *us_linir = (volatile uint32_t *)0x40028058U;
+    *us_linmr = 0x00010501U;
+    *us_linir = 0x3CU;
+    bool lin_ok = (*us_linmr == 0x00010501U) && (*us_linir == 0x3CU);
+    *us_linmr = 0U; *us_linir = 0U;
+
+    uint32_t afec_acr = *(volatile uint32_t *)0x4003C094U;
+    bool afec_rst_ok = (afec_acr == 0x00000100U);
+
+    if (pwm_cmp_ok && lin_ok && afec_rst_ok) {
+        uart_puts("[NC-SAME70-R670] PWM0 CMPV/CMPM/WPCR_G1/G4, USART1 LINMR/LINIR & AFEC_ACR Reset: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R670] PWM0 CMPV/CMPM/WPCR_G1/G4, USART1 LINMR/LINIR & AFEC_ACR Reset: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

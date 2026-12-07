@@ -56,6 +56,9 @@ struct SamUartState {
     uint32_t fidi; /* FI DI Ratio */
     uint32_t if_reg; /* IrDA Filter */
     uint32_t man;    /* Manchester Configuration */
+    uint32_t linmr;  /* LIN Mode Register */
+    uint32_t linir;  /* LIN Identifier Register */
+    uint32_t linbrr; /* LIN Baud Rate Register */
     uint32_t wpmr; /* Write Protection Mode Register */
     uint32_t wpsr; /* Write Protection Status Register */
 

@@ -103,6 +103,7 @@ def test_qemu():
     assert "[NC-SAME70-R610] TWIHS SMR/SWMR/WPMR & TC0 SMMR/QIER/FMR/WPSR: [PASS]" in stdout, "R610 parity NC failed in QEMU"
     assert "[NC-SAME70-R630] XDMAC GRWS/GRWR/GSWF, AES GCM/URAD & HSMCI FIFO_5FC: [PASS]" in stdout, "R630 parity NC failed in QEMU"
     assert "[NC-SAME70-R650] USART1 IF/MAN/WPMR, PWM0 OSS/OSC/FMR/WPCR & M7 CACR/AHBPCR: [PASS]" in stdout, "R650 parity NC failed in QEMU"
+    assert "[NC-SAME70-R670] PWM0 CMPV/CMPM/WPCR_G1/G4, USART1 LINMR/LINIR & AFEC_ACR Reset: [PASS]" in stdout, "R670 parity NC failed in QEMU"
     assert "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]" in stdout, "AES-256 CBC failed in QEMU"
     assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
@@ -362,6 +363,7 @@ def test_renode():
         "[NC-SAME70-R610] TWIHS SMR/SWMR/WPMR & TC0 SMMR/QIER/FMR/WPSR: [PASS]",
         "[NC-SAME70-R630] XDMAC GRWS/GRWR/GSWF, AES GCM/URAD & HSMCI FIFO_5FC: [PASS]",
         "[NC-SAME70-R650] USART1 IF/MAN/WPMR, PWM0 OSS/OSC/FMR/WPCR & M7 CACR/AHBPCR: [PASS]",
+        "[NC-SAME70-R670] PWM0 CMPV/CMPM/WPCR_G1/G4, USART1 LINMR/LINIR & AFEC_ACR Reset: [PASS]",
         "[NC-SAME70-R470-IABR] NVIC_IABR0 Bit 10 Active in ISR & Cleared on Exit: [PASS]",
         "[NC-SAME70-R490] USART1 RTOR/TTGR/FIDI, PWM0 IER2/IMR2 & IP *_VERSION RO: [PASS]",
         "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]",

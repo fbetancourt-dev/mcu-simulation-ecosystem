@@ -40,7 +40,7 @@ namespace Antmicro.Renode.Peripherals.Analog
             cselr = 0;
             tempmr = 0;
             tempcwr = 0;
-            acr = 0;
+            acr = 0x00000100u; // IBCTL = 1 per DS60001527D §52.7.19
             cosr = 0;
             cvr = 0;
             ceocfr = 0;

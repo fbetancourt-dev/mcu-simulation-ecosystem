@@ -300,7 +300,7 @@ static void sam_afec_reset(DeviceState *dev)
     s->cselr = 0;
     s->tempmr = 0;
     s->tempcwr = 0;
-    s->acr = 0;
+    s->acr = 0x00000100U; /* IBCTL = 1 per DS60001527D §52.7.19 */
     s->cosr = 0;
     s->cvr = 0;
     s->ceocfr = 0;

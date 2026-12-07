@@ -36,6 +36,9 @@ namespace Antmicro.Renode.Peripherals.UART
             fidi = 0x174u;
             ifReg = 0;
             man = 0xB0011004u;
+            linmr = 0;
+            linir = 0;
+            linbrr = 0;
             wpmr = 0;
             wpsr = 0;
             IRQ.Unset();
@@ -285,6 +288,23 @@ namespace Antmicro.Renode.Peripherals.UART
                     },
                     name: "US_MAN");
 
+            registers.DefineRegister(0x54) // US_LINMR
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => isUart ? 0u : linmr,
+                    writeCallback: (_, v) => { if(!isUart) linmr = (uint)v & 0x0003FFFFu; },
+                    name: "US_LINMR");
+
+            registers.DefineRegister(0x58) // US_LINIR
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => isUart ? 0u : linir,
+                    writeCallback: (_, v) => { if(!isUart) linir = (uint)v & 0xFFu; },
+                    name: "US_LINIR");
+
+            registers.DefineRegister(0x5C) // US_LINBRR
+                .WithValueField(0, 32, FieldMode.Read,
+                    valueProviderCallback: _ => isUart ? 0u : linbrr,
+                    name: "US_LINBRR");
+
             registers.DefineRegister(0xFC) // US_VERSION
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000830u, name: "US_VERSION");
 
@@ -316,7 +336,7 @@ namespace Antmicro.Renode.Peripherals.UART
         private readonly bool isUart;
 
         private readonly DoubleWordRegisterCollection registers;
-        private uint cr, mr, imr, csr, rhr, brgr, rtor, ttgr, fidi = 0x174u, ifReg, man = 0xB0011004u, wpmr, wpsr;
+        private uint cr, mr, imr, csr, rhr, brgr, rtor, ttgr, fidi = 0x174u, ifReg, man = 0xB0011004u, linmr, linir, linbrr, wpmr, wpsr;
 
         private const uint CrRstrx = 1u << 2;
         private const uint CrRsttx = 1u << 3;

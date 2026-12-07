@@ -52,6 +52,8 @@ struct SamPwmState {
     uint32_t fpe;
     uint32_t elmr[2];
     uint32_t fpv2;
+    uint32_t cmpv[8];
+    uint32_t cmpm[8];
 
     SamPwmChannel channels[4];
 };

@@ -27,6 +27,8 @@ namespace Antmicro.Renode.Peripherals.Timers
             sr = 0;
             imr1 = 0;
             isr1 = 0;
+            imr2 = 0;
+            isr2 = 0;
             wpcr = 0;
             wpsr = 0;
             scm = 0;
@@ -41,6 +43,8 @@ namespace Antmicro.Renode.Peripherals.Timers
             elmr0 = 0;
             elmr1 = 0;
             fpv2 = 0;
+            System.Array.Clear(cmpv, 0, cmpv.Length);
+            System.Array.Clear(cmpm, 0, cmpm.Length);
             for(int i = 0; i < 4; i++)
             {
                 cmr[i] = 0;
@@ -167,9 +171,19 @@ namespace Antmicro.Renode.Peripherals.Timers
             RegistersCollection.DefineRegister(0x64).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => fsr &= ~(uint)v, name: "PWM_FCR");
             RegistersCollection.DefineRegister(0x68).WithValueField(0, 32, valueProviderCallback: _ => fpv1, writeCallback: (_, v) => { if((wpcr & 0x20u) != 0) { wpsr = (1u << 7) | (0x68u << 16); return; } fpv1 = (uint)v; }, name: "PWM_FPV1");
             RegistersCollection.DefineRegister(0x6C).WithValueField(0, 32, valueProviderCallback: _ => fpe, writeCallback: (_, v) => { if((wpcr & 0x20u) != 0) { wpsr = (1u << 7) | (0x6Cu << 16); return; } fpe = (uint)v; }, name: "PWM_FPE");
-            RegistersCollection.DefineRegister(0x7C).WithValueField(0, 32, valueProviderCallback: _ => elmr0, writeCallback: (_, v) => elmr0 = (uint)v, name: "PWM_ELMR0");
-            RegistersCollection.DefineRegister(0x80).WithValueField(0, 32, valueProviderCallback: _ => elmr1, writeCallback: (_, v) => elmr1 = (uint)v, name: "PWM_ELMR1");
-            RegistersCollection.DefineRegister(0xC0).WithValueField(0, 32, valueProviderCallback: _ => fpv2, writeCallback: (_, v) => fpv2 = (uint)v, name: "PWM_FPV2");
+            RegistersCollection.DefineRegister(0x7C).WithValueField(0, 32, valueProviderCallback: _ => elmr0, writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | (0x7Cu << 16); return; } elmr0 = (uint)v; }, name: "PWM_ELMR0");
+            RegistersCollection.DefineRegister(0x80).WithValueField(0, 32, valueProviderCallback: _ => elmr1, writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | (0x80u << 16); return; } elmr1 = (uint)v; }, name: "PWM_ELMR1");
+            RegistersCollection.DefineRegister(0xC0).WithValueField(0, 32, valueProviderCallback: _ => fpv2, writeCallback: (_, v) => { if((wpcr & (1u << 4)) != 0) { wpsr = (1u << 7) | (0xC0u << 16); return; } fpv2 = (uint)v; }, name: "PWM_FPV2");
+
+            for(int u = 0; u < 8; u++)
+            {
+                int idx = u;
+                long cmpBase = 0x130 + idx * 0x10;
+                RegistersCollection.DefineRegister(cmpBase + 0x00).WithValueField(0, 32, valueProviderCallback: _ => cmpv[idx], writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | ((uint)(cmpBase + 0x00) << 16); return; } cmpv[idx] = (uint)v; }, name: $"PWM_CMPV{idx}");
+                RegistersCollection.DefineRegister(cmpBase + 0x04).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | ((uint)(cmpBase + 0x04) << 16); return; } cmpv[idx] = (uint)v; }, name: $"PWM_CMPVUPD{idx}");
+                RegistersCollection.DefineRegister(cmpBase + 0x08).WithValueField(0, 32, valueProviderCallback: _ => cmpm[idx], writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | ((uint)(cmpBase + 0x08) << 16); return; } cmpm[idx] = (uint)v; }, name: $"PWM_CMPM{idx}");
+                RegistersCollection.DefineRegister(cmpBase + 0x0C).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | ((uint)(cmpBase + 0x0C) << 16); return; } cmpm[idx] = (uint)v; }, name: $"PWM_CMPMUPD{idx}");
+            }
 
             RegistersCollection.DefineRegister(0xE4) // PWM_WPCR
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
@@ -269,6 +283,8 @@ namespace Antmicro.Renode.Peripherals.Timers
         private uint wpcr;
         private uint wpsr;
         private uint scm, scuc, scup, os, oov, fmr, fsr, fpv1, fpe, elmr0, elmr1, fpv2;
+        private readonly uint[] cmpv = new uint[8];
+        private readonly uint[] cmpm = new uint[8];
         private readonly uint[] cmr = new uint[4];
         private readonly uint[] cdty = new uint[4];
         private readonly uint[] cprd = new uint[4];

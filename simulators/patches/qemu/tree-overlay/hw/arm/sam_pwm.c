@@ -61,6 +61,17 @@ static uint64_t sam_pwm_read(void *opaque, hwaddr offset, unsigned size)
     SamPwmState *s = opaque;
     uint32_t val = 0;
 
+    if (offset >= 0x130 && offset < 0x1B0) {
+        int n = (offset - 0x130) >> 4;
+        hwaddr sub = (offset - 0x130) & 0x0F;
+        if (sub == 0x00) {
+            return s->cmpv[n];
+        } else if (sub == 0x08) {
+            return s->cmpm[n];
+        }
+        return 0;
+    }
+
     if (offset < PWM_CH_BASE) {
         switch (offset) {
         case PWM_CLK:
@@ -149,6 +160,21 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
     SamPwmState *s = opaque;
     uint32_t val32 = value;
 
+    if (offset >= 0x130 && offset < 0x1B0) {
+        int n = (offset - 0x130) >> 4;
+        hwaddr sub = (offset - 0x130) & 0x0F;
+        if (s->wpcr & (1U << 1)) {
+            s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
+            return;
+        }
+        if (sub == 0x00 || sub == 0x04) {
+            s->cmpv[n] = val32;
+        } else if (sub == 0x08 || sub == 0x0C) {
+            s->cmpm[n] = val32;
+        }
+        return;
+    }
+
     if (offset < PWM_CH_BASE) {
         switch (offset) {
         case PWM_CLK:
@@ -214,9 +240,18 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             if (s->wpcr & 0x20) { s->wpsr = (1U << 7) | (0x6CU << 16); return; }
             s->fpe = val32;
             break;
-        case 0x7C: s->elmr[0] = val32; break;
-        case 0x80: s->elmr[1] = val32; break;
-        case 0xC0: s->fpv2 = val32; break;
+        case 0x7C:
+            if (s->wpcr & (1U << 1)) { s->wpsr = (1U << 7) | (0x7CU << 16); return; }
+            s->elmr[0] = val32;
+            break;
+        case 0x80:
+            if (s->wpcr & (1U << 1)) { s->wpsr = (1U << 7) | (0x80U << 16); return; }
+            s->elmr[1] = val32;
+            break;
+        case 0xC0:
+            if (s->wpcr & (1U << 4)) { s->wpsr = (1U << 7) | (0xC0U << 16); return; }
+            s->fpv2 = val32;
+            break;
         case PWM_WPCR:
             if ((val32 & 0xFFFFFF00U) == PWM_WPKEY) {
                 uint8_t cmd = val32 & 0x03;
@@ -321,8 +356,24 @@ static void sam_pwm_reset(DeviceState *dev)
     s->sr = 0;
     s->imr1 = 0;
     s->isr1 = 0;
+    s->imr2 = 0;
+    s->isr2 = 0;
     s->wpcr = 0;
     s->wpsr = 0;
+    s->scm = 0;
+    s->scuc = 0;
+    s->scup = 0;
+    s->os = 0;
+    s->oov = 0;
+    s->fmr = 0;
+    s->fsr = 0;
+    s->fpv1 = 0;
+    s->fpe = 0;
+    s->elmr[0] = 0;
+    s->elmr[1] = 0;
+    s->fpv2 = 0;
+    memset(s->cmpv, 0, sizeof(s->cmpv));
+    memset(s->cmpm, 0, sizeof(s->cmpm));
     memset(s->channels, 0, sizeof(s->channels));
     qemu_set_irq(s->irq, 0);
 }
