@@ -1861,6 +1861,53 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R590] PIO IFER/MDSR/PUSR/ABCDSR/IFSCSR/SCDR/PPDSR/SCHMITT: [FAIL]\n");
     }
     }
+
+    /* R591-R610: TWIHS SMR/SWMR/WPMR & TC0 SMMR/QIER/QIDR/QIMR/FMR/WPSR */
+    {
+    volatile uint32_t *twi_smr   = (volatile uint32_t *)0x40018008U;
+    volatile uint32_t *twi_smbtr = (volatile uint32_t *)0x40018038U;
+    volatile uint32_t *twi_swmr  = (volatile uint32_t *)0x4001804CU;
+    volatile uint32_t *twi_wpmr  = (volatile uint32_t *)0x400180E4U;
+    volatile uint32_t *twi_wpsr  = (volatile uint32_t *)0x400180E8U;
+    uint32_t smr_orig = *twi_smr, swmr_orig = *twi_swmr;
+    *twi_smr  = 0x55U;
+    *twi_swmr = 0xAAU;
+    *twi_wpmr = 0x54574901U; /* Lock TWIHS */
+    *twi_smbtr = 0x11111111U; /* Must be blocked */
+    *twi_swmr  = 0xFFU;       /* Must be blocked */
+    uint32_t twi_wpsr_v = *twi_wpsr;
+    *twi_wpmr = 0x54574900U;
+    bool twi_ok = (*twi_smr == 0x55U) && (*twi_swmr == 0xAAU) && (*twi_smbtr == 0U) &&
+                  ((twi_wpsr_v & 1U) == 1U) && (((twi_wpsr_v >> 8) & 0xFFFFU) == 0x4CU);
+    *twi_smr = smr_orig; *twi_swmr = swmr_orig;
+
+    volatile uint32_t *tc_smmr0 = (volatile uint32_t *)0x4000C008U;
+    volatile uint32_t *tc_qier  = (volatile uint32_t *)0x4000C0C8U;
+    volatile uint32_t *tc_qidr  = (volatile uint32_t *)0x4000C0CCU;
+    volatile uint32_t *tc_qimr  = (volatile uint32_t *)0x4000C0D0U;
+    volatile uint32_t *tc_fmr   = (volatile uint32_t *)0x4000C0D8U;
+    volatile uint32_t *tc_wpmr  = (volatile uint32_t *)0x4000C0E4U;
+    volatile uint32_t *tc_wpsr  = (volatile uint32_t *)0x4000C0E8U;
+    *tc_wpmr = 0x54494D01U; /* Lock TC0 */
+    *tc_smmr0 = 0x03U;      /* Blocked */
+    *tc_fmr   = 0x03U;      /* Blocked -> WPSR = 0xD8 */
+    uint32_t tc_wpsr_v = *tc_wpsr;
+    *tc_wpmr = 0x54494D00U;
+    bool tc_wp_ok = (*tc_smmr0 == 0U) && (*tc_fmr == 0U) &&
+                    ((tc_wpsr_v & 1U) == 1U) && (((tc_wpsr_v >> 8) & 0xFFFFU) == 0xD8U);
+    *tc_smmr0 = 0x03U; *tc_fmr = 0x03U;
+    *tc_qier  = 0x0FU;
+    bool tc_q1 = (*tc_qimr == 0x0FU);
+    *tc_qidr  = 0x05U;
+    bool tc_rw_ok = tc_q1 && (*tc_qimr == 0x0AU) && (*tc_smmr0 == 0x03U) && (*tc_fmr == 0x03U);
+    *tc_smmr0 = 0U; *tc_fmr = 0U; *tc_qidr = 0x0FU;
+
+    if (twi_ok && tc_wp_ok && tc_rw_ok) {
+        uart_puts("[NC-SAME70-R610] TWIHS SMR/SWMR/WPMR & TC0 SMMR/QIER/FMR/WPSR: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R610] TWIHS SMR/SWMR/WPMR & TC0 SMMR/QIER/FMR/WPSR: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

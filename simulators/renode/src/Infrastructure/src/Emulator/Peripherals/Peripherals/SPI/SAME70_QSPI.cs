@@ -93,9 +93,9 @@ namespace Antmicro.Renode.Peripherals.SPI
                     {
                         sr &= ~(SrQspiens | SrTdre | SrTxempty);
                     }
-                    if((v & CrLastxfer) != 0)
+                    if((v & CrLastxfer) != 0 && (sr & SrQspiens) != 0)
                     {
-                        sr |= (SrCsr | SrCss | SrInstre);
+                        sr |= (SrCsr | SrCss);
                     }
                     UpdateInterrupts();
                 }, name: "QSPI_CR");

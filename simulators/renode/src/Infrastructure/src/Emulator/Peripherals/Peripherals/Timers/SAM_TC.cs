@@ -40,18 +40,38 @@ namespace Antmicro.Renode.Peripherals.Timers
             base.Reset();
             blockMode = 0;
             wpmr = 0;
+            wpsr = 0;
+            qimr = 0;
+            qisr = 0;
+            fmr = 0;
+            System.Array.Clear(smmr, 0, smmr.Length);
+            System.Array.Clear(emr, 0, emr.Length);
             for(int i = 0; i < NumberOfChannels; i++)
             {
                 channels[i].Reset();
             }
         }
 
+        private bool CheckWp(uint offset)
+        {
+            if((wpmr & 1u) != 0)
+            {
+                wpsr = 1u | ((offset & 0xFFFFu) << 8);
+                return false;
+            }
+            return true;
+        }
+
         public override void WriteDoubleWord(long offset, uint value)
         {
             // channel mode changes with write to channel mode register so we need to set condition before write
             var channel = offset / ChannelSize;
-            if((wpmr & 1u) == 0 && channel < NumberOfChannels && (offset % ChannelSize) == (long)Registers.ChannelMode0)
+            if(channel < NumberOfChannels && (offset % ChannelSize) == (long)Registers.ChannelMode0)
             {
+                if(!CheckWp((uint)offset))
+                {
+                    return;
+                }
                 channels[channel].WaveformMode = BitHelper.IsBitSet(value, 15);
             }
 
@@ -109,9 +129,10 @@ namespace Antmicro.Renode.Peripherals.Timers
             );
 
             Registers.StepperMotorMode0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
-                .WithTaggedFlag("GCEN", 0)
-                .WithTaggedFlag("DOWN", 1)
-                .WithReservedBits(2, 30)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => smmr[id],
+                    writeCallback: (_, value) => { if(CheckWp((uint)(id * ChannelSize + 0x08))) { smmr[id] = (uint)value & 0x3u; } },
+                    name: "TC_SMMR")
             );
 
             Registers.CounterValue0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
@@ -126,15 +147,15 @@ namespace Antmicro.Renode.Peripherals.Timers
             );
 
             Registers.A0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
-                .WithValueField(0, 32, writeCallback: (_, value) => { if((wpmr & 1u) == 0 && channels[id].WaveformMode) { channels[id].A = value; } }, valueProviderCallback: _ => channels[id].A, name: "RA")
+                .WithValueField(0, 32, writeCallback: (_, value) => { if(CheckWp((uint)(id * ChannelSize + 0x14)) && channels[id].WaveformMode) { channels[id].A = value; } }, valueProviderCallback: _ => channels[id].A, name: "RA")
             );
 
             Registers.B0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
-                .WithValueField(0, 32, writeCallback: (_, value) => { if((wpmr & 1u) == 0 && channels[id].WaveformMode) { channels[id].B = value; } }, valueProviderCallback: _ => channels[id].B, name: "RB")
+                .WithValueField(0, 32, writeCallback: (_, value) => { if(CheckWp((uint)(id * ChannelSize + 0x18)) && channels[id].WaveformMode) { channels[id].B = value; } }, valueProviderCallback: _ => channels[id].B, name: "RB")
             );
 
             Registers.C0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
-                .WithValueField(0, 32, writeCallback: (_, value) => { if((wpmr & 1u) == 0) { channels[id].C = value; } }, valueProviderCallback: _ => channels[id].C, name: "RC")
+                .WithValueField(0, 32, writeCallback: (_, value) => { if(CheckWp((uint)(id * ChannelSize + 0x1C))) { channels[id].C = value; } }, valueProviderCallback: _ => channels[id].C, name: "RC")
             );
 
             Registers.Status0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
@@ -226,45 +247,32 @@ namespace Antmicro.Renode.Peripherals.Timers
             Registers.BlockMode.Define(this)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => blockMode,
-                    writeCallback: (_, value) => { if((wpmr & 1u) == 0) { blockMode = (uint)value & 0x03F3FF3Fu; } },
+                    writeCallback: (_, value) => { if(CheckWp(0xC4)) { blockMode = (uint)value & 0x03F3FF3Fu; } },
                     name: "TC_BMR")
             ;
 
             Registers.QdecInterruptEnable.Define(this)
-                .WithTaggedFlag("IDX", 0)
-                .WithTaggedFlag("DIRCHG", 1)
-                .WithTaggedFlag("QERR", 2)
-                .WithReservedBits(3, 29)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, value) => { qimr |= ((uint)value & 0x0Fu); }, name: "TC_QIER");
 
             Registers.QdecInterruptDisable.Define(this)
-                .WithTaggedFlag("IDX", 0)
-                .WithTaggedFlag("DIRCHG", 1)
-                .WithTaggedFlag("QERR", 2)
-                .WithReservedBits(3, 29)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, value) => { qimr &= ~((uint)value & 0x0Fu); }, name: "TC_QIDR");
 
             Registers.QdecInterruptMask.Define(this)
-                .WithTaggedFlag("IDX", 0)
-                .WithTaggedFlag("DIRCHG", 1)
-                .WithTaggedFlag("QERR", 2)
-                .WithReservedBits(3, 29)
-            ;
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => qimr, name: "TC_QIMR");
 
             Registers.QdecInterruptStatus.Define(this)
-                .WithTaggedFlag("IDX", 0)
-                .WithTaggedFlag("DIRCHG", 1)
-                .WithTaggedFlag("QERR", 2)
-                .WithReservedBits(3, 5)
-                .WithTaggedFlag("DIR", 8)
-                .WithReservedBits(9, 23)
-            ;
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint v = qisr;
+                    qisr &= ~0x0Fu;
+                    return v;
+                }, name: "TC_QISR");
 
             Registers.FaultMode.Define(this)
-                .WithTaggedFlag("ENCF0", 0)
-                .WithTaggedFlag("ENCF1", 1)
-                .WithReservedBits(2, 30)
-            ;
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => fmr,
+                    writeCallback: (_, value) => { if(CheckWp(0xD8)) { fmr = (uint)value & 0x3u; } },
+                    name: "TC_FMR");
 
             Registers.WriteProtectionMode.Define(this)
                 .WithValueField(0, 32,
@@ -300,6 +308,10 @@ namespace Antmicro.Renode.Peripherals.Timers
         private uint blockMode;
         private uint wpmr;
         private uint wpsr;
+        private uint qimr;
+        private uint qisr;
+        private uint fmr;
+        private readonly uint[] smmr = new uint[NumberOfChannels];
         private readonly uint[] emr = new uint[NumberOfChannels];
         private readonly Channel[] channels;
         private const int NumberOfChannels = 3;

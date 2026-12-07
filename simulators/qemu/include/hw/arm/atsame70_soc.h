@@ -135,6 +135,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 
 typedef struct SamTwihsState {
     uint32_t mmr;
+    uint32_t smr;
     uint32_t iadr;
     uint32_t cwgr;
     uint32_t sr;
@@ -148,6 +149,7 @@ typedef struct SamTwihsState {
     uint32_t wpsr;
     uint32_t smbtr;
     uint32_t filtr;
+    uint32_t swmr;
     qemu_irq irq;
 } SamTwihsState;
 
@@ -160,6 +162,7 @@ typedef struct SamTcChanCtx {
 
 struct SamTcState {
     uint32_t cmr[3];
+    uint32_t smmr[3];
     uint32_t cv[3];
     uint32_t ra[3];
     uint32_t rb[3];
