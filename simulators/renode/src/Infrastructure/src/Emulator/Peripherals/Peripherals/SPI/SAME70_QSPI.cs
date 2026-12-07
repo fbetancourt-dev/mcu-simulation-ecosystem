@@ -78,7 +78,11 @@ namespace Antmicro.Renode.Peripherals.SPI
                     uint v = (uint)val;
                     if((v & CrSwrst) != 0)
                     {
+                        uint savedWpmr = wpmr;
+                        uint savedWpsr = wpsr;
                         Reset();
+                        wpmr = savedWpmr;
+                        wpsr = savedWpsr;
                         return;
                     }
                     if((v & CrQspien) != 0)

@@ -623,6 +623,32 @@ static void sam_eefc_write(void *opaque, hwaddr offset, uint64_t value, unsigned
             s->eefc_frr_idx = 0;
             s->eefc_frr_len = 1;
             break;
+        case 0x0E: /* STUI: Start Read Unique Identifier (FRDY=0 until SPUI) */
+            s->eefc_frr_buf[0] = 0x53414D45U;
+            s->eefc_frr_buf[1] = 0x37305132U;
+            s->eefc_frr_buf[2] = 0x31420001U;
+            s->eefc_frr_buf[3] = 0xCAFEBABEU;
+            s->eefc_frr_idx = 0;
+            s->eefc_frr_len = 4;
+            s->eefc_fsr &= ~(1U << 0);
+            qemu_set_irq(s->eefc_irq, 0);
+            return;
+        case 0x0F: /* SPUI: Stop Read Unique Identifier */
+            break;
+        case 0x10: /* GCALB: Get Calibration Bit */
+            s->eefc_frr_buf[0] = 0x00000080U;
+            s->eefc_frr_idx = 0;
+            s->eefc_frr_len = 1;
+            break;
+        case 0x11: /* ES: Erase Sector */
+        case 0x12: /* WUS: Write User Signature */
+        case 0x13: /* EUS: Erase User Signature */
+        case 0x15: /* SPUS: Stop Read User Signature */
+            break;
+        case 0x14: /* STUS: Start Read User Signature (FRDY=0 until SPUS) */
+            s->eefc_fsr &= ~(1U << 0);
+            qemu_set_irq(s->eefc_irq, 0);
+            return;
         default:
             s->eefc_fsr |= (1U << 1); /* Invalid command code -> FCMDE */
             break;
@@ -1006,6 +1032,9 @@ static void sam_rtc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
 
     switch (offset) {
     case RTC_CR:
+        if (s->rtc_wpmr & 1U) {
+            break;
+        }
         s->rtc_cr = val32;
         /* Silicon Truth: UPDTIM (bit 0) or UPDCAL (bit 1) asserts ACKUPD in RTC_SR */
         if (val32 & 0x03) {
@@ -1014,7 +1043,9 @@ static void sam_rtc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         qemu_set_irq(s->rtc_irq, (s->rtc_sr & s->rtc_imr) ? 1 : 0);
         break;
     case RTC_MR:
-        s->rtc_mr = val32;
+        if (!(s->rtc_wpmr & 1U)) {
+            s->rtc_mr = val32;
+        }
         break;
     case RTC_TIMR:
         s->rtc_timr = val32;
@@ -1033,10 +1064,14 @@ static void sam_rtc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         }
         break;
     case RTC_TIMALR:
-        s->rtc_timalr = val32;
+        if (!(s->rtc_wpmr & 1U)) {
+            s->rtc_timalr = val32;
+        }
         break;
     case RTC_CALALR:
-        s->rtc_calalr = val32;
+        if (!(s->rtc_wpmr & 1U)) {
+            s->rtc_calalr = val32;
+        }
         break;
     case RTC_SR:
         /* Strictly Read-Only in silicon: writes discarded */
@@ -2194,6 +2229,7 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->rtc_sr = 0x00000000;
     s->rtc_imr = 0x00000000;
     s->rtc_ver = 0x00000000;
+    s->rtc_wpmr = 0x00000000;
     s->utmi_ohciicr = 0x00000000;
     s->utmi_cktrim = 0x00010000U; /* DS60001527D §20.3.2 reset */
     memset(s->gpbr, 0, sizeof(s->gpbr));

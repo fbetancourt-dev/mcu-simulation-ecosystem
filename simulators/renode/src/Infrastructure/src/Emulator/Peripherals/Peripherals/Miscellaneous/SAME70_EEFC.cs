@@ -141,6 +141,32 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     frrIndex = 0;
                     frrLength = 1;
                     break;
+                case 0x0E: // STUI (Start Read Unique Identifier)
+                    frrBuffer[0] = 0x53414D45u;
+                    frrBuffer[1] = 0x37305132u;
+                    frrBuffer[2] = 0x31420001u;
+                    frrBuffer[3] = 0xCAFEBABEu;
+                    frrIndex = 0;
+                    frrLength = 4;
+                    fsr &= ~FrdyMask;
+                    IRQ.Set(false);
+                    return;
+                case 0x0F: // SPUI (Stop Read Unique Identifier)
+                    break;
+                case 0x10: // GCALB (Get Calibration Bit)
+                    frrBuffer[0] = 0x00000080u;
+                    frrIndex = 0;
+                    frrLength = 1;
+                    break;
+                case 0x11: // ES (Erase Sector)
+                case 0x12: // WUS (Write User Signature)
+                case 0x13: // EUS (Erase User Signature)
+                case 0x15: // SPUS (Stop Read User Signature)
+                    break;
+                case 0x14: // STUS (Start Read User Signature)
+                    fsr &= ~FrdyMask;
+                    IRQ.Set(false);
+                    return;
                 default:
                     fsr |= FcmdeMask;
                     this.Log(LogLevel.Warning, "ATSAME70 EEFC: Unknown FCMD 0x{0:X2}, setting FCMDE", fcmd);

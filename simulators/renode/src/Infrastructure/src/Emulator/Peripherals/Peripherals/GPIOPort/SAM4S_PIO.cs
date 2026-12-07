@@ -85,7 +85,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
 
         public GPIO IRQ { get; }
 
-        public long Size => 0x168;
+        public long Size => 0x200;
 
         private void ResetDirection()
         {
@@ -547,6 +547,12 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             Registers.ParallelCaptureReceptionHolding.Define(this)
                 .WithTag("RDATA", 0, 32)
             ;
+
+            RegistersCollection.DefineRegister(0x0118)
+                .WithValueField(0, 32, valueProviderCallback: _ => driver, writeCallback: (_, v) => driver = (uint)v, name: "PIO_DRIVER");
+
+            RegistersCollection.DefineRegister(0x01FC)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000210u, name: "PIO_VERSION");
         }
 
         private void UpdateIOLine(int number)
@@ -593,6 +599,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         private readonly object innerLock;
         private uint wpmr;
         private uint wpsr;
+        private uint driver;
 
         private const int NumberOfPins = 32;
 

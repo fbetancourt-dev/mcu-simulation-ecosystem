@@ -1781,6 +1781,40 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R550] MCAN GFC/XIDAM/ESC/TXEFC & PMC SleepWalking WPMR: [FAIL]\n");
     }
     }
+
+    /* R551-R570: EEFC STUI/SPUI/GCALB/ES, PIO DRIVER/VER & QSPI SWRST WPMR */
+    {
+    volatile uint32_t *eefc_fcr = (volatile uint32_t *)0x400E0C04U;
+    volatile uint32_t *eefc_fsr = (volatile uint32_t *)0x400E0C08U;
+    volatile uint32_t *eefc_frr = (volatile uint32_t *)0x400E0C0CU;
+    *eefc_fcr = 0x5A00000EU; /* STUI */
+    bool stui_ok = ((*eefc_fsr & 1U) == 0U) && (*eefc_frr == 0x53414D45U);
+    *eefc_fcr = 0x5A00000FU; /* SPUI */
+    bool spui_ok = ((*eefc_fsr & 1U) != 0U);
+    *eefc_fcr = 0x5A000010U; /* GCALB */
+    bool gcalb_ok = (*eefc_frr == 0x00000080U);
+    *eefc_fcr = 0x5A000011U; /* ES */
+    bool es_ok = ((*eefc_fsr & 0x3U) == 0x1U);
+
+    volatile uint32_t *pio_drv = (volatile uint32_t *)0x400E0F18U;
+    volatile uint32_t *pio_ver = (volatile uint32_t *)0x400E0FFCU;
+    *pio_drv = 0x05U;
+    bool pio_ok = (*pio_drv == 0x05U) && (*pio_ver == 0x210U);
+    *pio_drv = 0U;
+
+    volatile uint32_t *qspi_cr   = (volatile uint32_t *)0x4007C000U;
+    volatile uint32_t *qspi_wpmr = (volatile uint32_t *)0x4007C0E4U;
+    *qspi_wpmr = 0x51535001U;
+    *qspi_cr   = 0x80U; /* SWRST must preserve WPMR */
+    bool qspi_ok = ((*qspi_wpmr & 1U) == 1U);
+    *qspi_wpmr = 0x51535000U;
+
+    if (stui_ok && spui_ok && gcalb_ok && es_ok && pio_ok && qspi_ok) {
+        uart_puts("[NC-SAME70-R570] EEFC STUI/SPUI/GCALB/ES, PIO DRIVER/VER & QSPI SWRST: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R570] EEFC STUI/SPUI/GCALB/ES, PIO DRIVER/VER & QSPI SWRST: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

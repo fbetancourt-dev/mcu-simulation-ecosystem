@@ -38,6 +38,15 @@
 #define PIO_OWSR    0xA8 /* Output Write Status Register */
 #define PIO_WPMR    0xE4 /* Write Protection Mode Register */
 #define PIO_WPSR    0xE8 /* Write Protection Status Register */
+#define PIO_SCHMITT 0x100 /* Schmitt Trigger Register */
+#define PIO_DRIVER  0x118 /* I/O Drive Register */
+#define PIO_PCMR    0x150 /* Parallel Capture Mode Register */
+#define PIO_PCIER   0x154 /* Parallel Capture Interrupt Enable */
+#define PIO_PCIDR   0x158 /* Parallel Capture Interrupt Disable */
+#define PIO_PCIMR   0x15C /* Parallel Capture Interrupt Mask */
+#define PIO_PCISR   0x160 /* Parallel Capture Interrupt Status */
+#define PIO_PCRHR   0x164 /* Parallel Capture Reception Holding */
+#define PIO_VERSION 0x1FC /* Version Register */
 #define PIO_WPKEY   0x50494F00U /* "PIO" */
 
 static void sam_pio_update_irq(SamPioState *s)
@@ -193,6 +202,27 @@ static uint64_t sam_pio_read(void *opaque, hwaddr offset, unsigned size)
         val = s->wpsr;
         s->wpsr = 0;
         break;
+    case PIO_SCHMITT:
+        val = s->schmitt;
+        break;
+    case PIO_DRIVER:
+        val = s->driver;
+        break;
+    case PIO_PCMR:
+        val = s->pcmr;
+        break;
+    case PIO_PCIMR:
+        val = s->pcimr;
+        break;
+    case PIO_PCISR:
+        val = s->pcisr;
+        break;
+    case PIO_PCRHR:
+        val = s->pcrhr;
+        break;
+    case PIO_VERSION:
+        val = 0x00000210U;
+        break;
     default:
         break;
     }
@@ -286,6 +316,21 @@ static void sam_pio_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         } else if (s->wpmr & 1U) {
             s->wpsr = 1U | (((uint32_t)offset & 0xFFFFU) << 8);
         }
+        break;
+    case PIO_SCHMITT:
+        s->schmitt = val32;
+        break;
+    case PIO_DRIVER:
+        s->driver = val32;
+        break;
+    case PIO_PCMR:
+        s->pcmr = val32 & 0x331U;
+        break;
+    case PIO_PCIER:
+        s->pcimr |= (val32 & 0xFU);
+        break;
+    case PIO_PCIDR:
+        s->pcimr &= ~(val32 & 0xFU);
         break;
     default:
         break;

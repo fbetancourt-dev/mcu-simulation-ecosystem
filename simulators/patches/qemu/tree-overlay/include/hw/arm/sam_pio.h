@@ -34,6 +34,12 @@ struct SamPioState {
     uint32_t owsr;    /* Output Write Status Register */
     uint32_t wpmr;    /* Write Protection Mode Register */
     uint32_t wpsr;    /* Write Protection Status Register */
+    uint32_t schmitt; /* Schmitt Trigger Register */
+    uint32_t driver;  /* I/O Drive Register */
+    uint32_t pcmr;    /* Parallel Capture Mode Register */
+    uint32_t pcimr;   /* Parallel Capture Interrupt Mask Register */
+    uint32_t pcisr;   /* Parallel Capture Interrupt Status Register */
+    uint32_t pcrhr;   /* Parallel Capture Reception Holding Register */
 
     char *port_name;
     int fifo_fd;

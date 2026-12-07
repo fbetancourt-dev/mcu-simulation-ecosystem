@@ -325,6 +325,7 @@ struct ATSAME70SoCState {
     uint32_t rtc_sr;
     uint32_t rtc_imr;
     uint32_t rtc_ver;
+    uint32_t rtc_wpmr;
     uint32_t utmi_ohciicr;
     uint32_t utmi_cktrim;
     uint32_t gpbr[8];
