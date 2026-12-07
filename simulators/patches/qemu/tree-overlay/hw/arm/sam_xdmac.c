@@ -313,7 +313,7 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
     if (offset < XDMAC_CH_BASE) {
         switch (offset) {
         case XDMAC_GCFG:
-            s->gcfg = val32;
+            s->gcfg = val32 & 0x0000010FU;
             break;
         case XDMAC_GWAC:
             s->gwac = val32;
@@ -327,7 +327,7 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             sam_xdmac_update_irq(s);
             break;
         case XDMAC_GE:
-            s->gs |= val32;
+            s->gs |= (val32 & 0x00FFFFFFU);
             /* For enabled channels in memory-to-memory mode, trigger transfer */
             for (int i = 0; i < SAM_XDMAC_NUM_CHANNELS; i++) {
                 if (val32 & (1U << i)) {
@@ -422,7 +422,7 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         c->cbc = val32;
         break;
     case XDMAC_CC:
-        c->cc = val32;
+        c->cc = val32 & 0x7FEF7FF7U;
         break;
     case XDMAC_CDSMSP:
         c->cds_msp = val32;

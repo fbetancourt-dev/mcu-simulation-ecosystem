@@ -138,8 +138,6 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             s->imr = 0;
             s->dma = 0;
             s->cfg = 0;
-            s->wpmr = 0;
-            s->wpsr = 0;
             s->rx_idx = SAM_HSMCI_SECTOR_SIZE;
             s->tx_idx = 0;
             s->write_pending = false;
@@ -158,21 +156,21 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             s->wpsr = 1U | ((uint32_t)offset << 8);
             break;
         }
-        s->mr = val32;
+        s->mr = val32 & 0x0001FFFFU;
         break;
     case SAM_HSMCI_DTOR:
         if (s->wpmr & 1U) {
             s->wpsr = 1U | ((uint32_t)offset << 8);
             break;
         }
-        s->dtor = val32;
+        s->dtor = val32 & 0x0000007FU;
         break;
     case SAM_HSMCI_SDCR:
         if (s->wpmr & 1U) {
             s->wpsr = 1U | ((uint32_t)offset << 8);
             break;
         }
-        s->sdcr = val32;
+        s->sdcr = val32 & 0x000000C3U;
         break;
     case SAM_HSMCI_ARGR:
         s->argr = val32;
@@ -319,7 +317,7 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             s->wpsr = 1U | ((uint32_t)offset << 8);
             break;
         }
-        s->cstor = val32;
+        s->cstor = val32 & 0x0000007FU;
         break;
     case SAM_HSMCI_IER:
         s->imr |= val32;
@@ -341,7 +339,7 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             s->wpsr = 1U | ((uint32_t)offset << 8);
             break;
         }
-        s->cfg = val32;
+        s->cfg = val32 & 0x00001111U;
         break;
     case SAM_HSMCI_WPMR:
         if ((val32 & 0xFFFFFF00U) == 0x4D434900U) {

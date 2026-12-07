@@ -2268,6 +2268,71 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R750] PMC/UTMI/AES_EMR/EEFC_FAM & SSC/ISI/I2SC Masks/SWRST_WP: [FAIL]\n");
     }
     }
+
+    /* R751-R770: HSMCI SWRST_WP/Masks, SDRAMC/SMC/QSPI/TWIHS/XDMAC Masks */
+    {
+    volatile uint32_t *mci_cr    = (volatile uint32_t *)0x40000000U;
+    volatile uint32_t *mci_mr    = (volatile uint32_t *)0x40000004U;
+    volatile uint32_t *mci_dtor  = (volatile uint32_t *)0x40000008U;
+    volatile uint32_t *mci_sdcr  = (volatile uint32_t *)0x4000000CU;
+    volatile uint32_t *mci_cstor = (volatile uint32_t *)0x4000001CU;
+    volatile uint32_t *mci_cfg   = (volatile uint32_t *)0x40000054U;
+    volatile uint32_t *mci_wpmr  = (volatile uint32_t *)0x400000E4U;
+    volatile uint32_t *mci_wpsr  = (volatile uint32_t *)0x400000E8U;
+    *mci_wpmr = 0x4D434901U; /* Lock HSMCI */
+    *mci_cr   = 0x80U;       /* SWRST must preserve WPMR */
+    *mci_mr   = 0x1234U;     /* Blocked */
+    bool mci_wp_ok = (*mci_mr == 0U) && ((*mci_wpsr & 1U) == 1U);
+    *mci_wpmr  = 0x4D434900U;
+    *mci_mr    = 0xFFFFFFFFU; *mci_dtor  = 0xFFFFFFFFU; *mci_sdcr = 0xFFFFFFFFU;
+    *mci_cstor = 0xFFFFFFFFU; *mci_cfg   = 0xFFFFFFFFU;
+    bool mci_msk_ok = (*mci_mr == 0x0001FFFFU) && (*mci_dtor == 0x7FU) &&
+                      (*mci_sdcr == 0xC3U) && (*mci_cstor == 0x7FU) && (*mci_cfg == 0x1111U);
+    *mci_cr = 0x80U;
+
+    *(volatile uint32_t *)0x400800E4U = 0x534D4300U; /* Unlock SMC */
+    *(volatile uint32_t *)0x400840E4U = 0x53445200U; /* Unlock SDRAMC */
+    volatile uint32_t *smc_ocms   = (volatile uint32_t *)0x40080080U;
+    volatile uint32_t *sdram_tr   = (volatile uint32_t *)0x40084004U;
+    volatile uint32_t *sdram_lpr  = (volatile uint32_t *)0x40084010U;
+    volatile uint32_t *sdram_mdr  = (volatile uint32_t *)0x40084024U;
+    volatile uint32_t *sdram_cfr1 = (volatile uint32_t *)0x40084028U;
+    *smc_ocms = 0xFFFFFFFFU; *sdram_tr = 0xFFFFFFFFU; *sdram_lpr = 0xFFFFFFFFU;
+    *sdram_mdr = 0xFFFFFFFFU; *sdram_cfr1 = 0xFFFFFFFFU;
+    bool sdram_ok = (*smc_ocms == 0x000F0001U) && (*sdram_tr == 0x0FFFU) &&
+                    (*sdram_lpr == 0x3F73U) && (*sdram_mdr == 0x3U) && (*sdram_cfr1 == 0x010FU);
+    *smc_ocms = 0U; *sdram_tr = 0U; *sdram_lpr = 0U; *sdram_mdr = 0U; *sdram_cfr1 = 0U;
+
+    *(volatile uint32_t *)0x4007C0E4U = 0x51535000U; /* Unlock QSPI */
+    volatile uint32_t *qspi_mr  = (volatile uint32_t *)0x4007C004U;
+    volatile uint32_t *qspi_scr = (volatile uint32_t *)0x4007C020U;
+    volatile uint32_t *qspi_smr = (volatile uint32_t *)0x4007C040U;
+    uint32_t qmr0 = *qspi_mr, qscr0 = *qspi_scr, qsmr0 = *qspi_smr;
+    *qspi_mr = 0xFFFFFFFFU; *qspi_scr = 0xFFFFFFFFU; *qspi_smr = 0xFFFFFFFFU;
+    bool qspi_msk_ok = (*qspi_mr == 0xFFFF0F37U) && (*qspi_scr == 0x00FFFF03U) && (*qspi_smr == 0x3U);
+    *qspi_mr = qmr0; *qspi_scr = qscr0; *qspi_smr = qsmr0;
+
+    volatile uint32_t *twi_cr    = (volatile uint32_t *)0x40018000U;
+    volatile uint32_t *twi_iadr  = (volatile uint32_t *)0x4001800CU;
+    volatile uint32_t *twi_cwgr  = (volatile uint32_t *)0x40018010U;
+    volatile uint32_t *twi_filtr = (volatile uint32_t *)0x40018044U;
+    *twi_iadr = 0xFFFFFFFFU; *twi_cwgr = 0xFFFFFFFFU; *twi_filtr = 0xFFFFFFFFU;
+    bool twi_msk_ok = (*twi_iadr == 0x00FFFFFFU) && (*twi_cwgr == 0x3F07FFFFU) &&
+                      (*twi_filtr == 0x0707U);
+    *twi_cr = (1U << 7);
+
+    volatile uint32_t *xdma_gcfg = (volatile uint32_t *)0x40078004U;
+    volatile uint32_t *xdma_cc0  = (volatile uint32_t *)0x40078078U;
+    *xdma_gcfg = 0xFFFFFFFFU; *xdma_cc0 = 0xFFFFFFFFU;
+    bool xdma_msk_ok = (*xdma_gcfg == 0x010FU) && (*xdma_cc0 == 0x7FEF7FF7U);
+    *xdma_gcfg = 0U; *xdma_cc0 = 0U;
+
+    if (mci_wp_ok && mci_msk_ok && sdram_ok && qspi_msk_ok && twi_msk_ok && xdma_msk_ok) {
+        uart_puts("[NC-SAME70-R770] HSMCI SWRST_WP & HSMCI/SDRAMC/SMC/QSPI/TWIHS/XDMAC Masks: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R770] HSMCI SWRST_WP & HSMCI/SDRAMC/SMC/QSPI/TWIHS/XDMAC Masks: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

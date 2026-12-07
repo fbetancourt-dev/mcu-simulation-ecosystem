@@ -97,7 +97,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             name: $"SMC_CS{cs}_R{r}");
                 }
             }
-            RegistersCollection.DefineRegister(0x80).WithValueField(0, 32, valueProviderCallback: _ => regs[0x20], writeCallback: (_, v) => { if(CheckWp(0x80)) regs[0x20] = (uint)v; }, name: "SMC_OCMS");
+            RegistersCollection.DefineRegister(0x80).WithValueField(0, 32, valueProviderCallback: _ => regs[0x20], writeCallback: (_, v) => { if(CheckWp(0x80)) regs[0x20] = (uint)v & 0x000F0001u; }, name: "SMC_OCMS");
             RegistersCollection.DefineRegister(0xFC).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000102u, name: "SMC_VERSION");
         }
     }
@@ -139,16 +139,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     {
         public SAME70_SDRAMC(IMachine machine) : base(machine, 0x53445200u, 0x100)
         {
-            RegistersCollection.DefineRegister(0x00).WithValueField(0, 32, valueProviderCallback: _ => regs[0], writeCallback: (_, v) => { if(CheckWp(0x00)) regs[0] = (uint)v; }, name: "SDRAMC_MR");
-            RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => regs[1], writeCallback: (_, v) => { if(CheckWp(0x04)) regs[1] = (uint)v; }, name: "SDRAMC_TR");
+            RegistersCollection.DefineRegister(0x00).WithValueField(0, 32, valueProviderCallback: _ => regs[0], writeCallback: (_, v) => { if(CheckWp(0x00)) regs[0] = (uint)v & 0x00000007u; }, name: "SDRAMC_MR");
+            RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => regs[1], writeCallback: (_, v) => { if(CheckWp(0x04)) regs[1] = (uint)v & 0x00000FFFu; }, name: "SDRAMC_TR");
             RegistersCollection.DefineRegister(0x08).WithValueField(0, 32, valueProviderCallback: _ => regs[2], writeCallback: (_, v) => { if(CheckWp(0x08)) regs[2] = (uint)v; }, name: "SDRAMC_CR");
-            RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, valueProviderCallback: _ => regs[4], writeCallback: (_, v) => { if(CheckWp(0x10)) regs[4] = (uint)v; }, name: "SDRAMC_LPR");
+            RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, valueProviderCallback: _ => regs[4], writeCallback: (_, v) => { if(CheckWp(0x10)) regs[4] = (uint)v & 0x00003F73u; }, name: "SDRAMC_LPR");
             RegistersCollection.DefineRegister(0x14).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; UpdateInterrupts(); }, name: "SDRAMC_IER");
             RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; UpdateInterrupts(); }, name: "SDRAMC_IDR");
             RegistersCollection.DefineRegister(0x1C).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "SDRAMC_IMR");
             RegistersCollection.DefineRegister(0x20).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "SDRAMC_ISR");
-            RegistersCollection.DefineRegister(0x24).WithValueField(0, 32, valueProviderCallback: _ => regs[9], writeCallback: (_, v) => { if(CheckWp(0x24)) regs[9] = (uint)v; }, name: "SDRAMC_MDR");
-            RegistersCollection.DefineRegister(0x28).WithValueField(0, 32, valueProviderCallback: _ => regs[10], writeCallback: (_, v) => { if(CheckWp(0x28)) regs[10] = (uint)v; }, name: "SDRAMC_CFR1");
+            RegistersCollection.DefineRegister(0x24).WithValueField(0, 32, valueProviderCallback: _ => regs[9], writeCallback: (_, v) => { if(CheckWp(0x24)) regs[9] = (uint)v & 0x00000003u; }, name: "SDRAMC_MDR");
+            RegistersCollection.DefineRegister(0x28).WithValueField(0, 32, valueProviderCallback: _ => regs[10], writeCallback: (_, v) => { if(CheckWp(0x28)) regs[10] = (uint)v & 0x0000010Fu; }, name: "SDRAMC_CFR1");
             RegistersCollection.DefineRegister(0xFC).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000101u, name: "SDRAMC_VERSION");
         }
     }

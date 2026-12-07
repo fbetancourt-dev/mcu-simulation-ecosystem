@@ -105,7 +105,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                     valueProviderCallback: _ => mr,
                     writeCallback: (_, val) =>
                     {
-                        if(CheckWriteProtection(0x04)) mr = (uint)val;
+                        if(CheckWriteProtection(0x04)) mr = (uint)val & 0xFFFF0F37u;
                     }, name: "QSPI_MR");
 
             RegistersCollection.DefineRegister(0x08) // QSPI_RDR
@@ -173,7 +173,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                     valueProviderCallback: _ => scr,
                     writeCallback: (_, val) =>
                     {
-                        if(CheckWriteProtection(0x20)) scr = (uint)val;
+                        if(CheckWriteProtection(0x20)) scr = (uint)val & 0x00FFFF03u;
                     }, name: "QSPI_SCR");
 
             RegistersCollection.DefineRegister(0x30) // QSPI_IAR
@@ -205,7 +205,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                     valueProviderCallback: _ => smr,
                     writeCallback: (_, val) =>
                     {
-                        if(CheckWriteProtection(0x40)) smr = (uint)val;
+                        if(CheckWriteProtection(0x40)) smr = (uint)val & 0x00000003u;
                     }, name: "QSPI_SMR");
 
             RegistersCollection.DefineRegister(0x44) // QSPI_SKR

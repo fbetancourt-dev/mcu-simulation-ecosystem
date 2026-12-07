@@ -166,22 +166,27 @@ namespace Antmicro.Renode.Peripherals.SD
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
                     uint v = (uint)val;
-                    if((v & (1u << 7)) != 0) // SWRST
+                    if((v & (1u << 7)) != 0) // SWRST (preserves WPMR/WPSR)
                     {
-                        Reset();
+                        enabled = false;
+                        mr = 0; dtor = 0; sdcr = 0; argr = 0; cmdr = 0; blkr = 0; cstor = 0;
+                        System.Array.Clear(rspr, 0, rspr.Length);
+                        sr = 0x0000C0E5u; imr = 0; dma = 0; cfg = 0;
+                        cardAppCmd = false; rxIdx = SectorSize; txIdx = SectorSize;
+                        IRQ.Unset();
                         return;
                     }
                     if((v & (1u << 0)) != 0) enabled = true;  // MCIEN
                     if((v & (1u << 1)) != 0) enabled = false; // MCIDIS
                 }, name: "HSMCI_CR");
 
-            RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => mr, writeCallback: (_, v) => { if(CheckWriteProtection(0x04)) mr = (uint)v; }, name: "HSMCI_MR");
-            RegistersCollection.DefineRegister(0x08).WithValueField(0, 32, valueProviderCallback: _ => dtor, writeCallback: (_, v) => { if(CheckWriteProtection(0x08)) dtor = (uint)v; }, name: "HSMCI_DTOR");
-            RegistersCollection.DefineRegister(0x0C).WithValueField(0, 32, valueProviderCallback: _ => sdcr, writeCallback: (_, v) => { if(CheckWriteProtection(0x0C)) sdcr = (uint)v; }, name: "HSMCI_SDCR");
+            RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => mr, writeCallback: (_, v) => { if(CheckWriteProtection(0x04)) mr = (uint)v & 0x0001FFFFu; }, name: "HSMCI_MR");
+            RegistersCollection.DefineRegister(0x08).WithValueField(0, 32, valueProviderCallback: _ => dtor, writeCallback: (_, v) => { if(CheckWriteProtection(0x08)) dtor = (uint)v & 0x0000007Fu; }, name: "HSMCI_DTOR");
+            RegistersCollection.DefineRegister(0x0C).WithValueField(0, 32, valueProviderCallback: _ => sdcr, writeCallback: (_, v) => { if(CheckWriteProtection(0x0C)) sdcr = (uint)v & 0x000000C3u; }, name: "HSMCI_SDCR");
             RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, valueProviderCallback: _ => argr, writeCallback: (_, v) => argr = (uint)v, name: "HSMCI_ARGR");
             RegistersCollection.DefineRegister(0x14).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { cmdr = (uint)v; ExecuteCommand(cmdr); }, name: "HSMCI_CMDR");
             RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, valueProviderCallback: _ => blkr, writeCallback: (_, v) => { if(CheckWriteProtection(0x18)) blkr = (uint)v; }, name: "HSMCI_BLKR");
-            RegistersCollection.DefineRegister(0x1C).WithValueField(0, 32, valueProviderCallback: _ => cstor, writeCallback: (_, v) => { if(CheckWriteProtection(0x1C)) cstor = (uint)v; }, name: "HSMCI_CSTOR");
+            RegistersCollection.DefineRegister(0x1C).WithValueField(0, 32, valueProviderCallback: _ => cstor, writeCallback: (_, v) => { if(CheckWriteProtection(0x1C)) cstor = (uint)v & 0x0000007Fu; }, name: "HSMCI_CSTOR");
 
             for(int i = 0; i < 4; i++)
             {
@@ -216,7 +221,7 @@ namespace Antmicro.Renode.Peripherals.SD
             RegistersCollection.DefineRegister(0x48).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; UpdateInterrupts(); }, name: "HSMCI_IDR");
             RegistersCollection.DefineRegister(0x4C).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "HSMCI_IMR");
             RegistersCollection.DefineRegister(0x50).WithValueField(0, 32, valueProviderCallback: _ => dma, writeCallback: (_, v) => { if(CheckWriteProtection(0x50)) dma = (uint)v; }, name: "HSMCI_DMA");
-            RegistersCollection.DefineRegister(0x54).WithValueField(0, 32, valueProviderCallback: _ => cfg, writeCallback: (_, v) => { if(CheckWriteProtection(0x54)) cfg = (uint)v; }, name: "HSMCI_CFG");
+            RegistersCollection.DefineRegister(0x54).WithValueField(0, 32, valueProviderCallback: _ => cfg, writeCallback: (_, v) => { if(CheckWriteProtection(0x54)) cfg = (uint)v & 0x00001111u; }, name: "HSMCI_CFG");
             RegistersCollection.DefineRegister(0xE4).WithValueField(0, 32, valueProviderCallback: _ => wpmr & 1u, writeCallback: (_, v) => {
                 if(((uint)v & 0xFFFFFF00u) == 0x4D434900u) wpmr = (uint)v & 1u;
                 else if((wpmr & 1u) != 0) wpsr = (0xE4u << 8) | 1u;

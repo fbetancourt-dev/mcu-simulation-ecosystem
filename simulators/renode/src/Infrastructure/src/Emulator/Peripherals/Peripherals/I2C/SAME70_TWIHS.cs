@@ -268,7 +268,7 @@ namespace Antmicro.Renode.Peripherals.I2C
             RegistersCollection.DefineRegister(0x10)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => cwgr,
-                    writeCallback: (_, val) => { if(CheckWriteProtection(0x10)) cwgr = (uint)val; },
+                    writeCallback: (_, val) => { if(CheckWriteProtection(0x10)) cwgr = (uint)val & 0x3F07FFFFu; },
                     name: "TWIHS_CWGR");
 
             // 0x20 TWIHS_SR (Read-Only; error flags NACK/OVRE/UNRE are Read-to-Clear)
@@ -327,7 +327,7 @@ namespace Antmicro.Renode.Peripherals.I2C
             RegistersCollection.DefineRegister(0x44)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => filtr,
-                    writeCallback: (_, val) => { if(CheckWriteProtection(0x44)) filtr = (uint)val; },
+                    writeCallback: (_, val) => { if(CheckWriteProtection(0x44)) filtr = (uint)val & 0x00000707u; },
                     name: "TWIHS_FILTR");
 
             // 0x4C TWIHS_SWMR

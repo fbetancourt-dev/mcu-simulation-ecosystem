@@ -122,7 +122,7 @@ static void sam_qspi_mmio_write(void *opaque, hwaddr offset, uint64_t val64, uns
         break;
 
     case SAM_QSPI_MR:
-        s->mr = val;
+        s->mr = val & 0xFFFF0F37U;
         break;
 
     case SAM_QSPI_TDR:
@@ -156,7 +156,7 @@ static void sam_qspi_mmio_write(void *opaque, hwaddr offset, uint64_t val64, uns
         break;
 
     case SAM_QSPI_SCR:
-        s->scr = val;
+        s->scr = val & 0x00FFFF03U;
         break;
 
     case SAM_QSPI_IAR:
@@ -177,7 +177,7 @@ static void sam_qspi_mmio_write(void *opaque, hwaddr offset, uint64_t val64, uns
         break;
 
     case SAM_QSPI_SMR:
-        s->smr = val;
+        s->smr = val & 0x00000003U;
         break;
 
     case SAM_QSPI_SKR:

@@ -1268,16 +1268,16 @@ static void sam_twihs_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         t->smr = val32;
         break;
     case TWIHS_IADR:
-        t->iadr = val32;
+        t->iadr = val32 & 0x00FFFFFFU;
         break;
     case TWIHS_CWGR:
-        t->cwgr = val32;
+        t->cwgr = val32 & 0x3F07FFFFU;
         break;
     case TWIHS_SMBTR:
         t->smbtr = val32;
         break;
     case TWIHS_FILTR:
-        t->filtr = val32;
+        t->filtr = val32 & 0x00000707U;
         break;
     case TWIHS_SWMR:
         t->swmr = val32;
@@ -1724,6 +1724,14 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
         v &= 0xFFFFFF3FU;
     } else if (blk->kind == SAM_BLK_I2SC && offset == 0x04) {
         v &= 0xFF3F771DU;
+    } else if (blk->kind == SAM_BLK_SMC && offset == 0x80) {
+        v &= 0x000F0001U;
+    } else if (blk->kind == SAM_BLK_SDRAMC) {
+        if (offset == 0x00) v &= 0x00000007U;
+        else if (offset == 0x04) v &= 0x00000FFFU;
+        else if (offset == 0x10) v &= 0x00003F73U;
+        else if (offset == 0x24) v &= 0x00000003U;
+        else if (offset == 0x28) v &= 0x0000010FU;
     }
     uint32_t idx = (uint32_t)(offset >> 2);
     if (idx < 64) {
