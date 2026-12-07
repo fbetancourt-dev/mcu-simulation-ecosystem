@@ -143,7 +143,11 @@ static void sam_dacc_write(void *opaque, hwaddr offset, uint64_t val64, unsigned
     switch (offset) {
     case DACC_CR:
         if (val & DACC_CR_SWRST) {
+            uint32_t saved_wpmr = s->wpmr;
+            uint32_t saved_wpsr = s->wpsr;
             sam_dacc_reset_defaults(s);
+            s->wpmr = saved_wpmr;
+            s->wpsr = saved_wpsr;
         }
         break;
 

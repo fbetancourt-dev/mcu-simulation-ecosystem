@@ -73,7 +73,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                             this.Log(LogLevel.Warning, "ATSAME70 PWM: write to PWM_CLK blocked by WP");
                             return;
                         }
-                        clk = (uint)val;
+                        clk = (uint)val & 0x0FFF0FFFu;
                     }, name: "PWM_CLK");
 
             RegistersCollection.DefineRegister(0x04) // PWM_ENA
@@ -179,8 +179,8 @@ namespace Antmicro.Renode.Peripherals.Timers
             {
                 int idx = u;
                 long cmpBase = 0x130 + idx * 0x10;
-                RegistersCollection.DefineRegister(cmpBase + 0x00).WithValueField(0, 32, valueProviderCallback: _ => cmpv[idx], writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | ((uint)(cmpBase + 0x00) << 16); return; } cmpv[idx] = (uint)v; }, name: $"PWM_CMPV{idx}");
-                RegistersCollection.DefineRegister(cmpBase + 0x04).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | ((uint)(cmpBase + 0x04) << 16); return; } cmpv[idx] = (uint)v; }, name: $"PWM_CMPVUPD{idx}");
+                RegistersCollection.DefineRegister(cmpBase + 0x00).WithValueField(0, 32, valueProviderCallback: _ => cmpv[idx], writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | ((uint)(cmpBase + 0x00) << 16); return; } cmpv[idx] = (uint)v & 0x0100FFFFu; }, name: $"PWM_CMPV{idx}");
+                RegistersCollection.DefineRegister(cmpBase + 0x04).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | ((uint)(cmpBase + 0x04) << 16); return; } cmpv[idx] = (uint)v & 0x0100FFFFu; }, name: $"PWM_CMPVUPD{idx}");
                 RegistersCollection.DefineRegister(cmpBase + 0x08).WithValueField(0, 32, valueProviderCallback: _ => cmpm[idx], writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | ((uint)(cmpBase + 0x08) << 16); return; } cmpm[idx] = (uint)v; }, name: $"PWM_CMPM{idx}");
                 RegistersCollection.DefineRegister(cmpBase + 0x0C).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | ((uint)(cmpBase + 0x0C) << 16); return; } cmpm[idx] = (uint)v; }, name: $"PWM_CMPMUPD{idx}");
             }
@@ -225,25 +225,25 @@ namespace Antmicro.Renode.Peripherals.Timers
                     .WithValueField(0, 32, valueProviderCallback: _ => cdty[ch], writeCallback: (_, val) =>
                     {
                         if((wpcr & (1u << 3)) != 0) { wpsr = (1u << 7) | ((uint)(baseOff + 0x04) << 16); return; }
-                        cdty[ch] = (uint)val;
+                        cdty[ch] = (uint)val & 0x0000FFFFu;
                     }, name: $"PWM_CDTY{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x08)
                     .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                     {
                         if((wpcr & (1u << 3)) != 0) { wpsr = (1u << 7) | ((uint)(baseOff + 0x08) << 16); return; }
-                        cdty[ch] = (uint)val;
+                        cdty[ch] = (uint)val & 0x0000FFFFu;
                     }, name: $"PWM_CDTYUPD{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x0C)
                     .WithValueField(0, 32, valueProviderCallback: _ => cprd[ch], writeCallback: (_, val) =>
                     {
                         if((wpcr & (1u << 3)) != 0) { wpsr = (1u << 7) | ((uint)(baseOff + 0x0C) << 16); return; }
-                        cprd[ch] = (uint)val;
+                        cprd[ch] = (uint)val & 0x0000FFFFu;
                     }, name: $"PWM_CPRD{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x10)
                     .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                     {
                         if((wpcr & (1u << 3)) != 0) { wpsr = (1u << 7) | ((uint)(baseOff + 0x10) << 16); return; }
-                        cprd[ch] = (uint)val;
+                        cprd[ch] = (uint)val & 0x0000FFFFu;
                     }, name: $"PWM_CPRDUPD{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x14)
                     .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
@@ -263,13 +263,13 @@ namespace Antmicro.Renode.Peripherals.Timers
                     .WithValueField(0, 32, valueProviderCallback: _ => dt[ch], writeCallback: (_, val) =>
                     {
                         if((wpcr & (1u << 4)) != 0) { wpsr = (1u << 7) | ((uint)(baseOff + 0x18) << 16); return; }
-                        dt[ch] = (uint)val;
+                        dt[ch] = (uint)val & 0x0FFF0FFFu;
                     }, name: $"PWM_DT{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x1C)
                     .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                     {
                         if((wpcr & (1u << 4)) != 0) { wpsr = (1u << 7) | ((uint)(baseOff + 0x1C) << 16); return; }
-                        dt[ch] = (uint)val;
+                        dt[ch] = (uint)val & 0x0FFF0FFFu;
                     }, name: $"PWM_DTUPD{ch}");
             }
         }

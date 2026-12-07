@@ -231,7 +231,7 @@ namespace Antmicro.Renode.Peripherals.UART
                         wpsr = 1u | (0x20u << 8);
                         return;
                     }
-                    brgr = (uint)v;
+                    brgr = isUart ? ((uint)v & 0x0000FFFFu) : ((uint)v & 0x0007FFFFu);
                 }, name: "US_BRGR");
 
             registers.DefineRegister(0x24) // US_RTOR / UART_CMPR
@@ -284,7 +284,7 @@ namespace Antmicro.Renode.Peripherals.UART
                     {
                         if(isUart) return;
                         if((wpmr & 1u) != 0) { wpsr = 1u | (0x50u << 8); return; }
-                        man = (uint)v;
+                        man = (uint)v & 0xF30F130Fu;
                     },
                     name: "US_MAN");
 

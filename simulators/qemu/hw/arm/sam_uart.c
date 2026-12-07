@@ -268,7 +268,7 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
             s->wpsr = 1U | ((uint32_t)offset << 8);
             break;
         }
-        s->brgr = val32;
+        s->brgr = s->is_usart ? (val32 & 0x0007FFFFU) : (val32 & 0x0000FFFFU);
         break;
 
     case 0x24: /* US_RTOR / UART_CMPR */
@@ -315,7 +315,7 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
                 s->wpsr = 1U | ((uint32_t)offset << 8);
                 break;
             }
-            s->man = val32;
+            s->man = val32 & 0xF30F130FU;
         }
         break;
 

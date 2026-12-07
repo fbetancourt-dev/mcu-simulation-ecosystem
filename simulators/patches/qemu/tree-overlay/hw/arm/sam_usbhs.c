@@ -79,7 +79,7 @@ static void sam_usbhs_write(void *opaque, hwaddr offset, uint64_t value,
 
     switch (offset) {
     case 0x0800: /* USBHS_CTRL */
-        s->ctrl = val;
+        s->ctrl = val & 0x0300C110U;
         if (!(s->ctrl & USBHS_CTRL_USBE)) {
             s->devctrl = 0x00000100; /* DETACH=1 */
             s->devisr = 0;

@@ -168,7 +168,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             return;
         }
         if (sub == 0x00 || sub == 0x04) {
-            s->cmpv[n] = val32;
+            s->cmpv[n] = val32 & 0x0100FFFFU;
         } else if (sub == 0x08 || sub == 0x0C) {
             s->cmpm[n] = val32;
         }
@@ -183,7 +183,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
                 qemu_log_mask(LOG_GUEST_ERROR, "sam_pwm: write to PWM_CLK blocked by WP\n");
                 return;
             }
-            s->clk = val32;
+            s->clk = val32 & 0x0FFF0FFFU;
             break;
         case PWM_ENA:
             s->sr |= val32;
@@ -289,7 +289,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
                     s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
                     return;
                 }
-                s->channels[ch].cdty = val32;
+                s->channels[ch].cdty = val32 & 0x0000FFFFU;
                 if (s->sr & (1U << ch)) {
                     sam_pwm_log_channel(s, ch);
                 }
@@ -299,7 +299,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
                     s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
                     return;
                 }
-                s->channels[ch].cdty = val32;
+                s->channels[ch].cdty = val32 & 0x0000FFFFU;
                 if (s->sr & (1U << ch)) {
                     sam_pwm_log_channel(s, ch);
                 }
@@ -309,7 +309,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
                     s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
                     return;
                 }
-                s->channels[ch].cprd = val32;
+                s->channels[ch].cprd = val32 & 0x0000FFFFU;
                 if (s->sr & (1U << ch)) {
                     sam_pwm_log_channel(s, ch);
                 }
@@ -319,7 +319,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
                     s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
                     return;
                 }
-                s->channels[ch].cprd = val32;
+                s->channels[ch].cprd = val32 & 0x0000FFFFU;
                 if (s->sr & (1U << ch)) {
                     sam_pwm_log_channel(s, ch);
                 }
@@ -330,7 +330,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
                     s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
                     return;
                 }
-                s->channels[ch].dt = val32;
+                s->channels[ch].dt = val32 & 0x0FFF0FFFU;
                 break;
             default:
                 break;

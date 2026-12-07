@@ -2333,6 +2333,52 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R770] HSMCI SWRST_WP & HSMCI/SDRAMC/SMC/QSPI/TWIHS/XDMAC Masks: [FAIL]\n");
     }
     }
+
+    /* R771-R790: DACC SWRST_WP, USART BRGR/MAN, PWM Width/CLK & USBHS CTRL Masks */
+    {
+    volatile uint32_t *dacc_cr   = (volatile uint32_t *)0x40040000U;
+    volatile uint32_t *dacc_acr  = (volatile uint32_t *)0x40040094U;
+    volatile uint32_t *dacc_wpmr = (volatile uint32_t *)0x400400E4U;
+    volatile uint32_t *dacc_wpsr = (volatile uint32_t *)0x400400E8U;
+    *dacc_wpmr = 0x44414301U; /* Lock DACC */
+    *dacc_cr   = 0x1U;        /* SWRST must preserve WPMR */
+    *dacc_acr  = 0x3U;        /* Blocked */
+    uint32_t dacc_wpsr_v = *dacc_wpsr;
+    bool dacc_wp_ok = (*dacc_acr == 0U) && (dacc_wpsr_v == 0x00009401U);
+    *dacc_wpmr = 0x44414300U;
+
+    volatile uint32_t *us_brgr = (volatile uint32_t *)0x40028020U;
+    volatile uint32_t *us_man  = (volatile uint32_t *)0x40028050U;
+    uint32_t brgr0 = *us_brgr, man0 = *us_man;
+    *us_brgr = 0xFFFFFFFFU;
+    *us_man  = 0xFFFFFFFFU;
+    bool us_msk_ok = (*us_brgr == 0x0007FFFFU) && (*us_man == 0xF30F130FU);
+    *us_brgr = brgr0; *us_man = man0;
+
+    volatile uint32_t *pwm_clk   = (volatile uint32_t *)0x40020000U;
+    volatile uint32_t *pwm_cmpv0 = (volatile uint32_t *)0x40020130U;
+    volatile uint32_t *pwm_cdty0 = (volatile uint32_t *)0x40020204U;
+    volatile uint32_t *pwm_cprd0 = (volatile uint32_t *)0x4002020CU;
+    volatile uint32_t *pwm_dt0   = (volatile uint32_t *)0x40020218U;
+    uint32_t clk0 = *pwm_clk, cmpv0 = *pwm_cmpv0, cdty0 = *pwm_cdty0, cprd0 = *pwm_cprd0, dt0 = *pwm_dt0;
+    *pwm_clk = 0xFFFFFFFFU; *pwm_cmpv0 = 0xFFFFFFFFU;
+    *pwm_cdty0 = 0xFFFFFFFFU; *pwm_cprd0 = 0xFFFFFFFFU; *pwm_dt0 = 0xFFFFFFFFU;
+    bool pwm_msk_ok = (*pwm_clk == 0x0FFF0FFFU) && (*pwm_cmpv0 == 0x0100FFFFU) &&
+                      (*pwm_cdty0 == 0x0000FFFFU) && (*pwm_cprd0 == 0x0000FFFFU) && (*pwm_dt0 == 0x0FFF0FFFU);
+    *pwm_clk = clk0; *pwm_cmpv0 = cmpv0; *pwm_cdty0 = cdty0; *pwm_cprd0 = cprd0; *pwm_dt0 = dt0;
+
+    volatile uint32_t *usb_ctrl = (volatile uint32_t *)0x40038800U;
+    uint32_t uctrl0 = *usb_ctrl;
+    *usb_ctrl = 0xFFFFFFFFU;
+    bool usb_msk_ok = (*usb_ctrl == 0x0300C110U);
+    *usb_ctrl = uctrl0;
+
+    if (dacc_wp_ok && us_msk_ok && pwm_msk_ok && usb_msk_ok) {
+        uart_puts("[NC-SAME70-R790] DACC SWRST_WP, USART BRGR/MAN, PWM Widths/CLK & USBHS CTRL: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R790] DACC SWRST_WP, USART BRGR/MAN, PWM Widths/CLK & USBHS CTRL: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

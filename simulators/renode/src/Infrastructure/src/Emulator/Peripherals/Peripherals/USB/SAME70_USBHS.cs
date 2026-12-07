@@ -155,7 +155,7 @@ namespace Antmicro.Renode.Peripherals.USB
                     valueProviderCallback: _ => ctrl,
                     writeCallback: (_, val) =>
                     {
-                        ctrl = (uint)val;
+                        ctrl = (uint)val & 0x0300C110u;
                         if((ctrl & CtrlUsbe) == 0)
                         {
                             devctrl = 0x00000100u;

@@ -83,9 +83,12 @@ namespace Antmicro.Renode.Peripherals.Analog
             RegistersCollection.DefineRegister(0x00) // DACC_CR
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    if(((uint)val & 0x1u) != 0) // SWRST
+                    if(((uint)val & 0x1u) != 0) // SWRST (preserves WPMR/WPSR)
                     {
-                        Reset();
+                        mr = 0; trigr = 0; chsr = 0; cdr[0] = 0; cdr[1] = 0;
+                        imr = 0; isr = 0; acr = 0; chOutput[0] = 0; chOutput[1] = 0;
+                        UpdateInterrupts();
+                        DmaRequest.Unset();
                     }
                 }, name: "DACC_CR");
 
