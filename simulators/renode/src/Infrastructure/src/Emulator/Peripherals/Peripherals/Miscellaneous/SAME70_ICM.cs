@@ -274,6 +274,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             RegistersCollection.DefineRegister(0x08) // ICM_SR
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "ICM_SR");
 
+            RegistersCollection.DefineRegister(0x0C) // ICM_CDBCR
+                .WithValueField(0, 32, valueProviderCallback: _ => cdbcr, writeCallback: (_, v) => cdbcr = (uint)v, name: "ICM_CDBCR");
+
             RegistersCollection.DefineRegister(0x10) // ICM_IER
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; UpdateInterrupts(); }, name: "ICM_IER");
 
@@ -320,14 +323,23 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     }
                     hash = (uint)v;
                 }, name: "ICM_HASH");
+
+            for(int i = 0; i < 8; i++)
+            {
+                int idx = i;
+                RegistersCollection.DefineRegister(0x38 + (i * 4)) // ICM_UIHVAL0..7
+                    .WithValueField(0, 32, valueProviderCallback: _ => uihval[idx], writeCallback: (_, v) => uihval[idx] = (uint)v, name: $"ICM_UIHVAL{i}");
+            }
         }
 
         private uint cfg;
         private uint sr;
+        private uint cdbcr;
         private uint imr;
         private uint isr;
         private uint uasr;
         private uint dscr;
         private uint hash;
+        private readonly uint[] uihval = new uint[8];
     }
 }

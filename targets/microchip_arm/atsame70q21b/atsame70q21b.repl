@@ -27,6 +27,13 @@ ebi_cs0: Memory.MappedMemory @ sysbus 0x60000000
 sdram: Memory.MappedMemory @ sysbus 0x70000000
     size: 0x00200000
 
+// Cortex-M7 Bit-Banding aliases (SRAM @ 0x22000000, Peripherals @ 0x42000000)
+bitband_sram: Miscellaneous.BitBanding @ sysbus <0x22000000, +0x02000000>
+    peripheralBase: 0x20000000
+
+bitband_periph: Miscellaneous.BitBanding @ sysbus <0x42000000, +0x02000000>
+    peripheralBase: 0x40000000
+
 nvic: IRQControllers.NVIC @ sysbus 0xE000E000
     priorityMask: 0xE0
     systickFrequency: 300000000
@@ -63,11 +70,13 @@ utmi: Miscellaneous.SAME70_UTMI @ sysbus 0x400E0400
 
 gpbr: Miscellaneous.SAME70_GPBR @ sysbus 0x400E1890
 
-// Reset Controller (RSTC @ 0x400E1800)
+// Reset Controller (RSTC @ 0x400E1800) -> IRQ 1
 rstc: Miscellaneous.SAME70_RSTC @ sysbus 0x400E1800
+    IRQ -> nvic@1
 
-// Supply Controller (SUPC @ 0x400E1810)
+// Supply Controller (SUPC @ 0x400E1810) -> IRQ 0
 supc: Miscellaneous.SAME70_SUPC @ sysbus 0x400E1810
+    IRQ -> nvic@0
 
 // Real-Time Timer (RTT @ 0x400E1830) -> IRQ 3 (per DS60001527 ID_RTT=3)
 rtt: Timers.SAME70_RTT @ sysbus 0x400E1830
@@ -151,6 +160,7 @@ pwm1: Timers.SAME70_PWM @ sysbus 0x4005C000
 // Analog Front-End Controllers (AFEC0 @ 0x4003C000 IRQ 29, AFEC1 @ 0x40064000 IRQ 40)
 afec0: Analog.SAME70_AFEC @ sysbus 0x4003C000
     IRQ -> nvic@29
+    DmaRequest -> xdmac@35
 
 afec1: Analog.SAME70_AFEC @ sysbus 0x40064000
     IRQ -> nvic@40

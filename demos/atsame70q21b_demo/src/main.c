@@ -1191,6 +1191,57 @@ static void test_fifos(void)
     } else {
         uart_puts("[NC-SAME70-R350] EBI CS0, SDRAM & FPU Lazy/Eager/NoSave SVC: [FAIL]\n");
     }
+
+    /* R351-R370: PMC_PCR per-PID, CCFG_USBMR, XDMAC_GRWS/GRWR, Bit-Band & AIRCR.PRIGROUP */
+    {
+    volatile uint32_t *pmc_pcr   = (volatile uint32_t *)0x400E070CU;
+    volatile uint32_t *pmc_pcsr1 = (volatile uint32_t *)0x400E0708U;
+    uint32_t pcsr1_orig = *pmc_pcsr1;
+    *pmc_pcr = (1U << 28) | (1U << 12) | 48U; /* EN=1, CMD=1, PID=48 (I2SC1 -> PCSR1 bit 16) */
+    bool pcr_en_ok = ((*pmc_pcsr1 & (1U << 16)) != 0U);
+    *pmc_pcr = 48U; /* CMD=0, PID=48 */
+    uint32_t pcr_rd = *pmc_pcr;
+    bool pcr_rd_ok = ((pcr_rd & (1U << 28)) != 0U) && ((pcr_rd & 0x7FU) == 48U);
+    *pmc_pcr = (1U << 12) | 48U; /* EN=0, CMD=1, PID=48 */
+    bool pcr_dis_ok = ((*pmc_pcsr1 & (1U << 16)) == 0U);
+    if (pcsr1_orig & (1U << 16)) *pmc_pcr = (1U << 28) | (1U << 12) | 48U;
+
+    volatile uint32_t *ccfg_usbmr = (volatile uint32_t *)0x40088120U;
+    uint32_t usbmr_orig = *ccfg_usbmr;
+    *ccfg_usbmr = 0x00000001U;
+    bool usbmr_ok = (*ccfg_usbmr == 0x00000001U);
+    *ccfg_usbmr = usbmr_orig;
+
+    volatile uint32_t *xdmac_grs  = (volatile uint32_t *)0x40078028U;
+    volatile uint32_t *xdmac_grws = (volatile uint32_t *)0x40078030U;
+    volatile uint32_t *xdmac_grwr = (volatile uint32_t *)0x40078034U;
+    uint32_t grs_before = *xdmac_grs;
+    *xdmac_grws = 0x00000005U;
+    bool grws_ok = (*xdmac_grs == grs_before);
+    *xdmac_grwr = 0x00000005U;
+
+    volatile uint32_t *bb_sram = (volatile uint32_t *)0x2000FFF0U;
+    uint32_t bb_orig = *bb_sram;
+    *bb_sram = 0U;
+    volatile uint32_t *bb_alias = (volatile uint32_t *)(0x22000000U + (0xFFF0U * 32U) + (5U * 4U));
+    *bb_alias = 1U;
+    bool bb_set_ok = (*bb_sram == (1U << 5));
+    *bb_alias = 0U;
+    bool bb_clr_ok = (*bb_sram == 0U);
+    *bb_sram = bb_orig;
+
+    volatile uint32_t *aircr = (volatile uint32_t *)0xE000ED0CU;
+    uint32_t aircr_orig = *aircr;
+    *aircr = 0x05FA0000U | (aircr_orig & ~(0xFFFF0700U)) | (5U << 8);
+    bool prigrp_ok = (((*aircr >> 8) & 7U) == 5U);
+    *aircr = 0x05FA0000U | (aircr_orig & 0x0000FFFFU);
+
+    if (pcr_en_ok && pcr_rd_ok && pcr_dis_ok && usbmr_ok && grws_ok && bb_set_ok && bb_clr_ok && prigrp_ok) {
+        uart_puts("[NC-SAME70-R370] PMC_PCR, CCFG_USBMR, XDMAC_GRWS, BitBand & AIRCR.PRIGROUP: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R370] PMC_PCR, CCFG_USBMR, XDMAC_GRWS, BitBand & AIRCR.PRIGROUP: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

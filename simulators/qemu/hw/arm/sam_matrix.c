@@ -65,6 +65,8 @@ static uint64_t sam_matrix_read(void *opaque, hwaddr offset, unsigned size)
             return s->ccfg_pccr;
         case MATRIX_CCFG_DYNCKG:
             return s->ccfg_dynckg;
+        case MATRIX_CCFG_USBMR:
+            return s->ccfg_usbmr;
         case MATRIX_CCFG_SMCNFCS:
             return s->ccfg_smcnfcs;
         case MATRIX_WPMR:
@@ -163,6 +165,9 @@ static void sam_matrix_write(void *opaque, hwaddr offset, uint64_t value, unsign
         case MATRIX_CCFG_DYNCKG:
             s->ccfg_dynckg = val32;
             break;
+        case MATRIX_CCFG_USBMR:
+            s->ccfg_usbmr = val32;
+            break;
         case MATRIX_CCFG_SMCNFCS:
             s->ccfg_smcnfcs = val32;
             break;
@@ -229,6 +234,9 @@ static const VMStateDescription vmstate_sam_matrix = {
         VMSTATE_UINT32(mrcr, SamMatrixState),
         VMSTATE_UINT32(ccfg_can0, SamMatrixState),
         VMSTATE_UINT32(ccfg_sysio, SamMatrixState),
+        VMSTATE_UINT32(ccfg_pccr, SamMatrixState),
+        VMSTATE_UINT32(ccfg_dynckg, SamMatrixState),
+        VMSTATE_UINT32(ccfg_usbmr, SamMatrixState),
         VMSTATE_UINT32(ccfg_smcnfcs, SamMatrixState),
         VMSTATE_UINT32(wpmr, SamMatrixState),
         VMSTATE_UINT32(wpsr, SamMatrixState),

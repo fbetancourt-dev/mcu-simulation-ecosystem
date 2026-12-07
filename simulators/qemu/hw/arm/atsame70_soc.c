@@ -173,12 +173,35 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         sam_pmc_update_irq(s);
         break;
     case PMC_PCR:
+    {
+        uint32_t pid = val32 & 0x7FU;
         if (val32 & (1U << 12)) { /* CMD = 1 */
+            if (pid < 64) {
+                s->pmc_pcr_pid[pid] = val32 & ~(1U << 12);
+                if (pid < 32) {
+                    if (val32 & (1U << 28)) {
+                        s->pmc_pcsr0 |= (1U << pid);
+                    } else {
+                        s->pmc_pcsr0 &= ~(1U << pid);
+                    }
+                } else {
+                    if (val32 & (1U << 28)) {
+                        s->pmc_pcsr1 |= (1U << (pid - 32));
+                    } else {
+                        s->pmc_pcsr1 &= ~(1U << (pid - 32));
+                    }
+                }
+            }
             s->pmc_pcr = val32;
         } else {
-            s->pmc_pcr = (s->pmc_pcr & ~0x7FU) | (val32 & 0x7FU);
+            if (pid < 64) {
+                s->pmc_pcr = (s->pmc_pcr_pid[pid] & ~0x7FU) | pid;
+            } else {
+                s->pmc_pcr = pid;
+            }
         }
         break;
+    }
     case CKGR_MOR:
         if ((val32 & 0x00FF0000U) == CKGR_MOR_KEY) {
             s->pmc_ckgr_mor = val32 & 0x0700FFFFU;

@@ -84,6 +84,7 @@ def test_qemu():
     assert "[NC-SAME70-R310] TC_RA WAVE=0 RO, PWM WPCR, SysTick & LDREX/STREX/CLREX: [PASS]" in stdout, "R310 parity NC failed in QEMU"
     assert "[NC-SAME70-R330] TWIHS1/2, TC1-3 WPMR, SVC/PendSV Tail-Chain & BASEPRI: [PASS]" in stdout, "R330 parity NC failed in QEMU"
     assert "[NC-SAME70-R350] EBI CS0, SDRAM & FPU Lazy/Eager/NoSave SVC: [PASS]" in stdout, "R350 parity NC failed in QEMU"
+    assert "[NC-SAME70-R370] PMC_PCR, CCFG_USBMR, XDMAC_GRWS, BitBand & AIRCR.PRIGROUP: [PASS]" in stdout, "R370 parity NC failed in QEMU"
     assert "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]" in stdout, "AES-256 CBC failed in QEMU"
     assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
@@ -327,6 +328,7 @@ def test_renode():
         "[NC-SAME70-R310] TC_RA WAVE=0 RO, PWM WPCR, SysTick & LDREX/STREX/CLREX: [PASS]",
         "[NC-SAME70-R330] TWIHS1/2, TC1-3 WPMR, SVC/PendSV Tail-Chain & BASEPRI: [PASS]",
         "[NC-SAME70-R350] EBI CS0, SDRAM & FPU Lazy/Eager/NoSave SVC: [PASS]",
+        "[NC-SAME70-R370] PMC_PCR, CCFG_USBMR, XDMAC_GRWS, BitBand & AIRCR.PRIGROUP: [PASS]",
         "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]",
     ]:
         assert marker in stdout, f"Missing marker in Renode output: {marker}"

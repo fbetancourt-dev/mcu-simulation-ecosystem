@@ -38,6 +38,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             fspr = 0;
             ocr = 0x00404040u;
             pcr = 0;
+            System.Array.Clear(pcrPid, 0, pcrPid.Length);
             sr = 0x00030008u; // MOSCRCS | MOSCSELS | MCKRDY per DS60001527D §31.20.17
             imr = 0;
             UpdateInterrupts();
@@ -313,13 +314,35 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             return;
                         }
                         uint v = (uint)val;
+                        uint pid = v & 0x7Fu;
                         if((v & (1u << 12)) != 0) // CMD = 1 writes
                         {
+                            if(pid < 64)
+                            {
+                                pcrPid[pid] = v & ~(1u << 12);
+                                if(pid < 32)
+                                {
+                                    if((v & (1u << 28)) != 0) pcsr0 |= (1u << (int)pid);
+                                    else pcsr0 &= ~(1u << (int)pid);
+                                }
+                                else
+                                {
+                                    if((v & (1u << 28)) != 0) pcsr1 |= (1u << (int)(pid - 32));
+                                    else pcsr1 &= ~(1u << (int)(pid - 32));
+                                }
+                            }
                             pcr = v;
                         }
                         else
                         {
-                            pcr = (pcr & ~0x7Fu) | (v & 0x7Fu);
+                            if(pid < 64)
+                            {
+                                pcr = (pcrPid[pid] & ~0x7Fu) | pid;
+                            }
+                            else
+                            {
+                                pcr = pid;
+                            }
                         }
                     }, name: "PMC_PCR");
 
@@ -347,6 +370,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private uint fspr;
         private uint ocr;
         private uint pcr;
+        private readonly uint[] pcrPid = new uint[64];
         private uint sr;
         private uint imr;
         private uint wpmr;

@@ -15,6 +15,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     {
         public SAME70_SUPC(IMachine machine) : base(machine)
         {
+            IRQ = new GPIO();
             DefineRegisters();
             Reset();
         }
@@ -27,9 +28,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             wumr = 0;
             wuir = 0;
             sr = 0;
+            IRQ.Unset();
         }
 
         public long Size => 0x20;
+        public GPIO IRQ { get; }
 
         private void DefineRegisters()
         {
@@ -69,8 +72,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             RegistersCollection.DefineRegister(0x10) // SUPC_WUIR
                 .WithValueField(0, 32, valueProviderCallback: _ => wuir, writeCallback: (_, v) => wuir = (uint)v, name: "SUPC_WUIR");
 
-            RegistersCollection.DefineRegister(0x14) // SUPC_SR (RO)
-                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "SUPC_SR");
+            RegistersCollection.DefineRegister(0x14) // SUPC_SR (RO, RC bits 0,1,3,4,6 -> 0x5B)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint v = sr;
+                    sr &= ~0x5Bu;
+                    IRQ.Unset();
+                    return v;
+                }, name: "SUPC_SR");
         }
 
         private uint smmr, mr, wumr, wuir, sr;

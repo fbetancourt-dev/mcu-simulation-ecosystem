@@ -15,6 +15,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     {
         public SAME70_RSTC(IMachine machine) : base(machine)
         {
+            IRQ = new GPIO();
             DefineRegisters();
             Reset();
         }
@@ -24,9 +25,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             base.Reset();
             sr = (3u << 8) | (1u << 16); // RSTTYP = 3 (Software Reset post-boot), NRSTL = 1
             mr = 0x01u;
+            IRQ.Unset();
         }
 
         public long Size => 0x10;
+        public GPIO IRQ { get; }
 
         private void DefineRegisters()
         {

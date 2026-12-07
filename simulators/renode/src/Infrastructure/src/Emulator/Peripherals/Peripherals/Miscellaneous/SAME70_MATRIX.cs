@@ -140,6 +140,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         if(CheckWriteProtection(0x11C)) ccfgDynckg = (uint)val;
                     }, name: "CCFG_DYNCKG");
 
+            RegistersCollection.DefineRegister(0x120)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => ccfgUsbmr,
+                    writeCallback: (_, val) =>
+                    {
+                        if(CheckWriteProtection(0x120)) ccfgUsbmr = (uint)val;
+                    }, name: "CCFG_USBMR");
+
             RegistersCollection.DefineRegister(0x124)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => ccfgSmcnfcs,
@@ -183,6 +191,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private uint ccfgSysio;
         private uint ccfgPccr;
         private uint ccfgDynckg;
+        private uint ccfgUsbmr;
         private uint ccfgSmcnfcs;
         private uint wpmr;
         private uint wpsr;
