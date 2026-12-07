@@ -37,6 +37,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             System.Array.Clear(pck, 0, pck.Length);
             fsmr = 0;
             fspr = 0;
+            slpwkSr0 = 0;
+            slpwkAsr0 = 0;
+            slpwkSr1 = 0;
+            slpwkAsr1 = 0;
+            slpwkAipr = 0;
             ocr = 0x00404040u;
             pcr = 0;
             System.Array.Clear(pcrPid, 0, pcrPid.Length);
@@ -387,6 +392,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
             Registers.Version.Define(this)
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000401u, name: "PMC_VERSION");
+
+            RegistersCollection.DefineRegister(0x114).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(CheckWriteProtection(0x114)) slpwkSr0 |= (uint)v; }, name: "PMC_SLPWK_ER0");
+            RegistersCollection.DefineRegister(0x118).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(CheckWriteProtection(0x118)) slpwkSr0 &= ~(uint)v; }, name: "PMC_SLPWK_DR0");
+            RegistersCollection.DefineRegister(0x11C).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => slpwkSr0, name: "PMC_SLPWK_SR0");
+            RegistersCollection.DefineRegister(0x120).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => slpwkAsr0, name: "PMC_SLPWK_ASR0");
+            RegistersCollection.DefineRegister(0x134).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(CheckWriteProtection(0x134)) slpwkSr1 |= (uint)v; }, name: "PMC_SLPWK_ER1");
+            RegistersCollection.DefineRegister(0x138).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(CheckWriteProtection(0x138)) slpwkSr1 &= ~(uint)v; }, name: "PMC_SLPWK_DR1");
+            RegistersCollection.DefineRegister(0x13C).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => slpwkSr1, name: "PMC_SLPWK_SR1");
+            RegistersCollection.DefineRegister(0x140).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => slpwkAsr1, name: "PMC_SLPWK_ASR1");
+            RegistersCollection.DefineRegister(0x144).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => slpwkAipr, name: "PMC_SLPWK_AIPR");
         }
 
         private uint scsr;
@@ -400,6 +415,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly uint[] pck = new uint[8];
         private uint fsmr;
         private uint fspr;
+        private uint slpwkSr0, slpwkAsr0, slpwkSr1, slpwkAsr1, slpwkAipr;
         private uint ocr;
         private uint pcr;
         private readonly uint[] pcrPid = new uint[64];

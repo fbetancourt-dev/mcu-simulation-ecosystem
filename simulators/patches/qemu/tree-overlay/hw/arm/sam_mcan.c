@@ -110,6 +110,32 @@ static uint64_t sam_mcan_read(void *opaque, hwaddr offset, unsigned size)
         return s->txbcf;
     case MCAN_TXBTIE:
         return s->txbtie;
+    case MCAN_GFC:
+        return s->gfc;
+    case MCAN_SIDFC:
+        return s->sidfc;
+    case MCAN_XIDFC:
+        return s->xidfc;
+    case MCAN_XIDAM:
+        return s->xidam;
+    case MCAN_HPMS:
+        return s->hpms;
+    case MCAN_NDAT1:
+        return s->ndat1;
+    case MCAN_NDAT2:
+        return s->ndat2;
+    case MCAN_RXESC:
+        return s->rxesc;
+    case MCAN_TXESC:
+        return s->txesc;
+    case MCAN_TXBCIE:
+        return s->txbcie;
+    case MCAN_TXEFC:
+        return s->txefc;
+    case MCAN_TXEFS:
+        return s->txefs;
+    case MCAN_TXEFA:
+        return s->txefa;
     default:
         return 0;
     }
@@ -206,6 +232,42 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         s->ile = val;
         sam_mcan_update_irq(s);
         break;
+    case MCAN_GFC:
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->gfc = val & 0x3FU;
+        }
+        break;
+    case MCAN_SIDFC:
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->sidfc = val;
+        }
+        break;
+    case MCAN_XIDFC:
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->xidfc = val;
+        }
+        break;
+    case MCAN_XIDAM:
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->xidam = val & 0x1FFFFFFFU;
+        }
+        break;
+    case MCAN_NDAT1:
+        s->ndat1 &= ~val;
+        break;
+    case MCAN_NDAT2:
+        s->ndat2 &= ~val;
+        break;
+    case MCAN_RXESC:
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->rxesc = val & 0x777U;
+        }
+        break;
+    case MCAN_TXESC:
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->txesc = val & 0x7U;
+        }
+        break;
     case MCAN_RXF0C:
         if ((s->cccr & 0x03U) == 0x03U) {
             s->rxf0c = val;
@@ -278,6 +340,19 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
     case MCAN_TXBTIE:
         s->txbtie = val;
         break;
+    case MCAN_TXBCIE:
+        s->txbcie = val;
+        break;
+    case MCAN_TXEFC:
+        if ((s->cccr & 0x03U) == 0x03U) {
+            s->txefc = val;
+        }
+        break;
+    case MCAN_TXEFS:
+        break;
+    case MCAN_TXEFA:
+        s->txefa = val;
+        break;
     default:
         break;
     }
@@ -328,6 +403,19 @@ static void sam_mcan_reset(DeviceState *dev)
     s->txbto = 0;
     s->txbcf = 0;
     s->txbtie = 0;
+    s->gfc = 0;
+    s->sidfc = 0;
+    s->xidfc = 0;
+    s->xidam = 0x1FFFFFFFU;
+    s->hpms = 0;
+    s->ndat1 = 0;
+    s->ndat2 = 0;
+    s->rxesc = 0;
+    s->txesc = 0;
+    s->txbcie = 0;
+    s->txefc = 0;
+    s->txefs = 0;
+    s->txefa = 0;
 
     memset(s->msg_ram, 0, sizeof(s->msg_ram));
 

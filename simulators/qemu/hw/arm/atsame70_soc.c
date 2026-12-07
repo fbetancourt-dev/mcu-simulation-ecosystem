@@ -101,6 +101,16 @@ static uint64_t sam_pmc_read(void *opaque, hwaddr offset, unsigned size)
     }
     case 0x0FC: /* PMC_VERSION */
         return 0x00000401U;
+    case 0x11C: /* PMC_SLPWK_SR0 */
+        return s->pmc_slpwk_sr0;
+    case 0x120: /* PMC_SLPWK_ASR0 */
+        return s->pmc_slpwk_asr0;
+    case 0x13C: /* PMC_SLPWK_SR1 */
+        return s->pmc_slpwk_sr1;
+    case 0x140: /* PMC_SLPWK_ASR1 */
+        return s->pmc_slpwk_asr1;
+    case 0x144: /* PMC_SLPWK_AIPR */
+        return s->pmc_slpwk_aipr;
     default:
         return 0;
     }
@@ -130,6 +140,8 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             offset == PMC_MCKR  || offset == PMC_PCR   ||
             offset == PMC_FSMR  || offset == PMC_FSPR  ||
             offset == PMC_OCR   || offset == CKGR_UCKR ||
+            offset == 0x114     || offset == 0x118     ||
+            offset == 0x134     || offset == 0x138     ||
             offset == CKGR_MOR  || offset == CKGR_PLLAR || offset == PMC_USB || is_pck) {
             s->pmc_wpsr = (1U << 0) | (((uint32_t)offset & 0xFFFF) << 8);
             qemu_log_mask(LOG_GUEST_ERROR,
@@ -255,6 +267,18 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         break;
     case PMC_OCR:
         s->pmc_ocr = val32;
+        break;
+    case 0x114: /* PMC_SLPWK_ER0 */
+        s->pmc_slpwk_sr0 |= val32;
+        break;
+    case 0x118: /* PMC_SLPWK_DR0 */
+        s->pmc_slpwk_sr0 &= ~val32;
+        break;
+    case 0x134: /* PMC_SLPWK_ER1 */
+        s->pmc_slpwk_sr1 |= val32;
+        break;
+    case 0x138: /* PMC_SLPWK_DR1 */
+        s->pmc_slpwk_sr1 &= ~val32;
         break;
     default:
         break;

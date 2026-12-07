@@ -268,6 +268,11 @@ struct ATSAME70SoCState {
     uint32_t pmc_pck[8];
     uint32_t pmc_fsmr;
     uint32_t pmc_fspr;
+    uint32_t pmc_slpwk_sr0;
+    uint32_t pmc_slpwk_asr0;
+    uint32_t pmc_slpwk_sr1;
+    uint32_t pmc_slpwk_asr1;
+    uint32_t pmc_slpwk_aipr;
     uint32_t pmc_sr;
     uint32_t pmc_imr;
     uint32_t pmc_ocr;

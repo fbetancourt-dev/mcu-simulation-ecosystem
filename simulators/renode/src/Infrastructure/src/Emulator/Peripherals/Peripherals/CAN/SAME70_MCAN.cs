@@ -56,6 +56,19 @@ namespace Antmicro.Renode.Peripherals.CAN
             txbto = 0;
             txbcf = 0;
             txbtie = 0;
+            gfc = 0;
+            sidfc = 0;
+            xidfc = 0;
+            xidam = 0x1FFFFFFFu;
+            hpms = 0;
+            ndat1 = 0;
+            ndat2 = 0;
+            rxesc = 0;
+            txesc = 0;
+            txbcie = 0;
+            txefc = 0;
+            txefs = 0;
+            txefa = 0;
             Array.Clear(msgRam, 0, msgRam.Length);
             IRQ0.Unset();
             IRQ1.Unset();
@@ -168,6 +181,19 @@ namespace Antmicro.Renode.Peripherals.CAN
             RegistersCollection.DefineRegister(0xD8).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => txbto, name: "MCAN_TXBTO");
             RegistersCollection.DefineRegister(0xDC).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => txbcf, name: "MCAN_TXBCF");
             RegistersCollection.DefineRegister(0xE0).WithValueField(0, 32, valueProviderCallback: _ => txbtie, writeCallback: (_, v) => txbtie = (uint)v, name: "MCAN_TXBTIE");
+            RegistersCollection.DefineRegister(0x80).WithValueField(0, 32, valueProviderCallback: _ => gfc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) gfc = (uint)v & 0x3Fu; }, name: "MCAN_GFC");
+            RegistersCollection.DefineRegister(0x84).WithValueField(0, 32, valueProviderCallback: _ => sidfc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) sidfc = (uint)v; }, name: "MCAN_SIDFC");
+            RegistersCollection.DefineRegister(0x88).WithValueField(0, 32, valueProviderCallback: _ => xidfc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) xidfc = (uint)v; }, name: "MCAN_XIDFC");
+            RegistersCollection.DefineRegister(0x90).WithValueField(0, 32, valueProviderCallback: _ => xidam, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) xidam = (uint)v & 0x1FFFFFFFu; }, name: "MCAN_XIDAM");
+            RegistersCollection.DefineRegister(0x94).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => hpms, name: "MCAN_HPMS");
+            RegistersCollection.DefineRegister(0x98).WithValueField(0, 32, valueProviderCallback: _ => ndat1, writeCallback: (_, v) => ndat1 &= ~(uint)v, name: "MCAN_NDAT1");
+            RegistersCollection.DefineRegister(0x9C).WithValueField(0, 32, valueProviderCallback: _ => ndat2, writeCallback: (_, v) => ndat2 &= ~(uint)v, name: "MCAN_NDAT2");
+            RegistersCollection.DefineRegister(0xBC).WithValueField(0, 32, valueProviderCallback: _ => rxesc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) rxesc = (uint)v & 0x777u; }, name: "MCAN_RXESC");
+            RegistersCollection.DefineRegister(0xC8).WithValueField(0, 32, valueProviderCallback: _ => txesc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) txesc = (uint)v & 0x7u; }, name: "MCAN_TXESC");
+            RegistersCollection.DefineRegister(0xE4).WithValueField(0, 32, valueProviderCallback: _ => txbcie, writeCallback: (_, v) => txbcie = (uint)v, name: "MCAN_TXBCIE");
+            RegistersCollection.DefineRegister(0xF0).WithValueField(0, 32, valueProviderCallback: _ => txefc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) txefc = (uint)v; }, name: "MCAN_TXEFC");
+            RegistersCollection.DefineRegister(0xF4).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => txefs, name: "MCAN_TXEFS");
+            RegistersCollection.DefineRegister(0xF8).WithValueField(0, 32, valueProviderCallback: _ => txefa, writeCallback: (_, v) => txefa = (uint)v, name: "MCAN_TXEFA");
 
             for(int i = 0; i < msgRam.Length; i++)
             {
@@ -180,6 +206,7 @@ namespace Antmicro.Renode.Peripherals.CAN
         private uint crel, endn, dbtp, test, rwd, cccr, nbtp, tscc, tscv, tocc, tocv, ecr, psr, tdcr;
         private uint ir, ie, ils, ile, rxf0c, rxf0s, rxf0a, rxbc, rxf1c, rxf1s, rxf1a;
         private uint txbc, txfqs, txbar, txbcr, txbto, txbcf, txbtie;
+        private uint gfc, sidfc, xidfc, xidam, hpms, ndat1, ndat2, rxesc, txesc, txbcie, txefc, txefs, txefa;
         private readonly uint[] msgRam = new uint[0x7C0];
     }
 }

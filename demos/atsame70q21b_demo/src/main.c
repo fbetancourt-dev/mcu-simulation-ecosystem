@@ -1725,6 +1725,62 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R530] SystemBlocks WPMR/IER/SWRST/VER & USBHS DEVEPT/SCR/SFR/VER: [FAIL]\n");
     }
     }
+
+    /* R531-R550: MCAN GFC/SIDFC/XIDFC/XIDAM/RXESC/TXESC/TXBCIE/TXEFC & PMC SleepWalking */
+    {
+    volatile uint32_t *mcan_cccr  = (volatile uint32_t *)0x40030018U;
+    volatile uint32_t *mcan_gfc   = (volatile uint32_t *)0x40030080U;
+    volatile uint32_t *mcan_xidam = (volatile uint32_t *)0x40030090U;
+    volatile uint32_t *mcan_rxesc = (volatile uint32_t *)0x400300BCU;
+    volatile uint32_t *mcan_txesc = (volatile uint32_t *)0x400300C8U;
+    volatile uint32_t *mcan_txbcie = (volatile uint32_t *)0x400300E4U;
+    volatile uint32_t *mcan_txefc = (volatile uint32_t *)0x400300F0U;
+    volatile uint32_t *mcan_txefa = (volatile uint32_t *)0x400300F8U;
+    uint32_t cccr_orig = *mcan_cccr;
+    uint32_t xidam_reset = *mcan_xidam;
+    *mcan_cccr = 0x00U; /* Disable INIT/CCE */
+    *mcan_gfc  = 0x2AU; /* Must be ignored */
+    bool mcan_prot_ok = (*mcan_gfc == 0U) && (xidam_reset == 0x1FFFFFFFU);
+    *mcan_cccr = 0x03U; /* Enable INIT + CCE */
+    *mcan_gfc   = 0x2AU;
+    *mcan_rxesc = 0x777U;
+    *mcan_txesc = 0x07U;
+    *mcan_txbcie = 0x55AAU;
+    *mcan_txefc = 0x04010000U;
+    *mcan_txefa = 0x03U;
+    bool mcan_rw_ok = (*mcan_gfc == 0x2AU) && (*mcan_rxesc == 0x777U) && (*mcan_txesc == 0x07U) &&
+                      (*mcan_txbcie == 0x55AAU) && (*mcan_txefc == 0x04010000U) && (*mcan_txefa == 0x03U);
+    *mcan_gfc = 0U; *mcan_rxesc = 0U; *mcan_txesc = 0U; *mcan_txbcie = 0U; *mcan_txefc = 0U; *mcan_txefa = 0U;
+    *mcan_cccr = cccr_orig;
+
+    volatile uint32_t *pmc_wpmr = (volatile uint32_t *)0x400E06E4U;
+    volatile uint32_t *pmc_wpsr = (volatile uint32_t *)0x400E06E8U;
+    volatile uint32_t *slp_er0  = (volatile uint32_t *)0x400E0714U;
+    volatile uint32_t *slp_dr0  = (volatile uint32_t *)0x400E0718U;
+    volatile uint32_t *slp_sr0  = (volatile uint32_t *)0x400E071CU;
+    volatile uint32_t *slp_er1  = (volatile uint32_t *)0x400E0734U;
+    volatile uint32_t *slp_dr1  = (volatile uint32_t *)0x400E0738U;
+    volatile uint32_t *slp_sr1  = (volatile uint32_t *)0x400E073CU;
+    *pmc_wpmr = 0x504D4301U;
+    *slp_er0  = 0x0AU; /* Blocked -> WPSR */
+    uint32_t slp_wpsr = *pmc_wpsr;
+    *pmc_wpmr = 0x504D4300U;
+    *slp_er0  = 0x0AU;
+    bool slp0_ok = (*slp_sr0 == 0x0AU);
+    *slp_dr0  = 0x02U;
+    slp0_ok = slp0_ok && (*slp_sr0 == 0x08U);
+    *slp_dr0  = 0x08U;
+    *slp_er1  = 0x05U;
+    bool slp1_ok = (*slp_sr1 == 0x05U);
+    *slp_dr1  = 0x05U;
+    slp1_ok = slp1_ok && (*slp_sr1 == 0U) && ((slp_wpsr & 1U) == 1U) && (((slp_wpsr >> 8) & 0xFFFFU) == 0x0114U);
+
+    if (mcan_prot_ok && mcan_rw_ok && slp0_ok && slp1_ok) {
+        uart_puts("[NC-SAME70-R550] MCAN GFC/XIDAM/ESC/TXEFC & PMC SleepWalking WPMR: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R550] MCAN GFC/XIDAM/ESC/TXEFC & PMC SleepWalking WPMR: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

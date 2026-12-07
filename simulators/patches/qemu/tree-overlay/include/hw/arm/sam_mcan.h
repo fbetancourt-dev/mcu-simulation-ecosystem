@@ -34,6 +34,13 @@ OBJECT_DECLARE_SIMPLE_TYPE(SamMCANState, SAM_MCAN)
 #define MCAN_IE         0x54
 #define MCAN_ILS        0x58
 #define MCAN_ILE        0x5C
+#define MCAN_GFC        0x80
+#define MCAN_SIDFC      0x84
+#define MCAN_XIDFC      0x88
+#define MCAN_XIDAM      0x90
+#define MCAN_HPMS       0x94
+#define MCAN_NDAT1      0x98
+#define MCAN_NDAT2      0x9C
 #define MCAN_RXF0C      0xA0
 #define MCAN_RXF0S      0xA4
 #define MCAN_RXF0A      0xA8
@@ -41,13 +48,19 @@ OBJECT_DECLARE_SIMPLE_TYPE(SamMCANState, SAM_MCAN)
 #define MCAN_RXF1C      0xB0
 #define MCAN_RXF1S      0xB4
 #define MCAN_RXF1A      0xB8
+#define MCAN_RXESC      0xBC
 #define MCAN_TXBC       0xC0
 #define MCAN_TXFQS      0xC4
+#define MCAN_TXESC      0xC8
 #define MCAN_TXBAR      0xD0
 #define MCAN_TXBCR      0xD4
 #define MCAN_TXBTO      0xD8
 #define MCAN_TXBCF      0xDC
 #define MCAN_TXBTIE     0xE0
+#define MCAN_TXBCIE     0xE4
+#define MCAN_TXEFC      0xF0
+#define MCAN_TXEFS      0xF4
+#define MCAN_TXEFA      0xF8
 
 struct SamMCANState {
     SysBusDevice parent_obj;
@@ -87,6 +100,19 @@ struct SamMCANState {
     uint32_t txbto;
     uint32_t txbcf;
     uint32_t txbtie;
+    uint32_t gfc;
+    uint32_t sidfc;
+    uint32_t xidfc;
+    uint32_t xidam;
+    uint32_t hpms;
+    uint32_t ndat1;
+    uint32_t ndat2;
+    uint32_t rxesc;
+    uint32_t txesc;
+    uint32_t txbcie;
+    uint32_t txefc;
+    uint32_t txefs;
+    uint32_t txefa;
 
     uint32_t msg_ram[2048];
 };
