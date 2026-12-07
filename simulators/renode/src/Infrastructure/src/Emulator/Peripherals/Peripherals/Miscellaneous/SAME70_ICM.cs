@@ -238,7 +238,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             UpdateInterrupts();
                             return;
                         }
-                        cfg = (uint)val;
+                        cfg = (uint)val & 0xFF3FF3F7u;
                     }, name: "ICM_CFG");
 
             RegistersCollection.DefineRegister(0x04) // ICM_CTRL (Write-Only: reading triggers URAD)
@@ -318,7 +318,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         UpdateInterrupts();
                         return;
                     }
-                    dscr = (uint)v;
+                    dscr = (uint)v & 0xFFFFFFC0u;
                 }, name: "ICM_DSCR");
 
             RegistersCollection.DefineRegister(0x34) // ICM_HASH
@@ -331,7 +331,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         UpdateInterrupts();
                         return;
                     }
-                    hash = (uint)v;
+                    hash = (uint)v & 0xFFFFFF80u;
                 }, name: "ICM_HASH");
 
             for(int i = 0; i < 8; i++)

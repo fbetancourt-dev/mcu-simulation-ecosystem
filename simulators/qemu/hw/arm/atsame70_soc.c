@@ -234,7 +234,7 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         }
         break;
     case CKGR_PLLAR:
-        s->pmc_ckgr_pllar = val32;
+        s->pmc_ckgr_pllar = val32 & 0x27FF3FFFU;
         /* DS60001527D §31.20.11: bit 29 (ONE) must be 1 for PLLA to lock */
         if ((val32 & (1U << 29)) && ((val32 >> 16) & 0x7FFU) > 0 && (val32 & 0xFFU) > 0) {
             s->pmc_sr |= (1U << 1); /* LOCKA */
@@ -1465,7 +1465,7 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
             break;
         case 0x30:
             if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
-            else { tc->emr[ch] = val32; }
+            else { tc->emr[ch] = val32 & 0x00000133U; }
             break;
         default:   break;
         }
@@ -1485,13 +1485,13 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
         break;
     case 0xC4:
         if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
-        else { tc->bmr = val32; }
+        else { tc->bmr = val32 & 0x03F3FF3FU; }
         break;
-    case 0xC8: tc->qimr |= val32; break;
-    case 0xCC: tc->qimr &= ~val32; break;
+    case 0xC8: tc->qimr |= (val32 & 0x0FU); break;
+    case 0xCC: tc->qimr &= ~(val32 & 0x0FU); break;
     case 0xD8:
         if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
-        else { tc->fmr = val32; }
+        else { tc->fmr = val32 & 0x03U; }
         break;
     default:   break;
     }

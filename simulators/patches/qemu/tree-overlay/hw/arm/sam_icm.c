@@ -321,7 +321,7 @@ static void sam_icm_write(void *opaque, hwaddr offset, uint64_t val, unsigned si
             qemu_log_mask(LOG_GUEST_ERROR, "ICM: Modification of ICM_CFG while active! URAD asserted\n");
             break;
         }
-        s->cfg = val32;
+        s->cfg = val32 & 0xFF3FF3F7U;
         break;
     case SAM_ICM_CTRL:
         s->ctrl = val32;
@@ -376,7 +376,7 @@ static void sam_icm_write(void *opaque, hwaddr offset, uint64_t val, unsigned si
             qemu_log_mask(LOG_GUEST_ERROR, "ICM: Modification of ICM_DSCR while active! URAD asserted\n");
             break;
         }
-        s->dscr = val32;
+        s->dscr = val32 & 0xFFFFFFC0U;
         break;
     case SAM_ICM_HASH:
         /* Silicon Truth: Modifying ICM_HASH while enabled triggers URAD with URAT=3 */
@@ -389,7 +389,7 @@ static void sam_icm_write(void *opaque, hwaddr offset, uint64_t val, unsigned si
             qemu_log_mask(LOG_GUEST_ERROR, "ICM: Modification of ICM_HASH while active! URAD asserted\n");
             break;
         }
-        s->hash = val32;
+        s->hash = val32 & 0xFFFFFF80U;
         break;
     case SAM_ICM_UIHVAL0 ... SAM_ICM_UIHVAL7: {
         int idx = (offset - SAM_ICM_UIHVAL0) / 4;

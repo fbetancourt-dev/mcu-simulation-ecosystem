@@ -316,7 +316,7 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             s->gcfg = val32 & 0x0000010FU;
             break;
         case XDMAC_GWAC:
-            s->gwac = val32;
+            s->gwac = val32 & 0x0000FFFFU;
             break;
         case XDMAC_GIE:
             s->gim |= val32;
@@ -416,10 +416,10 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         c->cndc = val32;
         break;
     case XDMAC_CUBC:
-        c->cubc = val32;
+        c->cubc = val32 & 0x00FFFFFFU;
         break;
     case XDMAC_CBC:
-        c->cbc = val32;
+        c->cbc = val32 & 0x00000FFFU;
         break;
     case XDMAC_CC:
         c->cc = val32 & 0x7FEF7FF7U;
@@ -428,10 +428,10 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         c->cds_msp = val32;
         break;
     case XDMAC_CSUS:
-        c->csus = val32;
+        c->csus = val32 & 0x00FFFFFFU;
         break;
     case XDMAC_CDUS:
-        c->cdus = val32;
+        c->cdus = val32 & 0x00FFFFFFU;
         break;
     default:
         break;

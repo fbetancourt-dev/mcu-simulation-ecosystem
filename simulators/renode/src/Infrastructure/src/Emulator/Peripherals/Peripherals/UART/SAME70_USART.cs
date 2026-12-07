@@ -141,7 +141,7 @@ namespace Antmicro.Renode.Peripherals.UART
                         wpsr = 1u | (0x04u << 8);
                         return;
                     }
-                    mr = isUart ? ((uint)v & 0x0000DE10u) : (uint)v;
+                    mr = isUart ? ((uint)v & 0x0000DE10u) : ((uint)v & 0xF7FFFFFFu);
                 }, name: "US_MR");
 
             registers.DefineRegister(0x08) // US_IER

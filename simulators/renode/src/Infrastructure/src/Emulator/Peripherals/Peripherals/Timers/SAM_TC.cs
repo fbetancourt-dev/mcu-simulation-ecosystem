@@ -230,7 +230,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                         }
                         else
                         {
-                            emr[id] = (uint)value;
+                            emr[id] = (uint)value & 0x00000133u;
                         }
                     }, name: "TC_EMR")
             );

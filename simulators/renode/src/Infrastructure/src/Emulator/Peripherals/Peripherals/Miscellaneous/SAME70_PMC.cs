@@ -170,7 +170,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     {
                         if(CheckWriteProtection((uint)Registers.Plla))
                         {
-                            pllar = (uint)val;
+                            pllar = (uint)val & 0x27FF3FFFu;
                             // DS60001527D §31.20.11: Bit 29 (ONE)=1, MULA > 0, and DIVA > 0 required to lock PLLA
                             if((pllar & (1u << 29)) != 0 && ((pllar >> 16) & 0x7FF) > 0 && (pllar & 0xFFu) > 0)
                             {

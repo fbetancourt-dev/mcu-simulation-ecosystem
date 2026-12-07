@@ -2451,6 +2451,59 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R810] AFEC SWRST_WP & AFEC/PWM/USBHS/UART/MCAN Masks: [FAIL]\n");
     }
     }
+
+    /* R811-R830: US_MR, TC EMR/BMR/QIER/FMR, PMC PLLA, ICM CFG/DSCR/HASH & XDMAC Masks */
+    {
+    volatile uint32_t *us1_mr = (volatile uint32_t *)0x40028004U;
+    uint32_t us1_mr0 = *us1_mr;
+    *us1_mr = 0xFFFFFFFFU;
+    bool us1_mr_ok = (*us1_mr == 0xF7FFFFFFU);
+    *us1_mr = us1_mr0;
+
+    volatile uint32_t *tc_emr0 = (volatile uint32_t *)0x4000C030U;
+    volatile uint32_t *tc_bmr  = (volatile uint32_t *)0x4000C0C4U;
+    volatile uint32_t *tc_qier = (volatile uint32_t *)0x4000C0C8U;
+    volatile uint32_t *tc_qidr = (volatile uint32_t *)0x4000C0CCU;
+    volatile uint32_t *tc_qimr = (volatile uint32_t *)0x4000C0D0U;
+    volatile uint32_t *tc_fmr  = (volatile uint32_t *)0x4000C0D8U;
+    uint32_t temr0 = *tc_emr0, tbmr0 = *tc_bmr, tfmr0 = *tc_fmr;
+    *tc_emr0 = 0xFFFFFFFFU; *tc_bmr = 0xFFFFFFFFU; *tc_qier = 0xFFFFFFFFU; *tc_fmr = 0xFFFFFFFFU;
+    bool tc830_ok = (*tc_emr0 == 0x00000133U) && (*tc_bmr == 0x03F3FF3FU) &&
+                    (*tc_qimr == 0x0FU) && (*tc_fmr == 0x03U);
+    *tc_emr0 = temr0; *tc_bmr = tbmr0; *tc_fmr = tfmr0; *tc_qidr = 0x0FU;
+
+    volatile uint32_t *pmc_plla = (volatile uint32_t *)0x400E0628U;
+    uint32_t plla0 = *pmc_plla;
+    *pmc_plla = 0xFFFFFFFFU;
+    bool plla_ok = (*pmc_plla == 0x27FF3FFFU);
+    *pmc_plla = plla0;
+
+    volatile uint32_t *icm_cfg  = (volatile uint32_t *)0x40048000U;
+    volatile uint32_t *icm_ctrl = (volatile uint32_t *)0x40048004U;
+    volatile uint32_t *icm_dscr = (volatile uint32_t *)0x40048030U;
+    volatile uint32_t *icm_hash = (volatile uint32_t *)0x40048034U;
+    *icm_ctrl = (1U << 1); /* DISABLE */
+    *icm_cfg  = 0xFFFFFFFFU; *icm_dscr = 0xFFFFFFFFU; *icm_hash = 0xFFFFFFFFU;
+    bool icm830_ok = (*icm_cfg == 0xFF3FF3F7U) && (*icm_dscr == 0xFFFFFFC0U) && (*icm_hash == 0xFFFFFF80U);
+    *icm_ctrl = (1U << 2); *icm_dscr = 0U; *icm_hash = 0U;
+
+    volatile uint32_t *xdma_gwac = (volatile uint32_t *)0x40078008U;
+    volatile uint32_t *xdma_cubc = (volatile uint32_t *)0x40078070U;
+    volatile uint32_t *xdma_cbc  = (volatile uint32_t *)0x40078074U;
+    volatile uint32_t *xdma_csus = (volatile uint32_t *)0x40078080U;
+    volatile uint32_t *xdma_cdus = (volatile uint32_t *)0x40078084U;
+    *xdma_gwac = 0xFFFFFFFFU; *xdma_cubc = 0xFFFFFFFFU; *xdma_cbc = 0xFFFFFFFFU;
+    *xdma_csus = 0xFFFFFFFFU; *xdma_cdus = 0xFFFFFFFFU;
+    bool xdma830_ok = (*xdma_gwac == 0x0000FFFFU) && (*xdma_cubc == 0x00FFFFFFU) &&
+                      (*xdma_cbc == 0x00000FFFU) && (*xdma_csus == 0x00FFFFFFU) && (*xdma_cdus == 0x00FFFFFFU);
+    *xdma_gwac = 0U; *xdma_cubc = 0U; *xdma_cbc = 0U; *xdma_csus = 0U; *xdma_cdus = 0U;
+
+    if (us1_mr_ok && tc830_ok && plla_ok && icm830_ok && xdma830_ok) {
+        uart_puts("[NC-SAME70-R830] US_MR, TC, PMC_PLLAR, ICM & XDMAC Reserved-Bit Masks: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R830] US_MR, TC, PMC_PLLAR, ICM & XDMAC Reserved-Bit Masks: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

@@ -231,7 +231,7 @@ namespace Antmicro.Renode.Peripherals.DMA
             RegistersCollection.DefineRegister(0x04) // XDMAC_GCFG
                 .WithValueField(0, 32, valueProviderCallback: _ => gcfg, writeCallback: (_, val) => gcfg = (uint)val & 0x0000010Fu, name: "XDMAC_GCFG");
             RegistersCollection.DefineRegister(0x08) // XDMAC_GWAC
-                .WithValueField(0, 32, valueProviderCallback: _ => gwac, writeCallback: (_, val) => gwac = (uint)val, name: "XDMAC_GWAC");
+                .WithValueField(0, 32, valueProviderCallback: _ => gwac, writeCallback: (_, val) => gwac = (uint)val & 0x0000FFFFu, name: "XDMAC_GWAC");
             RegistersCollection.DefineRegister(0x0C) // XDMAC_GIE
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { gim |= (uint)val; UpdateInterrupts(); }, name: "XDMAC_GIE");
             RegistersCollection.DefineRegister(0x10) // XDMAC_GID
@@ -336,17 +336,17 @@ namespace Antmicro.Renode.Peripherals.DMA
                 RegistersCollection.DefineRegister(baseOff + 0x1C)
                     .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cndc, writeCallback: (_, val) => channels[ch].Cndc = (uint)val, name: $"XDMAC_CNDC{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x20)
-                    .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cubc, writeCallback: (_, val) => channels[ch].Cubc = (uint)val, name: $"XDMAC_CUBC{ch}");
+                    .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cubc, writeCallback: (_, val) => channels[ch].Cubc = (uint)val & 0x00FFFFFFu, name: $"XDMAC_CUBC{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x24)
-                    .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cbc, writeCallback: (_, val) => channels[ch].Cbc = (uint)val, name: $"XDMAC_CBC{ch}");
+                    .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cbc, writeCallback: (_, val) => channels[ch].Cbc = (uint)val & 0x00000FFFu, name: $"XDMAC_CBC{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x28)
                     .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cc, writeCallback: (_, val) => channels[ch].Cc = (uint)val & 0x7FEF7FF7u, name: $"XDMAC_CC{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x2C)
                     .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].CdsMsp, writeCallback: (_, val) => channels[ch].CdsMsp = (uint)val, name: $"XDMAC_CDSMSP{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x30)
-                    .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Csus, writeCallback: (_, val) => channels[ch].Csus = (uint)val, name: $"XDMAC_CSUS{ch}");
+                    .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Csus, writeCallback: (_, val) => channels[ch].Csus = (uint)val & 0x00FFFFFFu, name: $"XDMAC_CSUS{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x34)
-                    .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cdus, writeCallback: (_, val) => channels[ch].Cdus = (uint)val, name: $"XDMAC_CDUS{ch}");
+                    .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cdus, writeCallback: (_, val) => channels[ch].Cdus = (uint)val & 0x00FFFFFFu, name: $"XDMAC_CDUS{ch}");
             }
 
             RegistersCollection.DefineRegister(0xFFC) // XDMAC_VERSION

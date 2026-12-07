@@ -510,6 +510,15 @@ static void sam_pio_reset(DeviceState *dev)
     s->abcdsr1 = 0;
     s->abcdsr2 = 0;
     s->owsr = 0;
+    s->ifsr = 0;
+    s->mdsr = 0;
+    s->ifscsr = 0;
+    s->scdr = 0;
+    s->ppdsr = 0;
+    s->schmitt = 0;
+    s->driver = 0;
+    s->pcmr = 0;
+    s->pcimr = 0;
     s->wpmr = 0;
     s->wpsr = 0;
     sam_pio_update_irq(s);

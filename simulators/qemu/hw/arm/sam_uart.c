@@ -192,7 +192,7 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
             s->wpsr = 1U | ((uint32_t)offset << 8);
             break;
         }
-        s->mr = s->is_usart ? val32 : (val32 & 0x0000DE10U);
+        s->mr = s->is_usart ? (val32 & 0xF7FFFFFFU) : (val32 & 0x0000DE10U);
         break;
 
     case US_IER:
