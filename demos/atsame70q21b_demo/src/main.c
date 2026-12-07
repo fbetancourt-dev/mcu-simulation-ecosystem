@@ -2744,6 +2744,64 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R910] USART/HSMCI/SSC/ISI/I2SC/PMC IMR & SUPC_WUIR: [FAIL]\n");
     }
     }
+
+    /* R911-R930: SDRAMC_IMR, MCAN TEST/RXBC/Acks, QSPI_ICR, ICM_IMR & USBHS_DEVCTRL */
+    {
+    volatile uint32_t *sdram_ier = (volatile uint32_t *)0x40084014U;
+    volatile uint32_t *sdram_idr = (volatile uint32_t *)0x40084018U;
+    volatile uint32_t *sdram_imr = (volatile uint32_t *)0x4008401CU;
+    uint32_t sd_imr0 = *sdram_imr;
+    *sdram_ier = 0xFFFFFFFFU;
+    bool sd930_ok = (*sdram_imr == 0x00000001U);
+    *sdram_idr = 0xFFFFFFFFU; *sdram_ier = sd_imr0;
+
+    volatile uint32_t *mcan_test  = (volatile uint32_t *)0x40030010U;
+    volatile uint32_t *mcan_cccr  = (volatile uint32_t *)0x40030018U;
+    volatile uint32_t *mcan_rxf0a = (volatile uint32_t *)0x400300A8U;
+    volatile uint32_t *mcan_rxbc  = (volatile uint32_t *)0x400300ACU;
+    volatile uint32_t *mcan_rxf1a = (volatile uint32_t *)0x400300B8U;
+    volatile uint32_t *mcan_txefa = (volatile uint32_t *)0x400300F8U;
+    uint32_t cccr0 = *mcan_cccr;
+    *mcan_cccr = 0x03U;            /* CCE | INIT first */
+    *mcan_cccr = (1U << 7) | 0x03U; /* TEST | CCE | INIT */
+    uint32_t test0 = *mcan_test, f0a0 = *mcan_rxf0a, rxbc0 = *mcan_rxbc, f1a0 = *mcan_rxf1a, tefa0 = *mcan_txefa;
+    *mcan_test  = 0xFFFFFFFFU; *mcan_rxf0a = 0xFFFFFFFFU; *mcan_rxbc  = 0xFFFFFFFFU;
+    *mcan_rxf1a = 0xFFFFFFFFU; *mcan_txefa = 0xFFFFFFFFU;
+    bool mcan930_ok = ((*mcan_test & 0xFFFFFF7FU) == 0x00000070U) && (*mcan_rxbc == 0x0000FFFCU) &&
+                      (*mcan_rxf0a == 0x0000003FU) && (*mcan_rxf1a == 0x0000003FU) && (*mcan_txefa == 0x0000001FU);
+    *mcan_test = test0; *mcan_rxf0a = f0a0; *mcan_rxbc = rxbc0; *mcan_rxf1a = f1a0; *mcan_txefa = tefa0;
+    *mcan_cccr = cccr0;
+
+    volatile uint32_t *qspi_icr = (volatile uint32_t *)0x4007C034U;
+    uint32_t qicr0 = *qspi_icr;
+    *qspi_icr = 0xFFFFFFFFU;
+    bool qspi930_ok = (*qspi_icr == 0x00FF00FFU);
+    *qspi_icr = qicr0;
+
+    volatile uint32_t *icm_ier = (volatile uint32_t *)0x40048010U;
+    volatile uint32_t *icm_idr = (volatile uint32_t *)0x40048014U;
+    volatile uint32_t *icm_imr = (volatile uint32_t *)0x40048018U;
+    uint32_t icm_imr0 = *icm_imr;
+    *icm_ier = 0xFFFFFFFFU;
+    bool icm930_ok = (*icm_imr == 0x01FFFFFFU);
+    *icm_idr = 0xFFFFFFFFU; *icm_ier = icm_imr0;
+
+    volatile uint32_t *usb_devctrl = (volatile uint32_t *)0x40038000U;
+    volatile uint32_t *usb_ctrl    = (volatile uint32_t *)0x40038800U;
+    uint32_t uctrl0 = *usb_ctrl;
+    *usb_ctrl = uctrl0 | (1U << 15);
+    uint32_t devc0 = *usb_devctrl;
+    *usb_devctrl = 0xFFFFFFFFU;
+    bool usb930_ok = (*usb_devctrl == 0x0001FFFFU);
+    *usb_devctrl = devc0;
+    *usb_ctrl = uctrl0;
+
+    if (sd930_ok && mcan930_ok && qspi930_ok && icm930_ok && usb930_ok) {
+        uart_puts("[NC-SAME70-R930] SDRAMC_IMR, MCAN TEST/RXBC/Acks, QSPI_ICR, ICM_IMR & USBHS_DEVCTRL: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R930] SDRAMC_IMR, MCAN TEST/RXBC/Acks, QSPI_ICR, ICM_IMR & USBHS_DEVCTRL: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

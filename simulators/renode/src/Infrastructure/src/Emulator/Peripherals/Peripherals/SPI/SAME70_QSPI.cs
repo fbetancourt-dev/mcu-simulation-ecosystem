@@ -184,7 +184,7 @@ namespace Antmicro.Renode.Peripherals.SPI
             RegistersCollection.DefineRegister(0x34) // QSPI_ICR
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => icr,
-                    writeCallback: (_, val) => icr = (uint)val, name: "QSPI_ICR");
+                    writeCallback: (_, val) => icr = (uint)val & 0x00FF00FFu, name: "QSPI_ICR");
 
             RegistersCollection.DefineRegister(0x38) // QSPI_IFR
                 .WithValueField(0, 32,

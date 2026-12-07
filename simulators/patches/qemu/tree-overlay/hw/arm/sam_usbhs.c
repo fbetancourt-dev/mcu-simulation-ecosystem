@@ -95,7 +95,7 @@ static void sam_usbhs_write(void *opaque, hwaddr offset, uint64_t value,
         if (!sam_usbhs_is_enabled(s)) {
             return;
         }
-        s->devctrl = val & 0x0000FFFFU;
+        s->devctrl = val & 0x0001FFFFU;
         break;
     case 0x0008: /* USBHS_DEVICR (W1C) */
         s->devisr &= ~val;

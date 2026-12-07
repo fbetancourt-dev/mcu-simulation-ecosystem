@@ -92,7 +92,7 @@ namespace Antmicro.Renode.Peripherals.CAN
             RegistersCollection.DefineRegister(0x00).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => crel, name: "MCAN_CREL");
             RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => endn, name: "MCAN_ENDN");
             RegistersCollection.DefineRegister(0x0C).WithValueField(0, 32, valueProviderCallback: _ => dbtp, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) dbtp = (uint)v & 0x009F1FFFu; }, name: "MCAN_DBTP");
-            RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, valueProviderCallback: _ => test, writeCallback: (_, v) => { if((cccr & (1u << 7)) != 0) test = (uint)v; }, name: "MCAN_TEST");
+            RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, valueProviderCallback: _ => test, writeCallback: (_, v) => { if((cccr & (1u << 7)) != 0) test = (uint)v & 0x00000070u; }, name: "MCAN_TEST");
             RegistersCollection.DefineRegister(0x14).WithValueField(0, 32, valueProviderCallback: _ => rwd, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) rwd = (uint)v & 0x000000FFu; }, name: "MCAN_RWD");
             RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, valueProviderCallback: _ => cccr, writeCallback: (_, v) =>
             {
@@ -131,13 +131,13 @@ namespace Antmicro.Renode.Peripherals.CAN
             RegistersCollection.DefineRegister(0xA4).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => rxf0s, name: "MCAN_RXF0S");
             RegistersCollection.DefineRegister(0xA8).WithValueField(0, 32, valueProviderCallback: _ => rxf0a, writeCallback: (_, v) =>
             {
-                rxf0a = (uint)v;
+                rxf0a = (uint)v & 0x0000003Fu;
                 rxf0s = 0; // Acknowledge releases FIFO elements
             }, name: "MCAN_RXF0A");
-            RegistersCollection.DefineRegister(0xAC).WithValueField(0, 32, valueProviderCallback: _ => rxbc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) rxbc = (uint)v; }, name: "MCAN_RXBC");
+            RegistersCollection.DefineRegister(0xAC).WithValueField(0, 32, valueProviderCallback: _ => rxbc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) rxbc = (uint)v & 0x0000FFFCu; }, name: "MCAN_RXBC");
             RegistersCollection.DefineRegister(0xB0).WithValueField(0, 32, valueProviderCallback: _ => rxf1c, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) rxf1c = (uint)v & 0xFF7FFFFCu; }, name: "MCAN_RXF1C");
             RegistersCollection.DefineRegister(0xB4).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => rxf1s, name: "MCAN_RXF1S");
-            RegistersCollection.DefineRegister(0xB8).WithValueField(0, 32, valueProviderCallback: _ => rxf1a, writeCallback: (_, v) => { rxf1a = (uint)v; rxf1s = 0; }, name: "MCAN_RXF1A");
+            RegistersCollection.DefineRegister(0xB8).WithValueField(0, 32, valueProviderCallback: _ => rxf1a, writeCallback: (_, v) => { rxf1a = (uint)v & 0x0000003Fu; rxf1s = 0; }, name: "MCAN_RXF1A");
             RegistersCollection.DefineRegister(0xC0).WithValueField(0, 32, valueProviderCallback: _ => txbc, writeCallback: (_, v) =>
             {
                 if((cccr & 0x03u) == 0x03u)
@@ -193,7 +193,7 @@ namespace Antmicro.Renode.Peripherals.CAN
             RegistersCollection.DefineRegister(0xE4).WithValueField(0, 32, valueProviderCallback: _ => txbcie, writeCallback: (_, v) => txbcie = (uint)v, name: "MCAN_TXBCIE");
             RegistersCollection.DefineRegister(0xF0).WithValueField(0, 32, valueProviderCallback: _ => txefc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) txefc = (uint)v & 0x3F3FFFFCu; }, name: "MCAN_TXEFC");
             RegistersCollection.DefineRegister(0xF4).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => txefs, name: "MCAN_TXEFS");
-            RegistersCollection.DefineRegister(0xF8).WithValueField(0, 32, valueProviderCallback: _ => txefa, writeCallback: (_, v) => txefa = (uint)v, name: "MCAN_TXEFA");
+            RegistersCollection.DefineRegister(0xF8).WithValueField(0, 32, valueProviderCallback: _ => txefa, writeCallback: (_, v) => txefa = (uint)v & 0x0000001Fu, name: "MCAN_TXEFA");
 
             for(int i = 0; i < msgRam.Length; i++)
             {

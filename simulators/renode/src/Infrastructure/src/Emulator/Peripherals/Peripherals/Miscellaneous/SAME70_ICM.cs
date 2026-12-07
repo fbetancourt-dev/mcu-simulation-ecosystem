@@ -288,10 +288,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 .WithValueField(0, 32, valueProviderCallback: _ => cdbcr, writeCallback: (_, v) => cdbcr = (uint)v, name: "ICM_CDBCR");
 
             RegistersCollection.DefineRegister(0x10) // ICM_IER
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; UpdateInterrupts(); }, name: "ICM_IER");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr = (imr | (uint)v) & 0x01FFFFFFu; UpdateInterrupts(); }, name: "ICM_IER");
 
             RegistersCollection.DefineRegister(0x14) // ICM_IDR
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; UpdateInterrupts(); }, name: "ICM_IDR");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr = (imr & ~(uint)v) & 0x01FFFFFFu; UpdateInterrupts(); }, name: "ICM_IDR");
 
             RegistersCollection.DefineRegister(0x18) // ICM_IMR
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "ICM_IMR");

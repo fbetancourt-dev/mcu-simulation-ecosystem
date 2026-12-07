@@ -358,11 +358,11 @@ static void sam_icm_write(void *opaque, hwaddr offset, uint64_t val, unsigned si
         s->cdbcr = val32;
         break;
     case SAM_ICM_IER:
-        s->imr |= val32;
+        s->imr = (s->imr | val32) & 0x01FFFFFFU;
         sam_icm_update_irq(s);
         break;
     case SAM_ICM_IDR:
-        s->imr &= ~val32;
+        s->imr = (s->imr & ~val32) & 0x01FFFFFFU;
         sam_icm_update_irq(s);
         break;
     case SAM_ICM_DSCR:

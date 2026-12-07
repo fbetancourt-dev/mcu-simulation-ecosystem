@@ -164,7 +164,7 @@ static void sam_qspi_mmio_write(void *opaque, hwaddr offset, uint64_t val64, uns
         break;
 
     case SAM_QSPI_ICR:
-        s->icr = val;
+        s->icr = val & 0x00FF00FFU;
         break;
 
     case SAM_QSPI_IFR:

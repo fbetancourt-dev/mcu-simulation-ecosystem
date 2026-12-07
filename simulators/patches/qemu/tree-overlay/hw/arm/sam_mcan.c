@@ -165,7 +165,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
     case MCAN_TEST:
         if (s->cccr & (1U << 7)) {
-            s->test = val;
+            s->test = val & 0x00000070U;
         }
         break;
     case MCAN_RWD:
@@ -276,13 +276,13 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
     case MCAN_RXF0S:
         break;
     case MCAN_RXF0A:
-        s->rxf0a = val;
+        s->rxf0a = val & 0x0000003FU;
         /* Acknowledge releases FIFO elements */
         s->rxf0s = 0;
         break;
     case MCAN_RXBC:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->rxbc = val;
+            s->rxbc = val & 0x0000FFFCU;
         }
         break;
     case MCAN_RXF1C:
@@ -293,7 +293,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
     case MCAN_RXF1S:
         break;
     case MCAN_RXF1A:
-        s->rxf1a = val;
+        s->rxf1a = val & 0x0000003FU;
         s->rxf1s = 0;
         break;
     case MCAN_TXBC:
@@ -351,7 +351,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
     case MCAN_TXEFS:
         break;
     case MCAN_TXEFA:
-        s->txefa = val;
+        s->txefa = val & 0x0000001FU;
         break;
     default:
         break;

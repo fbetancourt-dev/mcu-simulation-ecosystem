@@ -116,6 +116,7 @@ def test_qemu():
     assert "[NC-SAME70-R870] GMAC HRB/HRT/SA2-4/DCFGR, TWIHS/UART/USBHS IMR: [PASS]" in stdout, "R870 parity NC failed in QEMU"
     assert "[NC-SAME70-R890] PWM IER1/IER2/FPV2 & XDMAC GIM/CIM/CNDC Masks: [PASS]" in stdout, "R890 parity NC failed in QEMU"
     assert "[NC-SAME70-R910] USART/HSMCI/SSC/ISI/I2SC/PMC IMR & SUPC_WUIR: [PASS]" in stdout, "R910 parity NC failed in QEMU"
+    assert "[NC-SAME70-R930] SDRAMC_IMR, MCAN TEST/RXBC/Acks, QSPI_ICR, ICM_IMR & USBHS_DEVCTRL: [PASS]" in stdout, "R930 parity NC failed in QEMU"
     assert "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]" in stdout, "AES-256 CBC failed in QEMU"
     assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
@@ -388,6 +389,7 @@ def test_renode():
         "[NC-SAME70-R870] GMAC HRB/HRT/SA2-4/DCFGR, TWIHS/UART/USBHS IMR: [PASS]",
         "[NC-SAME70-R890] PWM IER1/IER2/FPV2 & XDMAC GIM/CIM/CNDC Masks: [PASS]",
         "[NC-SAME70-R910] USART/HSMCI/SSC/ISI/I2SC/PMC IMR & SUPC_WUIR: [PASS]",
+        "[NC-SAME70-R930] SDRAMC_IMR, MCAN TEST/RXBC/Acks, QSPI_ICR, ICM_IMR & USBHS_DEVCTRL: [PASS]",
         "[NC-SAME70-R470-IABR] NVIC_IABR0 Bit 10 Active in ISR & Cleared on Exit: [PASS]",
         "[NC-SAME70-R490] USART1 RTOR/TTGR/FIDI, PWM0 IER2/IMR2 & IP *_VERSION RO: [PASS]",
         "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]",

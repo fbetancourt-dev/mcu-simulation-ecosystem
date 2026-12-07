@@ -1696,8 +1696,8 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
         if (offset == 0x1C) { blk->imr = (blk->imr & ~v) & 0x0F030406U; return; }
         if (offset == 0x14 || offset == 0x20) { return; } /* RO */
     } else if (blk->kind == SAM_BLK_SDRAMC) {
-        if (offset == 0x14) { blk->imr |= v; return; }
-        if (offset == 0x18) { blk->imr &= ~v; return; }
+        if (offset == 0x14) { blk->imr = (blk->imr | v) & 0x00000001U; return; }
+        if (offset == 0x18) { blk->imr = (blk->imr & ~v) & 0x00000001U; return; }
         if (offset == 0x1C || offset == 0x20) { return; } /* RO */
     } else if (blk->kind == SAM_BLK_I2SC) {
         if (offset == 0x00) {

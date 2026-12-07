@@ -57,7 +57,7 @@ namespace Antmicro.Renode.Peripherals.USB
                     writeCallback: (_, val) =>
                     {
                         if(!IsEnabled) return;
-                        devctrl = (uint)val & 0x0000FFFFu;
+                        devctrl = (uint)val & 0x0001FFFFu;
                     }, name: "USBHS_DEVCTRL");
 
             RegistersCollection.DefineRegister(0x0004) // USBHS_DEVISR
