@@ -101,6 +101,7 @@ def test_qemu():
     assert "[NC-SAME70-R590] PIO IFER/MDSR/PUSR/ABCDSR/IFSCSR/SCDR/PPDSR/SCHMITT: [PASS]" in stdout, "R590 PIO parity NC failed in QEMU"
     assert "[NC-SAME70-R590-WDT] RSWDT WDD Window Violation -> WDERR: [PASS]" in stdout, "R590 WDT window NC failed in QEMU"
     assert "[NC-SAME70-R610] TWIHS SMR/SWMR/WPMR & TC0 SMMR/QIER/FMR/WPSR: [PASS]" in stdout, "R610 parity NC failed in QEMU"
+    assert "[NC-SAME70-R630] XDMAC GRWS/GRWR/GSWF, AES GCM/URAD & HSMCI FIFO_5FC: [PASS]" in stdout, "R630 parity NC failed in QEMU"
     assert "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]" in stdout, "AES-256 CBC failed in QEMU"
     assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
@@ -358,6 +359,7 @@ def test_renode():
         "[NC-SAME70-R590] PIO IFER/MDSR/PUSR/ABCDSR/IFSCSR/SCDR/PPDSR/SCHMITT: [PASS]",
         "[NC-SAME70-R590-WDT] RSWDT WDD Window Violation -> WDERR: [PASS]",
         "[NC-SAME70-R610] TWIHS SMR/SWMR/WPMR & TC0 SMMR/QIER/FMR/WPSR: [PASS]",
+        "[NC-SAME70-R630] XDMAC GRWS/GRWR/GSWF, AES GCM/URAD & HSMCI FIFO_5FC: [PASS]",
         "[NC-SAME70-R470-IABR] NVIC_IABR0 Bit 10 Active in ISR & Cleared on Exit: [PASS]",
         "[NC-SAME70-R490] USART1 RTOR/TTGR/FIDI, PWM0 IER2/IMR2 & IP *_VERSION RO: [PASS]",
         "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]",

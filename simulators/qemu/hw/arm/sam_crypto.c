@@ -279,6 +279,22 @@ static uint64_t sam_aes_read(void *opaque, hwaddr offset, unsigned size)
         }
     }
 
+    if (offset == 0x00 || (offset >= 0x20 && offset <= 0x3C) ||
+        (offset >= 0x40 && offset <= 0x4C) || (offset >= 0x60 && offset <= 0x6C)) {
+        s->isr |= (1U << 8); /* URAD=1, URAT=0 (WO read) */
+        qemu_set_irq(s->irq, (s->imr & s->isr) ? 1 : 0);
+        return 0;
+    }
+    if (offset >= 0x78 && offset <= 0x84) {
+        return s->ghashr[(offset - 0x78) >> 2];
+    }
+    if (offset >= 0x88 && offset <= 0x94) {
+        return s->tagr[(offset - 0x88) >> 2];
+    }
+    if (offset >= 0x9C && offset <= 0xA8) {
+        return s->gcmhr[(offset - 0x9C) >> 2];
+    }
+
     switch (offset) {
     case 0x04:
         return s->mr;
@@ -286,6 +302,12 @@ static uint64_t sam_aes_read(void *opaque, hwaddr offset, unsigned size)
         return s->imr;
     case 0x1C:
         return s->isr;
+    case 0x70:
+        return s->aadlenr;
+    case 0x74:
+        return s->clenr;
+    case 0x98:
+        return s->ctrr;
     case 0xFC: /* AES_VERSION */
         return 0x00000210U;
     default:
@@ -334,6 +356,15 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
         return;
     }
 
+    if (offset >= 0x78 && offset <= 0x84) {
+        s->ghashr[(offset - 0x78) >> 2] = val;
+        return;
+    }
+    if (offset >= 0x9C && offset <= 0xA8) {
+        s->gcmhr[(offset - 0x9C) >> 2] = val;
+        return;
+    }
+
     switch (offset) {
     case 0x00: /* AES_CR */
         if (val & (1U << 8)) { /* SWRST (Bit 8 per DS60001527 §42.7.1) */
@@ -342,10 +373,16 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
             s->output_valid = false;
             s->imr = 0;
             s->mr = 0;
+            s->aadlenr = 0;
+            s->clenr = 0;
+            s->ctrr = 0;
             memset(s->idatar, 0, sizeof(s->idatar));
             memset(s->odatar, 0, sizeof(s->odatar));
             memset(s->key, 0, sizeof(s->key));
             memset(s->ivr, 0, sizeof(s->ivr));
+            memset(s->ghashr, 0, sizeof(s->ghashr));
+            memset(s->tagr, 0, sizeof(s->tagr));
+            memset(s->gcmhr, 0, sizeof(s->gcmhr));
             qemu_set_irq(s->irq, 0);
         }
         if (val & 0x01) { /* START (Bit 0 per DS60001527 §42.7.1) */
@@ -356,12 +393,18 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
         s->mr = val;
         break;
     case 0x10: /* AES_IER */
-        s->imr |= (val & 0x0101); /* DATRDY (bit 0) and URAD (bit 8) */
+        s->imr |= (val & 0x00010101U); /* DATRDY (0), URAD (8), TAGRDY (16) */
         qemu_set_irq(s->irq, (s->imr & s->isr) ? 1 : 0);
         break;
     case 0x14: /* AES_IDR */
-        s->imr &= ~(val & 0x0101);
+        s->imr &= ~(val & 0x00010101U);
         qemu_set_irq(s->irq, (s->imr & s->isr) ? 1 : 0);
+        break;
+    case 0x70: /* AES_AADLENR */
+        s->aadlenr = val;
+        break;
+    case 0x74: /* AES_CLENR */
+        s->clenr = val;
         break;
     default:
         break;
@@ -384,10 +427,16 @@ static void sam_aes_reset(DeviceState *dev)
     s->isr = 0;
     s->smod2_idx = 0;
     s->output_valid = false;
+    s->aadlenr = 0;
+    s->clenr = 0;
+    s->ctrr = 0;
     memset(s->key, 0, sizeof(s->key));
     memset(s->idatar, 0, sizeof(s->idatar));
     memset(s->odatar, 0, sizeof(s->odatar));
     memset(s->ivr, 0, sizeof(s->ivr));
+    memset(s->ghashr, 0, sizeof(s->ghashr));
+    memset(s->tagr, 0, sizeof(s->tagr));
+    memset(s->gcmhr, 0, sizeof(s->gcmhr));
     qemu_set_irq(s->irq, 0);
 }
 

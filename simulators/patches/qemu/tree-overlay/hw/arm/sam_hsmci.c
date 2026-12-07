@@ -30,7 +30,7 @@ static uint64_t sam_hsmci_read(void *opaque, hwaddr offset, unsigned size)
     SamHsmciState *s = opaque;
     uint32_t val = 0;
 
-    if (offset >= SAM_HSMCI_FIFO && offset < (SAM_HSMCI_FIFO + SAM_HSMCI_SECTOR_SIZE)) {
+    if (offset >= SAM_HSMCI_FIFO && offset < (SAM_HSMCI_FIFO + 0x400)) {
         offset = SAM_HSMCI_RDR;
     }
 
@@ -118,7 +118,7 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
     SamHsmciState *s = opaque;
     uint32_t val32 = (uint32_t)value;
 
-    if (offset >= SAM_HSMCI_FIFO && offset < (SAM_HSMCI_FIFO + SAM_HSMCI_SECTOR_SIZE)) {
+    if (offset >= SAM_HSMCI_FIFO && offset < (SAM_HSMCI_FIFO + 0x400)) {
         offset = SAM_HSMCI_TDR;
     }
 

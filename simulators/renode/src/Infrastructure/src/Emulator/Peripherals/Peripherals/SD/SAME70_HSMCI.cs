@@ -103,7 +103,7 @@ namespace Antmicro.Renode.Peripherals.SD
                     cardAppCmd = false;
                     break;
                 case 8: // SEND_IF_COND
-                    rspr[0] = argr; // Echo voltage + check pattern (0x1AA)
+                    rspr[0] = ((argr & 0xFFu) == 0xAAu) ? argr : 0u; // Echo voltage + check pattern (0x1AA)
                     break;
                 case 55: // APP_CMD
                     cardAppCmd = true;
@@ -150,7 +150,8 @@ namespace Antmicro.Renode.Peripherals.SD
                     rspr[0] = 0x00000900u;
                     activeSectorBase = CurrentSectorOffset;
                     txIdx = 0;
-                    sr |= SrTxrdy;
+                    sr |= SrTxrdy | (1u << 4); // TXRDY | DTIP
+                    sr &= ~(SrFifoempty | SrBlke);
                     break;
                 default:
                     rspr[0] = 0x00000900u;
@@ -195,7 +196,7 @@ namespace Antmicro.Renode.Peripherals.SD
             RegistersCollection.DefineRegister(0x34) // HSMCI_TDR
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => WriteFifoWord((uint)val), name: "HSMCI_TDR");
 
-            for(long off = 0x200; off < 0x400; off += 4)
+            for(long off = 0x200; off < 0x600; off += 4)
             {
                 RegistersCollection.DefineRegister(off)
                     .WithValueField(0, 32,

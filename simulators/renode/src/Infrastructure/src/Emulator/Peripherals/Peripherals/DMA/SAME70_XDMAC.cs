@@ -295,6 +295,19 @@ namespace Antmicro.Renode.Peripherals.DMA
                 }, name: "XDMAC_GSWR");
             RegistersCollection.DefineRegister(0x3C) // XDMAC_GSWS
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => gsws, name: "XDMAC_GSWS");
+            RegistersCollection.DefineRegister(0x40) // XDMAC_GSWF
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    uint v = (uint)val;
+                    for(int i = 0; i < NumChannels; i++)
+                    {
+                        if((v & (1u << i)) != 0)
+                        {
+                            channels[i].Cis |= (1u << 5); // FIS
+                        }
+                    }
+                    UpdateInterrupts();
+                }, name: "XDMAC_GSWF");
 
             for(int i = 0; i < NumChannels; i++)
             {

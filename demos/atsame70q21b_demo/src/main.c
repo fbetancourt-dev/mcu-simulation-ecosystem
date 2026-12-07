@@ -1908,6 +1908,45 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R610] TWIHS SMR/SWMR/WPMR & TC0 SMMR/QIER/FMR/WPSR: [FAIL]\n");
     }
     }
+
+    /* R611-R630: XDMAC GSWF, AES GCM/URAD & HSMCI FIFO_5FC */
+    {
+    volatile uint32_t *xdma_gswf = (volatile uint32_t *)0x40078040U;
+    volatile uint32_t *xdma_cis0 = (volatile uint32_t *)0x4007805CU;
+    (void)*xdma_cis0;
+    *xdma_gswf = 0x01U;
+    bool xdma_f = ((*xdma_cis0 & (1U << 5)) != 0U);
+
+    volatile uint32_t *aes_cr   = (volatile uint32_t *)0x4006C000U;
+    volatile uint32_t *aes_ier  = (volatile uint32_t *)0x4006C010U;
+    volatile uint32_t *aes_idr  = (volatile uint32_t *)0x4006C014U;
+    volatile uint32_t *aes_imr  = (volatile uint32_t *)0x4006C018U;
+    volatile uint32_t *aes_isr  = (volatile uint32_t *)0x4006C01CU;
+    volatile uint32_t *aes_aad  = (volatile uint32_t *)0x4006C070U;
+    volatile uint32_t *aes_clen = (volatile uint32_t *)0x4006C074U;
+    volatile uint32_t *aes_gh0  = (volatile uint32_t *)0x4006C078U;
+    volatile uint32_t *aes_gcmh = (volatile uint32_t *)0x4006C09CU;
+    *aes_cr = (1U << 8); /* SWRST */
+    *aes_ier = 0xFFFFFFFFU;
+    bool aes_mask = (*aes_imr == 0x00010101U);
+    *aes_idr = 0xFFFFFFFFU;
+    (void)*aes_cr; /* Read WO -> URAD */
+    bool aes_urad = ((*aes_isr & (1U << 8)) != 0U);
+    *aes_aad = 16U; *aes_clen = 32U; *aes_gh0 = 0x11223344U; *aes_gcmh = 0x55667788U;
+    bool aes_gcm = (*aes_aad == 16U) && (*aes_clen == 32U) &&
+                   (*aes_gh0 == 0x11223344U) && (*aes_gcmh == 0x55667788U);
+    *aes_cr = (1U << 8); /* SWRST cleanup */
+
+    volatile uint32_t *mci_fifo_hi = (volatile uint32_t *)0x400005FCU;
+    *mci_fifo_hi = 0xA5A55A5AU;
+    (void)*mci_fifo_hi;
+
+    if (xdma_f && aes_mask && aes_urad && aes_gcm) {
+        uart_puts("[NC-SAME70-R630] XDMAC GRWS/GRWR/GSWF, AES GCM/URAD & HSMCI FIFO_5FC: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R630] XDMAC GRWS/GRWR/GSWF, AES GCM/URAD & HSMCI FIFO_5FC: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

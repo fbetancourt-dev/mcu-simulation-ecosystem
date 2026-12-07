@@ -220,16 +220,18 @@ static void sam_icm_process_regions(SamICMState *s)
 
         /* End of Monitoring (EOM) check */
         bool eom = (rcfg & 0x04) != 0;
+        bool wrap = (rcfg & 0x02) != 0;
         if (eom) {
             s->isr |= (1U << (16 + region_idx)); /* REC: Region End of Monitoring */
-            bool wrap = (rcfg & 0x02) != 0;
             if (!wrap) {
                 s->sr &= ~SAM_ICM_CTRL_ENABLE; /* Monitoring completed, disable */
                 break;
             }
         }
 
-        if (rnext != 0) {
+        if (wrap && !eom) {
+            desc_addr = s->dscr;
+        } else if (rnext != 0) {
             desc_addr = rnext;
         } else {
             desc_addr += sizeof(SamICMDescriptor);

@@ -29,10 +29,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             isr = 0;
             smod2Idx = 0;
             outputValid = false;
+            aadlenr = 0;
+            clenr = 0;
+            ctrr = 0;
             Array.Clear(key, 0, key.Length);
             Array.Clear(idatar, 0, idatar.Length);
             Array.Clear(odatar, 0, odatar.Length);
             Array.Clear(ivr, 0, ivr.Length);
+            Array.Clear(ghashr, 0, ghashr.Length);
+            Array.Clear(tagr, 0, tagr.Length);
+            Array.Clear(gcmhr, 0, gcmhr.Length);
             IRQ.Unset();
         }
 
@@ -123,7 +129,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private void DefineRegisters()
         {
             RegistersCollection.DefineRegister(0x00) // AES_CR
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => { isr |= (1u << 8); IRQ.Set((isr & imr) != 0); return 0u; },
+                    writeCallback: (_, val) =>
                 {
                     uint v = (uint)val;
                     if((v & (1u << 8)) != 0) // SWRST
@@ -141,10 +149,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 .WithValueField(0, 32, valueProviderCallback: _ => mr, writeCallback: (_, v) => mr = (uint)v, name: "AES_MR");
 
             RegistersCollection.DefineRegister(0x10) // AES_IER
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; IRQ.Set((isr & imr) != 0); }, name: "AES_IER");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= ((uint)v & 0x00010101u); IRQ.Set((isr & imr) != 0); }, name: "AES_IER");
 
             RegistersCollection.DefineRegister(0x14) // AES_IDR
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; IRQ.Set((isr & imr) != 0); }, name: "AES_IDR");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~((uint)v & 0x00010101u); IRQ.Set((isr & imr) != 0); }, name: "AES_IDR");
 
             RegistersCollection.DefineRegister(0x18) // AES_IMR
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "AES_IMR");
@@ -156,14 +164,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 int idx = i;
                 RegistersCollection.DefineRegister(0x20 + idx * 4) // AES_KEYWRx
-                    .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => key[idx] = (uint)v, name: $"AES_KEYWR{idx}");
+                    .WithValueField(0, 32, valueProviderCallback: _ => { isr |= (1u << 8); IRQ.Set((isr & imr) != 0); return 0u; }, writeCallback: (_, v) => key[idx] = (uint)v, name: $"AES_KEYWR{idx}");
             }
 
             for(int i = 0; i < 4; i++)
             {
                 int idx = i;
                 RegistersCollection.DefineRegister(0x40 + idx * 4) // AES_IDATARx
-                    .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) =>
+                    .WithValueField(0, 32, valueProviderCallback: _ => { isr |= (1u << 8); IRQ.Set((isr & imr) != 0); return 0u; }, writeCallback: (_, v) =>
                     {
                         uint smod = (mr >> 8) & 0x03u;
                         if(smod == 2u && idx == 0)
@@ -203,8 +211,26 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     }, name: $"AES_ODATAR{idx}");
 
                 RegistersCollection.DefineRegister(0x60 + idx * 4) // AES_IVRx
-                    .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => ivr[idx] = (uint)v, name: $"AES_IVR{idx}");
+                    .WithValueField(0, 32, valueProviderCallback: _ => { isr |= (1u << 8); IRQ.Set((isr & imr) != 0); return 0u; }, writeCallback: (_, v) => ivr[idx] = (uint)v, name: $"AES_IVR{idx}");
+
+                RegistersCollection.DefineRegister(0x78 + idx * 4) // AES_GHASHRx
+                    .WithValueField(0, 32, valueProviderCallback: _ => ghashr[idx], writeCallback: (_, v) => ghashr[idx] = (uint)v, name: $"AES_GHASHR{idx}");
+
+                RegistersCollection.DefineRegister(0x88 + idx * 4) // AES_TAGRx
+                    .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => tagr[idx], name: $"AES_TAGR{idx}");
+
+                RegistersCollection.DefineRegister(0x9C + idx * 4) // AES_GCMHRx
+                    .WithValueField(0, 32, valueProviderCallback: _ => gcmhr[idx], writeCallback: (_, v) => gcmhr[idx] = (uint)v, name: $"AES_GCMHR{idx}");
             }
+
+            RegistersCollection.DefineRegister(0x70) // AES_AADLENR
+                .WithValueField(0, 32, valueProviderCallback: _ => aadlenr, writeCallback: (_, v) => aadlenr = (uint)v, name: "AES_AADLENR");
+
+            RegistersCollection.DefineRegister(0x74) // AES_CLENR
+                .WithValueField(0, 32, valueProviderCallback: _ => clenr, writeCallback: (_, v) => clenr = (uint)v, name: "AES_CLENR");
+
+            RegistersCollection.DefineRegister(0x98) // AES_CTRR
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => ctrr, name: "AES_CTRR");
 
             RegistersCollection.DefineRegister(0xFC) // AES_VERSION
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000210u, name: "AES_VERSION");
@@ -213,11 +239,17 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private uint mr;
         private uint imr;
         private uint isr;
+        private uint aadlenr;
+        private uint clenr;
+        private uint ctrr;
         private int smod2Idx;
         private bool outputValid;
         private readonly uint[] key = new uint[8];
         private readonly uint[] idatar = new uint[4];
         private readonly uint[] odatar = new uint[4];
         private readonly uint[] ivr = new uint[4];
+        private readonly uint[] ghashr = new uint[4];
+        private readonly uint[] tagr = new uint[4];
+        private readonly uint[] gcmhr = new uint[4];
     }
 }

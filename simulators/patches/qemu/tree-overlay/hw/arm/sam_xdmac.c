@@ -370,6 +370,14 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         case XDMAC_GSWS:
             /* XDMAC_GSWS is Read-Only per DS60001527D §36.6.1.10 */
             break;
+        case 0x40: /* XDMAC_GSWF */
+            for (int i = 0; i < SAM_XDMAC_NUM_CHANNELS; i++) {
+                if (val32 & (1U << i)) {
+                    s->ch[i].cis |= (1U << 5); /* FIS: Flush Interrupt Status */
+                }
+            }
+            sam_xdmac_update_irq(s);
+            break;
         default:
             break;
         }

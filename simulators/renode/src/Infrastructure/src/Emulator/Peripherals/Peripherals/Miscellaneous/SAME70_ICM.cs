@@ -26,11 +26,13 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             base.Reset();
             cfg = 0;
             sr = 0;
+            cdbcr = 0;
             imr = 0;
             isr = 0;
             uasr = 0;
             dscr = 0;
             hash = 0;
+            Array.Clear(uihval, 0, uihval.Length);
             IRQ.Unset();
         }
 
@@ -269,6 +271,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     {
                         sr &= ~0x01u;
                     }
+                    if(((v >> 4) & 0xFu) != 0 && (sr & 0x01u) != 0) // REHASH
+                    {
+                        ProcessRegions();
+                    }
+                    uint rmen = (v >> 8) & 0xFu;
+                    if(rmen != 0) sr &= ~(rmen << 8);
+                    uint rmdis = (v >> 12) & 0xFu;
+                    if(rmdis != 0) sr |= (rmdis << 8);
                 }, name: "ICM_CTRL");
 
             RegistersCollection.DefineRegister(0x08) // ICM_SR
