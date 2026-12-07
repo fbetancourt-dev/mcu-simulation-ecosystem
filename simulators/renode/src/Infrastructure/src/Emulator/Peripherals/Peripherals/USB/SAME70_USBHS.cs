@@ -26,8 +26,14 @@ namespace Antmicro.Renode.Peripherals.USB
             devisr = 0;
             devimr = 0;
             devept = 0;
-            for(int i = 0; i < 10; i++) deveptcfg[i] = 0;
+            for(int i = 0; i < 10; i++)
+            {
+                deveptcfg[i] = 0;
+                deveptisr[i] = 0;
+                deveptimr[i] = 0;
+            }
             ctrl = CtrlUimod | CtrlFrzclk | (1u << 24);
+            srFlags = 0;
             IRQ.Unset();
         }
 
@@ -109,7 +115,40 @@ namespace Antmicro.Renode.Peripherals.USB
                             if(!IsEnabled) return;
                             deveptcfg[ep] = (uint)val;
                         }, name: $"USBHS_DEVEPTCFG{ep}");
+
+                RegistersCollection.DefineRegister(0x0130 + ep * 4) // USBHS_DEVEPTISRx
+                    .WithValueField(0, 32, FieldMode.Read,
+                        valueProviderCallback: _ => deveptisr[ep] | (((deveptcfg[ep] & 0x2u) != 0) ? (1u << 15) : 0u),
+                        name: $"USBHS_DEVEPTISR{ep}");
+
+                RegistersCollection.DefineRegister(0x0160 + ep * 4) // USBHS_DEVEPTICRx
+                    .WithValueField(0, 32, FieldMode.Write,
+                        writeCallback: (_, val) => { if(IsEnabled) deveptisr[ep] &= ~(uint)val; },
+                        name: $"USBHS_DEVEPTICR{ep}");
+
+                RegistersCollection.DefineRegister(0x0190 + ep * 4) // USBHS_DEVEPTIFRx
+                    .WithValueField(0, 32, FieldMode.Write,
+                        writeCallback: (_, val) => { if(IsEnabled) deveptisr[ep] |= (uint)val; },
+                        name: $"USBHS_DEVEPTIFR{ep}");
+
+                RegistersCollection.DefineRegister(0x01C0 + ep * 4) // USBHS_DEVEPTIMRx
+                    .WithValueField(0, 32, FieldMode.Read,
+                        valueProviderCallback: _ => deveptimr[ep],
+                        name: $"USBHS_DEVEPTIMR{ep}");
+
+                RegistersCollection.DefineRegister(0x01F0 + ep * 4) // USBHS_DEVEPTIERx
+                    .WithValueField(0, 32, FieldMode.Write,
+                        writeCallback: (_, val) => { if(IsEnabled) deveptimr[ep] |= (uint)val; },
+                        name: $"USBHS_DEVEPTIER{ep}");
+
+                RegistersCollection.DefineRegister(0x0220 + ep * 4) // USBHS_DEVEPTIDRx
+                    .WithValueField(0, 32, FieldMode.Write,
+                        writeCallback: (_, val) => { if(IsEnabled) deveptimr[ep] &= ~(uint)val; },
+                        name: $"USBHS_DEVEPTIDR{ep}");
             }
+
+            RegistersCollection.DefineRegister(0x0020) // USBHS_DEVFNUM
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0u, name: "USBHS_DEVFNUM");
 
             RegistersCollection.DefineRegister(0x0800) // USBHS_CTRL
                 .WithValueField(0, 32,
@@ -123,7 +162,12 @@ namespace Antmicro.Renode.Peripherals.USB
                             devisr = 0;
                             devimr = 0;
                             devept = 0;
-                            for(int i = 0; i < 10; i++) deveptcfg[i] = 0;
+                            for(int i = 0; i < 10; i++)
+                            {
+                                deveptcfg[i] = 0;
+                                deveptisr[i] = 0;
+                                deveptimr[i] = 0;
+                            }
                         }
                         UpdateInterrupts();
                     }, name: "USBHS_CTRL");
@@ -131,7 +175,7 @@ namespace Antmicro.Renode.Peripherals.USB
             RegistersCollection.DefineRegister(0x0804) // USBHS_SR
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
                 {
-                    uint sr = 0x00000400u; // Reset value per DS60001527D §39.6.2
+                    uint sr = 0x00000400u | srFlags; // Reset value per DS60001527D §39.6.2
                     if((ctrl & CtrlUsbe) != 0)
                     {
                         sr |= (0x1u << 12); // SPEED = 1 (High-Speed)
@@ -142,6 +186,15 @@ namespace Antmicro.Renode.Peripherals.USB
                     }
                     return sr;
                 }, name: "USBHS_SR");
+
+            RegistersCollection.DefineRegister(0x0808) // USBHS_SCR
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => srFlags &= ~(uint)val, name: "USBHS_SCR");
+
+            RegistersCollection.DefineRegister(0x080C) // USBHS_SFR
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => srFlags |= (uint)val, name: "USBHS_SFR");
+
+            RegistersCollection.DefineRegister(0x08FC) // USBHS_VERSION
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000303u, name: "USBHS_VERSION");
         }
 
         private uint devctrl;
@@ -149,7 +202,10 @@ namespace Antmicro.Renode.Peripherals.USB
         private uint devimr;
         private uint devept;
         private readonly uint[] deveptcfg = new uint[10];
+        private readonly uint[] deveptisr = new uint[10];
+        private readonly uint[] deveptimr = new uint[10];
         private uint ctrl;
+        private uint srFlags;
 
         private const uint CtrlFrzclk = 1u << 14;
         private const uint CtrlUsbe = 1u << 15;

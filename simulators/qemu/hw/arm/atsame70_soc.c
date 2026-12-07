@@ -1490,6 +1490,14 @@ static const MemoryRegionOps sam_acc_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+enum {
+    SAM_BLK_SMC = 0,
+    SAM_BLK_SSC = 1,
+    SAM_BLK_ISI = 2,
+    SAM_BLK_SDRAMC = 3,
+    SAM_BLK_I2SC = 4,
+};
+
 static uint64_t sam_wpmr_block_read(void *opaque, hwaddr offset, unsigned size)
 {
     typeof(((ATSAME70SoCState *)0)->sys_blocks[0]) *blk = opaque;
@@ -1500,6 +1508,34 @@ static uint64_t sam_wpmr_block_read(void *opaque, hwaddr offset, unsigned size)
         uint32_t v = blk->wpsr;
         blk->wpsr = 0;
         return v;
+    }
+    if (offset == 0xFC) {
+        return blk->version;
+    }
+    switch (blk->kind) {
+    case SAM_BLK_SSC:
+        if (offset == 0x00 || offset == 0x24 || offset == 0x44 || offset == 0x48) return 0; /* WO */
+        if (offset == 0x40) return blk->sr;
+        if (offset == 0x4C) return blk->imr;
+        break;
+    case SAM_BLK_ISI:
+        if (offset == 0x10 || offset == 0x18 || offset == 0x1C) return 0; /* WO */
+        if (offset == 0x14) return blk->sr;
+        if (offset == 0x20) return blk->imr;
+        break;
+    case SAM_BLK_SDRAMC:
+        if (offset == 0x14 || offset == 0x18) return 0; /* WO */
+        if (offset == 0x1C) return blk->imr;
+        if (offset == 0x20) return blk->sr;
+        break;
+    case SAM_BLK_I2SC:
+        if (offset == 0x00 || offset == 0x0C || offset == 0x10 ||
+            offset == 0x18 || offset == 0x1C || offset == 0x28) return 0; /* WO */
+        if (offset == 0x08) return blk->sr;
+        if (offset == 0x20) return blk->imr;
+        break;
+    default:
+        break;
     }
     uint32_t idx = (uint32_t)(offset >> 2);
     return (idx < 64) ? blk->regs[idx] : 0;
@@ -1517,8 +1553,51 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
         }
         return;
     }
-    if (offset == 0xE8) { /* WPSR is Read-Only */
+    if (offset == 0xE8 || offset == 0xFC) { /* WPSR / VERSION are Read-Only */
         return;
+    }
+    /* Non-write-protected CR/IER/IDR/SCR/SSR/THR registers per DS60001527D */
+    if (blk->kind == SAM_BLK_SSC) {
+        if (offset == 0x00) {
+            if (v & 0x8000U) {
+                memset(blk->regs, 0, sizeof(blk->regs));
+                blk->sr = 0; blk->imr = 0; blk->wpmr = 0; blk->wpsr = 0;
+            }
+            return;
+        }
+        if (offset == 0x44) { blk->imr |= v; return; }
+        if (offset == 0x48) { blk->imr &= ~v; return; }
+        if (offset == 0x24) { return; } /* THR WO */
+        if (offset == 0x20 || offset == 0x40 || offset == 0x4C) { return; } /* RO */
+    } else if (blk->kind == SAM_BLK_ISI) {
+        if (offset == 0x10) {
+            if (v & 0x4U) {
+                memset(blk->regs, 0, sizeof(blk->regs));
+                blk->sr = 0; blk->imr = 0; blk->wpmr = 0; blk->wpsr = 0;
+            }
+            return;
+        }
+        if (offset == 0x18) { blk->imr |= v; return; }
+        if (offset == 0x1C) { blk->imr &= ~v; return; }
+        if (offset == 0x14 || offset == 0x20) { return; } /* RO */
+    } else if (blk->kind == SAM_BLK_SDRAMC) {
+        if (offset == 0x14) { blk->imr |= v; return; }
+        if (offset == 0x18) { blk->imr &= ~v; return; }
+        if (offset == 0x1C || offset == 0x20) { return; } /* RO */
+    } else if (blk->kind == SAM_BLK_I2SC) {
+        if (offset == 0x00) {
+            if (v & 0x80U) {
+                memset(blk->regs, 0, sizeof(blk->regs));
+                blk->sr = 0; blk->imr = 0; blk->wpmr = 0; blk->wpsr = 0;
+            }
+            return;
+        }
+        if (offset == 0x0C) { blk->sr &= ~v; return; } /* I2SC_SCR */
+        if (offset == 0x10) { blk->sr |= v; return; }  /* I2SC_SSR */
+        if (offset == 0x18) { blk->imr |= v; return; }
+        if (offset == 0x1C) { blk->imr &= ~v; return; }
+        if (offset == 0x28) { return; } /* THR WO */
+        if (offset == 0x08 || offset == 0x20 || offset == 0x24) { return; } /* RO */
     }
     if (blk->wpmr & 1U) {
         blk->wpsr = 1U | (((uint32_t)offset & 0xFFFFU) << 8);
@@ -1986,20 +2065,22 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     }
 
     /* 32. Remaining DS60001527D Table 14-1 Blocks (SMC, SSC, ISI, SDRAMC, I2SC0..1) */
-    static const struct { const char *name; hwaddr base; uint32_t key; } extra_blocks[6] = {
-        { "atsame70.smc",    ATSAME70_SMC_BASE,    0x534D4300U },
-        { "atsame70.ssc",    ATSAME70_SSC_BASE,    0x53534300U },
-        { "atsame70.isi",    ATSAME70_ISI_BASE,    0x49534900U },
-        { "atsame70.sdramc", ATSAME70_SDRAMC_BASE, 0x53445200U },
-        { "atsame70.i2sc0",  ATSAME70_I2SC0_BASE,  0x49325300U },
-        { "atsame70.i2sc1",  ATSAME70_I2SC1_BASE,  0x49325300U },
+    static const struct { const char *name; hwaddr base; uint32_t key; uint8_t kind; uint32_t ver; } extra_blocks[6] = {
+        { "atsame70.smc",    ATSAME70_SMC_BASE,    0x534D4300U, SAM_BLK_SMC,    0x00000102U },
+        { "atsame70.ssc",    ATSAME70_SSC_BASE,    0x53534300U, SAM_BLK_SSC,    0x00000412U },
+        { "atsame70.isi",    ATSAME70_ISI_BASE,    0x49534900U, SAM_BLK_ISI,    0x00000105U },
+        { "atsame70.sdramc", ATSAME70_SDRAMC_BASE, 0x53445200U, SAM_BLK_SDRAMC, 0x00000101U },
+        { "atsame70.i2sc0",  ATSAME70_I2SC0_BASE,  0x49325300U, SAM_BLK_I2SC,   0x00000104U },
+        { "atsame70.i2sc1",  ATSAME70_I2SC1_BASE,  0x49325300U, SAM_BLK_I2SC,   0x00000104U },
     };
     MemoryRegion *extra_mrs[6] = {
         &s->smc_iomem, &s->ssc_iomem, &s->isi_iomem,
         &s->sdramc_iomem, &s->i2sc0_iomem, &s->i2sc1_iomem
     };
     for (int i = 0; i < 6; i++) {
+        s->sys_blocks[i].kind = extra_blocks[i].kind;
         s->sys_blocks[i].wpkey = extra_blocks[i].key;
+        s->sys_blocks[i].version = extra_blocks[i].ver;
         memory_region_init_io(extra_mrs[i], OBJECT(dev), &sam_wpmr_block_ops,
                               &s->sys_blocks[i], extra_blocks[i].name, 0x100);
         memory_region_add_subregion(system_memory, extra_blocks[i].base, extra_mrs[i]);

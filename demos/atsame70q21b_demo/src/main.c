@@ -1666,6 +1666,65 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R510] MATRIX Reset/VER, PMC SCER WPMR/UCKR/VER, UTMI_CKTRIM & AFEC/DACC: [FAIL]\n");
     }
     }
+
+    /* R511-R530: SystemBlocks (SSC/I2SC0/SMC/ISI/SDRAMC) & USBHS DEVEPT/SCR/SFR/VER */
+    {
+    volatile uint32_t *ssc_cr   = (volatile uint32_t *)0x40004000U;
+    volatile uint32_t *ssc_ier  = (volatile uint32_t *)0x40004044U;
+    volatile uint32_t *ssc_idr  = (volatile uint32_t *)0x40004048U;
+    volatile uint32_t *ssc_imr  = (volatile uint32_t *)0x4000404CU;
+    volatile uint32_t *ssc_wpmr = (volatile uint32_t *)0x400040E4U;
+    *ssc_wpmr = 0x53534301U; /* Lock SSC */
+    *ssc_ier  = 0x05U;       /* Must NOT be blocked by WPMR */
+    bool ssc_ier_ok = (*ssc_imr == 0x05U);
+    *ssc_idr  = 0x01U;
+    bool ssc_idr_ok = (*ssc_imr == 0x04U);
+    *ssc_cr   = 0x8000U;     /* SWRST */
+    bool ssc_rst_ok = (*ssc_imr == 0U);
+
+    volatile uint32_t *i2sc_sr  = (volatile uint32_t *)0x4008C008U;
+    volatile uint32_t *i2sc_scr = (volatile uint32_t *)0x4008C00CU;
+    volatile uint32_t *i2sc_ssr = (volatile uint32_t *)0x4008C010U;
+    *i2sc_ssr = 0x02U;
+    bool i2sc_ok = (*i2sc_sr == 0x02U);
+    *i2sc_scr = 0x02U;
+    i2sc_ok = i2sc_ok && (*i2sc_sr == 0U);
+
+    bool blk_ver_ok = (*(volatile uint32_t *)0x400800FCU == 0x102U) &&
+                      (*(volatile uint32_t *)0x400040FCU == 0x412U) &&
+                      (*(volatile uint32_t *)0x4004C0FCU == 0x105U) &&
+                      (*(volatile uint32_t *)0x400840FCU == 0x101U) &&
+                      (*(volatile uint32_t *)0x4008C0FCU == 0x104U);
+
+    volatile uint32_t *usb_ctrl = (volatile uint32_t *)0x40038800U;
+    volatile uint32_t *usb_sr   = (volatile uint32_t *)0x40038804U;
+    volatile uint32_t *usb_scr  = (volatile uint32_t *)0x40038808U;
+    volatile uint32_t *usb_sfr  = (volatile uint32_t *)0x4003880CU;
+    volatile uint32_t *usb_ver  = (volatile uint32_t *)0x400388FCU;
+    volatile uint32_t *ep1_cfg  = (volatile uint32_t *)0x40038104U;
+    volatile uint32_t *ep1_isr  = (volatile uint32_t *)0x40038134U;
+    volatile uint32_t *ep1_imr  = (volatile uint32_t *)0x400381C4U;
+    volatile uint32_t *ep1_ier  = (volatile uint32_t *)0x400381F4U;
+    volatile uint32_t *ep1_idr  = (volatile uint32_t *)0x40038224U;
+    uint32_t usb_ctrl_orig = *usb_ctrl;
+    *usb_ctrl = (1U << 15); /* USBE=1 */
+    *ep1_cfg = 0x02U;       /* ALLOC=1 */
+    *ep1_ier = 0x01U;
+    bool ep1_ok = ((*ep1_isr & (1U << 15)) != 0U) && (*ep1_imr == 0x01U);
+    *ep1_idr = 0x01U;
+    ep1_ok = ep1_ok && (*ep1_imr == 0U);
+    *usb_sfr = 0x01U;
+    bool usb_sr_ok = ((*usb_sr & 0x01U) != 0U);
+    *usb_scr = 0x01U;
+    usb_sr_ok = usb_sr_ok && ((*usb_sr & 0x01U) == 0U) && (*usb_ver == 0x303U);
+    *usb_ctrl = usb_ctrl_orig;
+
+    if (ssc_ier_ok && ssc_idr_ok && ssc_rst_ok && i2sc_ok && blk_ver_ok && ep1_ok && usb_sr_ok) {
+        uart_puts("[NC-SAME70-R530] SystemBlocks WPMR/IER/SWRST/VER & USBHS DEVEPT/SCR/SFR/VER: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R530] SystemBlocks WPMR/IER/SWRST/VER & USBHS DEVEPT/SCR/SFR/VER: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

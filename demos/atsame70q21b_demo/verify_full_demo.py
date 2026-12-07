@@ -95,6 +95,7 @@ def test_qemu():
     assert "[NC-SAME70-R470-IABR] NVIC_IABR0 Bit 10 Active in ISR & Cleared on Exit: [PASS]" in stdout, "R470 IABR failed in QEMU"
     assert "[NC-SAME70-R490] USART1 RTOR/TTGR/FIDI, PWM0 IER2/IMR2 & IP *_VERSION RO: [PASS]" in stdout, "R490 parity NC failed in QEMU"
     assert "[NC-SAME70-R510] MATRIX Reset/VER, PMC SCER WPMR/UCKR/VER, UTMI_CKTRIM & AFEC/DACC: [PASS]" in stdout, "R510 parity NC failed in QEMU"
+    assert "[NC-SAME70-R530] SystemBlocks WPMR/IER/SWRST/VER & USBHS DEVEPT/SCR/SFR/VER: [PASS]" in stdout, "R530 parity NC failed in QEMU"
     assert "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]" in stdout, "AES-256 CBC failed in QEMU"
     assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
@@ -346,6 +347,7 @@ def test_renode():
         "[NC-SAME70-R470] SPI_RDR.PCS/VER, TC_EMR/WPSR/VER & TWIHS_SMBTR/FILTR/VER: [PASS]",
         "[NC-SAME70-R490] USART1 RTOR/TTGR/FIDI, PWM0 IER2/IMR2 & IP *_VERSION RO: [PASS]",
         "[NC-SAME70-R510] MATRIX Reset/VER, PMC SCER WPMR/UCKR/VER, UTMI_CKTRIM & AFEC/DACC: [PASS]",
+        "[NC-SAME70-R530] SystemBlocks WPMR/IER/SWRST/VER & USBHS DEVEPT/SCR/SFR/VER: [PASS]",
         "[NC-SAME70-R470-IABR] NVIC_IABR0 Bit 10 Active in ISR & Cleared on Exit: [PASS]",
         "[NC-SAME70-R490] USART1 RTOR/TTGR/FIDI, PWM0 IER2/IMR2 & IP *_VERSION RO: [PASS]",
         "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]",

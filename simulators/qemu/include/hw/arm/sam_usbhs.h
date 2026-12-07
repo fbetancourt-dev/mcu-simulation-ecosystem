@@ -26,7 +26,10 @@ struct SamUSBHSState {
     uint32_t devimr;
     uint32_t devept;
     uint32_t deveptcfg[10];
+    uint32_t deveptisr[10];
+    uint32_t deveptimr[10];
     uint32_t ctrl;
+    uint32_t sr_flags;
 };
 
 #endif

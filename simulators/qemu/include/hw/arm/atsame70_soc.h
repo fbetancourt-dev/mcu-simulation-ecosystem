@@ -337,9 +337,13 @@ struct ATSAME70SoCState {
     qemu_irq supc_irq;
     qemu_irq rstc_irq;
     struct {
+        uint8_t kind;
         uint32_t wpkey;
+        uint32_t version;
         uint32_t wpmr;
         uint32_t wpsr;
+        uint32_t sr;
+        uint32_t imr;
         uint32_t regs[64];
     } sys_blocks[6];
 };

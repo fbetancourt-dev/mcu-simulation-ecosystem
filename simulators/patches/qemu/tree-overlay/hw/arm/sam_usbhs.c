@@ -39,10 +39,12 @@ static uint64_t sam_usbhs_read(void *opaque, hwaddr offset, unsigned size)
         return s->devimr;
     case 0x001C: /* USBHS_DEVEPT */
         return s->devept;
+    case 0x0020: /* USBHS_DEVFNUM */
+        return 0;
     case 0x0800: /* USBHS_CTRL */
         return s->ctrl;
     case 0x0804: { /* USBHS_SR */
-        uint32_t sr = 0x00000400U; /* Reset value per DS60001527D §39.6.2 */
+        uint32_t sr = 0x00000400U | s->sr_flags; /* Reset value per DS60001527D §39.6.2 */
         if (s->ctrl & USBHS_CTRL_USBE) {
             sr |= (0x1U << 12); /* SPEED = 1 (High-Speed) */
             if (!(s->ctrl & USBHS_CTRL_FRZCLK)) {
@@ -51,9 +53,19 @@ static uint64_t sam_usbhs_read(void *opaque, hwaddr offset, unsigned size)
         }
         return sr;
     }
+    case 0x08FC: /* USBHS_VERSION */
+        return 0x00000303U;
     default:
         if (offset >= 0x0100 && offset < 0x0128 && (offset & 3) == 0) {
             return s->deveptcfg[(offset - 0x0100) >> 2];
+        }
+        if (offset >= 0x0130 && offset < 0x0158 && (offset & 3) == 0) {
+            uint32_t ep = (offset - 0x0130) >> 2;
+            uint32_t cfgok = (s->deveptcfg[ep] & 0x2U) ? (1U << 15) : 0;
+            return s->deveptisr[ep] | cfgok;
+        }
+        if (offset >= 0x01C0 && offset < 0x01E8 && (offset & 3) == 0) {
+            return s->deveptimr[(offset - 0x01C0) >> 2];
         }
         return 0;
     }
@@ -108,12 +120,34 @@ static void sam_usbhs_write(void *opaque, hwaddr offset, uint64_t value,
         }
         s->devept = val & 0x03FF03FFU;
         break;
+    case 0x0808: /* USBHS_SCR */
+        s->sr_flags &= ~val;
+        break;
+    case 0x080C: /* USBHS_SFR */
+        s->sr_flags |= val;
+        break;
     default:
         if (offset >= 0x0100 && offset < 0x0128 && (offset & 3) == 0) {
             if (!sam_usbhs_is_enabled(s)) {
                 return;
             }
             s->deveptcfg[(offset - 0x0100) >> 2] = val;
+        } else if (offset >= 0x0160 && offset < 0x0188 && (offset & 3) == 0) {
+            if (sam_usbhs_is_enabled(s)) {
+                s->deveptisr[(offset - 0x0160) >> 2] &= ~val;
+            }
+        } else if (offset >= 0x0190 && offset < 0x01B8 && (offset & 3) == 0) {
+            if (sam_usbhs_is_enabled(s)) {
+                s->deveptisr[(offset - 0x0190) >> 2] |= val;
+            }
+        } else if (offset >= 0x01F0 && offset < 0x0218 && (offset & 3) == 0) {
+            if (sam_usbhs_is_enabled(s)) {
+                s->deveptimr[(offset - 0x01F0) >> 2] |= val;
+            }
+        } else if (offset >= 0x0220 && offset < 0x0248 && (offset & 3) == 0) {
+            if (sam_usbhs_is_enabled(s)) {
+                s->deveptimr[(offset - 0x0220) >> 2] &= ~val;
+            }
         }
         break;
     }
@@ -135,7 +169,10 @@ static void sam_usbhs_reset(DeviceState *dev)
     s->devimr = 0;
     s->devept = 0;
     memset(s->deveptcfg, 0, sizeof(s->deveptcfg));
+    memset(s->deveptisr, 0, sizeof(s->deveptisr));
+    memset(s->deveptimr, 0, sizeof(s->deveptimr));
     s->ctrl = USBHS_CTRL_UIMOD | USBHS_CTRL_FRZCLK | (1U << 24);
+    s->sr_flags = 0;
     qemu_set_irq(s->irq, 0);
 }
 
