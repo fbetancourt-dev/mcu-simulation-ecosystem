@@ -2041,6 +2041,67 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R670] PWM0 CMPV/CMPM/WPCR_G1/G4, USART1 LINMR/LINIR & AFEC_ACR Reset: [FAIL]\n");
     }
     }
+
+    /* R671-R690: TWIHS0 SWRST/MMR Mask, TC0 RAB/QISR Parity, PIOC PCMR/WPMR & SUPC Masks */
+    {
+    volatile uint32_t *twi_cr   = (volatile uint32_t *)0x40018000U;
+    volatile uint32_t *twi_mmr  = (volatile uint32_t *)0x40018004U;
+    volatile uint32_t *twi_smr  = (volatile uint32_t *)0x40018008U;
+    volatile uint32_t *twi_swmr = (volatile uint32_t *)0x4001804CU;
+    *twi_mmr = 0xFFFFFFFFU;
+    bool twi_mmr_ok = (*twi_mmr == 0x017F1F00U);
+    *twi_smr = 0x15U;
+    *twi_swmr = 0x33U;
+    *twi_cr = (1U << 7); /* SWRST */
+    bool twi_rst_ok = (*twi_mmr == 0U) && (*twi_smr == 0U) && (*twi_swmr == 0U);
+
+    volatile uint32_t *tc_rab0 = (volatile uint32_t *)0x4000C00CU;
+    volatile uint32_t *tc_ra0  = (volatile uint32_t *)0x4000C014U;
+    volatile uint32_t *tc_bcr  = (volatile uint32_t *)0x4000C0C0U;
+    volatile uint32_t *tc_bmr  = (volatile uint32_t *)0x4000C0C4U;
+    volatile uint32_t *tc_qisr = (volatile uint32_t *)0x4000C0D4U;
+    *tc_bmr = (1U << 8) | (1U << 9); /* QDEN | POSEN */
+    *tc_bcr = 1U; /* SYNC */
+    uint32_t qisr1 = *tc_qisr;
+    uint32_t qisr2 = *tc_qisr;
+    bool tc_qdec_ok = ((qisr1 & 1U) != 0U) && ((qisr2 & 0x0FU) == 0U) && (*tc_rab0 == *tc_ra0);
+    *tc_bmr = 0U;
+
+    volatile uint32_t *pio_wpmr   = (volatile uint32_t *)0x400E12E4U;
+    volatile uint32_t *pio_wpsr   = (volatile uint32_t *)0x400E12E8U;
+    volatile uint32_t *pio_schm   = (volatile uint32_t *)0x400E1300U;
+    volatile uint32_t *pio_drv    = (volatile uint32_t *)0x400E1318U;
+    volatile uint32_t *pio_pcmr   = (volatile uint32_t *)0x400E1350U;
+    volatile uint32_t *pio_pcier  = (volatile uint32_t *)0x400E1354U;
+    volatile uint32_t *pio_pcidr  = (volatile uint32_t *)0x400E1358U;
+    volatile uint32_t *pio_pcimr  = (volatile uint32_t *)0x400E135CU;
+    *pio_pcmr  = 0xFFFFFFFFU;
+    *pio_pcier = 0xFFU;
+    bool pc_en_ok = (*pio_pcmr == 0x331U) && (*pio_pcimr == 0xFU);
+    *pio_pcidr = 0x05U;
+    bool pc_dis_ok = (*pio_pcimr == 0xAU);
+    *pio_wpmr = 0x50494F01U; /* Lock PIOC */
+    *pio_schm = 0x12345678U;
+    *pio_drv  = 0xA5A55A5AU;
+    uint32_t pio_wpsr_v = *pio_wpsr;
+    bool pio_wp_ok = (*pio_schm == 0U) && (*pio_drv == 0U) &&
+                     ((pio_wpsr_v & 1U) != 0U) && (((pio_wpsr_v >> 8) & 0xFFFFU) == 0x118U);
+    *pio_wpmr = 0x50494F00U;
+    *pio_pcmr = 0U; *pio_pcidr = 0xFU;
+
+    volatile uint32_t *supc_smmr = (volatile uint32_t *)0x400E1814U;
+    volatile uint32_t *supc_wumr = (volatile uint32_t *)0x400E181CU;
+    *supc_smmr = 0xFFFFFFFFU;
+    *supc_wumr = 0xFFFFFFFFU;
+    bool supc_ok = (*supc_smmr == 0x0000370FU) && (*supc_wumr == 0x000770EEU);
+    *supc_smmr = 0U; *supc_wumr = 0U;
+
+    if (twi_mmr_ok && twi_rst_ok && tc_qdec_ok && pc_en_ok && pc_dis_ok && pio_wp_ok && supc_ok) {
+        uart_puts("[NC-SAME70-R690] TWIHS SWRST/MMR, TC0 RAB/QISR, PIOC PCMR/WPMR & SUPC Masks: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R690] TWIHS SWRST/MMR, TC0 RAB/QISR, PIOC PCMR/WPMR & SUPC Masks: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

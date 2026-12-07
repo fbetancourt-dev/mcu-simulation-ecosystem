@@ -73,7 +73,7 @@ static uint64_t sam_hsmci_read(void *opaque, hwaddr offset, unsigned size)
             val = ldl_le_p(&s->sector_data[s->rx_idx]);
             s->rx_idx += 4;
             if (s->rx_idx >= SAM_HSMCI_SECTOR_SIZE) {
-                s->sr &= ~HSMCI_SR_RXRDY;
+                s->sr &= ~(HSMCI_SR_RXRDY | HSMCI_SR_DTIP);
                 s->sr |= HSMCI_SR_BLKE | HSMCI_SR_XFRDONE | HSMCI_SR_FIFOEMPTY;
                 sam_hsmci_update_irq(s);
             }

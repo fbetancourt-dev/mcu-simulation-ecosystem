@@ -87,6 +87,9 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 scdr = 0;
                 ppdsr = 0;
                 schmitt = 0;
+                driver = 0;
+                pcmr = 0;
+                pcimr = 0;
             }
         }
 
@@ -488,42 +491,27 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             ;
 
             Registers.SchmittTrigger.Define(this)
-                .WithValueField(0, 32, valueProviderCallback: _ => schmitt, writeCallback: (_, v) => schmitt = (uint)v, name: "SCHMITT");
+                .WithValueField(0, 32, valueProviderCallback: _ => schmitt, writeCallback: (_, v) =>
+                {
+                    if((wpmr & 1u) != 0)
+                    {
+                        wpsr = 1u | (0x100u << 8);
+                        return;
+                    }
+                    schmitt = (uint)v;
+                }, name: "SCHMITT");
 
             Registers.ParallelCaptureMode.Define(this)
-                .WithTaggedFlag("PCEN", 0)
-                .WithReservedBits(1, 3)
-                .WithTag("DSIZE", 4, 2)
-                .WithReservedBits(6, 3)
-                .WithTaggedFlag("ALWYS", 9)
-                .WithTaggedFlag("HALFS", 10)
-                .WithTaggedFlag("FRSTS", 11)
-                .WithReservedBits(12, 20)
-            ;
+                .WithValueField(0, 32, valueProviderCallback: _ => pcmr, writeCallback: (_, v) => pcmr = (uint)v & 0x331u, name: "PCMR");
 
             Registers.ParallelCaptureInterruptEnable.Define(this)
-                .WithTaggedFlag("DRDY", 0)
-                .WithTaggedFlag("OVRE", 1)
-                .WithTaggedFlag("ENDRX", 2)
-                .WithTaggedFlag("RXBUFF", 3)
-                .WithReservedBits(4, 28)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => pcimr |= ((uint)v & 0xFu), name: "PCIER");
 
             Registers.ParallelCaptureInterruptDisable.Define(this)
-                .WithTaggedFlag("DRDY", 0)
-                .WithTaggedFlag("OVRE", 1)
-                .WithTaggedFlag("ENDRX", 2)
-                .WithTaggedFlag("RXBUFF", 3)
-                .WithReservedBits(4, 28)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => pcimr &= ~((uint)v & 0xFu), name: "PCIDR");
 
             Registers.ParallelCaptureInterruptMask.Define(this)
-                .WithTaggedFlag("DRDY", 0)
-                .WithTaggedFlag("OVRE", 1)
-                .WithTaggedFlag("ENDRX", 2)
-                .WithTaggedFlag("RXBUFF", 3)
-                .WithReservedBits(4, 28)
-            ;
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => pcimr, name: "PCIMR");
 
             Registers.ParallelCaptureInterruptStatus.Define(this)
                 .WithTaggedFlag("DRDY", 0)
@@ -538,7 +526,15 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             ;
 
             RegistersCollection.DefineRegister(0x0118)
-                .WithValueField(0, 32, valueProviderCallback: _ => driver, writeCallback: (_, v) => driver = (uint)v, name: "PIO_DRIVER");
+                .WithValueField(0, 32, valueProviderCallback: _ => driver, writeCallback: (_, v) =>
+                {
+                    if((wpmr & 1u) != 0)
+                    {
+                        wpsr = 1u | (0x118u << 8);
+                        return;
+                    }
+                    driver = (uint)v;
+                }, name: "PIO_DRIVER");
 
             RegistersCollection.DefineRegister(0x01FC)
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000210u, name: "PIO_VERSION");
@@ -589,7 +585,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         private uint wpmr;
         private uint wpsr;
         private uint driver;
-        private uint ifsr, mdsr, pusr, abcdsr1, abcdsr2, ifscsr, scdr, ppdsr, schmitt;
+        private uint ifsr, mdsr, pusr, abcdsr1, abcdsr2, ifscsr, scdr, ppdsr, schmitt, pcmr, pcimr;
 
         private const int NumberOfPins = 32;
 

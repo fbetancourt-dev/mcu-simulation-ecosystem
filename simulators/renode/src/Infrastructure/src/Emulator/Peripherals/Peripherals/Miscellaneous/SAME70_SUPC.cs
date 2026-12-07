@@ -54,7 +54,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 }, name: "SUPC_CR");
 
             RegistersCollection.DefineRegister(0x04) // SUPC_SMMR
-                .WithValueField(0, 32, valueProviderCallback: _ => smmr, writeCallback: (_, v) => smmr = (uint)v, name: "SUPC_SMMR");
+                .WithValueField(0, 32, valueProviderCallback: _ => smmr, writeCallback: (_, v) => smmr = (uint)v & 0x0000370Fu, name: "SUPC_SMMR");
 
             RegistersCollection.DefineRegister(0x08) // SUPC_MR
                 .WithValueField(0, 32, valueProviderCallback: _ => mr, writeCallback: (_, val) =>
@@ -67,7 +67,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 }, name: "SUPC_MR");
 
             RegistersCollection.DefineRegister(0x0C) // SUPC_WUMR
-                .WithValueField(0, 32, valueProviderCallback: _ => wumr, writeCallback: (_, v) => wumr = (uint)v, name: "SUPC_WUMR");
+                .WithValueField(0, 32, valueProviderCallback: _ => wumr, writeCallback: (_, v) => wumr = (uint)v & 0x000770EEu, name: "SUPC_WUMR");
 
             RegistersCollection.DefineRegister(0x10) // SUPC_WUIR
                 .WithValueField(0, 32, valueProviderCallback: _ => wuir, writeCallback: (_, v) => wuir = (uint)v, name: "SUPC_WUIR");

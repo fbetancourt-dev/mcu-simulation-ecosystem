@@ -135,6 +135,12 @@ namespace Antmicro.Renode.Peripherals.Timers
                     name: "TC_SMMR")
             );
 
+            Registers.Rab0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
+                .WithValueField(0, 32, FieldMode.Read,
+                    valueProviderCallback: _ => channels[id].A,
+                    name: "TC_RAB")
+            );
+
             Registers.CounterValue0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
                 {
@@ -240,6 +246,10 @@ namespace Antmicro.Renode.Peripherals.Timers
                     {
                         channels[i].SoftwareTrigger();
                     }
+                    if((blockMode & (1u << 8)) != 0 && (blockMode & ((1u << 9) | (1u << 10))) != 0)
+                    {
+                        qisr |= 1u; // IDX
+                    }
                 }, name: "SYNC")
                 .WithReservedBits(1, 31)
             ;
@@ -322,7 +332,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             ChannelControl0 = 0x00, // TC_CCR WO 0x00 + channel * 0x40 + 0x00
             ChannelMode0 = 0x04, // TC_CMR RW 0x00 + channel * 0x40 + 0x04
             StepperMotorMode0 = 0x08, // TC_SMMR RW 0x00 + channel * 0x40 + 0x08
-            // Reserved0 = 0x0C,
+            Rab0 = 0x0C, // TC_RAB RO 0x00 + channel * 0x40 + 0x0C
             CounterValue0 = 0x10, // TC_CV RO 0x00 + channel * 0x40 + 0x10
             A0 = 0x14, // TC_RA RW 0x00 + channel * 0x40 + 0x14
             B0 = 0x18, // TC_RB RW 0x00 + channel * 0x40 + 0x18

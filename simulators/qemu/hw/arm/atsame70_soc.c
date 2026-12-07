@@ -772,13 +772,13 @@ static void sam_supc_write(void *opaque, hwaddr offset, uint64_t value, unsigned
             s->supc_sr |= (1U << 7); /* OSCSEL = 1 */
         }
         break;
-    case 0x04: s->supc_smmr = val32; break;
+    case 0x04: s->supc_smmr = val32 & 0x0000370FU; break;
     case 0x08:
         if ((val32 >> 24) == 0xA5U) {
             s->supc_mr = val32 & 0x00FFFFFFU;
         }
         break;
-    case 0x0C: s->supc_wumr = val32; break;
+    case 0x0C: s->supc_wumr = val32 & 0x000770EEU; break;
     case 0x10: s->supc_wuir = val32; break;
     default: break;
     }
@@ -1226,11 +1226,16 @@ static void sam_twihs_write(void *opaque, hwaddr offset, uint64_t value, unsigne
     case TWIHS_CR:
         if (val32 & (1U << 7)) { /* SWRST */
             t->mmr = 0;
+            t->smr = 0;
             t->iadr = 0;
             t->cwgr = 0;
+            t->smbtr = 0;
+            t->filtr = 0;
+            t->swmr = 0;
             t->sr = 0x03000009U; /* SDA=1, SCL=1, SVREAD=1, TXCOMP=1 per DS60001527D §43.7 */
             t->imr = 0;
             t->rhr = 0;
+            t->wpsr = 0;
             t->reg_ptr = 0;
             t->reg_latched = false;
             sam_twihs_update_irq(t);
@@ -1257,7 +1262,7 @@ static void sam_twihs_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         }
         break;
     case TWIHS_MMR:
-        t->mmr = val32;
+        t->mmr = val32 & 0x017F1F00U;
         break;
     case 0x08: /* TWIHS_SMR */
         t->smr = val32;
@@ -1353,6 +1358,7 @@ static uint64_t sam_tc_read(void *opaque, hwaddr offset, unsigned size)
         switch (reg) {
         case 0x04: return tc->cmr[ch];
         case 0x08: return tc->smmr[ch];
+        case 0x0C: return tc->ra[ch]; /* TC_RAB */
         case 0x10: return tc->cv[ch];
         case 0x14: return tc->ra[ch];
         case 0x18: return tc->rb[ch];

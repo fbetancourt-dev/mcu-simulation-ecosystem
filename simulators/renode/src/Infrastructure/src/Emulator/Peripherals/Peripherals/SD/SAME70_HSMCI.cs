@@ -143,7 +143,7 @@ namespace Antmicro.Renode.Peripherals.SD
                     rspr[0] = 0x00000900u;
                     activeSectorBase = CurrentSectorOffset;
                     rxIdx = 0;
-                    sr |= SrRxrdy;
+                    sr |= SrRxrdy | (1u << 4); // RXRDY | DTIP
                     sr &= ~SrFifoempty;
                     break;
                 case 24: // WRITE_BLOCK
@@ -233,7 +233,7 @@ namespace Antmicro.Renode.Peripherals.SD
                 rxIdx += 4;
                 if(rxIdx >= SectorSize)
                 {
-                    sr &= ~SrRxrdy;
+                    sr &= ~(SrRxrdy | (1u << 4)); // Clear RXRDY & DTIP
                     sr |= (SrBlke | SrXfrdone | SrFifoempty);
                     UpdateInterrupts();
                 }
@@ -251,8 +251,8 @@ namespace Antmicro.Renode.Peripherals.SD
                 txIdx += 4;
                 if(txIdx >= SectorSize)
                 {
-                    sr &= ~SrTxrdy;
-                    sr |= (SrBlke | SrXfrdone | SrNotbusy);
+                    sr &= ~(SrTxrdy | (1u << 4)); // Clear TXRDY & DTIP
+                    sr |= (SrBlke | SrXfrdone | SrNotbusy | SrFifoempty);
                     UpdateInterrupts();
                 }
             }

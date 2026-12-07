@@ -425,10 +425,14 @@ static void sam_pio_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         }
         break;
     case PIO_SCHMITT:
-        s->schmitt = val32;
+        if (sam_pio_check_wp(s, offset)) {
+            s->schmitt = val32;
+        }
         break;
     case PIO_DRIVER:
-        s->driver = val32;
+        if (sam_pio_check_wp(s, offset)) {
+            s->driver = val32;
+        }
         break;
     case PIO_PCMR:
         s->pcmr = val32 & 0x331U;
