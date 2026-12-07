@@ -78,6 +78,8 @@ static uint64_t sam_matrix_read(void *opaque, hwaddr offset, unsigned size)
             s->wpsr = 0;
             return val;
         }
+        case 0x1FC: /* MATRIX_VERSION */
+            return 0x00000333U;
         default:
             break;
         }
@@ -190,11 +192,11 @@ static void sam_matrix_reset(DeviceState *dev)
     int i;
 
     for (i = 0; i < SAM_MATRIX_MAX_MASTERS; i++) {
-        s->mcfg[i] = 0;
+        s->mcfg[i] = (i == 0) ? 1U : 0U;
     }
     for (i = 0; i < SAM_MATRIX_MAX_SLAVES; i++) {
-        s->scfg[i] = 0x000000FF; /* Default SLOT_CYCLE=0xFF, Round-Robin */
-        s->pras[i] = 0;
+        s->scfg[i] = 0x000001FFU; /* Default SLOT_CYCLE=0x1FF, Round-Robin */
+        s->pras[i] = (i <= 2) ? 0x00000222U : 0U;
         s->prbs[i] = 0;
     }
     s->mrcr = 0;
@@ -202,6 +204,7 @@ static void sam_matrix_reset(DeviceState *dev)
     s->ccfg_sysio = 0x20400000U;
     s->ccfg_pccr = 0x00022224U;
     s->ccfg_dynckg = 0x00000000U;
+    s->ccfg_usbmr = 0;
     s->ccfg_smcnfcs = 0;
     s->wpmr = 0;
     s->wpsr = 0;

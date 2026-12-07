@@ -1608,6 +1608,64 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R490] USART1 RTOR/TTGR/FIDI, PWM0 IER2/IMR2 & IP *_VERSION RO: [FAIL]\n");
     }
     }
+
+    /* R491-R510: MATRIX Reset/VER, PMC SCER WPMR/UCKR/VER, UTMI_CKTRIM, ACC/EEFC VER, AFEC & DACC_MR */
+    {
+    uint32_t m_mcfg0 = *(volatile uint32_t *)0x40088000U;
+    uint32_t m_scfg1 = *(volatile uint32_t *)0x40088044U;
+    uint32_t m_pras1 = *(volatile uint32_t *)0x40088088U;
+    uint32_t m_ver   = *(volatile uint32_t *)0x400881FCU;
+    bool matrix_ok = (m_mcfg0 == 1U) && (m_scfg1 == 0x1FFU) && (m_pras1 == 0x222U) && (m_ver == 0x333U);
+
+    volatile uint32_t *pmc_scer = (volatile uint32_t *)0x400E0600U;
+    volatile uint32_t *pmc_scsr = (volatile uint32_t *)0x400E0608U;
+    volatile uint32_t *pmc_uckr = (volatile uint32_t *)0x400E061CU;
+    volatile uint32_t *pmc_sr   = (volatile uint32_t *)0x400E0668U;
+    volatile uint32_t *pmc_wpmr = (volatile uint32_t *)0x400E06E4U;
+    volatile uint32_t *pmc_wpsr = (volatile uint32_t *)0x400E06E8U;
+    volatile uint32_t *pmc_ver  = (volatile uint32_t *)0x400E06FCU;
+    uint32_t scsr_before = *pmc_scsr;
+    *pmc_wpmr = 0x504D4301U;
+    *pmc_scer = (1U << 8); /* Must be blocked by PMC_WPMR */
+    uint32_t pmc_wpsr_v = *pmc_wpsr;
+    *pmc_wpmr = 0x504D4300U;
+    uint32_t uckr_orig = *pmc_uckr;
+    *pmc_uckr = (1U << 16);
+    bool locku_set = ((*pmc_sr & (1U << 6)) != 0U);
+    *pmc_uckr = uckr_orig;
+    bool pmc_ok = (*pmc_scsr == scsr_before) && ((pmc_wpsr_v & 1U) == 1U) &&
+                  (((pmc_wpsr_v >> 8) & 0xFFFFU) == 0U) && locku_set && (*pmc_ver == 0x401U);
+
+    volatile uint32_t *utmi_cktrim = (volatile uint32_t *)0x400E0430U;
+    uint32_t ck_orig = *utmi_cktrim;
+    *utmi_cktrim = 0x00030003U;
+    bool utmi_ok = (*utmi_cktrim == 0x00010003U);
+    *utmi_cktrim = ck_orig;
+
+    uint32_t acc_v  = *(volatile uint32_t *)0x400440FCU;
+    uint32_t eefc_v = *(volatile uint32_t *)0x400E0CFCU;
+
+    volatile uint32_t *afec_tempmr = (volatile uint32_t *)0x4003C070U;
+    volatile uint32_t *afec_cosr   = (volatile uint32_t *)0x4003C0D0U;
+    volatile uint32_t *afec_cvr    = (volatile uint32_t *)0x4003C0D4U;
+    volatile uint32_t *afec_ceocfr = (volatile uint32_t *)0x4003C0D8U;
+    *afec_tempmr = 0x11U; *afec_cosr = 0x0AU; *afec_cvr = 0x01230456U; *afec_ceocfr = 0x005U;
+    bool afec_ok = (*afec_tempmr == 0x11U) && (*afec_cosr == 0x0AU) &&
+                   (*afec_cvr == 0x01230456U) && (*afec_ceocfr == 0x005U);
+    *afec_tempmr = 0U; *afec_cosr = 0U; *afec_cvr = 0U; *afec_ceocfr = 0U;
+
+    volatile uint32_t *dacc_mr = (volatile uint32_t *)0x40040004U;
+    uint32_t dacc_orig = *dacc_mr;
+    *dacc_mr = 0xFFFFFFFFU;
+    bool dacc_ok = (*dacc_mr == 0x0F800033U);
+    *dacc_mr = dacc_orig;
+
+    if (matrix_ok && pmc_ok && utmi_ok && (acc_v == 0x110U) && (eefc_v == 0x201U) && afec_ok && dacc_ok) {
+        uart_puts("[NC-SAME70-R510] MATRIX Reset/VER, PMC SCER WPMR/UCKR/VER, UTMI_CKTRIM & AFEC/DACC: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R510] MATRIX Reset/VER, PMC SCER WPMR/UCKR/VER, UTMI_CKTRIM & AFEC/DACC: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

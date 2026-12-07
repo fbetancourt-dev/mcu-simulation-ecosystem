@@ -46,6 +46,7 @@ namespace Antmicro.Renode.Peripherals.Analog
             if((mr & (1u << 8)) == 0) // ACEN == 0
             {
                 isr &= ~((1u << 1) | (1u << 31));
+                UpdateInterrupts();
                 return;
             }
             uint selminus = mr & 0x7u;
@@ -162,6 +163,9 @@ namespace Antmicro.Renode.Peripherals.Analog
                     wpsr = 0;
                     return v;
                 }, name: "ACC_WPSR");
+
+            RegistersCollection.DefineRegister(0xFC) // ACC_VER
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000110u, name: "ACC_VER");
         }
 
         private uint mr;

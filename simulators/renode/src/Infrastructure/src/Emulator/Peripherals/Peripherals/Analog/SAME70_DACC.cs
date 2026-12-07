@@ -96,7 +96,7 @@ namespace Antmicro.Renode.Peripherals.Analog
                     {
                         if(CheckWriteProtection(0x04))
                         {
-                            uint next = (uint)val;
+                            uint next = (uint)val & 0x0F800033u;
                             if(chsr != 0)
                             {
                                 next = (next & ~MrWord) | (mr & MrWord);

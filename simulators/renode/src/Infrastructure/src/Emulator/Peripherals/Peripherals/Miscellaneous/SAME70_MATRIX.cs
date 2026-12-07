@@ -25,7 +25,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             for(int i = 0; i < MaxMasters; i++) mcfg[i] = (i == 0) ? 1u : 0u;
             for(int i = 0; i < MaxSlaves; i++)
             {
-                scfg[i] = 0;
+                scfg[i] = 0x000001FFu;
                 pras[i] = (i <= 2) ? 0x00000222u : 0u;
                 prbs[i] = 0;
             }
@@ -34,6 +34,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             ccfgSysio = 0x20400000u;
             ccfgPccr = 0x00022224u;
             ccfgDynckg = 0x00000000u;
+            ccfgUsbmr = 0;
             ccfgSmcnfcs = 0;
             wpmr = 0;
             wpsr = 0;
@@ -180,6 +181,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     wpsr = 0; // Read-to-Clear (RC)
                     return v;
                 }, name: "MATRIX_WPSR");
+
+            RegistersCollection.DefineRegister(0x1FC)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000333u, name: "MATRIX_VERSION");
         }
 
         private readonly uint[] mcfg = new uint[MaxMasters];

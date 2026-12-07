@@ -34,8 +34,13 @@
 #define AFEC_DIFFR 0x60
 #define AFEC_CSELR 0x64
 #define AFEC_CDR   0x68
-#define AFEC_COCR  0x6C
-#define AFEC_ACR   0x94
+#define AFEC_COCR    0x6C
+#define AFEC_TEMPMR  0x70
+#define AFEC_TEMPCWR 0x74
+#define AFEC_ACR     0x94
+#define AFEC_COSR    0xD0
+#define AFEC_CVR     0xD4
+#define AFEC_CEOCFR  0xD8
 #define AFEC_WPMR  0xE4
 #define AFEC_WPSR  0xE8
 #define AFEC_VER   0xFC
@@ -133,8 +138,13 @@ static uint64_t sam_afec_read(void *opaque, hwaddr offset, unsigned size)
         return (ch < SAM_AFEC_NUM_CHANNELS) ? s->cocr[ch] : 0U;
     }
     case AFEC_WPMR:  return s->wpen; /* WPKEY reads as 0 per DS60001527 */
-    case AFEC_ACR:   return s->acr;
-    case AFEC_VER:   return 0x00000102U;
+    case AFEC_TEMPMR:  return s->tempmr;
+    case AFEC_TEMPCWR: return s->tempcwr;
+    case AFEC_ACR:     return s->acr;
+    case AFEC_COSR:    return s->cosr;
+    case AFEC_CVR:     return s->cvr;
+    case AFEC_CEOCFR:  return s->ceocfr;
+    case AFEC_VER:     return 0x00000102U;
     case AFEC_WPSR: {
         uint32_t val = s->wpsr;
         s->wpsr = 0; /* Read-to-clear: clears WPVS and WPVSRC */
@@ -175,7 +185,7 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         if (offset == AFEC_MR || offset == AFEC_EMR || offset == AFEC_SEQ1R ||
             offset == AFEC_SEQ2R || offset == AFEC_CHER || offset == AFEC_CHDR ||
             offset == AFEC_CWR || offset == AFEC_CGR || offset == AFEC_DIFFR ||
-            offset == AFEC_COCR || offset == AFEC_ACR) {
+            offset == AFEC_COCR || offset == AFEC_TEMPMR || offset == AFEC_ACR) {
             s->wpsr = (((uint32_t)offset & 0xFFFF) << 8) | 1U;
             return;
         }
@@ -233,6 +243,21 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
     case AFEC_ACR:
         s->acr = val32 & 0x00000303U;
         break;
+    case AFEC_TEMPMR:
+        s->tempmr = val32 & 0x31U;
+        break;
+    case AFEC_TEMPCWR:
+        s->tempcwr = val32 & 0x0FFF0FFFU;
+        break;
+    case AFEC_COSR:
+        s->cosr = val32 & 0x1FU;
+        break;
+    case AFEC_CVR:
+        s->cvr = val32 & 0x0FFF0FFFU;
+        break;
+    case AFEC_CEOCFR:
+        s->ceocfr = val32 & 0xFFFU;
+        break;
     case AFEC_COCR: {
         uint32_t ch = s->cselr & 0x0FU;
         if (ch < SAM_AFEC_NUM_CHANNELS) {
@@ -273,6 +298,12 @@ static void sam_afec_reset(DeviceState *dev)
     s->cgr = 0;
     s->diffr = 0;
     s->cselr = 0;
+    s->tempmr = 0;
+    s->tempcwr = 0;
+    s->acr = 0;
+    s->cosr = 0;
+    s->cvr = 0;
+    s->ceocfr = 0;
     memset(s->cocr, 0, sizeof(s->cocr));
     s->wpen = 0;
     s->wpsr = 0;

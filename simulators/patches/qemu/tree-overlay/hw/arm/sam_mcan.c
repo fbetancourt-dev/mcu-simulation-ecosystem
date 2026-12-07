@@ -173,6 +173,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         }
         break;
     case MCAN_TSCV:
+        s->tscv = 0;
         break;
     case MCAN_TOCC:
         if ((s->cccr & 0x03U) == 0x03U) {

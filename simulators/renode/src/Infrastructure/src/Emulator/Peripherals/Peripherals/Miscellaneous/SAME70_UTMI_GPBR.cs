@@ -38,7 +38,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             RegistersCollection.DefineRegister(0x30) // UTMI_CKTRIM
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => cktrim,
-                    writeCallback: (_, val) => cktrim = (uint)val & 0x00030003u,
+                    writeCallback: (_, val) => cktrim = (uint)val & 0x00010003u,
                     name: "UTMI_CKTRIM");
         }
 

@@ -31,6 +31,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             wpmr = 0;
             wpsr = 0;
             mor = 0x00000008u;  // MOSCRCEN=1 per DS60001527D §31.20.7
+            uckr = 0;
             pllar = 0x3F00;
             usb = 0;
             System.Array.Clear(pck, 0, pck.Length);
@@ -82,8 +83,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Registers.SystemClockEnable.Define(this)
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    // DS60001527D §31.19: PMC_SCER is not write-protected by PMC_WPMR
-                    scsr |= (uint)val;
+                    if(CheckWriteProtection((uint)Registers.SystemClockEnable))
+                    {
+                        scsr |= (uint)val;
+                    }
                 }, name: "PMC_SCER");
 
             Registers.SystemClockDisable.Define(this)
@@ -361,11 +364,35 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             ocr = (uint)val;
                         }
                     }, name: "PMC_OCR");
+
+            Registers.UtmiClock.Define(this)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => uckr,
+                    writeCallback: (_, val) =>
+                    {
+                        if(CheckWriteProtection((uint)Registers.UtmiClock))
+                        {
+                            uckr = (uint)val & 0x01F10000u; // UPLLEN(16), UPLLCOUNT(23:20), BIASEN(24)
+                            if((uckr & (1u << 16)) != 0)
+                            {
+                                sr |= (1u << 6); // LOCKU
+                            }
+                            else
+                            {
+                                sr &= ~(1u << 6);
+                            }
+                            UpdateInterrupts();
+                        }
+                    }, name: "CKGR_UCKR");
+
+            Registers.Version.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000401u, name: "PMC_VERSION");
         }
 
         private uint scsr;
         private uint pcsr0;
         private uint pcsr1;
+        private uint uckr;
         private uint mor;
         private uint pllar;
         private uint mckr;
@@ -393,6 +420,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             PeripheralClockEnable0 = 0x010,
             PeripheralClockDisable0 = 0x014,
             PeripheralClockStatus0 = 0x018,
+            UtmiClock = 0x01C,
             MainOscillator = 0x020,
             MainClockFreq = 0x024,
             Plla = 0x028,
@@ -407,6 +435,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             FastStartupPolarity = 0x074,
             WriteProtectionMode = 0x0E4,
             WriteProtectionStatus = 0x0E8,
+            Version = 0x0FC,
             PeripheralClockEnable1 = 0x100,
             PeripheralClockDisable1 = 0x104,
             PeripheralClockStatus1 = 0x108,

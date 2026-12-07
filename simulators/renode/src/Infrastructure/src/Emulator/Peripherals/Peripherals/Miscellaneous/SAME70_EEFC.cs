@@ -233,6 +233,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     wpsr = 0; // Read-to-Clear
                     return v;
                 }, name: "EEFC_WPSR");
+
+            RegistersCollection.DefineRegister(0xFC)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000201u, name: "EEFC_VERSION");
         }
 
         private uint fmr;

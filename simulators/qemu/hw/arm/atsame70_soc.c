@@ -99,6 +99,8 @@ static uint64_t sam_pmc_read(void *opaque, hwaddr offset, unsigned size)
         s->pmc_wpsr = 0;
         return val;
     }
+    case 0x0FC: /* PMC_VERSION */
+        return 0x00000401U;
     default:
         return 0;
     }
@@ -465,6 +467,8 @@ static uint64_t sam_eefc_read(void *opaque, hwaddr offset, unsigned size)
         s->eefc_wpsr = 0; /* Read-to-Clear */
         return val;
     }
+    case 0xFC: /* EEFC_VERSION */
+        return 0x00000201U;
     default:
         return 0;
     }
@@ -1410,6 +1414,8 @@ static uint64_t sam_acc_read(void *opaque, hwaddr offset, unsigned size)
         s->acc_wpsr = 0;
         return v;
     }
+    case 0xFC: /* ACC_VER */
+        return 0x00000110U;
     default: return 0;
     }
 }
