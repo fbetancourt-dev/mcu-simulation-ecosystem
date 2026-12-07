@@ -54,6 +54,8 @@ struct SamUartState {
     uint32_t rtor; /* Receiver Time-out / UART_CMPR */
     uint32_t ttgr; /* Transmitter Timeguard */
     uint32_t fidi; /* FI DI Ratio */
+    uint32_t if_reg; /* IrDA Filter */
+    uint32_t man;    /* Manchester Configuration */
     uint32_t wpmr; /* Write Protection Mode Register */
     uint32_t wpsr; /* Write Protection Status Register */
 

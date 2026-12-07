@@ -1008,6 +1008,12 @@ static void nvic_nmi_trigger(void *opaque, int n, int level)
     }
 }
 
+static uint32_t m7_itcmcr;
+static uint32_t m7_dtcmcr;
+static uint32_t m7_ahbpcr;
+static uint32_t m7_cacr;
+static uint32_t m7_abfsr;
+
 static uint32_t nvic_readl(NVICState *s, uint32_t offset, MemTxAttrs attrs)
 {
     ARMCPU *cpu = s->cpu;
@@ -1567,6 +1573,16 @@ static uint32_t nvic_readl(NVICState *s, uint32_t offset, MemTxAttrs attrs)
         return cpu->isar.mvfr1;
     case 0xf48: /* MVFR2 */
         return cpu->isar.mvfr2;
+    case 0xf90: /* ITCMCR */
+        return m7_itcmcr;
+    case 0xf94: /* DTCMCR */
+        return m7_dtcmcr;
+    case 0xf98: /* AHBPCR */
+        return m7_ahbpcr;
+    case 0xf9c: /* CACR */
+        return m7_cacr;
+    case 0xfa8: /* ABFSR */
+        return m7_abfsr;
     default:
     bad_offset:
         qemu_log_mask(LOG_GUEST_ERROR, "NVIC: Bad read offset 0x%x\n", offset);
@@ -2204,6 +2220,21 @@ static void nvic_writel(NVICState *s, uint32_t offset, uint32_t value,
     case 0xf74: /* DCCISW */
     case 0xf78: /* BPIALL */
         /* Cache and branch predictor maintenance: for QEMU these always NOP */
+        break;
+    case 0xf90: /* ITCMCR */
+        m7_itcmcr = value & 0x7FU;
+        break;
+    case 0xf94: /* DTCMCR */
+        m7_dtcmcr = value & 0x7FU;
+        break;
+    case 0xf98: /* AHBPCR */
+        m7_ahbpcr = value & 0x0FU;
+        break;
+    case 0xf9c: /* CACR */
+        m7_cacr = value & 0x07U;
+        break;
+    case 0xfa8: /* ABFSR */
+        m7_abfsr = 0;
         break;
     default:
     bad_offset:

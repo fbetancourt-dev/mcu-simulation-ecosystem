@@ -106,6 +106,12 @@ static uint64_t sam_uart_read(void *opaque, hwaddr offset, unsigned size)
     case 0x40: /* US_FIDI */
         val = s->is_usart ? s->fidi : 0;
         break;
+    case 0x4C: /* US_IF */
+        val = s->is_usart ? s->if_reg : 0;
+        break;
+    case 0x50: /* US_MAN */
+        val = s->is_usart ? s->man : 0;
+        break;
     case 0xFC: /* US_VERSION / UART_VERSION */
         val = 0x00000830U;
         break;
@@ -257,18 +263,50 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         break;
 
     case 0x24: /* US_RTOR / UART_CMPR */
+        if (s->wpmr & 1U) {
+            s->wpsr = 1U | ((uint32_t)offset << 8);
+            break;
+        }
         s->rtor = s->is_usart ? (val32 & 0xFFFFU) : val32;
         break;
 
     case 0x28: /* US_TTGR */
         if (s->is_usart) {
+            if (s->wpmr & 1U) {
+                s->wpsr = 1U | ((uint32_t)offset << 8);
+                break;
+            }
             s->ttgr = val32 & 0xFFU;
         }
         break;
 
     case 0x40: /* US_FIDI */
         if (s->is_usart) {
+            if (s->wpmr & 1U) {
+                s->wpsr = 1U | ((uint32_t)offset << 8);
+                break;
+            }
             s->fidi = val32 & 0x7FFU;
+        }
+        break;
+
+    case 0x4C: /* US_IF */
+        if (s->is_usart) {
+            if (s->wpmr & 1U) {
+                s->wpsr = 1U | ((uint32_t)offset << 8);
+                break;
+            }
+            s->if_reg = val32 & 0xFFU;
+        }
+        break;
+
+    case 0x50: /* US_MAN */
+        if (s->is_usart) {
+            if (s->wpmr & 1U) {
+                s->wpsr = 1U | ((uint32_t)offset << 8);
+                break;
+            }
+            s->man = val32;
         }
         break;
 
@@ -317,6 +355,8 @@ static void sam_uart_reset(DeviceState *dev)
     s->rtor = 0;
     s->ttgr = 0;
     s->fidi = 0x174U;
+    s->if_reg = 0;
+    s->man = 0xB0011004U;
     s->wpmr = 0;
     s->wpsr = 0;
     qemu_set_irq(s->irq, 0);

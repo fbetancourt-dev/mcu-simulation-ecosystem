@@ -1947,6 +1947,58 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R630] XDMAC GRWS/GRWR/GSWF, AES GCM/URAD & HSMCI FIFO_5FC: [FAIL]\n");
     }
     }
+
+    /* R631-R650: USART1 IF/MAN/WPMR, PWM0 SCM/OSS/OSC/FMR/WPCR & Cortex-M7 CACR/AHBPCR */
+    {
+    volatile uint32_t *us_if   = (volatile uint32_t *)0x4002804CU;
+    volatile uint32_t *us_man  = (volatile uint32_t *)0x40028050U;
+    volatile uint32_t *us_wpmr = (volatile uint32_t *)0x400280E4U;
+    volatile uint32_t *us_wpsr = (volatile uint32_t *)0x400280E8U;
+    uint32_t man_reset = *us_man;
+    *us_wpmr = 0x55534101U; /* Lock USART1 */
+    *us_if   = 0x2AU;       /* Blocked */
+    *us_man  = 0x12345678U; /* Blocked -> WPSR 0x50 */
+    uint32_t us_wpsr_v = *us_wpsr;
+    *us_wpmr = 0x55534100U;
+    *us_if   = 0x2AU;
+    bool usart_ok = (man_reset == 0xB0011004U) && (*us_man == 0xB0011004U) &&
+                    (*us_if == 0x2AU) && ((us_wpsr_v & 1U) == 1U) && (((us_wpsr_v >> 8) & 0xFFFFU) == 0x50U);
+    *us_if = 0U;
+
+    volatile uint32_t *pwm_scm  = (volatile uint32_t *)0x40020020U;
+    volatile uint32_t *pwm_oss  = (volatile uint32_t *)0x40020044U;
+    volatile uint32_t *pwm_osc  = (volatile uint32_t *)0x40020048U;
+    volatile uint32_t *pwm_os   = (volatile uint32_t *)0x40020054U;
+    volatile uint32_t *pwm_oov  = (volatile uint32_t *)0x40020058U;
+    volatile uint32_t *pwm_fmr  = (volatile uint32_t *)0x4002005CU;
+    volatile uint32_t *pwm_wpcr = (volatile uint32_t *)0x400200E4U;
+    volatile uint32_t *pwm_wpsr = (volatile uint32_t *)0x400200E8U;
+    *pwm_wpcr = 0x50574D00U | (0x21U << 2) | 0x01U; /* Enable WP groups 0 & 5 */
+    *pwm_scm  = 0x03U; /* Blocked */
+    *pwm_fmr  = 0x0FU; /* Blocked -> WPSR 0x5C */
+    uint32_t pwm_wpsr_v = *pwm_wpsr;
+    *pwm_wpcr = 0x50574D00U | (0x21U << 2) | 0x00U; /* Disable WP */
+    *pwm_oss  = 0x00010001U;
+    bool pwm_os_ok = ((*pwm_os & 0x00010001U) == 0x00010001U);
+    *pwm_osc  = 0x00010001U;
+    *pwm_oov  = 0x00020002U;
+    bool pwm_ok = pwm_os_ok && (*pwm_os == 0U) && (*pwm_oov == 0x00020002U) &&
+                  ((pwm_wpsr_v & (1U << 7)) != 0U) && (((pwm_wpsr_v >> 16) & 0xFFFFU) == 0x5CU);
+    *pwm_oov = 0U;
+
+    volatile uint32_t *scb_ahbpcr = (volatile uint32_t *)0xE000EF98U;
+    volatile uint32_t *scb_cacr   = (volatile uint32_t *)0xE000EF9CU;
+    *scb_ahbpcr = 0x01U;
+    *scb_cacr   = 0x01U;
+    bool m7_ok = ((*scb_ahbpcr & 0x01U) == 0x01U) && ((*scb_cacr & 0x01U) == 0x01U);
+    *scb_ahbpcr = 0U; *scb_cacr = 0U;
+
+    if (usart_ok && pwm_ok && m7_ok) {
+        uart_puts("[NC-SAME70-R650] USART1 IF/MAN/WPMR, PWM0 OSS/OSC/FMR/WPCR & M7 CACR/AHBPCR: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R650] USART1 IF/MAN/WPMR, PWM0 OSS/OSC/FMR/WPCR & M7 CACR/AHBPCR: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

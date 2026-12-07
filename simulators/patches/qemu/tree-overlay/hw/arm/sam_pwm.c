@@ -77,6 +77,9 @@ static uint64_t sam_pwm_read(void *opaque, hwaddr offset, unsigned size)
             s->isr1 = 0;
             qemu_set_irq(s->irq, (s->isr2 & s->imr2) != 0);
             break;
+        case 0x20: val = s->scm; break;
+        case 0x28: val = s->scuc; break;
+        case 0x2C: val = s->scup; break;
         case 0x3C: /* PWM_IMR2 */
             val = s->imr2;
             break;
@@ -85,6 +88,15 @@ static uint64_t sam_pwm_read(void *opaque, hwaddr offset, unsigned size)
             s->isr2 = 0;
             qemu_set_irq(s->irq, (s->isr1 & s->imr1) != 0);
             break;
+        case 0x54: val = s->os; break;
+        case 0x58: val = s->oov; break;
+        case 0x5C: val = s->fmr; break;
+        case 0x60: val = s->fsr; break;
+        case 0x68: val = s->fpv1; break;
+        case 0x6C: val = s->fpe; break;
+        case 0x7C: val = s->elmr[0]; break;
+        case 0x80: val = s->elmr[1]; break;
+        case 0xC0: val = s->fpv2; break;
         case 0xFC: /* PWM_VERSION */
             val = 0x00000511U;
             break;
@@ -171,6 +183,13 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             s->imr1 &= ~val32;
             qemu_set_irq(s->irq, ((s->isr1 & s->imr1) | (s->isr2 & s->imr2)) != 0);
             break;
+        case 0x20: /* PWM_SCM */
+            if (s->wpcr & 0x01) { s->wpsr = (1U << 7) | (0x20U << 16); return; }
+            s->scm = val32;
+            break;
+        case 0x28: s->scuc = val32 & 0x1U; break;
+        case 0x2C: s->scup = val32 & 0xFFU; break;
+        case 0x30: s->scup = (s->scup & 0xF0U) | (val32 & 0x0FU); break;
         case 0x34: /* PWM_IER2 */
             s->imr2 |= val32;
             qemu_set_irq(s->irq, ((s->isr1 & s->imr1) | (s->isr2 & s->imr2)) != 0);
@@ -179,6 +198,25 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             s->imr2 &= ~val32;
             qemu_set_irq(s->irq, ((s->isr1 & s->imr1) | (s->isr2 & s->imr2)) != 0);
             break;
+        case 0x44: case 0x4C: s->os |= (val32 & 0x000F000FU); break;  /* OSS/OSSUPD */
+        case 0x48: case 0x50: s->os &= ~(val32 & 0x000F000FU); break; /* OSC/OSCUPD */
+        case 0x58: s->oov = val32 & 0x000F000FU; break;
+        case 0x5C:
+            if (s->wpcr & 0x20) { s->wpsr = (1U << 7) | (0x5CU << 16); return; }
+            s->fmr = val32;
+            break;
+        case 0x64: s->fsr &= ~val32; break;
+        case 0x68:
+            if (s->wpcr & 0x20) { s->wpsr = (1U << 7) | (0x68U << 16); return; }
+            s->fpv1 = val32;
+            break;
+        case 0x6C:
+            if (s->wpcr & 0x20) { s->wpsr = (1U << 7) | (0x6CU << 16); return; }
+            s->fpe = val32;
+            break;
+        case 0x7C: s->elmr[0] = val32; break;
+        case 0x80: s->elmr[1] = val32; break;
+        case 0xC0: s->fpv2 = val32; break;
         case PWM_WPCR:
             if ((val32 & 0xFFFFFF00U) == PWM_WPKEY) {
                 uint8_t cmd = val32 & 0x03;

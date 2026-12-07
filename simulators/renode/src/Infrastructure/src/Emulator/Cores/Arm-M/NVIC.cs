@@ -1844,7 +1844,15 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                 .WithTag("SZ (TCM Size)", 3, 4)
                 .WithReservedBits(7, 25)
             );
+            Registers.AHBPControl.Define(RegisterCollection)
+                .WithValueField(0, 32, valueProviderCallback: _ => m7Ahbpcr, writeCallback: (_, v) => m7Ahbpcr = (uint)v & 0x0Fu, name: "AHBPCR");
+            Registers.L1CacheControl.Define(RegisterCollection)
+                .WithValueField(0, 32, valueProviderCallback: _ => m7Cacr, writeCallback: (_, v) => m7Cacr = (uint)v & 0x07u, name: "CACR");
+            Registers.AuxiliaryBusFaultStatus.Define(RegisterCollection)
+                .WithValueField(0, 32, valueProviderCallback: _ => m7Abfsr, writeCallback: (_, v) => m7Abfsr = 0u, name: "ABFSR");
         }
+
+        private uint m7Ahbpcr, m7Cacr, m7Abfsr;
 
         private void InitInterrupts()
         {

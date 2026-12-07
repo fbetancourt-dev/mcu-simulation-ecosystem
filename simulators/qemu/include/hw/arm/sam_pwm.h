@@ -41,6 +41,17 @@ struct SamPwmState {
 
     uint32_t wpcr;
     uint32_t wpsr;
+    uint32_t scm;
+    uint32_t scuc;
+    uint32_t scup;
+    uint32_t os;
+    uint32_t oov;
+    uint32_t fmr;
+    uint32_t fsr;
+    uint32_t fpv1;
+    uint32_t fpe;
+    uint32_t elmr[2];
+    uint32_t fpv2;
 
     SamPwmChannel channels[4];
 };

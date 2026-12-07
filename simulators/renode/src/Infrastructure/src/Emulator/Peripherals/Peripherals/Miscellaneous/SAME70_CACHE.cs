@@ -182,7 +182,6 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         var l = lines[lineIdx];
                         if(l.CpuDirty)
                         {
-                            status |= SrStaleRxRead; // unused here
                             status |= SrDirtyTxRead;
                         }
                         uint word = 0;
