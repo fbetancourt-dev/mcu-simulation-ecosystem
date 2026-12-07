@@ -342,8 +342,15 @@ static void sam_icm_write(void *opaque, hwaddr offset, uint64_t val, unsigned si
             s->sr |= SAM_ICM_CTRL_ENABLE;
             sam_icm_process_regions(s);
         }
-        /* REHASH bits [7:4] */
-        if (val32 & (0x0F << 4)) {
+        /* RMEN bits [11:8] clear SR.RMDIS[11:8]; RMDIS bits [15:12] set SR.RMDIS[11:8] */
+        if (val32 & (0x0FU << 8)) {
+            s->sr &= ~((val32 & (0x0FU << 8)));
+        }
+        if (val32 & (0x0FU << 12)) {
+            s->sr |= ((val32 >> 4) & (0x0FU << 8));
+        }
+        /* REHASH bits [7:4] only trigger when ICM is enabled */
+        if ((val32 & (0x0FU << 4)) && (s->sr & SAM_ICM_CTRL_ENABLE)) {
             sam_icm_process_regions(s);
         }
         break;

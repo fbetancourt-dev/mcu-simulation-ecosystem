@@ -36,6 +36,7 @@ namespace Antmicro.Renode.Peripherals.Analog
             over = 0;
             cwr = 0;
             cgr = 0;
+            shmr = 0;
             diffr = 0;
             cselr = 0;
             tempmr = 0;
@@ -170,6 +171,8 @@ namespace Antmicro.Renode.Peripherals.Analog
                 .WithValueField(0, 32, valueProviderCallback: _ => cwr, writeCallback: (_, val) => { if(CheckWriteProtection(0x50)) cwr = (uint)val; }, name: "AFEC_CWR");
             RegistersCollection.DefineRegister(0x54) // AFEC_CGR
                 .WithValueField(0, 32, valueProviderCallback: _ => cgr, writeCallback: (_, val) => { if(CheckWriteProtection(0x54)) cgr = (uint)val; }, name: "AFEC_CGR");
+            RegistersCollection.DefineRegister(0x58) // AFEC_SHMR
+                .WithValueField(0, 32, valueProviderCallback: _ => shmr, writeCallback: (_, val) => { if(CheckWriteProtection(0x58)) shmr = (uint)val & 0x00000FFFu; }, name: "AFEC_SHMR");
             RegistersCollection.DefineRegister(0x60) // AFEC_DIFFR
                 .WithValueField(0, 32, valueProviderCallback: _ => diffr, writeCallback: (_, val) => { if(CheckWriteProtection(0x60)) diffr = (uint)val; }, name: "AFEC_DIFFR");
             RegistersCollection.DefineRegister(0x64) // AFEC_CSELR (Errata 2.1: NOT write-protected)
@@ -208,7 +211,7 @@ namespace Antmicro.Renode.Peripherals.Analog
             RegistersCollection.DefineRegister(0x74) // AFEC_TEMPCWR
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => tempcwr,
-                    writeCallback: (_, val) => tempcwr = (uint)val & 0x0FFF0FFFu,
+                    writeCallback: (_, val) => { if(CheckWriteProtection(0x74)) tempcwr = (uint)val & 0x0FFF0FFFu; },
                     name: "AFEC_TEMPCWR");
 
             RegistersCollection.DefineRegister(0x94) // AFEC_ACR (protected by WPEN)
@@ -264,7 +267,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         }
 
         private uint cr, mr, emr, seq1r, seq2r, chsr, lcdr, imr, isr;
-        private uint over, cwr, cgr, diffr, cselr, tempmr, tempcwr, acr, cosr, cvr, ceocfr;
+        private uint over, cwr, cgr, shmr, diffr, cselr, tempmr, tempcwr, acr, cosr, cvr, ceocfr;
         private readonly uint[] cocr = new uint[NumChannels];
         private readonly uint[] cdr = new uint[NumChannels];
         private uint wpen, wpsr;

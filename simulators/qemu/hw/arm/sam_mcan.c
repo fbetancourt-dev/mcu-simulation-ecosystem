@@ -221,15 +221,15 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         sam_mcan_update_irq(s);
         break;
     case MCAN_IE:
-        s->ie = val;
+        s->ie = val & 0x3FFFFFFFU;
         sam_mcan_update_irq(s);
         break;
     case MCAN_ILS:
-        s->ils = val;
+        s->ils = val & 0x3FFFFFFFU;
         sam_mcan_update_irq(s);
         break;
     case MCAN_ILE:
-        s->ile = val;
+        s->ile = val & 0x00000003U;
         sam_mcan_update_irq(s);
         break;
     case MCAN_GFC:

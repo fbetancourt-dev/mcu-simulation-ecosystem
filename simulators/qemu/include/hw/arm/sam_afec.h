@@ -34,6 +34,7 @@ struct SamAFECState {
     uint32_t over;
     uint32_t cwr;
     uint32_t cgr;
+    uint32_t shmr;
     uint32_t diffr;
     uint32_t cselr;
     uint32_t tempmr;

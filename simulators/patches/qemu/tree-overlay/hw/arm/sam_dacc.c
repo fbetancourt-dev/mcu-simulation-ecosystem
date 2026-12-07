@@ -158,7 +158,7 @@ static void sam_dacc_write(void *opaque, hwaddr offset, uint64_t val64, unsigned
     }
 
     case DACC_TRIGR:
-        s->trigr = val;
+        s->trigr = val & 0x00770773U;
         break;
 
     case DACC_CHER:
@@ -233,12 +233,12 @@ static void sam_dacc_write(void *opaque, hwaddr offset, uint64_t val64, unsigned
     }
 
     case DACC_IER:
-        s->imr |= val;
+        s->imr |= (val & 0x33U);
         sam_dacc_update_irq(s);
         break;
 
     case DACC_IDR:
-        s->imr &= ~val;
+        s->imr &= ~(val & 0x33U);
         sam_dacc_update_irq(s);
         break;
 

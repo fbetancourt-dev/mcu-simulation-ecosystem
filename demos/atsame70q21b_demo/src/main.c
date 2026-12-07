@@ -2102,6 +2102,52 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R690] TWIHS SWRST/MMR, TC0 RAB/QISR, PIOC PCMR/WPMR & SUPC Masks: [FAIL]\n");
     }
     }
+
+    /* R691-R710: AFEC SHMR/TEMPCWR WP, ICM RMEN/RMDIS, MCAN ILE/IE & DACC Masks */
+    {
+    volatile uint32_t *afec_shmr    = (volatile uint32_t *)0x4003C058U;
+    volatile uint32_t *afec_tempcwr = (volatile uint32_t *)0x4003C074U;
+    volatile uint32_t *afec_wpmr    = (volatile uint32_t *)0x4003C0E4U;
+    volatile uint32_t *afec_wpsr    = (volatile uint32_t *)0x4003C0E8U;
+    *afec_wpmr    = 0x41444301U; /* Lock AFEC0 */
+    *afec_shmr    = 0x0555U;
+    *afec_tempcwr = 0x01230456U;
+    uint32_t afec_wpsr_v = *afec_wpsr;
+    *afec_wpmr = 0x41444300U;
+    *afec_shmr = 0xFFFFU;
+    bool afec_ok = (afec_wpsr_v == 0x00007401U) && (*afec_tempcwr == 0U) && (*afec_shmr == 0x0FFFU);
+    *afec_shmr = 0U;
+
+    volatile uint32_t *icm_ctrl = (volatile uint32_t *)0x40048004U;
+    volatile uint32_t *icm_sr   = (volatile uint32_t *)0x40048008U;
+    *icm_ctrl = (1U << 1); /* DISABLE */
+    *icm_ctrl = (0xFU << 12); /* RMDIS */
+    bool icm_dis = ((*icm_sr & 0xF00U) == 0xF00U);
+    *icm_ctrl = (0xFU << 8); /* RMEN */
+    bool icm_en  = ((*icm_sr & 0xF00U) == 0U);
+
+    volatile uint32_t *mcan_ie  = (volatile uint32_t *)0x40030054U;
+    volatile uint32_t *mcan_ile = (volatile uint32_t *)0x4003005CU;
+    *mcan_ie  = 0xFFFFFFFFU;
+    *mcan_ile = 0xFFFFFFFFU;
+    bool mcan_ok = (*mcan_ie == 0x3FFFFFFFU) && (*mcan_ile == 0x03U);
+    *mcan_ie = 0U; *mcan_ile = 0U;
+
+    volatile uint32_t *dacc_trigr = (volatile uint32_t *)0x40040008U;
+    volatile uint32_t *dacc_ier   = (volatile uint32_t *)0x40040024U;
+    volatile uint32_t *dacc_idr   = (volatile uint32_t *)0x40040028U;
+    volatile uint32_t *dacc_imr   = (volatile uint32_t *)0x4004002CU;
+    *dacc_trigr = 0xFFFFFFFFU;
+    *dacc_ier   = 0xFFFFFFFFU;
+    bool dacc_ok = (*dacc_trigr == 0x00770773U) && (*dacc_imr == 0x33U);
+    *dacc_trigr = 0U; *dacc_idr = 0x33U;
+
+    if (afec_ok && icm_dis && icm_en && mcan_ok && dacc_ok) {
+        uart_puts("[NC-SAME70-R710] AFEC SHMR/TEMPCWR_WP, ICM RMEN/RMDIS, MCAN & DACC Masks: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R710] AFEC SHMR/TEMPCWR_WP, ICM RMEN/RMDIS, MCAN & DACC Masks: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

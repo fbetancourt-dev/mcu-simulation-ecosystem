@@ -31,6 +31,7 @@
 #define AFEC_OVER  0x4C
 #define AFEC_CWR   0x50
 #define AFEC_CGR   0x54
+#define AFEC_SHMR  0x58
 #define AFEC_DIFFR 0x60
 #define AFEC_CSELR 0x64
 #define AFEC_CDR   0x68
@@ -122,6 +123,7 @@ static uint64_t sam_afec_read(void *opaque, hwaddr offset, unsigned size)
     }
     case AFEC_CWR:   return s->cwr;
     case AFEC_CGR:   return s->cgr;
+    case AFEC_SHMR:  return s->shmr;
     case AFEC_DIFFR: return s->diffr;
     case AFEC_CSELR: return s->cselr;
     case AFEC_CDR: {
@@ -184,8 +186,9 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
     if (s->wpen) {
         if (offset == AFEC_MR || offset == AFEC_EMR || offset == AFEC_SEQ1R ||
             offset == AFEC_SEQ2R || offset == AFEC_CHER || offset == AFEC_CHDR ||
-            offset == AFEC_CWR || offset == AFEC_CGR || offset == AFEC_DIFFR ||
-            offset == AFEC_COCR || offset == AFEC_TEMPMR || offset == AFEC_ACR) {
+            offset == AFEC_CWR || offset == AFEC_CGR || offset == AFEC_SHMR ||
+            offset == AFEC_DIFFR || offset == AFEC_COCR || offset == AFEC_TEMPMR ||
+            offset == AFEC_TEMPCWR || offset == AFEC_ACR) {
             s->wpsr = (((uint32_t)offset & 0xFFFF) << 8) | 1U;
             return;
         }
@@ -233,6 +236,9 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         break;
     case AFEC_CGR:
         s->cgr = val32;
+        break;
+    case AFEC_SHMR:
+        s->shmr = val32 & 0x00000FFFU;
         break;
     case AFEC_DIFFR:
         s->diffr = val32;
@@ -296,6 +302,7 @@ static void sam_afec_reset(DeviceState *dev)
     s->over = 0;
     s->cwr = 0;
     s->cgr = 0;
+    s->shmr = 0;
     s->diffr = 0;
     s->cselr = 0;
     s->tempmr = 0;

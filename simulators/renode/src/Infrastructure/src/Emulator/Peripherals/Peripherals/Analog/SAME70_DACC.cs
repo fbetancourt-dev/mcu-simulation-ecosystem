@@ -112,7 +112,7 @@ namespace Antmicro.Renode.Peripherals.Analog
                     {
                         if(CheckWriteProtection(0x08))
                         {
-                            trigr = (uint)val;
+                            trigr = (uint)val & 0x00770773u;
                         }
                     }, name: "DACC_TRIGR");
 
@@ -201,14 +201,14 @@ namespace Antmicro.Renode.Peripherals.Analog
             RegistersCollection.DefineRegister(0x24) // DACC_IER
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    imr |= (uint)val;
+                    imr |= ((uint)val & 0x33u);
                     UpdateInterrupts();
                 }, name: "DACC_IER");
 
             RegistersCollection.DefineRegister(0x28) // DACC_IDR
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    imr &= ~(uint)val;
+                    imr &= ~((uint)val & 0x33u);
                     UpdateInterrupts();
                 }, name: "DACC_IDR");
 

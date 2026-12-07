@@ -86,6 +86,8 @@ static void sam_usbhs_write(void *opaque, hwaddr offset, uint64_t value,
             s->devimr = 0;
             s->devept = 0;
             memset(s->deveptcfg, 0, sizeof(s->deveptcfg));
+            memset(s->deveptisr, 0, sizeof(s->deveptisr));
+            memset(s->deveptimr, 0, sizeof(s->deveptimr));
         }
         sam_usbhs_update_irq(s);
         break;
