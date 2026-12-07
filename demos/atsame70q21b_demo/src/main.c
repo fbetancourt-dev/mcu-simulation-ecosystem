@@ -2148,6 +2148,58 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R710] AFEC SHMR/TEMPCWR_WP, ICM RMEN/RMDIS, MCAN & DACC Masks: [FAIL]\n");
     }
     }
+
+    /* R711-R730: GMAC SA1/UR RW, SPI_MR Mask, MATRIX Masks, ACC SWRST->WPMR, RTC/RTT Masks */
+    {
+    volatile uint32_t *gmac_ur   = (volatile uint32_t *)0x4005000CU;
+    volatile uint32_t *gmac_sa1b = (volatile uint32_t *)0x40050088U;
+    volatile uint32_t *gmac_sa1t = (volatile uint32_t *)0x4005008CU;
+    uint32_t ur_orig = *gmac_ur, sa1b_orig = *gmac_sa1b, sa1t_orig = *gmac_sa1t;
+    *gmac_ur   = 0x00000001U;
+    *gmac_sa1b = 0x44332211U;
+    *gmac_sa1t = 0x00006655U;
+    bool gmac_ok = ((*gmac_ur & 0x1U) == 0x1U) && (*gmac_sa1b == 0x44332211U) && ((*gmac_sa1t & 0xFFFFU) == 0x6655U);
+    *gmac_ur = ur_orig; *gmac_sa1b = sa1b_orig; *gmac_sa1t = sa1t_orig;
+
+    volatile uint32_t *spi_mr = (volatile uint32_t *)0x40008004U;
+    uint32_t spi_mr_orig = *spi_mr;
+    *spi_mr = 0xFFFFFFFFU;
+    bool spi_ok = (*spi_mr == 0xFF0F00B7U);
+    *spi_mr = spi_mr_orig;
+
+    volatile uint32_t *mat_pras0 = (volatile uint32_t *)0x40088080U;
+    volatile uint32_t *mat_smc   = (volatile uint32_t *)0x40088124U;
+    uint32_t pras0_orig = *mat_pras0, smc_orig = *mat_smc;
+    *mat_pras0 = 0xFFFFFFFFU;
+    *mat_smc   = 0xFFFFFFFFU;
+    bool mat_ok = (*mat_pras0 == 0x33333333U) && (*mat_smc == 0x0000001FU);
+    *mat_pras0 = pras0_orig; *mat_smc = smc_orig;
+
+    volatile uint32_t *acc_cr   = (volatile uint32_t *)0x40044000U;
+    volatile uint32_t *acc_mr   = (volatile uint32_t *)0x40044004U;
+    volatile uint32_t *acc_wpmr = (volatile uint32_t *)0x400440E4U;
+    volatile uint32_t *acc_wpsr = (volatile uint32_t *)0x400440E8U;
+    *acc_wpmr = 0x41434301U; /* Lock ACC */
+    *acc_cr   = 0x1U;        /* SWRST must NOT clear WPMR */
+    *acc_mr   = 0x0101U;     /* Should be blocked */
+    uint32_t acc_wpsr_v = *acc_wpsr;
+    bool acc_ok = (*acc_mr == 0U) && (acc_wpsr_v == 0x00000401U);
+    *acc_wpmr = 0x41434300U;
+
+    volatile uint32_t *rtc_mr = (volatile uint32_t *)0x400E1864U;
+    volatile uint32_t *rtt_mr = (volatile uint32_t *)0x400E1830U;
+    uint32_t rtc_mr_orig = *rtc_mr, rtt_mr_orig = *rtt_mr;
+    *rtc_mr = 0xFFFFFFFFU;
+    *rtt_mr = 0xFFFBFFFFU;
+    bool rtc_rtt_ok = (*rtc_mr == 0x3777FF13U) && (*rtt_mr == 0x0113FFFFU);
+    *rtc_mr = rtc_mr_orig; *rtt_mr = rtt_mr_orig & ~(1U << 18);
+
+    if (gmac_ok && spi_ok && mat_ok && acc_ok && rtc_rtt_ok) {
+        uart_puts("[NC-SAME70-R730] GMAC SA1/UR, SPI/MATRIX/RTC/RTT Masks & ACC SWRST_WP: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R730] GMAC SA1/UR, SPI/MATRIX/RTC/RTT Masks & ACC SWRST_WP: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

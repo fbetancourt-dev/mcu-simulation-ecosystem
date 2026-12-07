@@ -148,6 +148,10 @@ namespace Antmicro.Renode.Peripherals.Network
                     .WithTag("lpi_indicate_pclk", 7, 1)
                     .WithReservedBits(8, 24)
                 },
+                {(long)Registers.UserInputOutput, new DoubleWordRegister(this)
+                    .WithFlag(0, name: "rmii")
+                    .WithReservedBits(1, 31)
+                },
                 {(long)Registers.DmaConfiguration, new DoubleWordRegister(this, 0x00020784)
                     .WithTag("amba_burst_length", 0, 4)
                     .WithReservedBits(5, 1)
@@ -303,10 +307,30 @@ namespace Antmicro.Renode.Peripherals.Network
                     .WithValueField(0, 31, name: "phy_management", writeCallback: (_, value) => HandlePhyWrite((uint)value), valueProviderCallback: _ => HandlePhyRead())
                 },
                 {(long)Registers.SpecificAddress1Bottom, new DoubleWordRegister(this)
-                    .WithValueField(0, 32, valueProviderCallback: _ => BitConverter.ToUInt32(MAC.Bytes, 0))
+                    .WithValueField(0, 32,
+                        valueProviderCallback: _ => BitConverter.ToUInt32(MAC.Bytes, 0),
+                        writeCallback: (_, value) =>
+                        {
+                            var bytes = (byte[])MAC.Bytes.Clone();
+                            BitConverter.GetBytes((uint)value).CopyTo(bytes, 0);
+                            ulong macVal = ((ulong)bytes[0] << 40) | ((ulong)bytes[1] << 32) |
+                                           ((ulong)bytes[2] << 24) | ((ulong)bytes[3] << 16) |
+                                           ((ulong)bytes[4] << 8)  |  (ulong)bytes[5];
+                            MAC = new MACAddress(macVal);
+                        })
                 },
                 {(long)Registers.SpecificAddress1Top, new DoubleWordRegister(this)
-                    .WithValueField(0, 16, valueProviderCallback: _ => BitConverter.ToUInt16(MAC.Bytes, 4))
+                    .WithValueField(0, 16,
+                        valueProviderCallback: _ => BitConverter.ToUInt16(MAC.Bytes, 4),
+                        writeCallback: (_, value) =>
+                        {
+                            var bytes = (byte[])MAC.Bytes.Clone();
+                            BitConverter.GetBytes((ushort)value).CopyTo(bytes, 4);
+                            ulong macVal = ((ulong)bytes[0] << 40) | ((ulong)bytes[1] << 32) |
+                                           ((ulong)bytes[2] << 24) | ((ulong)bytes[3] << 16) |
+                                           ((ulong)bytes[4] << 8)  |  (ulong)bytes[5];
+                            MAC = new MACAddress(macVal);
+                        })
                     .WithTag("filter_type", 16, 1)
                     .WithReservedBits(17, 15)
                 },

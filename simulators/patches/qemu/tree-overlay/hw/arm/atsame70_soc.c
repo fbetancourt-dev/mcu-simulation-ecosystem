@@ -960,7 +960,7 @@ static void sam_rtt_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             s->rtt_vr = 0;
         }
         /* RTTRST is self-clearing command bit in hardware */
-        s->rtt_mr = val32 & ~(1U << 18);
+        s->rtt_mr = val32 & 0x0113FFFFU & ~(1U << 18);
         sam_rtt_rearm(s);
         sam_rtt_update_irq(s);
         break;
@@ -1071,7 +1071,7 @@ static void sam_rtc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         if (s->rtc_wpmr & 1U) {
             break;
         }
-        s->rtc_cr = val32;
+        s->rtc_cr = val32 & 0x00030303U;
         /* Silicon Truth: UPDTIM (bit 0) or UPDCAL (bit 1) asserts ACKUPD in RTC_SR */
         if (val32 & 0x03) {
             s->rtc_sr |= (1U << 0); /* ACKUPD = 1 */
@@ -1080,7 +1080,7 @@ static void sam_rtc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         break;
     case RTC_MR:
         if (!(s->rtc_wpmr & 1U)) {
-            s->rtc_mr = val32;
+            s->rtc_mr = val32 & 0x3777FF13U;
         }
         break;
     case RTC_TIMR:
@@ -1548,8 +1548,6 @@ static void sam_acc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             s->acc_imr = 0;
             s->acc_isr = 0;
             s->acc_acr = 0;
-            s->acc_wpmr = 0;
-            s->acc_wpsr = 0;
             sam_acc_update_irq(s);
         }
         break;

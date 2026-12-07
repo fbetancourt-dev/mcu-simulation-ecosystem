@@ -98,7 +98,7 @@ static void sam_matrix_write(void *opaque, hwaddr offset, uint64_t value, unsign
         if (offset >= HMATRIX_PRS_BASE && offset < HMATRIX_PRS_BASE + (SAM_MATRIX_MAX_SLAVES * 8)) {
             unsigned idx = (offset - HMATRIX_PRS_BASE) >> 3;
             if ((offset & 4) == 0) {
-                s->pras[idx] = val32;
+                s->pras[idx] = val32 & 0x33333333U;
             } else {
                 s->prbs[idx] = val32;
             }
@@ -145,7 +145,7 @@ static void sam_matrix_write(void *opaque, hwaddr offset, uint64_t value, unsign
         unsigned idx = (offset - 0x80) >> 3;
         if (idx < SAM_MATRIX_MAX_SLAVES) {
             if ((offset & 4) == 0) {
-                s->pras[idx] = val32;
+                s->pras[idx] = val32 & 0x33333333U;
             } else {
                 s->prbs[idx] = val32;
             }
@@ -171,7 +171,7 @@ static void sam_matrix_write(void *opaque, hwaddr offset, uint64_t value, unsign
             s->ccfg_usbmr = val32;
             break;
         case MATRIX_CCFG_SMCNFCS:
-            s->ccfg_smcnfcs = val32;
+            s->ccfg_smcnfcs = val32 & 0x0000001FU;
             break;
         default:
             break;

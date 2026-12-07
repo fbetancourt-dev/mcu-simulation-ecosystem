@@ -88,7 +88,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         valueProviderCallback: _ => pras[idx],
                         writeCallback: (_, val) =>
                         {
-                            if(CheckWriteProtection((uint)prasOff)) pras[idx] = (uint)val;
+                            if(CheckWriteProtection((uint)prasOff)) pras[idx] = (uint)val & 0x33333333u;
                         }, name: $"MATRIX_PRAS{idx}");
 
                 long prbsOff = 0x084 + idx * 8;
@@ -154,7 +154,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => ccfgSmcnfcs,
                     writeCallback: (_, val) =>
                     {
-                        if(CheckWriteProtection(0x124)) ccfgSmcnfcs = (uint)val;
+                        if(CheckWriteProtection(0x124)) ccfgSmcnfcs = (uint)val & 0x0000001Fu;
                     }, name: "CCFG_SMCNFCS");
 
             RegistersCollection.DefineRegister(0x1E4)

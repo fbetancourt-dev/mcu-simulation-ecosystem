@@ -88,7 +88,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         if((wpmr & 1u) != 0) return;
-                        cr = (uint)val;
+                        cr = (uint)val & 0x00030303u;
                         if((cr & 0x03u) != 0) // UPDTIM or UPDCAL
                         {
                             sr |= (1u << 0); // ACKUPD
@@ -99,7 +99,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             RegistersCollection.DefineRegister(0x04)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => mr,
-                    writeCallback: (_, val) => { if((wpmr & 1u) == 0) mr = (uint)val; },
+                    writeCallback: (_, val) => { if((wpmr & 1u) == 0) mr = (uint)val & 0x3777FF13u; },
                     name: "RTC_MR");
 
             RegistersCollection.DefineRegister(0x08)

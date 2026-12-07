@@ -83,7 +83,11 @@ namespace Antmicro.Renode.Peripherals.Analog
                 {
                     if(((uint)val & 0x1u) != 0)
                     {
-                        Reset();
+                        mr = 0;
+                        imr = 0;
+                        isr = 0;
+                        acr = 0;
+                        UpdateInterrupts();
                     }
                 }, name: "ACC_CR");
 

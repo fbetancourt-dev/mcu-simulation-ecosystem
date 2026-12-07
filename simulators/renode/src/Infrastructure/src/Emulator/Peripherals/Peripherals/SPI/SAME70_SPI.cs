@@ -90,7 +90,7 @@ namespace Antmicro.Renode.Peripherals.SPI
             RegistersCollection.DefineRegister(0x04) // SPI_MR
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => mr,
-                    writeCallback: (_, val) => { if(CheckWriteProtection(0x04)) mr = (uint)val; },
+                    writeCallback: (_, val) => { if(CheckWriteProtection(0x04)) mr = (uint)val & 0xFF0F00B7u; },
                     name: "SPI_MR");
 
             RegistersCollection.DefineRegister(0x08) // SPI_RDR (RO)

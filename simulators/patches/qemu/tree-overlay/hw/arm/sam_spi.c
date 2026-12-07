@@ -109,7 +109,7 @@ static void sam_spi_write(void *opaque, hwaddr offset, uint64_t value,
             s->wpsr = 1U | ((uint32_t)offset << 8);
             return;
         }
-        s->mr = val32;
+        s->mr = val32 & 0xFF0F00B7U;
         break;
     case SPI_TDR:
         if (!(s->sr & SPI_SR_SPIENS)) {

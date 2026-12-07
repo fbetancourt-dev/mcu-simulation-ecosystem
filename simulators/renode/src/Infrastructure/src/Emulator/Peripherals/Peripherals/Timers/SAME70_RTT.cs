@@ -71,7 +71,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                         {
                             vr = 0;
                         }
-                        mr = v & ~(1u << 18); // RTTRST self-clearing
+                        mr = v & 0x0113FFFFu & ~(1u << 18); // RTTRST self-clearing
                         uint pres = mr & 0xFFFFu;
                         timer.Enabled = false;
                         if((v & (1u << 18)) != 0)
