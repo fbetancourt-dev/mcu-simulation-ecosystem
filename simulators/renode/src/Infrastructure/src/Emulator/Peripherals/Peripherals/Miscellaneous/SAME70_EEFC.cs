@@ -164,7 +164,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     uint v = fsr;
                     // Silicon Truth: FCMDE (bit 1), FLOCKE (bit 2), FLERR (bit 3) are Read-to-Clear (RC)
                     fsr &= ~(FcmdeMask | FlockeMask | FlerrMask);
-                    IRQ.Unset();
+                    IRQ.Set((fmr & 0x1u) != 0 && (fsr & FrdyMask) != 0);
                     return v;
                 }, name: "EEFC_FSR");
 

@@ -72,13 +72,26 @@ namespace Antmicro.Renode.Peripherals.Timers
                         uint pres = mr & 0xFFFFu;
                         timer.Enabled = false;
                         timer.Limit = pres == 0 ? 0x10000u : pres;
+                        if((v & (1u << 18)) != 0)
+                        {
+                            timer.Reset();
+                        }
                         timer.Enabled = (mr & (1u << 20)) == 0;
+                        IRQ.Set(((sr & 0x3u) & (mr >> 16)) != 0);
                     }, name: "RTT_MR");
 
             RegistersCollection.DefineRegister(0x04)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => ar,
-                    writeCallback: (_, val) => ar = (uint)val,
+                    writeCallback: (_, val) =>
+                    {
+                        ar = (uint)val;
+                        if(vr == ar + 1 || vr == ar)
+                        {
+                            sr |= (1u << 0);
+                            IRQ.Set((mr & (1u << 16)) != 0);
+                        }
+                    },
                     name: "RTT_AR");
 
             RegistersCollection.DefineRegister(0x08)

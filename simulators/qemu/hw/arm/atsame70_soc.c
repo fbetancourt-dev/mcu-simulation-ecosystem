@@ -335,7 +335,7 @@ static uint64_t sam_eefc_read(void *opaque, hwaddr offset, unsigned size)
         uint32_t val = s->eefc_fsr;
         /* Silicon Truth: FCMDE (bit 1) and FLOCKE/FLERR are cleared on read */
         s->eefc_fsr &= ~((1U << 1) | (1U << 2) | (1U << 3));
-        qemu_set_irq(s->eefc_irq, 0);
+        qemu_set_irq(s->eefc_irq, (s->eefc_fmr & 0x1U) && (s->eefc_fsr & 0x1U) ? 1 : 0);
         return val;
     }
     case EEFC_FRR:
@@ -670,6 +670,7 @@ static uint64_t sam_rtt_read(void *opaque, hwaddr offset, unsigned size)
         uint32_t val = s->rtt_sr;
         /* Silicon Truth: Read-to-Clear (RC) on reading RTT_SR */
         s->rtt_sr = 0;
+        qemu_set_irq(s->rtt_irq, 0);
         return val;
     }
     default:
@@ -690,12 +691,14 @@ static void sam_rtt_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         }
         /* RTTRST is self-clearing command bit in hardware */
         s->rtt_mr = val32 & ~(1U << 18);
+        qemu_set_irq(s->rtt_irq, ((s->rtt_sr & 0x3U) & (s->rtt_mr >> 16)) ? 1 : 0);
         break;
     case RTT_AR:
         s->rtt_ar = val32;
         /* Check if matching existing VR */
         if (s->rtt_vr == (s->rtt_ar + 1) || s->rtt_vr == s->rtt_ar) {
             s->rtt_sr |= (1U << 0); /* ALMS */
+            qemu_set_irq(s->rtt_irq, (s->rtt_mr & (1U << 16)) ? 1 : 0);
         }
         break;
     case RTT_VR:
@@ -1070,11 +1073,17 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
             }
             break;
         case 0x04: if (!(s->tc_wpmr & 0x1U)) { s->tc_cmr[ch] = val32; } break;
-        case 0x14: if (!(s->tc_wpmr & 0x1U)) { s->tc_ra[ch] = val32; } break;
-        case 0x18: if (!(s->tc_wpmr & 0x1U)) { s->tc_rb[ch] = val32; } break;
+        case 0x14: if (!(s->tc_wpmr & 0x1U) && (s->tc_cmr[ch] & (1U << 15))) { s->tc_ra[ch] = val32; } break;
+        case 0x18: if (!(s->tc_wpmr & 0x1U) && (s->tc_cmr[ch] & (1U << 15))) { s->tc_rb[ch] = val32; } break;
         case 0x1C: if (!(s->tc_wpmr & 0x1U)) { s->tc_rc[ch] = val32; } break;
-        case 0x24: s->tc_imr[ch] |= val32; break;
-        case 0x28: s->tc_imr[ch] &= ~val32; break;
+        case 0x24:
+            s->tc_imr[ch] |= val32;
+            qemu_set_irq(s->tc0_irq[ch], (s->tc_sr[ch] & s->tc_imr[ch] & 0xFFU) ? 1 : 0);
+            break;
+        case 0x28:
+            s->tc_imr[ch] &= ~val32;
+            qemu_set_irq(s->tc0_irq[ch], (s->tc_sr[ch] & s->tc_imr[ch] & 0xFFU) ? 1 : 0);
+            break;
         default:   break;
         }
         return;

@@ -1007,6 +1007,71 @@ static void test_fifos(void)
     } else {
         uart_puts("[NC-SAME70-R290] QSPI_WPSR, XDMAC_GRWS WO, MCAN TXBAR & AES OFB/CFB: [FAIL]\n");
     }
+
+    /* R291-R310: TC_RA/RB WAVE=0 RO, PWM_WPCR disabled invalid-key, SysTick, LDREX/STREX/CLREX */
+    volatile uint32_t *tc0_cmr0 = (volatile uint32_t *)0x4000C004U;
+    volatile uint32_t *tc0_ra0  = (volatile uint32_t *)0x4000C014U;
+    *tc0_cmr0 = (1U << 15);
+    *tc0_ra0  = 0U;
+    *tc0_cmr0 = 0U; /* WAVE=0 (Capture Mode: RA is RO) */
+    *tc0_ra0  = 0x12345678U;
+    bool tc_ra_ro_ok = (*tc0_ra0 == 0U);
+    *tc0_cmr0 = (1U << 15); /* WAVE=1 (Waveform Mode: RA is RW) */
+    *tc0_ra0  = 0x12345678U;
+    bool tc_ra_rw_ok = (*tc0_ra0 == 0x12345678U);
+    *tc0_ra0  = 0U;
+    *tc0_cmr0 = 0U;
+
+    PWM0_WPCR = 0x50574D00U | (0x3FU << 2) | 0x00U; /* Disable all WP groups */
+    (void)PWM0_WPSR; /* Clear any prior violation */
+    PWM0_WPCR = 0xBAD00000U; /* Invalid key when WP disabled must NOT latch WPVS */
+    bool pwm_dis_ok = ((PWM0_WPSR & (1U << 7)) == 0U);
+
+    volatile uint32_t *stk_ctrl = (volatile uint32_t *)0xE000E010U;
+    volatile uint32_t *stk_load = (volatile uint32_t *)0xE000E014U;
+    volatile uint32_t *stk_val  = (volatile uint32_t *)0xE000E018U;
+    *stk_ctrl = 0U;
+    *stk_load = 0xFFFFFFFFU;
+    bool stk_mask_ok = (*stk_load == 0x00FFFFFFU);
+    *stk_load = 500U;
+    *stk_val  = 0x123U;
+    *stk_ctrl = 0x5U; /* ENABLE | CLKSOURCE (no TICKINT) */
+    uint32_t cvr_running = *stk_val;
+    *stk_ctrl = 0U;
+    *stk_val  = 0U;
+    bool stk_flag_ok = (cvr_running <= 500U) && ((*stk_ctrl & (1U << 16)) == 0U);
+
+    volatile uint32_t excl_var = 0x10U;
+    uint32_t excl_loaded = 0U, st1 = 1U, st2 = 0U;
+    __asm__ volatile (
+        "ldrex %0, [%2]\n"
+        "strex %1, %3, [%2]\n"
+        : "=&r"(excl_loaded), "=&r"(st1)
+        : "r"(&excl_var), "r"(0x20U)
+        : "memory"
+    );
+    __asm__ volatile (
+        "ldrex %0, [%2]\n"
+        "clrex\n"
+        "strex %1, %3, [%2]\n"
+        : "=&r"(excl_loaded), "=&r"(st2)
+        : "r"(&excl_var), "r"(0x30U)
+        : "memory"
+    );
+    bool excl_ok = (st1 == 0U) && (st2 == 1U) && (excl_var == 0x20U);
+
+    if (tc_ra_ro_ok && tc_ra_rw_ok && pwm_dis_ok && stk_mask_ok && stk_flag_ok && excl_ok) {
+        uart_puts("[NC-SAME70-R310] TC_RA WAVE=0 RO, PWM WPCR, SysTick & LDREX/STREX/CLREX: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R310] TC_RA WAVE=0 RO, PWM WPCR, SysTick & LDREX/STREX/CLREX: [FAIL]");
+        if (!tc_ra_ro_ok) uart_puts(" tc_ro");
+        if (!tc_ra_rw_ok) uart_puts(" tc_rw");
+        if (!pwm_dis_ok)  uart_puts(" pwm_dis");
+        if (!stk_mask_ok) uart_puts(" stk_mask");
+        if (!stk_flag_ok) uart_puts(" stk_flag");
+        if (!excl_ok)     uart_puts(" excl");
+        uart_puts("\n");
+    }
 }
 
 static void test_dacc(void)
@@ -2348,6 +2413,7 @@ static void test_same70_rtt_negative_controls(void)
     uart_puts(">>> [NC-60] Verifying ATSAME70 Real-Time Timer (RTT @ 0x400E1830)...\n");
 
     /* Step 1: Verify RTT_VR and RTT_SR are strictly Read-Only in silicon */
+    (void)RTT_SR; /* Clear any prior RTTINC before baseline snapshot */
     uint32_t orig_vr = RTT_VR;
     uint32_t orig_sr = RTT_SR;
     RTT_VR = 0x12345678; /* Discarded by hardware */

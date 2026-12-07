@@ -126,11 +126,11 @@ namespace Antmicro.Renode.Peripherals.Timers
             );
 
             Registers.A0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
-                .WithValueField(0, 32, writeCallback: (_, value) => { if((wpmr & 1u) == 0) { channels[id].A = value; } }, valueProviderCallback: _ => channels[id].A, name: "RA")
+                .WithValueField(0, 32, writeCallback: (_, value) => { if((wpmr & 1u) == 0 && channels[id].WaveformMode) { channels[id].A = value; } }, valueProviderCallback: _ => channels[id].A, name: "RA")
             );
 
             Registers.B0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
-                .WithValueField(0, 32, writeCallback: (_, value) => { if((wpmr & 1u) == 0) { channels[id].B = value; } }, valueProviderCallback: _ => channels[id].B, name: "RB")
+                .WithValueField(0, 32, writeCallback: (_, value) => { if((wpmr & 1u) == 0 && channels[id].WaveformMode) { channels[id].B = value; } }, valueProviderCallback: _ => channels[id].B, name: "RB")
             );
 
             Registers.C0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg

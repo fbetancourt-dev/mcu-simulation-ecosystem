@@ -81,6 +81,7 @@ def test_qemu():
     assert "[NC-SAME70-R250] CHIPID, PMC_PCR/PIO_PER WPMR & GPBR Parity: [PASS]" in stdout, "R250 parity NC failed in QEMU"
     assert "[NC-SAME70-R270] UART/USART WPKEY & Invalid-Key WPSR Latching: [PASS]" in stdout, "R270 parity NC failed in QEMU"
     assert "[NC-SAME70-R290] QSPI_WPSR, XDMAC_GRWS WO, MCAN TXBAR & AES OFB/CFB: [PASS]" in stdout, "R290 parity NC failed in QEMU"
+    assert "[NC-SAME70-R310] TC_RA WAVE=0 RO, PWM WPCR, SysTick & LDREX/STREX/CLREX: [PASS]" in stdout, "R310 parity NC failed in QEMU"
     assert "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]" in stdout, "AES-256 CBC failed in QEMU"
     assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
@@ -321,6 +322,7 @@ def test_renode():
         "[NC-SAME70-R250] CHIPID, PMC_PCR/PIO_PER WPMR & GPBR Parity: [PASS]",
         "[NC-SAME70-R270] UART/USART WPKEY & Invalid-Key WPSR Latching: [PASS]",
         "[NC-SAME70-R290] QSPI_WPSR, XDMAC_GRWS WO, MCAN TXBAR & AES OFB/CFB: [PASS]",
+        "[NC-SAME70-R310] TC_RA WAVE=0 RO, PWM WPCR, SysTick & LDREX/STREX/CLREX: [PASS]",
         "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]",
     ]:
         assert marker in stdout, f"Missing marker in Renode output: {marker}"

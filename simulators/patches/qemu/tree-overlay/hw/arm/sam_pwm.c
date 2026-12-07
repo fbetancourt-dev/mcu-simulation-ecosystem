@@ -169,8 +169,8 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
                 } else if (cmd == 0) {
                     s->wpcr &= ~groups;
                 }
-            } else {
-                /* Silicon Truth: Invalid WPKEY generates violation in WPSR */
+            } else if (s->wpcr & 0x3FU) {
+                /* Silicon Truth: Invalid WPKEY generates violation in WPSR when WP is enabled */
                 s->wpsr = (1U << 7) | (PWM_WPCR << 16);
                 qemu_log_mask(LOG_GUEST_ERROR,
                               "sam_pwm: invalid WPKEY in WPCR write: 0x%08x\n", val32);

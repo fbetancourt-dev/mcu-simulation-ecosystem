@@ -122,7 +122,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                         if(cmd == 1) wpcr |= groups;
                         else if(cmd == 0) wpcr &= ~groups;
                     }
-                    else
+                    else if((wpcr & 0x3Fu) != 0)
                     {
                         wpsr = (1u << 7) | (0xE4u << 16);
                         this.Log(LogLevel.Warning, "ATSAME70 PWM: invalid WPKEY in WPCR write: 0x{0:X8}", v);
