@@ -206,6 +206,8 @@ struct ATSAME70SoCState {
     uint32_t supc_sr;
     uint32_t pmc_wpmr;
     uint32_t pmc_wpsr;
+    uint32_t pmc_uckr;
+    uint32_t pmc_pcr;
     uint32_t wdt_mr;
     bool wdt_mr_written;
     uint32_t rswdt_mr;
@@ -231,6 +233,8 @@ struct ATSAME70SoCState {
     uint8_t  twihs_thr;
     uint8_t  twihs_reg_ptr;
     bool     twihs_reg_latched;
+    uint32_t twihs_wpmr;
+    uint32_t twihs_wpsr;
     qemu_irq twihs0_irq;
     /* TC0 state (3 channels + QDEC block) */
     uint32_t tc_cmr[3];

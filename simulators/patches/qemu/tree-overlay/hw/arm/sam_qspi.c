@@ -12,6 +12,7 @@
 
 #include "qemu/osdep.h"
 #include "hw/arm/sam_qspi.h"
+#include "hw/core/irq.h"
 #include "migration/vmstate.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
@@ -99,7 +100,11 @@ static void sam_qspi_mmio_write(void *opaque, hwaddr offset, uint64_t val64, uns
     switch (offset) {
     case SAM_QSPI_CR:
         if (val & SAM_QSPI_CR_SWRST) {
+            uint32_t saved_wpmr = s->wpmr;
+            uint32_t saved_wpsr = s->wpsr;
             sam_qspi_reset(DEVICE(s));
+            s->wpmr = saved_wpmr;
+            s->wpsr = saved_wpsr;
             return;
         }
         if (val & SAM_QSPI_CR_QSPIEN) {

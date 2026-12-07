@@ -34,7 +34,7 @@ def test_qemu():
     for c in ["+", "t", "b", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "o", "g", "e", "j", "n", "z", "4", "5", "p", "0", "9"]:
         p.stdin.write(c + "\n")
         p.stdin.flush()
-        time.sleep(0.12)
+        time.sleep(0.16)
 
     p.kill()
     stdout, stderr = p.communicate()
@@ -78,6 +78,7 @@ def test_qemu():
     assert "[NC-SAME70-RTC] ATSAME70 RTC Read-Only SR, SCCR Flag Clear & VER BCD Validation: [PASS]" in stdout, "RTC NC failed in QEMU"
     assert "[NC-SAME70-TWIHS] WO CR, SR=0x03000009 & NACK Read-to-Clear: [PASS]" in stdout, "TWIHS NC failed in QEMU"
     assert "[NC-SAME70-SYS] PIO WPMR/OWSR, SMC & I2SC0 WPMR Lockout: [PASS]" in stdout, "PIO/SMC/I2SC0 NC failed in QEMU"
+    assert "[NC-SAME70-R250] CHIPID, PMC_PCR/PIO_PER WPMR & GPBR Parity: [PASS]" in stdout, "R250 parity NC failed in QEMU"
     assert "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]" in stdout, "AES-256 CBC failed in QEMU"
     assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
@@ -315,6 +316,7 @@ def test_renode():
         "[NC-SAME70-RTC] ATSAME70 RTC Read-Only SR, SCCR Flag Clear & VER BCD Validation: [PASS]",
         "[NC-SAME70-TWIHS] WO CR, SR=0x03000009 & NACK Read-to-Clear: [PASS]",
         "[NC-SAME70-SYS] PIO WPMR/OWSR, SMC & I2SC0 WPMR Lockout: [PASS]",
+        "[NC-SAME70-R250] CHIPID, PMC_PCR/PIO_PER WPMR & GPBR Parity: [PASS]",
         "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]",
     ]:
         assert marker in stdout, f"Missing marker in Renode output: {marker}"

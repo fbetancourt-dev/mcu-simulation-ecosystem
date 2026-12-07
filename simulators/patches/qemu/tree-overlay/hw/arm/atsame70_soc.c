@@ -22,6 +22,7 @@
 #define PMC_PCER0  0x0010 /* Peripheral Clock Enable Register 0 */
 #define PMC_PCDR0  0x0014 /* Peripheral Clock Disable Register 0 */
 #define PMC_PCSR0  0x0018 /* Peripheral Clock Status Register 0 */
+#define CKGR_UCKR  0x001C /* UTMI Clock Register */
 #define CKGR_MOR   0x0020 /* Main Oscillator Register */
 #define CKGR_MCFR  0x0024 /* Main Clock Frequency Register */
 #define CKGR_PLLAR 0x0028 /* PLLA Register */
@@ -40,6 +41,7 @@
 #define PMC_PCER1  0x0100 /* Peripheral Clock Enable Register 1 */
 #define PMC_PCDR1  0x0104 /* Peripheral Clock Disable Register 1 */
 #define PMC_PCSR1  0x0108 /* Peripheral Clock Status Register 1 */
+#define PMC_PCR    0x010C /* Peripheral Control Register */
 #define PMC_OCR    0x0110 /* Oscillator Calibration Register */
 
 #define PMC_WPMR_WPKEY 0x504D4300 /* "PMC" in bits [31:8] */
@@ -66,6 +68,10 @@ static uint64_t sam_pmc_read(void *opaque, hwaddr offset, unsigned size)
         return s->pmc_pcsr1;
     case CKGR_MOR:
         return s->pmc_ckgr_mor & 0x0700FFFFU; /* KEY reads as 0 */
+    case CKGR_UCKR:
+        return s->pmc_uckr;
+    case PMC_PCR:
+        return s->pmc_pcr;
     case CKGR_MCFR:
         return (1U << 16) | 6000U; /* MAINFRDY=1, MAINF for 12 MHz vs 32.768 kHz */
     case CKGR_PLLAR:
@@ -107,6 +113,8 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         /* Silicon Truth: KEY = 0x504D43 ("PMC") required to update WPEN */
         if ((val32 & 0xFFFFFF00) == PMC_WPMR_WPKEY) {
             s->pmc_wpmr = val32 & PMC_WPMR_WPEN;
+        } else if (s->pmc_wpmr & PMC_WPMR_WPEN) {
+            s->pmc_wpsr = (1U << 0) | (((uint32_t)offset & 0xFFFF) << 8);
         }
         return;
     }
@@ -114,11 +122,12 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
     /* Check Write-Protection */
     if (s->pmc_wpmr & PMC_WPMR_WPEN) {
         bool is_pck = (offset >= PMC_PCK0 && offset <= PMC_PCK7);
-        if (offset == PMC_PCER0 || offset == PMC_PCDR0 ||
+        if (offset == PMC_SCER  || offset == PMC_SCDR  ||
+            offset == PMC_PCER0 || offset == PMC_PCDR0 ||
             offset == PMC_PCER1 || offset == PMC_PCDR1 ||
-            offset == PMC_MCKR  || offset == PMC_SCDR  ||
+            offset == PMC_MCKR  || offset == PMC_PCR   ||
             offset == PMC_FSMR  || offset == PMC_FSPR  ||
-            offset == PMC_OCR   ||
+            offset == PMC_OCR   || offset == CKGR_UCKR ||
             offset == CKGR_MOR  || offset == CKGR_PLLAR || offset == PMC_USB || is_pck) {
             s->pmc_wpsr = (1U << 0) | (((uint32_t)offset & 0xFFFF) << 8);
             qemu_log_mask(LOG_GUEST_ERROR,
@@ -153,6 +162,22 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         break;
     case PMC_PCDR1:
         s->pmc_pcsr1 &= ~val32;
+        break;
+    case CKGR_UCKR:
+        s->pmc_uckr = val32;
+        if (val32 & (1U << 16)) { /* UPLLEN */
+            s->pmc_sr |= (1U << 6); /* LOCKU */
+        } else {
+            s->pmc_sr &= ~(1U << 6);
+        }
+        sam_pmc_update_irq(s);
+        break;
+    case PMC_PCR:
+        if (val32 & (1U << 12)) { /* CMD = 1 */
+            s->pmc_pcr = val32;
+        } else {
+            s->pmc_pcr = (s->pmc_pcr & ~0x7FU) | (val32 & 0x7FU);
+        }
         break;
     case CKGR_MOR:
         if ((val32 & 0x00FF0000U) == CKGR_MOR_KEY) {
@@ -496,7 +521,12 @@ static uint64_t sam_supc_read(void *opaque, hwaddr offset, unsigned size)
     case 0x08: return s->supc_mr;
     case 0x0C: return s->supc_wumr;
     case 0x10: return s->supc_wuir;
-    case 0x14: return s->supc_sr;
+    case 0x14:
+    {
+        uint32_t sr = s->supc_sr;
+        s->supc_sr &= ~0x0000005BU; /* WKUPS|FWUPS|BODRSTS|SMRSTS|SMOS are Read-to-Clear */
+        return sr;
+    }
     default: return 0;
     }
 }
@@ -727,10 +757,12 @@ static bool sam_rtc_is_valid_bcd_calendar(uint32_t val)
     uint32_t dt_u   = (val >> 24) & 0xF;
     uint32_t dt_t   = (val >> 28) & 0x3;
 
-    if (cent_u > 9 || cent_t > 9) return false;
+    if (cent_u > 9 || cent_t > 2) return false;
     if (yr_u > 9 || yr_t > 9) return false;
-    if (mo_u > 9 || mo_t > 1) return false;
-    if (dt_u > 9 || dt_t > 3) return false;
+    uint32_t month = mo_t * 10U + mo_u;
+    uint32_t date  = dt_t * 10U + dt_u;
+    if (mo_u > 9 || mo_t > 1 || month < 1U || month > 12U) return false;
+    if (dt_u > 9 || dt_t > 3 || date < 1U || date > 31U) return false;
     return true;
 }
 
@@ -832,6 +864,8 @@ static const MemoryRegionOps sam_rtc_ops = {
 #define TWIHS_IMR  0x2C
 #define TWIHS_RHR  0x30
 #define TWIHS_THR  0x34
+#define TWIHS_WPMR 0xE4
+#define TWIHS_WPSR 0xE8
 
 static void sam_twihs_update_irq(ATSAME70SoCState *s)
 {
@@ -857,6 +891,14 @@ static uint64_t sam_twihs_read(void *opaque, hwaddr offset, unsigned size)
         s->twihs_sr &= ~(1U << 1); /* RXRDY cleared on RHR read */
         sam_twihs_update_irq(s);
         return s->twihs_rhr;
+    case TWIHS_WPMR:
+        return s->twihs_wpmr & 1U;
+    case TWIHS_WPSR:
+    {
+        uint32_t wpsr = s->twihs_wpsr;
+        s->twihs_wpsr = 0; /* Read-to-Clear */
+        return wpsr;
+    }
     default:         return 0;
     }
 }
@@ -867,6 +909,20 @@ static void sam_twihs_write(void *opaque, hwaddr offset, uint64_t value, unsigne
     uint32_t val32 = value;
     uint8_t dadr = (s->twihs_mmr >> 16) & 0x7FU;
     bool mread = (s->twihs_mmr & (1U << 12)) != 0;
+
+    if (offset == TWIHS_WPMR) {
+        if ((val32 & 0xFFFFFF00U) == 0x54574900U) { /* "TWI" */
+            s->twihs_wpmr = val32 & 1U;
+        } else if (s->twihs_wpmr & 1U) {
+            s->twihs_wpsr = 1U | (0xE4U << 8);
+        }
+        return;
+    }
+    if ((s->twihs_wpmr & 1U) &&
+        (offset == TWIHS_MMR || offset == TWIHS_IADR || offset == TWIHS_CWGR)) {
+        s->twihs_wpsr = 1U | (((uint32_t)offset & 0xFFFFU) << 8);
+        return;
+    }
 
     switch (offset) {
     case TWIHS_CR:

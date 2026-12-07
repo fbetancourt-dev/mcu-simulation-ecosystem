@@ -871,10 +871,43 @@ static void test_fifos(void)
     bool i2sc_ok = (*i2sc_mr == 0x00000011U);
     *i2sc_wpmr = 0x49325300U;
 
+    /* R231-R250: CHIPID, PMC_WPMR->PMC_PCR, PIO_PER WPMR, GPBR */
+    uint32_t chipid_cidr = *(volatile uint32_t *)0x400E0940U;
+    bool chipid_ok = (chipid_cidr != 0U);
+
+    volatile uint32_t *pmc_pcr  = (volatile uint32_t *)0x400E070CU;
+    volatile uint32_t *pmc_wpmr = (volatile uint32_t *)0x400E06E4U;
+    *pmc_wpmr = 0x504D4300U;
+    *pmc_pcr  = (1U << 12) | 10U; /* Write PID=10 with CMD=1 */
+    uint32_t pcr_init = *pmc_pcr;
+    *pmc_wpmr = 0x504D4301U; /* Lock PMC */
+    *pmc_pcr  = (1U << 12) | 23U; /* Must be rejected */
+    bool pmc_pcr_ok = ((*pmc_pcr & 0x7FU) == 10U) && (pcr_init != 0U);
+    *pmc_wpmr = 0x504D4300U;
+
+    *(volatile uint32_t *)(PIOA_BASE + 0x04U) = (1U << 7); /* PIO_PDR: clear bit 7 in PSR */
+    *pioa_wpmr = 0x50494F01U; /* Lock PIOA */
+    *(volatile uint32_t *)(PIOA_BASE + 0x00U) = (1U << 7); /* PIO_PER must be rejected while locked */
+    bool pio_per_wp_ok = ((*(volatile uint32_t *)(PIOA_BASE + 0x08U) & (1U << 7)) == 0U) &&
+                         ((*pioa_wpsr & 1U) != 0U);
+    *pioa_wpmr = 0x50494F00U; /* Unlock */
+
+    volatile uint32_t *gpbr0 = (volatile uint32_t *)0x400E1890U;
+    uint32_t gpbr_orig = *gpbr0;
+    *gpbr0 = 0xCAFEBABEU;
+    bool gpbr_ok = (*gpbr0 == 0xCAFEBABEU);
+    *gpbr0 = gpbr_orig;
+
     if (pio_wp_ok && smc_ok && i2sc_ok) {
         uart_puts("[NC-SAME70-SYS] PIO WPMR/OWSR, SMC & I2SC0 WPMR Lockout: [PASS]\n");
     } else {
         uart_puts("[NC-SAME70-SYS] PIO/SMC/I2SC0 WPMR Lockout: [FAIL]\n");
+    }
+
+    if (chipid_ok && pmc_pcr_ok && pio_per_wp_ok && gpbr_ok) {
+        uart_puts("[NC-SAME70-R250] CHIPID, PMC_PCR/PIO_PER WPMR & GPBR Parity: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R250] CHIPID, PMC_PCR/PIO_PER WPMR & GPBR Parity: [FAIL]\n");
     }
 }
 
@@ -2387,7 +2420,7 @@ int main(void)
     uart_puts("       'o' -> Test WDT (Watchdog Supervision & Early Warning)\n");
     uart_puts("       'g' -> Test Crypto & QDEC (AES-128/256, ICM SHA-256 & TC Quadrature Decoder)\n");
     uart_puts("       'e' -> Test Power/RTC (BCD Calendar, 32.768kHz RTT & SUPC Backup)\n");
-    uart_puts("       'j' -> Test Flash/GPNVM (Dual-Bank Flash, GPNVM Swap & ITCM VTOR)\n");
+    uart_puts("       'j' -> Test Flash/GPNVM (Single-Plane 2MB Flash, GPNVM & ITCM VTOR)\n");
     uart_puts("       'n' -> Test GMAC (10/100 Ethernet MAC, Ring Descriptors & Filtering)\n");
     uart_puts("       'z' -> Test Multi-Master Heavy Traffic Stress (DMA + GMAC + USBHS + M7-FPU)\n");
     uart_puts("       '4' -> Test Protocol Fuzzing (CAN, GMAC, USBHS & USART Malformed Injection)\n");

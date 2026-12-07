@@ -103,6 +103,11 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                         {
                             if(value)
                             {
+                                if((wpmr & 1u) != 0)
+                                {
+                                    wpsr = 1u | (0x00u << 8);
+                                    return;
+                                }
                                 enabled[i].Value = true;
                                 UpdateIOLine(i);
                             }
@@ -116,6 +121,11 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                         {
                             if(value)
                             {
+                                if((wpmr & 1u) != 0)
+                                {
+                                    wpsr = 1u | (0x04u << 8);
+                                    return;
+                                }
                                 enabled[i].Value = false;
                                 UpdateIOLine(i);
                             }
@@ -133,6 +143,11 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                         {
                             if(value)
                             {
+                                if((wpmr & 1u) != 0)
+                                {
+                                    wpsr = 1u | (0x10u << 8);
+                                    return;
+                                }
                                 irqManager.PinDirection[i] |= GPIOInterruptManager.Direction.Output;
                                 UpdateIOLine(i);
                             }
@@ -146,6 +161,11 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                         {
                             if(value)
                             {
+                                if((wpmr & 1u) != 0)
+                                {
+                                    wpsr = 1u | (0x14u << 8);
+                                    return;
+                                }
                                 irqManager.PinDirection[i] &= ~GPIOInterruptManager.Direction.Output;
                                 UpdateIOLine(i);
                             }

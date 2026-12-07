@@ -215,6 +215,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         }
                         else
                         {
+                            if((wpmr & WpmrWpenMask) != 0)
+                            {
+                                wpsr = 1u | (0xE4u << 8);
+                            }
                             this.Log(LogLevel.Warning, "ATSAME70 PMC: Invalid WPMR key 0x{0:X8}", v);
                         }
                     }, name: "PMC_WPMR");
@@ -304,6 +308,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => pcr,
                     writeCallback: (_, val) =>
                     {
+                        if(!CheckWriteProtection((uint)Registers.PeripheralControl))
+                        {
+                            return;
+                        }
                         uint v = (uint)val;
                         if((v & (1u << 12)) != 0) // CMD = 1 writes
                         {
