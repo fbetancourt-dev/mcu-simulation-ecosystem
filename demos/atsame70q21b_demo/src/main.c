@@ -1815,6 +1815,52 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R570] EEFC STUI/SPUI/GCALB/ES, PIO DRIVER/VER & QSPI SWRST: [FAIL]\n");
     }
     }
+
+    /* R571-R590: PIO Full Register Parity (IFER/MDSR/PUSR/ABCDSR/IFSCSR/SCDR/PPDSR/SCHMITT) */
+    {
+    volatile uint32_t *pio_ifer   = (volatile uint32_t *)0x400E0E20U;
+    volatile uint32_t *pio_ifdr   = (volatile uint32_t *)0x400E0E24U;
+    volatile uint32_t *pio_ifsr   = (volatile uint32_t *)0x400E0E28U;
+    volatile uint32_t *pio_mder   = (volatile uint32_t *)0x400E0E50U;
+    volatile uint32_t *pio_mddr   = (volatile uint32_t *)0x400E0E54U;
+    volatile uint32_t *pio_mdsr   = (volatile uint32_t *)0x400E0E58U;
+    volatile uint32_t *pio_pudr   = (volatile uint32_t *)0x400E0E60U;
+    volatile uint32_t *pio_puer   = (volatile uint32_t *)0x400E0E64U;
+    volatile uint32_t *pio_pusr   = (volatile uint32_t *)0x400E0E68U;
+    volatile uint32_t *pio_abcd1  = (volatile uint32_t *)0x400E0E70U;
+    volatile uint32_t *pio_abcd2  = (volatile uint32_t *)0x400E0E74U;
+    volatile uint32_t *pio_ifscdr = (volatile uint32_t *)0x400E0E80U;
+    volatile uint32_t *pio_ifscer = (volatile uint32_t *)0x400E0E84U;
+    volatile uint32_t *pio_ifscsr = (volatile uint32_t *)0x400E0E88U;
+    volatile uint32_t *pio_scdr   = (volatile uint32_t *)0x400E0E8CU;
+    volatile uint32_t *pio_ppddr  = (volatile uint32_t *)0x400E0E90U;
+    volatile uint32_t *pio_ppder  = (volatile uint32_t *)0x400E0E94U;
+    volatile uint32_t *pio_ppdsr  = (volatile uint32_t *)0x400E0E98U;
+    volatile uint32_t *pio_wpmr   = (volatile uint32_t *)0x400E0EE4U;
+    volatile uint32_t *pio_schm   = (volatile uint32_t *)0x400E0F00U;
+
+    uint32_t pusr_orig = *pio_pusr, abcd1_orig = *pio_abcd1, abcd2_orig = *pio_abcd2;
+    *pio_ifer = 0x05U; *pio_mder = 0x0AU; *pio_puer = 0x03U;
+    *pio_abcd1 = 0x12U; *pio_abcd2 = 0x34U; *pio_ifscer = 0x0CU;
+    *pio_scdr = 0x1234U; *pio_ppder = 0x30U; *pio_schm = 0xA5A5U;
+    bool set_ok = ((*pio_ifsr & 0x05U) == 0x05U) && ((*pio_mdsr & 0x0AU) == 0x0AU) &&
+                  ((*pio_pusr & 0x03U) == 0U) && (*pio_abcd1 == 0x12U) && (*pio_abcd2 == 0x34U) &&
+                  ((*pio_ifscsr & 0x0CU) == 0x0CU) && (*pio_scdr == 0x1234U) &&
+                  ((*pio_ppdsr & 0x30U) == 0x30U) && (*pio_schm == 0xA5A5U);
+    *pio_wpmr = 0x50494F01U; /* Lock PIO */
+    *pio_abcd1 = 0xFFU;      /* Must be blocked */
+    bool wp_ok = (*pio_abcd1 == 0x12U);
+    *pio_wpmr = 0x50494F00U;
+    *pio_ifdr = 0x05U; *pio_mddr = 0x0AU; *pio_pudr = pusr_orig & 0x03U;
+    *pio_abcd1 = abcd1_orig; *pio_abcd2 = abcd2_orig; *pio_ifscdr = 0x0CU;
+    *pio_scdr = 0U; *pio_ppddr = 0x30U; *pio_schm = 0U;
+
+    if (set_ok && wp_ok) {
+        uart_puts("[NC-SAME70-R590] PIO IFER/MDSR/PUSR/ABCDSR/IFSCSR/SCDR/PPDSR/SCHMITT: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R590] PIO IFER/MDSR/PUSR/ABCDSR/IFSCSR/SCDR/PPDSR/SCHMITT: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)
@@ -2838,6 +2884,17 @@ static void test_eefc_flash_gpnvm(void)
         uart_puts("    RSWDT Silicon:     Reset WDDIS=1 (0x3FFFAFFF) & KEY=0xC4 [PASS]\n");
     } else {
         uart_puts("    RSWDT Silicon:     RSWDT_MR WDDIS Mismatch [FAIL]\n");
+    }
+    {
+        volatile uint32_t *rswdt_sr = (volatile uint32_t *)0x400E1908U;
+        (void)*rswdt_sr;
+        *rswdt_mr = (0x010U << 16) | 0x0FFFU; /* WDD=0x010, WDV=0xFFF, WDDIS=0 */
+        *rswdt_cr = (0xC4U << 24) | 0x1U;    /* Immediate reload > WDD -> WDERR */
+        if ((*rswdt_sr & (1U << 1)) != 0U) {
+            uart_puts("[NC-SAME70-R590-WDT] RSWDT WDD Window Violation -> WDERR: [PASS]\n");
+        } else {
+            uart_puts("[NC-SAME70-R590-WDT] RSWDT WDD Window Violation -> WDERR: [FAIL]\n");
+        }
     }
 
     /* Verify ACC (0x40044000) Analog Comparator Controller */

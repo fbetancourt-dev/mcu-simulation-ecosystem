@@ -78,6 +78,15 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 irqManager.Reset();
                 ResetDirection();
                 RegistersCollection.Reset();
+                ifsr = 0;
+                mdsr = 0;
+                pusr = 0;
+                abcdsr1 = 0;
+                abcdsr2 = 0;
+                ifscsr = 0;
+                scdr = 0;
+                ppdsr = 0;
+                schmitt = 0;
             }
         }
 
@@ -183,16 +192,13 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             ;
 
             Registers.GlitchInputFilterEnable.Define(this)
-                .WithTaggedFlags("IFER", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpmr & 1u) != 0) { wpsr = 1u | (0x20u << 8); return; } ifsr |= (uint)v; }, name: "IFER");
 
             Registers.GlitchInputFilterDisable.Define(this)
-                .WithTaggedFlags("IFDR", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpmr & 1u) != 0) { wpsr = 1u | (0x24u << 8); return; } ifsr &= ~(uint)v; }, name: "IFDR");
 
             Registers.GlitchInputFilterStatus.Define(this)
-                .WithTaggedFlags("IFSR", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => ifsr, name: "IFSR");
 
             Registers.SetOutputData.Define(this)
                 .WithFlags(0, 32, FieldMode.WriteOneToClear,
@@ -278,65 +284,49 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             ;
 
             Registers.MultiDriverEnable.Define(this)
-                .WithTaggedFlags("MDER", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpmr & 1u) != 0) { wpsr = 1u | (0x50u << 8); return; } mdsr |= (uint)v; }, name: "MDER");
 
             Registers.MultiDriverDisable.Define(this)
-                .WithTaggedFlags("MDDR", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpmr & 1u) != 0) { wpsr = 1u | (0x54u << 8); return; } mdsr &= ~(uint)v; }, name: "MDDR");
 
             Registers.MultiDriverStatus.Define(this)
-                .WithTaggedFlags("MDSR", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => mdsr, name: "MDSR");
 
             Registers.PullUpDisable.Define(this)
-                .WithTaggedFlags("PUDR", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpmr & 1u) != 0) { wpsr = 1u | (0x60u << 8); return; } pusr |= (uint)v; }, name: "PUDR");
 
             Registers.PullUpEnable.Define(this)
-                .WithTaggedFlags("PUER", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpmr & 1u) != 0) { wpsr = 1u | (0x64u << 8); return; } pusr &= ~(uint)v; }, name: "PUER");
 
             Registers.PadPullUpStatus.Define(this)
-                .WithTaggedFlags("PUSR", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => pusr, name: "PUSR");
 
             Registers.PeripheralSelect1.Define(this)
-                .WithTaggedFlags("ABCDSR1", 0, 32)
-            ;
+                .WithValueField(0, 32, valueProviderCallback: _ => abcdsr1, writeCallback: (_, v) => { if((wpmr & 1u) != 0) { wpsr = 1u | (0x70u << 8); return; } abcdsr1 = (uint)v; }, name: "ABCDSR1");
 
             Registers.PeripheralSelect2.Define(this)
-                .WithTaggedFlags("ABCDSR2", 0, 32)
-            ;
+                .WithValueField(0, 32, valueProviderCallback: _ => abcdsr2, writeCallback: (_, v) => { if((wpmr & 1u) != 0) { wpsr = 1u | (0x74u << 8); return; } abcdsr2 = (uint)v; }, name: "ABCDSR2");
 
             Registers.InputFilterSlowClockDisable.Define(this)
-                .WithTaggedFlags("IFSCDR", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => ifscsr &= ~(uint)v, name: "IFSCDR");
 
             Registers.InputFilterSlowClockEnable.Define(this)
-                .WithTaggedFlags("IFSCER", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => ifscsr |= (uint)v, name: "IFSCER");
 
             Registers.InputFilterSlowClockStatus.Define(this)
-                .WithTaggedFlags("IFSCSR", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => ifscsr, name: "IFSCSR");
 
             Registers.SlowClockDividerDebouncing.Define(this)
-                .WithTag("DIV", 0, 14)
-                .WithReservedBits(14, 18)
-            ;
+                .WithValueField(0, 32, valueProviderCallback: _ => scdr, writeCallback: (_, v) => scdr = (uint)v & 0x3FFFu, name: "SCDR");
 
             Registers.PadPullDownDisable.Define(this)
-                .WithTaggedFlags("PPDDR", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpmr & 1u) != 0) { wpsr = 1u | (0x90u << 8); return; } ppdsr &= ~(uint)v; }, name: "PPDDR");
 
             Registers.PadPullDownEnable.Define(this)
-                .WithTaggedFlags("PPDER", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if((wpmr & 1u) != 0) { wpsr = 1u | (0x94u << 8); return; } ppdsr |= (uint)v; }, name: "PPDER");
 
             Registers.PadPullDownStatus.Define(this)
-                .WithTaggedFlags("PPDSR", 0, 32)
-            ;
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => ppdsr, name: "PPDSR");
 
             Registers.OutputWriteEnable.Define(this)
                 .WithFlags(0, 32, FieldMode.WriteOneToClear,
@@ -498,8 +488,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             ;
 
             Registers.SchmittTrigger.Define(this)
-                .WithTaggedFlags("SCHMITT", 0, 32)
-            ;
+                .WithValueField(0, 32, valueProviderCallback: _ => schmitt, writeCallback: (_, v) => schmitt = (uint)v, name: "SCHMITT");
 
             Registers.ParallelCaptureMode.Define(this)
                 .WithTaggedFlag("PCEN", 0)
@@ -600,6 +589,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         private uint wpmr;
         private uint wpsr;
         private uint driver;
+        private uint ifsr, mdsr, pusr, abcdsr1, abcdsr2, ifscsr, scdr, ppdsr, schmitt;
 
         private const int NumberOfPins = 32;
 

@@ -19,8 +19,11 @@
 #define PIO_PSR   0x08 /* PIO Status Register */
 #define PIO_OER   0x10 /* Output Enable Register */
 #define PIO_ODR   0x14 /* Output Disable Register */
-#define PIO_OSR   0x18 /* Output Status Register */
-#define PIO_SODR  0x30 /* Set Output Data Register */
+#define PIO_OSR     0x18 /* Output Status Register */
+#define PIO_IFER    0x20 /* Glitch Input Filter Enable */
+#define PIO_IFDR    0x24 /* Glitch Input Filter Disable */
+#define PIO_IFSR    0x28 /* Glitch Input Filter Status */
+#define PIO_SODR    0x30 /* Set Output Data Register */
 #define PIO_CODR  0x34 /* Clear Output Data Register */
 #define PIO_ODSR    0x38 /* Output Data Status Register */
 #define PIO_PDSR    0x3C /* Pin Data Status Register */
@@ -28,14 +31,34 @@
 #define PIO_IDR     0x44 /* Interrupt Disable Register */
 #define PIO_IMR     0x48 /* Interrupt Mask Register */
 #define PIO_ISR     0x4C /* Interrupt Status Register */
+#define PIO_MDER    0x50 /* Multi-driver Enable */
+#define PIO_MDDR    0x54 /* Multi-driver Disable */
+#define PIO_MDSR    0x58 /* Multi-driver Status */
 #define PIO_PUDR    0x60 /* Pull-up Disable Register */
 #define PIO_PUER    0x64 /* Pull-up Enable Register */
 #define PIO_PUSR    0x68 /* Pull-up Status Register */
 #define PIO_ABCDSR1 0x70 /* Peripheral Select Register 1 */
 #define PIO_ABCDSR2 0x74 /* Peripheral Select Register 2 */
+#define PIO_IFSCDR  0x80 /* Input Filter Slow Clock Disable */
+#define PIO_IFSCER  0x84 /* Input Filter Slow Clock Enable */
+#define PIO_IFSCSR  0x88 /* Input Filter Slow Clock Status */
+#define PIO_SCDR    0x8C /* Slow Clock Divider Debouncing */
+#define PIO_PPDDR   0x90 /* Pad Pull-down Disable */
+#define PIO_PPDER   0x94 /* Pad Pull-down Enable */
+#define PIO_PPDSR   0x98 /* Pad Pull-down Status */
 #define PIO_OWER    0xA0 /* Output Write Enable Register */
 #define PIO_OWDR    0xA4 /* Output Write Disable Register */
 #define PIO_OWSR    0xA8 /* Output Write Status Register */
+#define PIO_AIMER   0xB0 /* Additional Interrupt Modes Enable */
+#define PIO_AIMDR   0xB4 /* Additional Interrupt Modes Disable */
+#define PIO_AIMMR   0xB8 /* Additional Interrupt Modes Mask */
+#define PIO_ESR     0xC0 /* Edge Select */
+#define PIO_LSR     0xC4 /* Level Select */
+#define PIO_ELSR    0xC8 /* Edge/Level Status */
+#define PIO_FELLSR  0xD0 /* Falling Edge / Low-Level Select */
+#define PIO_REHLSR  0xD4 /* Rising Edge / High-Level Select */
+#define PIO_FRLHSR  0xD8 /* Fall/Rise - Low/High Status */
+#define PIO_LOCKSR  0xE0 /* Lock Status */
 #define PIO_WPMR    0xE4 /* Write Protection Mode Register */
 #define PIO_WPSR    0xE8 /* Write Protection Status Register */
 #define PIO_SCHMITT 0x100 /* Schmitt Trigger Register */
@@ -169,6 +192,33 @@ static uint64_t sam_pio_read(void *opaque, hwaddr offset, unsigned size)
     case PIO_OSR:
         val = s->oer;
         break;
+    case PIO_IFSR:
+        val = s->ifsr;
+        break;
+    case PIO_MDSR:
+        val = s->mdsr;
+        break;
+    case PIO_IFSCSR:
+        val = s->ifscsr;
+        break;
+    case PIO_SCDR:
+        val = s->scdr;
+        break;
+    case PIO_PPDSR:
+        val = s->ppdsr;
+        break;
+    case PIO_AIMMR:
+        val = s->aimmr;
+        break;
+    case PIO_ELSR:
+        val = s->elsr;
+        break;
+    case PIO_FRLHSR:
+        val = s->frlhsr;
+        break;
+    case PIO_LOCKSR:
+        val = 0;
+        break;
     case PIO_ODSR:
         val = s->odsr;
         break;
@@ -258,6 +308,63 @@ static void sam_pio_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             s->oer &= ~val32;
             sam_pio_update_pins(s);
         }
+        break;
+    case PIO_IFER:
+        if (sam_pio_check_wp(s, offset)) {
+            s->ifsr |= val32;
+        }
+        break;
+    case PIO_IFDR:
+        if (sam_pio_check_wp(s, offset)) {
+            s->ifsr &= ~val32;
+        }
+        break;
+    case PIO_MDER:
+        if (sam_pio_check_wp(s, offset)) {
+            s->mdsr |= val32;
+        }
+        break;
+    case PIO_MDDR:
+        if (sam_pio_check_wp(s, offset)) {
+            s->mdsr &= ~val32;
+        }
+        break;
+    case PIO_IFSCDR:
+        s->ifscsr &= ~val32;
+        break;
+    case PIO_IFSCER:
+        s->ifscsr |= val32;
+        break;
+    case PIO_SCDR:
+        s->scdr = val32 & 0x3FFFU;
+        break;
+    case PIO_PPDDR:
+        if (sam_pio_check_wp(s, offset)) {
+            s->ppdsr &= ~val32;
+        }
+        break;
+    case PIO_PPDER:
+        if (sam_pio_check_wp(s, offset)) {
+            s->ppdsr |= val32;
+        }
+        break;
+    case PIO_AIMER:
+        s->aimmr |= val32;
+        break;
+    case PIO_AIMDR:
+        s->aimmr &= ~val32;
+        break;
+    case PIO_ESR:
+        s->elsr &= ~val32;
+        break;
+    case PIO_LSR:
+        s->elsr |= val32;
+        break;
+    case PIO_FELLSR:
+        s->frlhsr &= ~val32;
+        break;
+    case PIO_REHLSR:
+        s->frlhsr |= val32;
         break;
     case PIO_SODR:
         s->odsr |= val32;

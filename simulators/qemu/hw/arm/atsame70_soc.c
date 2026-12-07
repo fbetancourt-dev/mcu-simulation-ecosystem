@@ -311,7 +311,10 @@ static void sam_wdt_rearm(ATSAME70SoCState *s)
     if (period_ns < 500000ULL) {
         period_ns = 500000ULL;
     }
-    timer_mod(s->wdt_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + period_ns);
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    s->wdt_period_ns = period_ns;
+    s->wdt_deadline_ns = now + (int64_t)period_ns;
+    timer_mod(s->wdt_timer, s->wdt_deadline_ns);
 }
 
 static void sam_wdt_timeout(void *opaque)
@@ -341,7 +344,10 @@ static void sam_rswdt_rearm(ATSAME70SoCState *s)
     if (period_ns < 500000ULL) {
         period_ns = 500000ULL;
     }
-    timer_mod(s->rswdt_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + period_ns);
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    s->rswdt_period_ns = period_ns;
+    s->rswdt_deadline_ns = now + (int64_t)period_ns;
+    timer_mod(s->rswdt_timer, s->rswdt_deadline_ns);
 }
 
 static void sam_rswdt_timeout(void *opaque)
@@ -389,6 +395,21 @@ static void sam_wdt_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         uint32_t val32 = value;
         /* KEY = 0xA5 in bits [31:24] and WDRSTT = bit 0 required for Watchdog Counter Reload */
         if ((val32 >> 24) == 0xA5 && (val32 & 0x1U)) {
+            if (!(s->wdt_mr & (1U << 15)) && s->wdt_period_ns > 0) {
+                int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                if (s->wdt_deadline_ns > now) {
+                    uint64_t rem_ns = (uint64_t)(s->wdt_deadline_ns - now);
+                    uint32_t wdv = s->wdt_mr & 0xFFFU;
+                    uint32_t wdd = (s->wdt_mr >> 16) & 0xFFFU;
+                    uint32_t cur_cnt = (uint32_t)((rem_ns * (wdv + 1U)) / s->wdt_period_ns);
+                    if (cur_cnt > wdd) {
+                        s->wdt_sr |= (1U << 1); /* WDERR */
+                        if (s->wdt_mr & (1U << 12)) {
+                            qemu_set_irq(s->wdt_irq, 1);
+                        }
+                    }
+                }
+            }
             sam_wdt_rearm(s);
         } else if ((val32 >> 24) != 0xA5) {
             s->wdt_sr |= (1U << 1); /* WDERR */
@@ -436,6 +457,21 @@ static void sam_rswdt_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         uint32_t val32 = (uint32_t)value;
         /* DS60001527D §25.5.1: KEY = 0xC4 in bits [31:24] and WDRSTT = bit 0 */
         if ((val32 >> 24) == 0xC4U && (val32 & 0x1U)) {
+            if (!(s->rswdt_mr & (1U << 15)) && s->rswdt_period_ns > 0) {
+                int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                if (s->rswdt_deadline_ns > now) {
+                    uint64_t rem_ns = (uint64_t)(s->rswdt_deadline_ns - now);
+                    uint32_t wdv = s->rswdt_mr & 0xFFFU;
+                    uint32_t wdd = (s->rswdt_mr >> 16) & 0xFFFU;
+                    uint32_t cur_cnt = (uint32_t)((rem_ns * (wdv + 1U)) / s->rswdt_period_ns);
+                    if (cur_cnt > wdd) {
+                        s->rswdt_sr |= (1U << 1); /* WDERR */
+                        if (s->rswdt_mr & (1U << 12)) {
+                            qemu_set_irq(s->rswdt_irq, 1);
+                        }
+                    }
+                }
+            }
             sam_rswdt_rearm(s);
         } else if ((val32 >> 24) != 0xC4U) {
             s->rswdt_sr |= (1U << 1); /* WDERR */

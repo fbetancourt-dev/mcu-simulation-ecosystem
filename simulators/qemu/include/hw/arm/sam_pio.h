@@ -40,6 +40,14 @@ struct SamPioState {
     uint32_t pcimr;   /* Parallel Capture Interrupt Mask Register */
     uint32_t pcisr;   /* Parallel Capture Interrupt Status Register */
     uint32_t pcrhr;   /* Parallel Capture Reception Holding Register */
+    uint32_t ifsr;    /* Glitch Input Filter Status Register */
+    uint32_t mdsr;    /* Multi-driver Status Register */
+    uint32_t ifscsr;  /* Input Filter Slow Clock Status Register */
+    uint32_t scdr;    /* Slow Clock Divider Debouncing Register */
+    uint32_t ppdsr;   /* Pad Pull-down Status Register */
+    uint32_t aimmr;   /* Additional Interrupt Modes Mask Register */
+    uint32_t elsr;    /* Edge/Level Status Register */
+    uint32_t frlhsr;  /* Fall/Rise - Low/High Status Register */
 
     char *port_name;
     int fifo_fd;

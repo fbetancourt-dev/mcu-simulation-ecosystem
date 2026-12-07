@@ -291,10 +291,14 @@ struct ATSAME70SoCState {
     uint32_t wdt_sr;
     bool wdt_mr_written;
     QEMUTimer *wdt_timer;
+    int64_t wdt_deadline_ns;
+    uint64_t wdt_period_ns;
     uint32_t rswdt_mr;
     uint32_t rswdt_sr;
     bool rswdt_mr_written;
     QEMUTimer *rswdt_timer;
+    int64_t rswdt_deadline_ns;
+    uint64_t rswdt_period_ns;
     uint32_t gpnvm;
     uint32_t rstc_sr;
     uint32_t eefc_fmr;

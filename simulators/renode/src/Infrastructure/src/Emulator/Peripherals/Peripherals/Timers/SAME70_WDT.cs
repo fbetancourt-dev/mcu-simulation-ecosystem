@@ -73,6 +73,18 @@ namespace Antmicro.Renode.Peripherals.Timers
                     uint v = (uint)val;
                     if((v >> 24) == key && (v & 0x1u) != 0)
                     {
+                        if((mr & (1u << 15)) == 0)
+                        {
+                            uint wdd = (mr >> 16) & 0xFFFu;
+                            if(timer.Value > wdd)
+                            {
+                                sr |= (1u << 1); // WDERR
+                                if((mr & (1u << 12)) != 0)
+                                {
+                                    IRQ.Set(true);
+                                }
+                            }
+                        }
                         // Watchdog counter reloaded
                         RearmTimer();
                         this.Log(LogLevel.Noisy, "ATSAME70 WDT: Counter restarted with key 0x{0:X2}", key);
