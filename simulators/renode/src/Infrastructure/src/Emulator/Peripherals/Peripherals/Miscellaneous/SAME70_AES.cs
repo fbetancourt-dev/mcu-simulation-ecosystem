@@ -25,6 +25,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             base.Reset();
             mr = 0;
+            emr = 0;
             imr = 0;
             isr = 0;
             smod2Idx = 0;
@@ -146,7 +147,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 }, name: "AES_CR");
 
             RegistersCollection.DefineRegister(0x04) // AES_MR
-                .WithValueField(0, 32, valueProviderCallback: _ => mr, writeCallback: (_, v) => mr = (uint)v, name: "AES_MR");
+                .WithValueField(0, 32, valueProviderCallback: _ => mr, writeCallback: (_, v) => mr = (uint)v & 0x0007FFFBu, name: "AES_MR");
 
             RegistersCollection.DefineRegister(0x10) // AES_IER
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= ((uint)v & 0x00010101u); IRQ.Set((isr & imr) != 0); }, name: "AES_IER");
@@ -232,11 +233,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             RegistersCollection.DefineRegister(0x98) // AES_CTRR
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => ctrr, name: "AES_CTRR");
 
+            RegistersCollection.DefineRegister(0xB0) // AES_EMR
+                .WithValueField(0, 32, valueProviderCallback: _ => emr, writeCallback: (_, v) => emr = (uint)v & 0x00FFFFB3u, name: "AES_EMR");
+
             RegistersCollection.DefineRegister(0xFC) // AES_VERSION
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000210u, name: "AES_VERSION");
         }
 
         private uint mr;
+        private uint emr;
         private uint imr;
         private uint isr;
         private uint aadlenr;

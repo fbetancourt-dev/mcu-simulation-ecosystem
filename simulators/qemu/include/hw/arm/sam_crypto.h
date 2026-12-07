@@ -33,6 +33,7 @@ struct SamTRNGState {
 
     uint32_t cr;
     uint32_t mr;
+    uint32_t emr;
     uint32_t ier;
     uint32_t idr;
     uint32_t imr;
@@ -57,6 +58,7 @@ struct SamAESState {
 
     uint32_t cr;
     uint32_t mr;
+    uint32_t emr;
     uint32_t ier;
     uint32_t idr;
     uint32_t imr;

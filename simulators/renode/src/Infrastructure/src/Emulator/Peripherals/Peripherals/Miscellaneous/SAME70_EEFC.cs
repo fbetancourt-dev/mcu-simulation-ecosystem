@@ -191,8 +191,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             wpsr = 1u | ((uint)Registers.FlashMode << 8);
                             return;
                         }
-                        // DS60001527D §22.5.1: FRDY(0), FWS(11:8), SCOD(16), CLOE(26)
-                        fmr = (uint)val & 0x04010F01u;
+                        // DS60001527D §22.5.1: FRDY(0), FWS(11:8), SCOD(16), FAM(24), CLOE(26)
+                        fmr = (uint)val & 0x05010F01u;
                         IRQ.Set((fmr & 0x1u) != 0 && (fsr & FrdyMask) != 0);
                     },
                     name: "EEFC_FMR");

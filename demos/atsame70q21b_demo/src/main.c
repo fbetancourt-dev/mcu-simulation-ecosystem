@@ -2200,6 +2200,74 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R730] GMAC SA1/UR, SPI/MATRIX/RTC/RTT Masks & ACC SWRST_WP: [FAIL]\n");
     }
     }
+
+    /* R731-R750: PMC UCKR/USB/PCK/OCR, UTMI OHCIICR, AES MR/EMR, EEFC FAM & SSC/ISI/I2SC Masks/WP */
+    {
+    volatile uint32_t *pmc_uckr = (volatile uint32_t *)0x400E061CU;
+    volatile uint32_t *pmc_usb  = (volatile uint32_t *)0x400E0638U;
+    volatile uint32_t *pmc_pck7 = (volatile uint32_t *)0x400E065CU;
+    volatile uint32_t *pmc_ocr  = (volatile uint32_t *)0x400E0710U;
+    uint32_t uckr_orig = *pmc_uckr, usb_orig = *pmc_usb, pck7_orig = *pmc_pck7, ocr_orig = *pmc_ocr;
+    *pmc_uckr = 0xFFFFFFFFU;
+    *pmc_usb  = 0xFFFFFFFFU;
+    *pmc_pck7 = 0xFFFFFFFFU;
+    *pmc_ocr  = 0xFFFFFFFFU;
+    bool pmc_ok = (*pmc_uckr == 0x01F10000U) && (*pmc_usb == 0x00000F01U) &&
+                  (*pmc_pck7 == 0x00000FF7U) && (*pmc_ocr == 0x00FFFFFFU);
+    *pmc_uckr = uckr_orig; *pmc_usb = usb_orig; *pmc_pck7 = pck7_orig; *pmc_ocr = ocr_orig;
+
+    volatile uint32_t *utmi_ohci = (volatile uint32_t *)0x400E0410U;
+    uint32_t ohci_orig = *utmi_ohci;
+    *utmi_ohci = 0xFFFFFFFFU;
+    bool utmi_ok = (*utmi_ohci == 0x00800007U);
+    *utmi_ohci = ohci_orig;
+
+    volatile uint32_t *aes_cr  = (volatile uint32_t *)0x4006C000U;
+    volatile uint32_t *aes_mr  = (volatile uint32_t *)0x4006C004U;
+    volatile uint32_t *aes_emr = (volatile uint32_t *)0x4006C0B0U;
+    *aes_cr  = (1U << 8); /* SWRST */
+    *aes_mr  = 0xFFFFFFFFU;
+    *aes_emr = 0xFFFFFFFFU;
+    bool aes_ok = (*aes_mr == 0x0007FFFBU) && (*aes_emr == 0x00FFFFB3U);
+    *aes_cr = (1U << 8);
+    aes_ok = aes_ok && (*aes_emr == 0U);
+
+    volatile uint32_t *eefc_fmr = (volatile uint32_t *)0x400E0C00U;
+    uint32_t fmr_orig = *eefc_fmr;
+    *eefc_fmr = fmr_orig | (1U << 24); /* FAM */
+    bool eefc_fam_ok = ((*eefc_fmr & (1U << 24)) != 0U);
+    *eefc_fmr = fmr_orig;
+
+    volatile uint32_t *ssc_wpmr  = (volatile uint32_t *)0x400040E4U;
+    volatile uint32_t *ssc_cmr   = (volatile uint32_t *)0x40004004U;
+    volatile uint32_t *isi_wpmr  = (volatile uint32_t *)0x4004C0E4U;
+    volatile uint32_t *isi_cfg1  = (volatile uint32_t *)0x4004C000U;
+    volatile uint32_t *i2sc_cr   = (volatile uint32_t *)0x4008C000U;
+    volatile uint32_t *i2sc_mr   = (volatile uint32_t *)0x4008C004U;
+    volatile uint32_t *i2sc_wpmr = (volatile uint32_t *)0x4008C0E4U;
+    volatile uint32_t *i2sc_wpsr = (volatile uint32_t *)0x4008C0E8U;
+    *ssc_wpmr = 0x53534300U; /* Ensure unlocked */
+    *isi_wpmr = 0x49534900U; /* Ensure unlocked */
+    *ssc_cmr  = 0xFFFFFFFFU;
+    *isi_cfg1 = 0xFFFFFFFFU;
+    *i2sc_wpmr = 0x49325301U; /* Lock I2SC0 */
+    *i2sc_cr   = 0x80U;       /* SWRST must preserve WPMR */
+    *i2sc_mr   = 0x01U;       /* Blocked */
+    uint32_t i2sc_wpsr_v = *i2sc_wpsr;
+    *i2sc_wpmr = 0x49325300U;
+    *i2sc_mr   = 0xFFFFFFFFU;
+    bool sys_ok = (*ssc_cmr == 0x00000FFFU) && (*isi_cfg1 == 0xFFFFFF3FU) &&
+                  (i2sc_wpsr_v == 0x00000401U) && (*i2sc_mr == 0xFF3F771DU);
+    *(volatile uint32_t *)0x40004000U = 0x8000U;
+    *(volatile uint32_t *)0x4004C010U = 0x4U;
+    *i2sc_cr = 0x80U;
+
+    if (pmc_ok && utmi_ok && aes_ok && eefc_fam_ok && sys_ok) {
+        uart_puts("[NC-SAME70-R750] PMC/UTMI/AES_EMR/EEFC_FAM & SSC/ISI/I2SC Masks/SWRST_WP: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R750] PMC/UTMI/AES_EMR/EEFC_FAM & SSC/ISI/I2SC Masks/SWRST_WP: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

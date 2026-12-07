@@ -191,7 +191,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     {
                         if(CheckWriteProtection((uint)Registers.MasterClock))
                         {
-                            mckr = (uint)val;
+                            mckr = (uint)val & 0x00002373u;
                             sr |= (1u << 3); // MCKRDY
                             UpdateInterrupts();
                         }
@@ -273,7 +273,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     {
                         if(CheckWriteProtection((uint)Registers.UsbClock))
                         {
-                            usb = (uint)val;
+                            usb = (uint)val & 0x00000F01u;
                         }
                     }, name: "PMC_USB");
 
@@ -288,7 +288,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             uint off = (uint)((long)Registers.ProgrammableClock0 + idx * 4);
                             if(CheckWriteProtection(off))
                             {
-                                pck[idx] = (uint)val;
+                                pck[idx] = (uint)val & 0x00000FF7u;
                                 sr |= (1u << (8 + idx));
                                 UpdateInterrupts();
                             }
@@ -366,7 +366,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     {
                         if(CheckWriteProtection((uint)Registers.OscillatorCalibration))
                         {
-                            ocr = (uint)val;
+                            ocr = (uint)val & 0x00FFFFFFu;
                         }
                     }, name: "PMC_OCR");
 

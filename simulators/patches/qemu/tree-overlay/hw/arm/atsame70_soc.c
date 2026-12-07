@@ -152,7 +152,7 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
 
     if (offset >= PMC_PCK0 && offset <= PMC_PCK7) {
         uint32_t idx = (offset - PMC_PCK0) >> 2;
-        s->pmc_pck[idx] = val32;
+        s->pmc_pck[idx] = val32 & 0x00000FF7U;
         s->pmc_sr |= (1U << (8 + idx)); /* PCKRDY[0..7] */
         sam_pmc_update_irq(s);
         return;
@@ -178,8 +178,8 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         s->pmc_pcsr1 &= ~val32;
         break;
     case CKGR_UCKR:
-        s->pmc_uckr = val32;
-        if (val32 & (1U << 16)) { /* UPLLEN */
+        s->pmc_uckr = val32 & 0x01F10000U;
+        if (s->pmc_uckr & (1U << 16)) { /* UPLLEN */
             s->pmc_sr |= (1U << 6); /* LOCKU */
         } else {
             s->pmc_sr &= ~(1U << 6);
@@ -244,12 +244,12 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         sam_pmc_update_irq(s);
         break;
     case PMC_MCKR:
-        s->pmc_mckr = val32;
+        s->pmc_mckr = val32 & 0x00002373U;
         s->pmc_sr |= (1U << 3); /* MCKRDY */
         sam_pmc_update_irq(s);
         break;
     case PMC_USB:
-        s->pmc_usb = val32;
+        s->pmc_usb = val32 & 0x00000F01U;
         break;
     case PMC_IER:
         s->pmc_imr |= val32;
@@ -266,7 +266,7 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         s->pmc_fspr = val32 & 0x0000FFFFU;
         break;
     case PMC_OCR:
-        s->pmc_ocr = val32;
+        s->pmc_ocr = val32 & 0x00FFFFFFU;
         break;
     case 0x114: /* PMC_SLPWK_ER0 */
         s->pmc_slpwk_sr0 |= val32;
@@ -552,8 +552,8 @@ static void sam_eefc_write(void *opaque, hwaddr offset, uint64_t value, unsigned
             s->eefc_wpsr = 0x1U | ((uint32_t)offset << 8);
             return;
         }
-        /* DS60001527D §22.5.1: FRDY(0), FWS(11:8), SCOD(16), CLOE(26) */
-        s->eefc_fmr = val32 & 0x04010F01U;
+        /* DS60001527D §22.5.1: FRDY(0), FWS(11:8), SCOD(16), FAM(24), CLOE(26) */
+        s->eefc_fmr = val32 & 0x05010F01U;
         qemu_set_irq(s->eefc_irq, (s->eefc_fmr & 0x1U) && (s->eefc_fsr & 0x1U) ? 1 : 0);
         return;
     }
@@ -836,7 +836,7 @@ static void sam_utmi_write(void *opaque, hwaddr offset, uint64_t value, unsigned
     uint32_t val32 = (uint32_t)value;
     switch (offset) {
     case 0x10:
-        s->utmi_ohciicr = val32;
+        s->utmi_ohciicr = val32 & 0x00800007U;
         break;
     case 0x30:
         s->utmi_cktrim = val32 & 0x00010003U;
@@ -1676,7 +1676,7 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
         if (offset == 0x00) {
             if (v & 0x8000U) {
                 memset(blk->regs, 0, sizeof(blk->regs));
-                blk->sr = 0; blk->imr = 0; blk->wpmr = 0; blk->wpsr = 0;
+                blk->sr = 0; blk->imr = 0;
             }
             return;
         }
@@ -1688,7 +1688,7 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
         if (offset == 0x10) {
             if (v & 0x4U) {
                 memset(blk->regs, 0, sizeof(blk->regs));
-                blk->sr = 0; blk->imr = 0; blk->wpmr = 0; blk->wpsr = 0;
+                blk->sr = 0; blk->imr = 0;
             }
             return;
         }
@@ -1703,7 +1703,7 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
         if (offset == 0x00) {
             if (v & 0x80U) {
                 memset(blk->regs, 0, sizeof(blk->regs));
-                blk->sr = 0; blk->imr = 0; blk->wpmr = 0; blk->wpsr = 0;
+                blk->sr = 0; blk->imr = 0;
             }
             return;
         }
@@ -1717,6 +1717,13 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
     if (blk->wpmr & 1U) {
         blk->wpsr = 1U | (((uint32_t)offset & 0xFFFFU) << 8);
         return;
+    }
+    if (blk->kind == SAM_BLK_SSC && offset == 0x04) {
+        v &= 0x00000FFFU;
+    } else if (blk->kind == SAM_BLK_ISI && offset == 0x00) {
+        v &= 0xFFFFFF3FU;
+    } else if (blk->kind == SAM_BLK_I2SC && offset == 0x04) {
+        v &= 0xFF3F771DU;
     }
     uint32_t idx = (uint32_t)(offset >> 2);
     if (idx < 64) {

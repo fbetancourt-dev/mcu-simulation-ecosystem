@@ -106,8 +106,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     {
         public SAME70_SSC(IMachine machine) : base(machine, 0x53534300u, 0x100)
         {
-            RegistersCollection.DefineRegister(0x00).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(((uint)v & 0x8000u) != 0) Reset(); }, name: "SSC_CR");
-            RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => regs[1], writeCallback: (_, v) => { if(CheckWp(0x04)) regs[1] = (uint)v; }, name: "SSC_CMR");
+            RegistersCollection.DefineRegister(0x00).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(((uint)v & 0x8000u) != 0) { System.Array.Clear(regs, 0, regs.Length); sr = 0; imr = 0; UpdateInterrupts(); } }, name: "SSC_CR");
+            RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => regs[1], writeCallback: (_, v) => { if(CheckWp(0x04)) regs[1] = (uint)v & 0x00000FFFu; }, name: "SSC_CMR");
             RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, valueProviderCallback: _ => regs[4], writeCallback: (_, v) => { if(CheckWp(0x10)) regs[4] = (uint)v; }, name: "SSC_RCMR");
             RegistersCollection.DefineRegister(0x14).WithValueField(0, 32, valueProviderCallback: _ => regs[5], writeCallback: (_, v) => { if(CheckWp(0x14)) regs[5] = (uint)v; }, name: "SSC_RFMR");
             RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, valueProviderCallback: _ => regs[6], writeCallback: (_, v) => { if(CheckWp(0x18)) regs[6] = (uint)v; }, name: "SSC_TCMR");
@@ -124,9 +124,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     {
         public SAME70_ISI(IMachine machine) : base(machine, 0x49534900u, 0x100)
         {
-            RegistersCollection.DefineRegister(0x00).WithValueField(0, 32, valueProviderCallback: _ => regs[0], writeCallback: (_, v) => { if(CheckWp(0x00)) regs[0] = (uint)v; }, name: "ISI_CFG1");
+            RegistersCollection.DefineRegister(0x00).WithValueField(0, 32, valueProviderCallback: _ => regs[0], writeCallback: (_, v) => { if(CheckWp(0x00)) regs[0] = (uint)v & 0xFFFFFF3Fu; }, name: "ISI_CFG1");
             RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => regs[1], writeCallback: (_, v) => { if(CheckWp(0x04)) regs[1] = (uint)v; }, name: "ISI_CFG2");
-            RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(((uint)v & 0x4u) != 0) Reset(); }, name: "ISI_CR");
+            RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(((uint)v & 0x4u) != 0) { System.Array.Clear(regs, 0, regs.Length); sr = 0; imr = 0; UpdateInterrupts(); } }, name: "ISI_CR");
             RegistersCollection.DefineRegister(0x14).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "ISI_SR");
             RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; UpdateInterrupts(); }, name: "ISI_IER");
             RegistersCollection.DefineRegister(0x1C).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; UpdateInterrupts(); }, name: "ISI_IDR");
@@ -157,8 +157,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     {
         public SAME70_I2SC(IMachine machine) : base(machine, 0x49325300u, 0x100)
         {
-            RegistersCollection.DefineRegister(0x00).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(((uint)v & 0x80u) != 0) Reset(); }, name: "I2SC_CR");
-            RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => regs[1], writeCallback: (_, v) => { if(CheckWp(0x04)) regs[1] = (uint)v; }, name: "I2SC_MR");
+            RegistersCollection.DefineRegister(0x00).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(((uint)v & 0x80u) != 0) { System.Array.Clear(regs, 0, regs.Length); sr = 0; imr = 0; UpdateInterrupts(); } }, name: "I2SC_CR");
+            RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => regs[1], writeCallback: (_, v) => { if(CheckWp(0x04)) regs[1] = (uint)v & 0xFF3F771Du; }, name: "I2SC_MR");
             RegistersCollection.DefineRegister(0x08).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "I2SC_SR");
             RegistersCollection.DefineRegister(0x0C).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { sr &= ~(uint)v; UpdateInterrupts(); }, name: "I2SC_SCR");
             RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { sr |= (uint)v; UpdateInterrupts(); }, name: "I2SC_SSR");

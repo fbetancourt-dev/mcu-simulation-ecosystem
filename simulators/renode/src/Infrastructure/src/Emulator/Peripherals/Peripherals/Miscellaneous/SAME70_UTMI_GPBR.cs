@@ -32,7 +32,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             RegistersCollection.DefineRegister(0x10) // UTMI_OHCIICR
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => ohciicr,
-                    writeCallback: (_, val) => ohciicr = (uint)val,
+                    writeCallback: (_, val) => ohciicr = (uint)val & 0x00800007u,
                     name: "UTMI_OHCIICR");
 
             RegistersCollection.DefineRegister(0x30) // UTMI_CKTRIM

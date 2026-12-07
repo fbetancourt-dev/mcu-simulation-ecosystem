@@ -308,6 +308,8 @@ static uint64_t sam_aes_read(void *opaque, hwaddr offset, unsigned size)
         return s->clenr;
     case 0x98:
         return s->ctrr;
+    case 0xB0: /* AES_EMR */
+        return s->emr;
     case 0xFC: /* AES_VERSION */
         return 0x00000210U;
     default:
@@ -373,6 +375,7 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
             s->output_valid = false;
             s->imr = 0;
             s->mr = 0;
+            s->emr = 0;
             s->aadlenr = 0;
             s->clenr = 0;
             s->ctrr = 0;
@@ -390,7 +393,7 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
         }
         break;
     case 0x04: /* AES_MR */
-        s->mr = val;
+        s->mr = val & 0x0007FFFBU;
         break;
     case 0x10: /* AES_IER */
         s->imr |= (val & 0x00010101U); /* DATRDY (0), URAD (8), TAGRDY (16) */
@@ -405,6 +408,9 @@ static void sam_aes_write(void *opaque, hwaddr offset, uint64_t val64, unsigned 
         break;
     case 0x74: /* AES_CLENR */
         s->clenr = val;
+        break;
+    case 0xB0: /* AES_EMR */
+        s->emr = val & 0x00FFFFB3U;
         break;
     default:
         break;
@@ -423,6 +429,7 @@ static void sam_aes_reset(DeviceState *dev)
     SamAESState *s = SAM_AES(dev);
     s->cr = 0;
     s->mr = 0;
+    s->emr = 0;
     s->imr = 0;
     s->isr = 0;
     s->smod2_idx = 0;
