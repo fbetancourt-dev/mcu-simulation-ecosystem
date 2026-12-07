@@ -27,6 +27,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             fsr = FrdyMask;    // FRDY = 1, error flags = 0
             gpnvm = 0x02u;     // GPNVM1 = 1 (Boot from Flash)
             wpmr = 0;
+            wpsr = 0;
             System.Array.Clear(lockBits, 0, lockBits.Length);
             frrIndex = 0;
             frrLength = 1;
@@ -133,7 +134,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => fmr,
                     writeCallback: (_, val) =>
                     {
-                        if((wpmr & 1u) != 0) return;
+                        if((wpmr & 1u) != 0)
+                        {
+                            wpsr = 1u | ((uint)Registers.FlashMode << 8);
+                            return;
+                        }
                         // DS60001527D §22.5.1: FRDY(0), FWS(11:8), SCOD(16), CLOE(26)
                         fmr = (uint)val & 0x04010F01u;
                         IRQ.Set((fmr & 0x1u) != 0 && (fsr & FrdyMask) != 0);
@@ -189,13 +194,26 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         {
                             wpmr = v & 1u;
                         }
+                        else if((wpmr & 1u) != 0)
+                        {
+                            wpsr = 1u | ((uint)Registers.WriteProtectionMode << 8);
+                        }
                     }, name: "EEFC_WPMR");
+
+            Registers.WriteProtectionStatus.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint v = wpsr;
+                    wpsr = 0; // Read-to-Clear
+                    return v;
+                }, name: "EEFC_WPSR");
         }
 
         private uint fmr;
         private uint fsr;
         private uint gpnvm;
         private uint wpmr;
+        private uint wpsr;
         private readonly uint[] lockBits = new uint[4]; // 128 lock regions for 2MB Flash
         private readonly uint[] frrBuffer = new uint[8];
         private int frrIndex;
@@ -213,6 +231,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             FlashStatus = 0x08,
             FlashResult = 0x0C,
             WriteProtectionMode = 0xE4,
+            WriteProtectionStatus = 0xE8,
         }
     }
 }

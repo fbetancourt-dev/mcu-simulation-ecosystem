@@ -282,6 +282,7 @@ struct ATSAME70SoCState {
     uint32_t eefc_fmr;
     uint32_t eefc_fsr;
     uint32_t eefc_wpmr;
+    uint32_t eefc_wpsr;
     uint32_t eefc_lock_bits[4];
     uint32_t eefc_frr_buf[8];
     uint32_t eefc_frr_idx;

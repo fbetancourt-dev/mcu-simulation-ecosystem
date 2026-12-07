@@ -207,9 +207,13 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             s->pmc_ckgr_mor = val32 & 0x0700FFFFU;
             if (val32 & (1U << 0)) {
                 s->pmc_sr |= (1U << 0); /* MOSCXTS */
+            } else {
+                s->pmc_sr &= ~(1U << 0);
             }
             if (val32 & (1U << 3)) {
                 s->pmc_sr |= (1U << 17); /* MOSCRCS */
+            } else {
+                s->pmc_sr &= ~(1U << 17);
             }
             s->pmc_sr |= (1U << 16); /* MOSCSELS */
             sam_pmc_update_irq(s);
@@ -419,6 +423,7 @@ static const MemoryRegionOps sam_rswdt_ops = {
 #define EEFC_FSR  0x08
 #define EEFC_FRR  0x0C
 #define EEFC_WPMR 0xE4
+#define EEFC_WPSR 0xE8
 
 static uint64_t sam_eefc_read(void *opaque, hwaddr offset, unsigned size)
 {
@@ -444,6 +449,12 @@ static uint64_t sam_eefc_read(void *opaque, hwaddr offset, unsigned size)
     }
     case EEFC_WPMR:
         return s->eefc_wpmr & 0x1U;
+    case EEFC_WPSR:
+    {
+        uint32_t val = s->eefc_wpsr;
+        s->eefc_wpsr = 0; /* Read-to-Clear */
+        return val;
+    }
     default:
         return 0;
     }
@@ -457,11 +468,14 @@ static void sam_eefc_write(void *opaque, hwaddr offset, uint64_t value, unsigned
     if (offset == EEFC_WPMR) {
         if ((val32 & 0xFFFFFF00U) == 0x45464300U) { /* "EFC" */
             s->eefc_wpmr = val32 & 0x1U;
+        } else if (s->eefc_wpmr & 0x1U) {
+            s->eefc_wpsr = 0x1U | ((uint32_t)offset << 8);
         }
         return;
     }
     if (offset == EEFC_FMR) {
         if (s->eefc_wpmr & 0x1U) {
+            s->eefc_wpsr = 0x1U | ((uint32_t)offset << 8);
             return;
         }
         /* DS60001527D §22.5.1: FRDY(0), FWS(11:8), SCOD(16), CLOE(26) */
@@ -1905,6 +1919,7 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->eefc_fmr = 0x04000000; /* SVD reset value (CLOE=1) */
     s->eefc_fsr = 0x01;     /* FRDY = 1, error flags = 0 */
     s->eefc_wpmr = 0;
+    s->eefc_wpsr = 0;
     memset(s->eefc_lock_bits, 0, sizeof(s->eefc_lock_bits));
     memset(s->eefc_frr_buf, 0, sizeof(s->eefc_frr_buf));
     s->eefc_frr_buf[0] = s->gpnvm;

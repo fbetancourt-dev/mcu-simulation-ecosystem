@@ -133,14 +133,19 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             {
                                 sr |= (1u << 0); // MOSCXTS
                             }
+                            else
+                            {
+                                sr &= ~(1u << 0);
+                            }
                             if((mor & (1u << 3)) != 0)
                             {
                                 sr |= (1u << 17); // MOSCRCS
                             }
-                            if((mor & (1u << 24)) != 0)
+                            else
                             {
-                                sr |= (1u << 16); // MOSCSELS
+                                sr &= ~(1u << 17);
                             }
+                            sr |= (1u << 16); // MOSCSELS
                             UpdateInterrupts();
                         }
                     }, name: "CKGR_MOR");

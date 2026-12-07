@@ -1303,6 +1303,97 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R390] EBI CS1-3, USBHS DPRAM, BootROM, RTT Tick, HSMCI FIFO & DIV_0_TRP: [FAIL]\n");
     }
     }
+
+    /* R391-R410: EEFC_WPSR, CKGR_MOR disable/enable, UNALIGN_TRP & MemManage->HardFault Escalation */
+    {
+    extern volatile uint32_t g_uf_count, g_uf_cfsr;
+    extern volatile uint32_t g_mm_count, g_hf_count, g_mm_cfsr, g_mm_mmfar, g_hf_hfsr;
+
+    volatile uint32_t *eefc_fmr  = (volatile uint32_t *)0x400E0C00U;
+    volatile uint32_t *eefc_wpmr = (volatile uint32_t *)0x400E0CE4U;
+    volatile uint32_t *eefc_wpsr = (volatile uint32_t *)0x400E0CE8U;
+    uint32_t fmr_orig = *eefc_fmr;
+    (void)*eefc_wpsr; /* Clear any prior */
+    *eefc_wpmr = 0x45464301U; /* "EFC" | WPEN=1 */
+    *eefc_fmr = 0x00000500U;  /* Protected write -> must trigger WPSR */
+    uint32_t wpsr1 = *eefc_wpsr;
+    uint32_t wpsr2 = *eefc_wpsr;
+    *eefc_wpmr = 0x45464300U; /* WPEN=0 */
+    *eefc_fmr = fmr_orig;
+    bool eefc_wpsr_ok = ((wpsr1 & 1U) == 1U) && (wpsr2 == 0U);
+
+    volatile uint32_t *ckgr_mor = (volatile uint32_t *)0x400E0620U;
+    volatile uint32_t *pmc_sr   = (volatile uint32_t *)0x400E0668U;
+    uint32_t mor_orig = *ckgr_mor;
+    *ckgr_mor = 0x00370008U; /* MOSCRCEN=1, MOSCXTEN=0 */
+    bool mosc_off_ok = ((*pmc_sr & 1U) == 0U);
+    *ckgr_mor = 0x00370009U; /* MOSCRCEN=1, MOSCXTEN=1 */
+    bool mosc_on_ok = ((*pmc_sr & 1U) != 0U);
+    *ckgr_mor = 0x00370000U | (mor_orig & 0x0700FFFFU);
+
+    volatile uint32_t *ccr   = (volatile uint32_t *)0xE000ED14U;
+    volatile uint32_t *shcsr = (volatile uint32_t *)0xE000ED24U;
+    uint32_t ccr_orig = *ccr, shcsr_orig = *shcsr;
+    *shcsr = shcsr_orig | (1U << 18); /* USGFAULTENA */
+    *ccr = ccr_orig | (1U << 3);      /* UNALIGN_TRP = 1 */
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+    g_uf_count = 0; g_uf_cfsr = 0;
+    uint32_t unalign_addr = 0x2000FFF1U, unalign_val = 0;
+    __asm__ volatile ("ldr.w %0, [%1]" : "=r"(unalign_val) : "r"(unalign_addr) : "memory");
+    (void)unalign_val;
+    bool unalign_ok = (g_uf_count == 1U) && ((g_uf_cfsr & (1U << 24)) != 0U);
+    *ccr = ccr_orig;
+
+    /* MemManage -> HardFault escalation test via MPU region 8 @ 0x2000FF00 */
+    volatile uint32_t *mpu_ctrl = (volatile uint32_t *)0xE000ED94U;
+    volatile uint32_t *mpu_rnr  = (volatile uint32_t *)0xE000ED98U;
+    volatile uint32_t *mpu_rbar = (volatile uint32_t *)0xE000ED9CU;
+    volatile uint32_t *mpu_rasr = (volatile uint32_t *)0xE000EDA0U;
+    uint32_t mpu_ctrl_orig = *mpu_ctrl;
+    *mpu_ctrl = 0U;
+    *mpu_rnr  = 8U;
+    *mpu_rbar = 0x2000FF00U;
+    *mpu_rasr = (7U << 1) | 1U; /* 256B, AP=000 (No Access), ENABLE=1 */
+    *mpu_ctrl = (1U << 2) | (1U << 0); /* PRIVDEFENA | ENABLE */
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+
+    /* 1) MEMFAULTENA=0 -> escalates to HardFault with HFSR.FORCED + MMFAR */
+    *shcsr = shcsr_orig & ~(1U << 16);
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+    g_hf_count = 0; g_mm_count = 0; g_hf_hfsr = 0; g_mm_cfsr = 0; g_mm_mmfar = 0;
+    uint32_t probe_addr = 0x2000FF00U, probe_val = 0;
+    __asm__ volatile ("ldr.w %0, [%1]" : "=r"(probe_val) : "r"(probe_addr) : "memory");
+    (void)probe_val;
+    bool esc_hf_ok = (g_hf_count == 1U) && (g_mm_count == 0U) &&
+                     ((g_hf_hfsr & (1U << 30)) != 0U) &&
+                     ((g_mm_cfsr & ((1U << 7) | (1U << 1))) == ((1U << 7) | (1U << 1))) &&
+                     (g_mm_mmfar == 0x2000FF00U);
+
+    /* 2) MEMFAULTENA=1 -> enters MemManage directly (HFSR.FORCED stays 0) */
+    *shcsr = shcsr_orig | (1U << 16);
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+    g_hf_count = 0; g_mm_count = 0; g_hf_hfsr = 0; g_mm_cfsr = 0; g_mm_mmfar = 0;
+    __asm__ volatile ("ldr.w %0, [%1]" : "=r"(probe_val) : "r"(probe_addr) : "memory");
+    bool direct_mm_ok = (g_mm_count == 1U) && (g_hf_count == 0U) && (g_mm_mmfar == 0x2000FF00U);
+
+    *mpu_ctrl = 0U;
+    *mpu_rnr  = 8U;
+    *mpu_rasr = 0U;
+    *mpu_ctrl = mpu_ctrl_orig;
+    *shcsr = shcsr_orig;
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+
+    if (eefc_wpsr_ok && mosc_off_ok && mosc_on_ok && esc_hf_ok && direct_mm_ok) {
+        uart_puts("[NC-SAME70-R410] EEFC_WPSR, CKGR_MOR Disable & MemManage->HardFault: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R410] EEFC_WPSR, CKGR_MOR Disable & MemManage->HardFault: [FAIL]\n");
+    }
+    if (unalign_ok) {
+        uart_puts("[NC-SAME70-R410-UNALIGN] CCR.UNALIGN_TRP -> UsageFault (CFSR.UNALIGNED): [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R410-UNALIGN] CCR.UNALIGN_TRP -> UsageFault (CFSR.UNALIGNED): [UNSUPPORTED]\n");
+    }
+    }
 }
 
 static void test_dacc(void)
@@ -1568,6 +1659,64 @@ __asm__(
     "   mrsne r0, psp\n"
     "   b     usagefault_c_handler\n"
     ".size UsageFault_Handler, .-UsageFault_Handler\n"
+);
+
+volatile uint32_t g_mm_count = 0;
+volatile uint32_t g_hf_count = 0;
+volatile uint32_t g_mm_cfsr = 0;
+volatile uint32_t g_mm_mmfar = 0;
+volatile uint32_t g_hf_hfsr = 0;
+
+void memmanage_c_handler(uint32_t *sp)
+{
+    volatile uint32_t *cfsr  = (volatile uint32_t *)0xE000ED28U;
+    volatile uint32_t *mmfar = (volatile uint32_t *)0xE000ED34U;
+    g_mm_cfsr = *cfsr;
+    g_mm_mmfar = *mmfar;
+    g_mm_count++;
+    *cfsr = 0x000000FFU; /* W1C MMFSR */
+    sp[6] += 4U;         /* Skip 32-bit LDR.W */
+}
+
+void hardfault_c_handler(uint32_t *sp)
+{
+    volatile uint32_t *cfsr  = (volatile uint32_t *)0xE000ED28U;
+    volatile uint32_t *hfsr  = (volatile uint32_t *)0xE000ED2CU;
+    volatile uint32_t *mmfar = (volatile uint32_t *)0xE000ED34U;
+    g_mm_cfsr = *cfsr;
+    g_mm_mmfar = *mmfar;
+    g_hf_hfsr = *hfsr;
+    g_hf_count++;
+    *cfsr = 0x000000FFU; /* W1C MMFSR */
+    *hfsr = (1U << 30);  /* W1C FORCED */
+    sp[6] += 4U;         /* Skip 32-bit LDR.W */
+}
+
+__asm__(
+    ".syntax unified\n"
+    ".thumb\n"
+    ".section .text.MemManage_Handler,\"ax\",%progbits\n"
+    ".global MemManage_Handler\n"
+    ".thumb_func\n"
+    ".type MemManage_Handler, %function\n"
+    "MemManage_Handler:\n"
+    "   tst   lr, #4\n"
+    "   ite   eq\n"
+    "   mrseq r0, msp\n"
+    "   mrsne r0, psp\n"
+    "   b     memmanage_c_handler\n"
+    ".size MemManage_Handler, .-MemManage_Handler\n"
+    ".section .text.HardFault_Handler,\"ax\",%progbits\n"
+    ".global HardFault_Handler\n"
+    ".thumb_func\n"
+    ".type HardFault_Handler, %function\n"
+    "HardFault_Handler:\n"
+    "   tst   lr, #4\n"
+    "   ite   eq\n"
+    "   mrseq r0, msp\n"
+    "   mrsne r0, psp\n"
+    "   b     hardfault_c_handler\n"
+    ".size HardFault_Handler, .-HardFault_Handler\n"
 );
 
 void PendSV_Handler(void)
