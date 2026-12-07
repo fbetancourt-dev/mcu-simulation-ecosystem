@@ -1587,11 +1587,11 @@ static void test_fifos(void)
     volatile uint32_t *pwm_idr2 = (volatile uint32_t *)0x40020038U;
     volatile uint32_t *pwm_imr2 = (volatile uint32_t *)0x4002003CU;
     volatile uint32_t *pwm_ver  = (volatile uint32_t *)0x400200FCU;
-    *pwm_ier2 = 0x05U;
-    bool pwm_ier2_ok = ((*pwm_imr2 & 0x05U) == 0x05U);
+    *pwm_ier2 = 0x09U;
+    bool pwm_ier2_ok = ((*pwm_imr2 & 0x09U) == 0x09U);
     *pwm_idr2 = 0x01U;
-    bool pwm_idr2_ok = ((*pwm_imr2 & 0x05U) == 0x04U) && (*pwm_ver == 0x511U);
-    *pwm_idr2 = 0x04U;
+    bool pwm_idr2_ok = ((*pwm_imr2 & 0x09U) == 0x08U) && (*pwm_ver == 0x511U);
+    *pwm_idr2 = 0x08U;
 
     uint32_t trng_v = *(volatile uint32_t *)0x400700FCU;
     uint32_t aes_v  = *(volatile uint32_t *)0x4006C0FCU;
@@ -2638,6 +2638,47 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R870] GMAC HRB/HRT/SA2-4/DCFGR, TWIHS/UART/USBHS IMR: [PASS]\n");
     } else {
         uart_puts("[NC-SAME70-R870] GMAC HRB/HRT/SA2-4/DCFGR, TWIHS/UART/USBHS IMR: [FAIL]\n");
+    }
+    }
+
+    /* R871-R890: PWM IER1/IER2/FPV2 & XDMAC GIM/CIM/CNDC Masks */
+    {
+    volatile uint32_t *pwm_ier1 = (volatile uint32_t *)0x40020010U;
+    volatile uint32_t *pwm_idr1 = (volatile uint32_t *)0x40020014U;
+    volatile uint32_t *pwm_imr1 = (volatile uint32_t *)0x40020018U;
+    volatile uint32_t *pwm_ier2 = (volatile uint32_t *)0x40020034U;
+    volatile uint32_t *pwm_idr2 = (volatile uint32_t *)0x40020038U;
+    volatile uint32_t *pwm_imr2 = (volatile uint32_t *)0x4002003CU;
+    volatile uint32_t *pwm_fpv2 = (volatile uint32_t *)0x400200C0U;
+    uint32_t pimr1_0 = *pwm_imr1, pimr2_0 = *pwm_imr2, pfpv2_0 = *pwm_fpv2;
+    *pwm_ier1 = 0xFFFFFFFFU;
+    *pwm_ier2 = 0xFFFFFFFFU;
+    *pwm_fpv2 = 0xFFFFFFFFU;
+    bool pwm890_ok = (*pwm_imr1 == 0x000F000FU) && (*pwm_imr2 == 0x00FFFF09U) && (*pwm_fpv2 == 0x000F000FU);
+    *pwm_idr1 = 0xFFFFFFFFU; *pwm_ier1 = pimr1_0;
+    *pwm_idr2 = 0xFFFFFFFFU; *pwm_ier2 = pimr2_0;
+    *pwm_fpv2 = pfpv2_0;
+
+    volatile uint32_t *xdma_gie  = (volatile uint32_t *)0x4007800CU;
+    volatile uint32_t *xdma_gid  = (volatile uint32_t *)0x40078010U;
+    volatile uint32_t *xdma_gim  = (volatile uint32_t *)0x40078014U;
+    volatile uint32_t *xdma_cie0 = (volatile uint32_t *)0x40078050U;
+    volatile uint32_t *xdma_cid0 = (volatile uint32_t *)0x40078054U;
+    volatile uint32_t *xdma_cim0 = (volatile uint32_t *)0x40078058U;
+    volatile uint32_t *xdma_cndc = (volatile uint32_t *)0x4007806CU;
+    uint32_t gim0 = *xdma_gim, cim0 = *xdma_cim0, cndc0 = *xdma_cndc;
+    *xdma_gie  = 0xFFFFFFFFU;
+    *xdma_cie0 = 0xFFFFFFFFU;
+    *xdma_cndc = 0xFFFFFFFFU;
+    bool xdma890_ok = (*xdma_gim == 0x00FFFFFFU) && (*xdma_cim0 == 0x0000007FU) && (*xdma_cndc == 0x0000001FU);
+    *xdma_gid  = 0xFFFFFFFFU; *xdma_gie  = gim0;
+    *xdma_cid0 = 0xFFFFFFFFU; *xdma_cie0 = cim0;
+    *xdma_cndc = cndc0;
+
+    if (pwm890_ok && xdma890_ok) {
+        uart_puts("[NC-SAME70-R890] PWM IER1/IER2/FPV2 & XDMAC GIM/CIM/CNDC Masks: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R890] PWM IER1/IER2/FPV2 & XDMAC GIM/CIM/CNDC Masks: [FAIL]\n");
     }
     }
 }

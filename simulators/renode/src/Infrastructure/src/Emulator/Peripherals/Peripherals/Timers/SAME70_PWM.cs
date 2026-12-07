@@ -104,14 +104,14 @@ namespace Antmicro.Renode.Peripherals.Timers
             RegistersCollection.DefineRegister(0x10) // PWM_IER1
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    imr1 |= (uint)val;
+                    imr1 = (imr1 | (uint)val) & 0x000F000Fu;
                     IRQ.Set((isr1 & imr1) != 0);
                 }, name: "PWM_IER1");
 
             RegistersCollection.DefineRegister(0x14) // PWM_IDR1
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    imr1 &= ~(uint)val;
+                    imr1 = (imr1 & ~(uint)val) & 0x000F000Fu;
                     IRQ.Set((isr1 & imr1) != 0);
                 }, name: "PWM_IDR1");
 
@@ -130,14 +130,14 @@ namespace Antmicro.Renode.Peripherals.Timers
             RegistersCollection.DefineRegister(0x34) // PWM_IER2
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    imr2 |= (uint)val;
+                    imr2 = (imr2 | (uint)val) & 0x00FFFF09u;
                     IRQ.Set(((isr1 & imr1) | (isr2 & imr2)) != 0);
                 }, name: "PWM_IER2");
 
             RegistersCollection.DefineRegister(0x38) // PWM_IDR2
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    imr2 &= ~(uint)val;
+                    imr2 = (imr2 & ~(uint)val) & 0x00FFFF09u;
                     IRQ.Set(((isr1 & imr1) | (isr2 & imr2)) != 0);
                 }, name: "PWM_IDR2");
 
@@ -173,7 +173,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             RegistersCollection.DefineRegister(0x6C).WithValueField(0, 32, valueProviderCallback: _ => fpe, writeCallback: (_, v) => { if((wpcr & 0x20u) != 0) { wpsr = (1u << 7) | (0x6Cu << 16); return; } fpe = (uint)v; }, name: "PWM_FPE");
             RegistersCollection.DefineRegister(0x7C).WithValueField(0, 32, valueProviderCallback: _ => elmr0, writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | (0x7Cu << 16); return; } elmr0 = (uint)v & 0x000000FFu; }, name: "PWM_ELMR0");
             RegistersCollection.DefineRegister(0x80).WithValueField(0, 32, valueProviderCallback: _ => elmr1, writeCallback: (_, v) => { if((wpcr & (1u << 1)) != 0) { wpsr = (1u << 7) | (0x80u << 16); return; } elmr1 = (uint)v & 0x000000FFu; }, name: "PWM_ELMR1");
-            RegistersCollection.DefineRegister(0xC0).WithValueField(0, 32, valueProviderCallback: _ => fpv2, writeCallback: (_, v) => { if((wpcr & (1u << 4)) != 0) { wpsr = (1u << 7) | (0xC0u << 16); return; } fpv2 = (uint)v; }, name: "PWM_FPV2");
+            RegistersCollection.DefineRegister(0xC0).WithValueField(0, 32, valueProviderCallback: _ => fpv2, writeCallback: (_, v) => { if((wpcr & (1u << 4)) != 0) { wpsr = (1u << 7) | (0xC0u << 16); return; } fpv2 = (uint)v & 0x000F000Fu; }, name: "PWM_FPV2");
 
             for(int u = 0; u < 8; u++)
             {

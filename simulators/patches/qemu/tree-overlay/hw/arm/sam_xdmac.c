@@ -319,11 +319,11 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             s->gwac = val32 & 0x0000FFFFU;
             break;
         case XDMAC_GIE:
-            s->gim |= val32;
+            s->gim = (s->gim | val32) & 0x00FFFFFFU;
             sam_xdmac_update_irq(s);
             break;
         case XDMAC_GID:
-            s->gim &= ~val32;
+            s->gim = (s->gim & ~val32) & 0x00FFFFFFU;
             sam_xdmac_update_irq(s);
             break;
         case XDMAC_GE:
@@ -396,11 +396,11 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
     SamXDMACChannel *c = &s->ch[ch_idx];
     switch (reg_off) {
     case XDMAC_CIE:
-        c->cim |= val32;
+        c->cim = (c->cim | val32) & 0x0000007FU;
         sam_xdmac_update_irq(s);
         break;
     case XDMAC_CID:
-        c->cim &= ~val32;
+        c->cim = (c->cim & ~val32) & 0x0000007FU;
         sam_xdmac_update_irq(s);
         break;
     case XDMAC_CSA:
@@ -413,7 +413,7 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         c->cnda = val32;
         break;
     case XDMAC_CNDC:
-        c->cndc = val32;
+        c->cndc = val32 & 0x0000001FU;
         break;
     case XDMAC_CUBC:
         c->cubc = val32 & 0x00FFFFFFU;

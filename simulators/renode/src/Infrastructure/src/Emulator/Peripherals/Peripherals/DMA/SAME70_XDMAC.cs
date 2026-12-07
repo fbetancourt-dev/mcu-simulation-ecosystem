@@ -233,9 +233,9 @@ namespace Antmicro.Renode.Peripherals.DMA
             RegistersCollection.DefineRegister(0x08) // XDMAC_GWAC
                 .WithValueField(0, 32, valueProviderCallback: _ => gwac, writeCallback: (_, val) => gwac = (uint)val & 0x0000FFFFu, name: "XDMAC_GWAC");
             RegistersCollection.DefineRegister(0x0C) // XDMAC_GIE
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { gim |= (uint)val; UpdateInterrupts(); }, name: "XDMAC_GIE");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { gim = (gim | (uint)val) & 0x00FFFFFFu; UpdateInterrupts(); }, name: "XDMAC_GIE");
             RegistersCollection.DefineRegister(0x10) // XDMAC_GID
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { gim &= ~(uint)val; UpdateInterrupts(); }, name: "XDMAC_GID");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { gim = (gim & ~(uint)val) & 0x00FFFFFFu; UpdateInterrupts(); }, name: "XDMAC_GID");
             RegistersCollection.DefineRegister(0x14) // XDMAC_GIM
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => gim, name: "XDMAC_GIM");
             RegistersCollection.DefineRegister(0x18) // XDMAC_GIS
@@ -314,9 +314,9 @@ namespace Antmicro.Renode.Peripherals.DMA
                 int ch = i;
                 long baseOff = 0x50 + ch * 0x40;
                 RegistersCollection.DefineRegister(baseOff + 0x00)
-                    .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { channels[ch].Cim |= (uint)val; UpdateInterrupts(); }, name: $"XDMAC_CIE{ch}");
+                    .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { channels[ch].Cim = (channels[ch].Cim | (uint)val) & 0x0000007Fu; UpdateInterrupts(); }, name: $"XDMAC_CIE{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x04)
-                    .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { channels[ch].Cim &= ~(uint)val; UpdateInterrupts(); }, name: $"XDMAC_CID{ch}");
+                    .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { channels[ch].Cim = (channels[ch].Cim & ~(uint)val) & 0x0000007Fu; UpdateInterrupts(); }, name: $"XDMAC_CID{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x08)
                     .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => channels[ch].Cim, name: $"XDMAC_CIM{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x0C)
@@ -334,7 +334,7 @@ namespace Antmicro.Renode.Peripherals.DMA
                 RegistersCollection.DefineRegister(baseOff + 0x18)
                     .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cnda, writeCallback: (_, val) => channels[ch].Cnda = (uint)val, name: $"XDMAC_CNDA{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x1C)
-                    .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cndc, writeCallback: (_, val) => channels[ch].Cndc = (uint)val, name: $"XDMAC_CNDC{ch}");
+                    .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cndc, writeCallback: (_, val) => channels[ch].Cndc = (uint)val & 0x0000001Fu, name: $"XDMAC_CNDC{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x20)
                     .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cubc, writeCallback: (_, val) => channels[ch].Cubc = (uint)val & 0x00FFFFFFu, name: $"XDMAC_CUBC{ch}");
                 RegistersCollection.DefineRegister(baseOff + 0x24)

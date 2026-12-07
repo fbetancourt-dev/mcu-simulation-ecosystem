@@ -202,11 +202,11 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             s->sr &= ~val32;
             break;
         case PWM_IER1:
-            s->imr1 |= val32;
+            s->imr1 = (s->imr1 | val32) & 0x000F000FU;
             qemu_set_irq(s->irq, (s->isr1 & s->imr1) != 0);
             break;
         case PWM_IDR1:
-            s->imr1 &= ~val32;
+            s->imr1 = (s->imr1 & ~val32) & 0x000F000FU;
             qemu_set_irq(s->irq, ((s->isr1 & s->imr1) | (s->isr2 & s->imr2)) != 0);
             break;
         case 0x20: /* PWM_SCM */
@@ -217,11 +217,11 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         case 0x2C: s->scup = val32 & 0xFFU; break;
         case 0x30: s->scup = (s->scup & 0xF0U) | (val32 & 0x0FU); break;
         case 0x34: /* PWM_IER2 */
-            s->imr2 |= val32;
+            s->imr2 = (s->imr2 | val32) & 0x00FFFF09U;
             qemu_set_irq(s->irq, ((s->isr1 & s->imr1) | (s->isr2 & s->imr2)) != 0);
             break;
         case 0x38: /* PWM_IDR2 */
-            s->imr2 &= ~val32;
+            s->imr2 = (s->imr2 & ~val32) & 0x00FFFF09U;
             qemu_set_irq(s->irq, ((s->isr1 & s->imr1) | (s->isr2 & s->imr2)) != 0);
             break;
         case 0x44: case 0x4C: s->os |= (val32 & 0x000F000FU); break;  /* OSS/OSSUPD */
@@ -250,7 +250,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             break;
         case 0xC0:
             if (s->wpcr & (1U << 4)) { s->wpsr = (1U << 7) | (0xC0U << 16); return; }
-            s->fpv2 = val32;
+            s->fpv2 = val32 & 0x000F000FU;
             break;
         case PWM_WPCR:
             if ((val32 & 0xFFFFFF00U) == PWM_WPKEY) {
