@@ -153,8 +153,7 @@ namespace Antmicro.Renode.Peripherals.Network
                     .WithReservedBits(1, 31)
                 },
                 {(long)Registers.DmaConfiguration, new DoubleWordRegister(this, 0x00020784)
-                    .WithTag("amba_burst_length", 0, 4)
-                    .WithReservedBits(5, 1)
+                    .WithValueField(0, 5, name: "amba_burst_length")
                     .WithTag("endian_swap_management", 6, 1)
                     .WithTag("endian_swap_packet", 7, 1)
                     .WithTag("rx_pbuf_size", 8, 2)
@@ -163,9 +162,7 @@ namespace Antmicro.Renode.Peripherals.Network
                     .WithReservedBits(12, 4)
                     .WithTag("rx_buf_size", 16, 8)
                     .WithTag("force_discard_on_err", 24, 1)
-                    .WithTag("force_max_amba_burst_rx", 25, 1)
-                    .WithTag("force_max_amba_burst_tx", 26, 1)
-                    .WithReservedBits(27, 1)
+                    .WithReservedBits(25, 3)
                     .WithFlag(28, out extendedRxBufferDescriptorEnabled, name: "rx_bd_extended_mode_en")
                     .WithFlag(29, out extendedTxBufferDescriptorEnabled, name: "tx_bd_extended_mode_en")
                     .WithEnumField(30, 1, out dmaAddressBusWith, name: "dma_addr_bus_width_1")
@@ -332,6 +329,33 @@ namespace Antmicro.Renode.Peripherals.Network
                             MAC = new MACAddress(macVal);
                         })
                     .WithTag("filter_type", 16, 1)
+                    .WithReservedBits(17, 15)
+                },
+                {(long)Registers.HashRegisterBottom, new DoubleWordRegister(this)
+                    .WithValueField(0, 32, name: "hash_bottom")
+                },
+                {(long)Registers.HashRegisterTop, new DoubleWordRegister(this)
+                    .WithValueField(0, 32, name: "hash_top")
+                },
+                {(long)Registers.SpecificAddress2Bottom, new DoubleWordRegister(this)
+                    .WithValueField(0, 32, name: "sa2_bottom")
+                },
+                {(long)Registers.SpecificAddress2Top, new DoubleWordRegister(this)
+                    .WithValueField(0, 17, name: "sa2_top")
+                    .WithReservedBits(17, 15)
+                },
+                {0x98, new DoubleWordRegister(this)
+                    .WithValueField(0, 32, name: "sa3_bottom")
+                },
+                {0x9C, new DoubleWordRegister(this)
+                    .WithValueField(0, 17, name: "sa3_top")
+                    .WithReservedBits(17, 15)
+                },
+                {0xA0, new DoubleWordRegister(this)
+                    .WithValueField(0, 32, name: "sa4_bottom")
+                },
+                {0xA4, new DoubleWordRegister(this)
+                    .WithValueField(0, 17, name: "sa4_top")
                     .WithReservedBits(17, 15)
                 },
                 {(long)Registers.ModuleId, new DoubleWordRegister(this)

@@ -285,11 +285,11 @@ namespace Antmicro.Renode.Peripherals.I2C
 
             // 0x24 TWIHS_IER
             RegistersCollection.DefineRegister(0x24)
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { imr |= (uint)val; UpdateInterrupts(); }, name: "TWIHS_IER");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { imr = (imr | (uint)val) & 0x001F0FF7u; UpdateInterrupts(); }, name: "TWIHS_IER");
 
             // 0x28 TWIHS_IDR
             RegistersCollection.DefineRegister(0x28)
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { imr &= ~(uint)val; UpdateInterrupts(); }, name: "TWIHS_IDR");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { imr = (imr & ~(uint)val) & 0x001F0FF7u; UpdateInterrupts(); }, name: "TWIHS_IDR");
 
             // 0x2C TWIHS_IMR
             RegistersCollection.DefineRegister(0x2C)

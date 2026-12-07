@@ -144,11 +144,13 @@ static void sam_usbhs_write(void *opaque, hwaddr offset, uint64_t value,
             }
         } else if (offset >= 0x01F0 && offset < 0x0218 && (offset & 3) == 0) {
             if (sam_usbhs_is_enabled(s)) {
-                s->deveptimr[(offset - 0x01F0) >> 2] |= val;
+                uint32_t ep = (offset - 0x01F0) >> 2;
+                s->deveptimr[ep] = (s->deveptimr[ep] | val) & 0x000770FFU;
             }
         } else if (offset >= 0x0220 && offset < 0x0248 && (offset & 3) == 0) {
             if (sam_usbhs_is_enabled(s)) {
-                s->deveptimr[(offset - 0x0220) >> 2] &= ~val;
+                uint32_t ep = (offset - 0x0220) >> 2;
+                s->deveptimr[ep] = (s->deveptimr[ep] & ~val) & 0x000770FFU;
             }
         }
         break;

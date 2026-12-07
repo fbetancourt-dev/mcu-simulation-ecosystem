@@ -145,10 +145,10 @@ namespace Antmicro.Renode.Peripherals.UART
                 }, name: "US_MR");
 
             registers.DefineRegister(0x08) // US_IER
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; UpdateInterrupts(); }, name: "US_IER");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr = (imr | (uint)v) & (isUart ? 0x000082E3u : 0xFFFFFFFFu); UpdateInterrupts(); }, name: "US_IER");
 
             registers.DefineRegister(0x0C) // US_IDR
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; UpdateInterrupts(); }, name: "US_IDR");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr = (imr & ~(uint)v) & (isUart ? 0x000082E3u : 0xFFFFFFFFu); UpdateInterrupts(); }, name: "US_IDR");
 
             registers.DefineRegister(0x10) // US_IMR
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "US_IMR");

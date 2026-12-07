@@ -138,12 +138,12 @@ namespace Antmicro.Renode.Peripherals.USB
 
                 RegistersCollection.DefineRegister(0x01F0 + ep * 4) // USBHS_DEVEPTIERx
                     .WithValueField(0, 32, FieldMode.Write,
-                        writeCallback: (_, val) => { if(IsEnabled) deveptimr[ep] |= (uint)val; },
+                        writeCallback: (_, val) => { if(IsEnabled) deveptimr[ep] = (deveptimr[ep] | (uint)val) & 0x000770FFu; },
                         name: $"USBHS_DEVEPTIER{ep}");
 
                 RegistersCollection.DefineRegister(0x0220 + ep * 4) // USBHS_DEVEPTIDRx
                     .WithValueField(0, 32, FieldMode.Write,
-                        writeCallback: (_, val) => { if(IsEnabled) deveptimr[ep] &= ~(uint)val; },
+                        writeCallback: (_, val) => { if(IsEnabled) deveptimr[ep] = (deveptimr[ep] & ~(uint)val) & 0x000770FFu; },
                         name: $"USBHS_DEVEPTIDR{ep}");
             }
 

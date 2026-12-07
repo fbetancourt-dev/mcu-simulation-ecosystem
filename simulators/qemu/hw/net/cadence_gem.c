@@ -603,6 +603,10 @@ static void gem_init_register_masks(CadenceGEMState *s)
     s->regs_ro[R_ISR]      = 0xFFFFFFFF;
     s->regs_ro[R_IMR]      = 0xFFFFFFFF;
     s->regs_ro[R_MODID]    = 0xFFFFFFFF;
+    s->regs_ro[R_SPADDR1HI] = 0xFFFE0000;
+    s->regs_ro[R_SPADDR2HI] = 0xFFFE0000;
+    s->regs_ro[R_SPADDR3HI] = 0xFFFE0000;
+    s->regs_ro[R_SPADDR4HI] = 0xFFFE0000;
     for (i = 0; i < s->num_priority_queues; i++) {
         s->regs_ro[R_INT_Q1_STATUS + i] = 0xFFFFFFFF;
         s->regs_ro[R_INT_Q1_ENABLE + i] = 0xFFFFF319;

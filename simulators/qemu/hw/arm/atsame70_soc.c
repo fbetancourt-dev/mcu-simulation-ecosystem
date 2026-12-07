@@ -1283,11 +1283,11 @@ static void sam_twihs_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         t->swmr = val32;
         break;
     case TWIHS_IER:
-        t->imr |= val32;
+        t->imr = (t->imr | val32) & 0x001F0FF7U;
         sam_twihs_update_irq(t);
         break;
     case TWIHS_IDR:
-        t->imr &= ~val32;
+        t->imr = (t->imr & ~val32) & 0x001F0FF7U;
         sam_twihs_update_irq(t);
         break;
     case TWIHS_THR:

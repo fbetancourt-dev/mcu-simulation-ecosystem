@@ -2572,6 +2572,74 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R850] TC IER/CMR, MATRIX/SMC, MCAN FIFO/Filter & AFEC CWR/SEQ2R: [FAIL]\n");
     }
     }
+
+    /* R851-R870: GMAC HRB/HRT/SA2-4/DCFGR, TWIHS_IMR, UART_IMR & USBHS_DEVEPTIMR */
+    {
+    volatile uint32_t *gmac_dcfgr = (volatile uint32_t *)0x40050010U;
+    volatile uint32_t *gmac_hrb   = (volatile uint32_t *)0x40050080U;
+    volatile uint32_t *gmac_hrt   = (volatile uint32_t *)0x40050084U;
+    volatile uint32_t *gmac_sa2b  = (volatile uint32_t *)0x40050090U;
+    volatile uint32_t *gmac_sa2t  = (volatile uint32_t *)0x40050094U;
+    volatile uint32_t *gmac_sa3b  = (volatile uint32_t *)0x40050098U;
+    volatile uint32_t *gmac_sa3t  = (volatile uint32_t *)0x4005009CU;
+    volatile uint32_t *gmac_sa4b  = (volatile uint32_t *)0x400500A0U;
+    volatile uint32_t *gmac_sa4t  = (volatile uint32_t *)0x400500A4U;
+    uint32_t dcfgr0 = *gmac_dcfgr, hrb0 = *gmac_hrb, hrt0 = *gmac_hrt;
+    uint32_t sa2b0 = *gmac_sa2b, sa2t0 = *gmac_sa2t;
+    uint32_t sa3b0 = *gmac_sa3b, sa3t0 = *gmac_sa3t;
+    uint32_t sa4b0 = *gmac_sa4b, sa4t0 = *gmac_sa4t;
+    *gmac_dcfgr = 0xFFFFFFFFU;
+    *gmac_hrb = 0xA55AA55AU; *gmac_hrt = 0x5AA55AA5U;
+    *gmac_sa2b = 0x12345678U; *gmac_sa2t = 0xFFFFFFFFU;
+    *gmac_sa3b = 0x9ABCDEF0U; *gmac_sa3t = 0xFFFFFFFFU;
+    *gmac_sa4b = 0x0F1E2D3CU; *gmac_sa4t = 0xFFFFFFFFU;
+    bool gmac870_ok = ((*gmac_dcfgr & 0x0E00001FU) == 0x0000001FU) &&
+                      (*gmac_hrb == 0xA55AA55AU) && (*gmac_hrt == 0x5AA55AA5U) &&
+                      (*gmac_sa2b == 0x12345678U) && (*gmac_sa2t == 0x0001FFFFU) &&
+                      (*gmac_sa3b == 0x9ABCDEF0U) && (*gmac_sa3t == 0x0001FFFFU) &&
+                      (*gmac_sa4b == 0x0F1E2D3CU) && (*gmac_sa4t == 0x0001FFFFU);
+    *gmac_dcfgr = dcfgr0; *gmac_hrb = hrb0; *gmac_hrt = hrt0;
+    *gmac_sa2b = sa2b0; *gmac_sa2t = sa2t0;
+    *gmac_sa3b = sa3b0; *gmac_sa3t = sa3t0;
+    *gmac_sa4b = sa4b0; *gmac_sa4t = sa4t0;
+
+    volatile uint32_t *twi_ier = (volatile uint32_t *)0x40018024U;
+    volatile uint32_t *twi_idr = (volatile uint32_t *)0x40018028U;
+    volatile uint32_t *twi_imr = (volatile uint32_t *)0x4001802CU;
+    uint32_t twi_imr0 = *twi_imr;
+    *twi_ier = 0xFFFFFFFFU;
+    bool twi870_ok = (*twi_imr == 0x001F0FF7U);
+    *twi_idr = 0xFFFFFFFFU;
+    *twi_ier = twi_imr0;
+
+    volatile uint32_t *u1_ier = (volatile uint32_t *)0x400E0A08U;
+    volatile uint32_t *u1_idr = (volatile uint32_t *)0x400E0A0CU;
+    volatile uint32_t *u1_imr = (volatile uint32_t *)0x400E0A10U;
+    uint32_t u1_imr0 = *u1_imr;
+    *u1_ier = 0xFFFFFFFFU;
+    bool u1_870_ok = (*u1_imr == 0x000082E3U);
+    *u1_idr = 0xFFFFFFFFU;
+    *u1_ier = u1_imr0;
+
+    volatile uint32_t *usb_ctrl = (volatile uint32_t *)0x40038800U;
+    volatile uint32_t *ep1_imr  = (volatile uint32_t *)0x400381C4U;
+    volatile uint32_t *ep1_ier  = (volatile uint32_t *)0x400381F4U;
+    volatile uint32_t *ep1_idr  = (volatile uint32_t *)0x40038224U;
+    uint32_t uctrl0 = *usb_ctrl;
+    *usb_ctrl = uctrl0 | (1U << 15); /* Ensure USBE=1 */
+    uint32_t ep1_imr0 = *ep1_imr;
+    *ep1_ier = 0xFFFFFFFFU;
+    bool usb870_ok = (*ep1_imr == 0x000770FFU);
+    *ep1_idr = 0xFFFFFFFFU;
+    *ep1_ier = ep1_imr0;
+    *usb_ctrl = uctrl0;
+
+    if (gmac870_ok && twi870_ok && u1_870_ok && usb870_ok) {
+        uart_puts("[NC-SAME70-R870] GMAC HRB/HRT/SA2-4/DCFGR, TWIHS/UART/USBHS IMR: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R870] GMAC HRB/HRT/SA2-4/DCFGR, TWIHS/UART/USBHS IMR: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)
