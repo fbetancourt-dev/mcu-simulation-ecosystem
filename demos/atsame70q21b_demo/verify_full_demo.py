@@ -110,6 +110,7 @@ def test_qemu():
     assert "[NC-SAME70-R750] PMC/UTMI/AES_EMR/EEFC_FAM & SSC/ISI/I2SC Masks/SWRST_WP: [PASS]" in stdout, "R750 parity NC failed in QEMU"
     assert "[NC-SAME70-R770] HSMCI SWRST_WP & HSMCI/SDRAMC/SMC/QSPI/TWIHS/XDMAC Masks: [PASS]" in stdout, "R770 parity NC failed in QEMU"
     assert "[NC-SAME70-R790] DACC SWRST_WP, USART BRGR/MAN, PWM Widths/CLK & USBHS CTRL: [PASS]" in stdout, "R790 parity NC failed in QEMU"
+    assert "[NC-SAME70-R810] AFEC SWRST_WP & AFEC/PWM/USBHS/UART/MCAN Masks: [PASS]" in stdout, "R810 parity NC failed in QEMU"
     assert "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]" in stdout, "AES-256 CBC failed in QEMU"
     assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
@@ -376,6 +377,7 @@ def test_renode():
         "[NC-SAME70-R750] PMC/UTMI/AES_EMR/EEFC_FAM & SSC/ISI/I2SC Masks/SWRST_WP: [PASS]",
         "[NC-SAME70-R770] HSMCI SWRST_WP & HSMCI/SDRAMC/SMC/QSPI/TWIHS/XDMAC Masks: [PASS]",
         "[NC-SAME70-R790] DACC SWRST_WP, USART BRGR/MAN, PWM Widths/CLK & USBHS CTRL: [PASS]",
+        "[NC-SAME70-R810] AFEC SWRST_WP & AFEC/PWM/USBHS/UART/MCAN Masks: [PASS]",
         "[NC-SAME70-R470-IABR] NVIC_IABR0 Bit 10 Active in ISR & Cleared on Exit: [PASS]",
         "[NC-SAME70-R490] USART1 RTOR/TTGR/FIDI, PWM0 IER2/IMR2 & IP *_VERSION RO: [PASS]",
         "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]",

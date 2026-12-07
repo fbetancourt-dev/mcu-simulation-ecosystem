@@ -2379,6 +2379,78 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R790] DACC SWRST_WP, USART BRGR/MAN, PWM Widths/CLK & USBHS CTRL: [FAIL]\n");
     }
     }
+
+    /* R791-R810: AFEC SWRST_WP/Masks, PWM/USBHS/UART/MCAN Reserved-Bit Masks */
+    {
+    volatile uint32_t *afec_cr    = (volatile uint32_t *)0x4003C000U;
+    volatile uint32_t *afec_mr    = (volatile uint32_t *)0x4003C004U;
+    volatile uint32_t *afec_emr   = (volatile uint32_t *)0x4003C008U;
+    volatile uint32_t *afec_cgr   = (volatile uint32_t *)0x4003C054U;
+    volatile uint32_t *afec_diffr = (volatile uint32_t *)0x4003C060U;
+    volatile uint32_t *afec_wpmr  = (volatile uint32_t *)0x4003C0E4U;
+    volatile uint32_t *afec_wpsr  = (volatile uint32_t *)0x4003C0E8U;
+    *afec_wpmr = 0x41444301U; /* Lock AFEC0 */
+    *afec_cr   = 0x1U;        /* SWRST must preserve WPMR */
+    *afec_cgr  = 0x55U;       /* Blocked */
+    uint32_t afec_wpsr_v = *afec_wpsr;
+    *afec_wpmr = 0x41444300U;
+    *afec_mr = 0xFFFFFFFFU; *afec_emr = 0xFFFFFFFFU; *afec_cgr = 0xFFFFFFFFU; *afec_diffr = 0xFFFFFFFFU;
+    bool afec810_ok = (afec_wpsr_v == 0x00005401U) && (*afec_mr == 0xBF8FFFEEU) &&
+                      (*afec_emr == 0x330732FBU) && (*afec_cgr == 0x00FFFFFFU) && (*afec_diffr == 0x00000FFFU);
+    *afec_cr = 0x1U;
+
+    volatile uint32_t *pwm_scm   = (volatile uint32_t *)0x40020020U;
+    volatile uint32_t *pwm_fmr   = (volatile uint32_t *)0x4002005CU;
+    volatile uint32_t *pwm_fpv1  = (volatile uint32_t *)0x40020068U;
+    volatile uint32_t *pwm_elmr0 = (volatile uint32_t *)0x4002007CU;
+    volatile uint32_t *pwm_cmpm0 = (volatile uint32_t *)0x40020138U;
+    volatile uint32_t *pwm_cmr0  = (volatile uint32_t *)0x40020200U;
+    uint32_t scm0 = *pwm_scm, fmr0 = *pwm_fmr, fpv0 = *pwm_fpv1, elmr0_v = *pwm_elmr0, cmpm0 = *pwm_cmpm0, cmr0 = *pwm_cmr0;
+    *pwm_scm = 0xFFFFFFFFU; *pwm_fmr = 0xFFFFFFFFU; *pwm_fpv1 = 0xFFFFFFFFU;
+    *pwm_elmr0 = 0xFFFFFFFFU; *pwm_cmpm0 = 0xFFFFFFFFU; *pwm_cmr0 = 0xFFFFFFFFU;
+    bool pwm810_ok = (*pwm_scm == 0x00F3000FU) && (*pwm_fmr == 0x00FFFFFFU) && (*pwm_fpv1 == 0x000F000FU) &&
+                     (*pwm_elmr0 == 0x000000FFU) && (*pwm_cmpm0 == 0x000F0FF1U) && (*pwm_cmr0 == 0x000F3F0FU);
+    *pwm_scm = scm0; *pwm_fmr = fmr0; *pwm_fpv1 = fpv0; *pwm_elmr0 = elmr0_v; *pwm_cmpm0 = cmpm0; *pwm_cmr0 = cmr0;
+
+    volatile uint32_t *usb_devimr = (volatile uint32_t *)0x40038010U;
+    volatile uint32_t *usb_devidr = (volatile uint32_t *)0x40038014U;
+    volatile uint32_t *usb_devier = (volatile uint32_t *)0x40038018U;
+    volatile uint32_t *usb_epcfg0 = (volatile uint32_t *)0x40038100U;
+    volatile uint32_t *usb_ctrl   = (volatile uint32_t *)0x40038800U;
+    uint32_t uctrl_orig = *usb_ctrl;
+    *usb_ctrl = uctrl_orig | (1U << 15);
+    *usb_devier = 0xFFFFFFFFU;
+    *usb_epcfg0 = 0xFFFFFFFFU;
+    bool usb810_ok = (*usb_devimr == 0xFE3FF07FU) && (*usb_epcfg0 == 0x00007B7EU);
+    *usb_devidr = 0xFFFFFFFFU;
+    *usb_ctrl = uctrl_orig;
+
+    volatile uint32_t *uart_mr   = (volatile uint32_t *)0x400E0804U;
+    volatile uint32_t *uart_cmpr = (volatile uint32_t *)0x400E0824U;
+    uint32_t umr0 = *uart_mr, ucmpr0 = *uart_cmpr;
+    *uart_mr = 0xFFFFFFFFU; *uart_cmpr = 0xFFFFFFFFU;
+    bool uart810_ok = (*uart_mr == 0x0000DE10U) && (*uart_cmpr == 0x00FF50FFU);
+    *uart_mr = umr0; *uart_cmpr = ucmpr0;
+
+    volatile uint32_t *mcan_dbtp = (volatile uint32_t *)0x4003000CU;
+    volatile uint32_t *mcan_rwd  = (volatile uint32_t *)0x40030014U;
+    volatile uint32_t *mcan_cccr = (volatile uint32_t *)0x40030018U;
+    volatile uint32_t *mcan_nbtp = (volatile uint32_t *)0x4003001CU;
+    volatile uint32_t *mcan_tscc = (volatile uint32_t *)0x40030020U;
+    volatile uint32_t *mcan_tocc = (volatile uint32_t *)0x40030028U;
+    *mcan_cccr = 0x3U; /* INIT | CCE */
+    *mcan_dbtp = 0xFFFFFFFFU; *mcan_rwd = 0xFFFFFFFFU; *mcan_nbtp = 0xFFFFFFFFU;
+    *mcan_tscc = 0xFFFFFFFFU; *mcan_tocc = 0xFFFFFFFFU;
+    bool mcan810_ok = (*mcan_dbtp == 0x009F1FFFU) && (*mcan_rwd == 0xFFU) &&
+                      (*mcan_nbtp == 0xFFFFFF7FU) && (*mcan_tscc == 0x000F0003U) && (*mcan_tocc == 0xFFFF0007U);
+    *mcan_cccr = 0x1U;
+
+    if (afec810_ok && pwm810_ok && usb810_ok && uart810_ok && mcan810_ok) {
+        uart_puts("[NC-SAME70-R810] AFEC SWRST_WP & AFEC/PWM/USBHS/UART/MCAN Masks: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R810] AFEC SWRST_WP & AFEC/PWM/USBHS/UART/MCAN Masks: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

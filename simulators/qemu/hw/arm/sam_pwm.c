@@ -170,7 +170,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         if (sub == 0x00 || sub == 0x04) {
             s->cmpv[n] = val32 & 0x0100FFFFU;
         } else if (sub == 0x08 || sub == 0x0C) {
-            s->cmpm[n] = val32;
+            s->cmpm[n] = val32 & 0x000F0FF1U;
         }
         return;
     }
@@ -211,7 +211,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             break;
         case 0x20: /* PWM_SCM */
             if (s->wpcr & 0x01) { s->wpsr = (1U << 7) | (0x20U << 16); return; }
-            s->scm = val32;
+            s->scm = val32 & 0x00F3000FU;
             break;
         case 0x28: s->scuc = val32 & 0x1U; break;
         case 0x2C: s->scup = val32 & 0xFFU; break;
@@ -229,12 +229,12 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         case 0x58: s->oov = val32 & 0x000F000FU; break;
         case 0x5C:
             if (s->wpcr & 0x20) { s->wpsr = (1U << 7) | (0x5CU << 16); return; }
-            s->fmr = val32;
+            s->fmr = val32 & 0x00FFFFFFU;
             break;
         case 0x64: s->fsr &= ~val32; break;
         case 0x68:
             if (s->wpcr & 0x20) { s->wpsr = (1U << 7) | (0x68U << 16); return; }
-            s->fpv1 = val32;
+            s->fpv1 = val32 & 0x000F000FU;
             break;
         case 0x6C:
             if (s->wpcr & 0x20) { s->wpsr = (1U << 7) | (0x6CU << 16); return; }
@@ -242,11 +242,11 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             break;
         case 0x7C:
             if (s->wpcr & (1U << 1)) { s->wpsr = (1U << 7) | (0x7CU << 16); return; }
-            s->elmr[0] = val32;
+            s->elmr[0] = val32 & 0x000000FFU;
             break;
         case 0x80:
             if (s->wpcr & (1U << 1)) { s->wpsr = (1U << 7) | (0x80U << 16); return; }
-            s->elmr[1] = val32;
+            s->elmr[1] = val32 & 0x000000FFU;
             break;
         case 0xC0:
             if (s->wpcr & (1U << 4)) { s->wpsr = (1U << 7) | (0xC0U << 16); return; }
@@ -282,7 +282,7 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
                     s->wpsr = (1U << 7) | ((uint32_t)offset << 16);
                     return;
                 }
-                s->channels[ch].cmr = val32;
+                s->channels[ch].cmr = val32 & 0x000F3F0FU;
                 break;
             case CH_CDTY:
                 if (s->wpcr & (1U << 3)) {

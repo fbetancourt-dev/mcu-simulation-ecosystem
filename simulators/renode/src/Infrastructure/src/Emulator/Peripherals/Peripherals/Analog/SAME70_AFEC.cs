@@ -108,9 +108,13 @@ namespace Antmicro.Renode.Peripherals.Analog
                     {
                         uint v = (uint)val;
                         cr = v;
-                        if((v & 0x01u) != 0) // SWRST
+                        if((v & 0x01u) != 0) // SWRST (preserves WPMR/WPSR)
                         {
+                            uint savedWpen = wpen;
+                            uint savedWpsr = wpsr;
                             Reset();
+                            wpen = savedWpen;
+                            wpsr = savedWpsr;
                             return;
                         }
                         if((v & 0x02u) != 0) // START
@@ -120,9 +124,9 @@ namespace Antmicro.Renode.Peripherals.Analog
                     }, name: "AFEC_CR");
 
             RegistersCollection.DefineRegister(0x04) // AFEC_MR
-                .WithValueField(0, 32, valueProviderCallback: _ => mr, writeCallback: (_, val) => { if(CheckWriteProtection(0x04)) mr = (uint)val; }, name: "AFEC_MR");
+                .WithValueField(0, 32, valueProviderCallback: _ => mr, writeCallback: (_, val) => { if(CheckWriteProtection(0x04)) mr = (uint)val & 0xBF8FFFEEu; }, name: "AFEC_MR");
             RegistersCollection.DefineRegister(0x08) // AFEC_EMR
-                .WithValueField(0, 32, valueProviderCallback: _ => emr, writeCallback: (_, val) => { if(CheckWriteProtection(0x08)) emr = (uint)val; }, name: "AFEC_EMR");
+                .WithValueField(0, 32, valueProviderCallback: _ => emr, writeCallback: (_, val) => { if(CheckWriteProtection(0x08)) emr = (uint)val & 0x330732FBu; }, name: "AFEC_EMR");
             RegistersCollection.DefineRegister(0x0C) // AFEC_SEQ1R
                 .WithValueField(0, 32, valueProviderCallback: _ => seq1r, writeCallback: (_, val) => { if(CheckWriteProtection(0x0C)) seq1r = (uint)val; }, name: "AFEC_SEQ1R");
             RegistersCollection.DefineRegister(0x10) // AFEC_SEQ2R
@@ -170,11 +174,11 @@ namespace Antmicro.Renode.Peripherals.Analog
             RegistersCollection.DefineRegister(0x50) // AFEC_CWR
                 .WithValueField(0, 32, valueProviderCallback: _ => cwr, writeCallback: (_, val) => { if(CheckWriteProtection(0x50)) cwr = (uint)val; }, name: "AFEC_CWR");
             RegistersCollection.DefineRegister(0x54) // AFEC_CGR
-                .WithValueField(0, 32, valueProviderCallback: _ => cgr, writeCallback: (_, val) => { if(CheckWriteProtection(0x54)) cgr = (uint)val; }, name: "AFEC_CGR");
+                .WithValueField(0, 32, valueProviderCallback: _ => cgr, writeCallback: (_, val) => { if(CheckWriteProtection(0x54)) cgr = (uint)val & 0x00FFFFFFu; }, name: "AFEC_CGR");
             RegistersCollection.DefineRegister(0x58) // AFEC_SHMR
                 .WithValueField(0, 32, valueProviderCallback: _ => shmr, writeCallback: (_, val) => { if(CheckWriteProtection(0x58)) shmr = (uint)val & 0x00000FFFu; }, name: "AFEC_SHMR");
             RegistersCollection.DefineRegister(0x60) // AFEC_DIFFR
-                .WithValueField(0, 32, valueProviderCallback: _ => diffr, writeCallback: (_, val) => { if(CheckWriteProtection(0x60)) diffr = (uint)val; }, name: "AFEC_DIFFR");
+                .WithValueField(0, 32, valueProviderCallback: _ => diffr, writeCallback: (_, val) => { if(CheckWriteProtection(0x60)) diffr = (uint)val & 0x00000FFFu; }, name: "AFEC_DIFFR");
             RegistersCollection.DefineRegister(0x64) // AFEC_CSELR (Errata 2.1: NOT write-protected)
                 .WithValueField(0, 32, valueProviderCallback: _ => cselr, writeCallback: (_, val) => cselr = (uint)val & 0xFu, name: "AFEC_CSELR");
             RegistersCollection.DefineRegister(0x68) // AFEC_CDR (RO, multiplexed by CSELR)

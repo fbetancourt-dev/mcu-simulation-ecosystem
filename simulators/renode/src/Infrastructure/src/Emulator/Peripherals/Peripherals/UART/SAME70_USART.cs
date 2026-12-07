@@ -141,7 +141,7 @@ namespace Antmicro.Renode.Peripherals.UART
                         wpsr = 1u | (0x04u << 8);
                         return;
                     }
-                    mr = (uint)v;
+                    mr = isUart ? ((uint)v & 0x0000DE10u) : (uint)v;
                 }, name: "US_MR");
 
             registers.DefineRegister(0x08) // US_IER
@@ -240,7 +240,7 @@ namespace Antmicro.Renode.Peripherals.UART
                     writeCallback: (_, v) =>
                     {
                         if((wpmr & 1u) != 0) { wpsr = 1u | (0x24u << 8); return; }
-                        rtor = isUart ? (uint)v : ((uint)v & 0xFFFFu);
+                        rtor = isUart ? ((uint)v & 0x00FF50FFu) : ((uint)v & 0xFFFFu);
                     },
                     name: "US_RTOR");
 

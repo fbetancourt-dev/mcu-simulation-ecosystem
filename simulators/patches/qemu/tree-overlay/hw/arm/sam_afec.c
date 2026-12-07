@@ -197,8 +197,12 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
     switch (offset) {
     case AFEC_CR:
         s->cr = val32;
-        if (val32 & 0x01) { /* SWRST */
+        if (val32 & 0x01) { /* SWRST (preserves WPMR/WPSR) */
+            uint32_t saved_wpen = s->wpen;
+            uint32_t saved_wpsr = s->wpsr;
             device_cold_reset(DEVICE(s));
+            s->wpen = saved_wpen;
+            s->wpsr = saved_wpsr;
             return;
         }
         if (val32 & 0x02) { /* START */
@@ -206,10 +210,10 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         }
         break;
     case AFEC_MR:
-        s->mr = val32;
+        s->mr = val32 & 0xBF8FFFEEU;
         break;
     case AFEC_EMR:
-        s->emr = val32;
+        s->emr = val32 & 0x330732FBU;
         break;
     case AFEC_SEQ1R:
         s->seq1r = val32;
@@ -235,13 +239,13 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         s->cwr = val32;
         break;
     case AFEC_CGR:
-        s->cgr = val32;
+        s->cgr = val32 & 0x00FFFFFFU;
         break;
     case AFEC_SHMR:
         s->shmr = val32 & 0x00000FFFU;
         break;
     case AFEC_DIFFR:
-        s->diffr = val32;
+        s->diffr = val32 & 0x00000FFFU;
         break;
     case AFEC_CSELR:
         s->cselr = val32 & 0x0FU;

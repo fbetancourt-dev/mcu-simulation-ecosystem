@@ -160,7 +160,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
     case MCAN_DBTP:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->dbtp = val;
+            s->dbtp = val & 0x009F1FFFU;
         }
         break;
     case MCAN_TEST:
@@ -170,7 +170,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
     case MCAN_RWD:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->rwd = val;
+            s->rwd = val & 0x000000FFU;
         }
         break;
     case MCAN_CCCR:
@@ -190,12 +190,12 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
     case MCAN_NBTP:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->nbtp = val;
+            s->nbtp = val & 0xFFFFFF7FU;
         }
         break;
     case MCAN_TSCC:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->tscc = val;
+            s->tscc = val & 0x000F0003U;
         }
         break;
     case MCAN_TSCV:
@@ -203,7 +203,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
     case MCAN_TOCC:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->tocc = val;
+            s->tocc = val & 0xFFFF0007U;
         }
         break;
     case MCAN_TOCV:

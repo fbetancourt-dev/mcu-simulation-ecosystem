@@ -84,14 +84,14 @@ namespace Antmicro.Renode.Peripherals.USB
             RegistersCollection.DefineRegister(0x0014) // USBHS_DEVIDR
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    devimr &= ~(uint)val;
+                    devimr &= ~((uint)val & 0xFE3FF07Fu);
                     UpdateInterrupts();
                 }, name: "USBHS_DEVIDR");
 
             RegistersCollection.DefineRegister(0x0018) // USBHS_DEVIER
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    devimr |= (uint)val;
+                    devimr |= ((uint)val & 0xFE3FF07Fu);
                     UpdateInterrupts();
                 }, name: "USBHS_DEVIER");
 
@@ -113,7 +113,7 @@ namespace Antmicro.Renode.Peripherals.USB
                         writeCallback: (_, val) =>
                         {
                             if(!IsEnabled) return;
-                            deveptcfg[ep] = (uint)val;
+                            deveptcfg[ep] = (uint)val & 0x00007B7Eu;
                         }, name: $"USBHS_DEVEPTCFG{ep}");
 
                 RegistersCollection.DefineRegister(0x0130 + ep * 4) // USBHS_DEVEPTISRx

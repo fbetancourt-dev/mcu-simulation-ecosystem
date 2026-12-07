@@ -91,9 +91,9 @@ namespace Antmicro.Renode.Peripherals.CAN
         {
             RegistersCollection.DefineRegister(0x00).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => crel, name: "MCAN_CREL");
             RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => endn, name: "MCAN_ENDN");
-            RegistersCollection.DefineRegister(0x0C).WithValueField(0, 32, valueProviderCallback: _ => dbtp, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) dbtp = (uint)v; }, name: "MCAN_DBTP");
+            RegistersCollection.DefineRegister(0x0C).WithValueField(0, 32, valueProviderCallback: _ => dbtp, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) dbtp = (uint)v & 0x009F1FFFu; }, name: "MCAN_DBTP");
             RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, valueProviderCallback: _ => test, writeCallback: (_, v) => { if((cccr & (1u << 7)) != 0) test = (uint)v; }, name: "MCAN_TEST");
-            RegistersCollection.DefineRegister(0x14).WithValueField(0, 32, valueProviderCallback: _ => rwd, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) rwd = (uint)v; }, name: "MCAN_RWD");
+            RegistersCollection.DefineRegister(0x14).WithValueField(0, 32, valueProviderCallback: _ => rwd, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) rwd = (uint)v & 0x000000FFu; }, name: "MCAN_RWD");
             RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, valueProviderCallback: _ => cccr, writeCallback: (_, v) =>
             {
                 uint val = (uint)v & 0x0000F3FFu; // Mask reserved bits [31:16] and [11:10]
@@ -110,10 +110,10 @@ namespace Antmicro.Renode.Peripherals.CAN
                 }
                 cccr = val;
             }, name: "MCAN_CCCR");
-            RegistersCollection.DefineRegister(0x1C).WithValueField(0, 32, valueProviderCallback: _ => nbtp, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) nbtp = (uint)v; }, name: "MCAN_NBTP");
-            RegistersCollection.DefineRegister(0x20).WithValueField(0, 32, valueProviderCallback: _ => tscc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) tscc = (uint)v; }, name: "MCAN_TSCC");
+            RegistersCollection.DefineRegister(0x1C).WithValueField(0, 32, valueProviderCallback: _ => nbtp, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) nbtp = (uint)v & 0xFFFFFF7Fu; }, name: "MCAN_NBTP");
+            RegistersCollection.DefineRegister(0x20).WithValueField(0, 32, valueProviderCallback: _ => tscc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) tscc = (uint)v & 0x000F0003u; }, name: "MCAN_TSCC");
             RegistersCollection.DefineRegister(0x24).WithValueField(0, 32, valueProviderCallback: _ => tscv, writeCallback: (_, __) => tscv = 0, name: "MCAN_TSCV");
-            RegistersCollection.DefineRegister(0x28).WithValueField(0, 32, valueProviderCallback: _ => tocc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) tocc = (uint)v; }, name: "MCAN_TOCC");
+            RegistersCollection.DefineRegister(0x28).WithValueField(0, 32, valueProviderCallback: _ => tocc, writeCallback: (_, v) => { if((cccr & 0x03u) == 0x03u) tocc = (uint)v & 0xFFFF0007u; }, name: "MCAN_TOCC");
             RegistersCollection.DefineRegister(0x2C).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => tocv, name: "MCAN_TOCV");
             RegistersCollection.DefineRegister(0x40).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => ecr, name: "MCAN_ECR");
             RegistersCollection.DefineRegister(0x44).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>

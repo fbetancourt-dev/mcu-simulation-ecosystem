@@ -109,11 +109,11 @@ static void sam_usbhs_write(void *opaque, hwaddr offset, uint64_t value,
         sam_usbhs_update_irq(s);
         break;
     case 0x0014: /* USBHS_DEVIDR */
-        s->devimr &= ~val;
+        s->devimr &= ~(val & 0xFE3FF07FU);
         sam_usbhs_update_irq(s);
         break;
     case 0x0018: /* USBHS_DEVIER */
-        s->devimr |= val;
+        s->devimr |= (val & 0xFE3FF07FU);
         sam_usbhs_update_irq(s);
         break;
     case 0x001C: /* USBHS_DEVEPT */
@@ -133,7 +133,7 @@ static void sam_usbhs_write(void *opaque, hwaddr offset, uint64_t value,
             if (!sam_usbhs_is_enabled(s)) {
                 return;
             }
-            s->deveptcfg[(offset - 0x0100) >> 2] = val;
+            s->deveptcfg[(offset - 0x0100) >> 2] = val & 0x00007B7EU;
         } else if (offset >= 0x0160 && offset < 0x0188 && (offset & 3) == 0) {
             if (sam_usbhs_is_enabled(s)) {
                 s->deveptisr[(offset - 0x0160) >> 2] &= ~val;
