@@ -252,7 +252,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                             Array.Fill(slot.Mem, (byte)0xFF, (int)sec, (int)len);
                             slot.Status = (byte)(slot.Status & ~0x02);
                         }
-                        slot.State = 0;
+                        slot.State = 6;
                     }
                     else if(slot.Cmd == 0x52 && slot.Type == MemType.W25Q128JV)
                     {
@@ -263,7 +263,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                             Array.Fill(slot.Mem, (byte)0xFF, (int)blk, (int)len);
                             slot.Status = (byte)(slot.Status & ~0x02);
                         }
-                        slot.State = 0;
+                        slot.State = 6;
                     }
                     else if(slot.Cmd == 0xD8 && isFlash)
                     {
@@ -275,7 +275,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                             Array.Fill(slot.Mem, (byte)0xFF, (int)blk, (int)len);
                             slot.Status = (byte)(slot.Status & ~0x02);
                         }
-                        slot.State = 0;
+                        slot.State = 6;
                     }
                     else if(slot.Cmd == 0x0B)
                     {
@@ -295,6 +295,11 @@ namespace Antmicro.Renode.Peripherals.SPI
                 return 0xFF;
             }
 
+            if(slot.State == 6)
+            {
+                return 0xFF;
+            }
+
             if(slot.Cmd == 0x9F)
             {
                 byte[] id = { 0xFF, 0xFF, 0xFF, 0xFF };
@@ -305,7 +310,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                 slot.Pos++;
                 if(slot.Type != MemType.PsramAPS6404L && slot.Pos >= 3)
                 {
-                    slot.State = 0;
+                    slot.State = 6;
                     slot.Pos = 0;
                 }
                 return res;
@@ -313,7 +318,7 @@ namespace Antmicro.Renode.Peripherals.SPI
 
             if(slot.Cmd == 0x90 && slot.Type == MemType.W25Q128JV)
             {
-                return (byte)(((slot.Pos++ & 1u) == 0) ? 0xEF : 0x17);
+                return (byte)((((slot.Pos++ + (slot.Addr & 1u)) & 1u) == 0) ? 0xEF : 0x17);
             }
 
             if(slot.Cmd == 0xAB && slot.Type == MemType.W25Q128JV)
@@ -340,19 +345,19 @@ namespace Antmicro.Renode.Peripherals.SPI
                     slot.Status = (byte)((slot.Status & 0x03) | (tx & ~0x03));
                     slot.Status = (byte)(slot.Status & ~0x02);
                 }
-                slot.State = 0;
+                slot.State = 6;
                 return 0xFF;
             }
             if(slot.Cmd == 0x31 && isFlash)
             {
                 if((slot.Status & 0x02) != 0) { slot.Status2 = tx; slot.Status = (byte)(slot.Status & ~0x02); }
-                slot.State = 0;
+                slot.State = 6;
                 return 0xFF;
             }
             if(slot.Cmd == 0x11 && slot.Type == MemType.W25Q128JV)
             {
                 if((slot.Status & 0x02) != 0) { slot.Status3 = tx; slot.Status = (byte)(slot.Status & ~0x02); }
-                slot.State = 0;
+                slot.State = 6;
                 return 0xFF;
             }
 

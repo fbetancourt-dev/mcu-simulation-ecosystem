@@ -207,7 +207,7 @@ static uint8_t sam_spi_slot_xfer(SamSpiMemSlot *slot, uint8_t tx)
                     memset(slot->mem + sec, 0xFF, len);
                     slot->status &= ~0x02U;
                 }
-                slot->state = 0;
+                slot->state = 6;
             } else if (slot->cmd == 0x52 && slot->type == SAM_SPI_DEV_W25Q128JV) {
                 if (slot->status & 0x02U) {
                     uint32_t blk = base & ~0x7FFFU;
@@ -215,7 +215,7 @@ static uint8_t sam_spi_slot_xfer(SamSpiMemSlot *slot, uint8_t tx)
                     memset(slot->mem + blk, 0xFF, len);
                     slot->status &= ~0x02U;
                 }
-                slot->state = 0;
+                slot->state = 6;
             } else if (slot->cmd == 0xD8 && is_flash) {
                 if (slot->status & 0x02U) {
                     uint32_t bsz = (slot->type == SAM_SPI_DEV_SST26VF064B) ? sst26_block_size(base) : 0x10000U;
@@ -224,7 +224,7 @@ static uint8_t sam_spi_slot_xfer(SamSpiMemSlot *slot, uint8_t tx)
                     memset(slot->mem + blk, 0xFF, len);
                     slot->status &= ~0x02U;
                 }
-                slot->state = 0;
+                slot->state = 6;
             } else if (slot->cmd == 0x0B) {
                 slot->state = 4; /* 1 dummy byte */
             } else {
@@ -236,6 +236,10 @@ static uint8_t sam_spi_slot_xfer(SamSpiMemSlot *slot, uint8_t tx)
 
     if (slot->state == 4) {
         slot->state = 5;
+        return 0xFF;
+    }
+
+    if (slot->state == 6) {
         return 0xFF;
     }
 
@@ -252,14 +256,14 @@ static uint8_t sam_spi_slot_xfer(SamSpiMemSlot *slot, uint8_t tx)
         uint8_t out = (slot->pos < 4) ? id[slot->pos] : 0xFF;
         slot->pos++;
         if (slot->type != SAM_SPI_DEV_APS6404L && slot->pos >= 3) {
-            slot->state = 0;
+            slot->state = 6;
             slot->pos = 0;
         }
         return out;
     }
 
     if (slot->cmd == 0x90 && slot->type == SAM_SPI_DEV_W25Q128JV) {
-        uint8_t out = ((slot->pos++ & 1U) == 0) ? 0xEF : 0x17;
+        uint8_t out = (((slot->pos++ + (slot->addr & 1U)) & 1U) == 0) ? 0xEF : 0x17;
         return out;
     }
 
@@ -287,7 +291,7 @@ static uint8_t sam_spi_slot_xfer(SamSpiMemSlot *slot, uint8_t tx)
             slot->status = (slot->status & 0x03U) | (tx & ~0x03U);
             slot->status &= ~0x02U;
         }
-        slot->state = 0;
+        slot->state = 6;
         return 0xFF;
     }
     if (slot->cmd == 0x31 && is_flash) {
@@ -295,7 +299,7 @@ static uint8_t sam_spi_slot_xfer(SamSpiMemSlot *slot, uint8_t tx)
             slot->status2 = tx;
             slot->status &= ~0x02U;
         }
-        slot->state = 0;
+        slot->state = 6;
         return 0xFF;
     }
     if (slot->cmd == 0x11 && slot->type == SAM_SPI_DEV_W25Q128JV) {
@@ -303,7 +307,7 @@ static uint8_t sam_spi_slot_xfer(SamSpiMemSlot *slot, uint8_t tx)
             slot->status3 = tx;
             slot->status &= ~0x02U;
         }
-        slot->state = 0;
+        slot->state = 6;
         return 0xFF;
     }
 
