@@ -252,11 +252,11 @@ static void sam_pmc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         s->pmc_usb = val32 & 0x00000F01U;
         break;
     case PMC_IER:
-        s->pmc_imr |= val32;
+        s->pmc_imr = (s->pmc_imr | val32) & 0x0027FF4BU;
         sam_pmc_update_irq(s);
         break;
     case PMC_IDR:
-        s->pmc_imr &= ~val32;
+        s->pmc_imr = (s->pmc_imr & ~val32) & 0x0027FF4BU;
         sam_pmc_update_irq(s);
         break;
     case PMC_FSMR:
@@ -779,7 +779,7 @@ static void sam_supc_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         }
         break;
     case 0x0C: s->supc_wumr = val32 & 0x000770EEU; break;
-    case 0x10: s->supc_wuir = val32; break;
+    case 0x10: s->supc_wuir = val32 & 0x3FFF3FFFU; break;
     default: break;
     }
 }
@@ -1680,8 +1680,8 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
             }
             return;
         }
-        if (offset == 0x44) { blk->imr |= v; return; }
-        if (offset == 0x48) { blk->imr &= ~v; return; }
+        if (offset == 0x44) { blk->imr = (blk->imr | v) & 0x00000F33U; return; }
+        if (offset == 0x48) { blk->imr = (blk->imr & ~v) & 0x00000F33U; return; }
         if (offset == 0x24) { return; } /* THR WO */
         if (offset == 0x20 || offset == 0x40 || offset == 0x4C) { return; } /* RO */
     } else if (blk->kind == SAM_BLK_ISI) {
@@ -1692,8 +1692,8 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
             }
             return;
         }
-        if (offset == 0x18) { blk->imr |= v; return; }
-        if (offset == 0x1C) { blk->imr &= ~v; return; }
+        if (offset == 0x18) { blk->imr = (blk->imr | v) & 0x0F030406U; return; }
+        if (offset == 0x1C) { blk->imr = (blk->imr & ~v) & 0x0F030406U; return; }
         if (offset == 0x14 || offset == 0x20) { return; } /* RO */
     } else if (blk->kind == SAM_BLK_SDRAMC) {
         if (offset == 0x14) { blk->imr |= v; return; }
@@ -1709,8 +1709,8 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
         }
         if (offset == 0x0C) { blk->sr &= ~v; return; } /* I2SC_SCR */
         if (offset == 0x10) { blk->sr |= v; return; }  /* I2SC_SSR */
-        if (offset == 0x18) { blk->imr |= v; return; }
-        if (offset == 0x1C) { blk->imr &= ~v; return; }
+        if (offset == 0x18) { blk->imr = (blk->imr | v) & 0x00000066U; return; }
+        if (offset == 0x1C) { blk->imr = (blk->imr & ~v) & 0x00000066U; return; }
         if (offset == 0x28) { return; } /* THR WO */
         if (offset == 0x08 || offset == 0x20 || offset == 0x24) { return; } /* RO */
     }
@@ -1718,8 +1718,12 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
         blk->wpsr = 1U | (((uint32_t)offset & 0xFFFFU) << 8);
         return;
     }
-    if (blk->kind == SAM_BLK_SSC && offset == 0x04) {
-        v &= 0x00000FFFU;
+    if (blk->kind == SAM_BLK_SSC) {
+        if (offset == 0x04) v &= 0x00000FFFU;
+        else if (offset == 0x10) v &= 0xFFFF1FFFU;
+        else if (offset == 0x14) v &= 0xF17F0FBFU;
+        else if (offset == 0x18) v &= 0xFFFF0FFFU;
+        else if (offset == 0x1C) v &= 0xF1FF0FBFU;
     } else if (blk->kind == SAM_BLK_ISI && offset == 0x00) {
         v &= 0xFFFFFF3FU;
     } else if (blk->kind == SAM_BLK_I2SC && offset == 0x04) {

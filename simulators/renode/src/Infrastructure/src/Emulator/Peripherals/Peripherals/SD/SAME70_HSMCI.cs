@@ -217,10 +217,10 @@ namespace Antmicro.Renode.Peripherals.SD
                 UpdateInterrupts();
                 return v;
             }, name: "HSMCI_SR");
-            RegistersCollection.DefineRegister(0x44).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; UpdateInterrupts(); }, name: "HSMCI_IER");
-            RegistersCollection.DefineRegister(0x48).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; UpdateInterrupts(); }, name: "HSMCI_IDR");
+            RegistersCollection.DefineRegister(0x44).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr = (imr | (uint)v) & 0xFDFF113Fu; UpdateInterrupts(); }, name: "HSMCI_IER");
+            RegistersCollection.DefineRegister(0x48).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr = (imr & ~(uint)v) & 0xFDFF113Fu; UpdateInterrupts(); }, name: "HSMCI_IDR");
             RegistersCollection.DefineRegister(0x4C).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "HSMCI_IMR");
-            RegistersCollection.DefineRegister(0x50).WithValueField(0, 32, valueProviderCallback: _ => dma, writeCallback: (_, v) => { if(CheckWriteProtection(0x50)) dma = (uint)v; }, name: "HSMCI_DMA");
+            RegistersCollection.DefineRegister(0x50).WithValueField(0, 32, valueProviderCallback: _ => dma, writeCallback: (_, v) => { if(CheckWriteProtection(0x50)) dma = (uint)v & 0x00001173u; }, name: "HSMCI_DMA");
             RegistersCollection.DefineRegister(0x54).WithValueField(0, 32, valueProviderCallback: _ => cfg, writeCallback: (_, v) => { if(CheckWriteProtection(0x54)) cfg = (uint)v & 0x00001111u; }, name: "HSMCI_CFG");
             RegistersCollection.DefineRegister(0xE4).WithValueField(0, 32, valueProviderCallback: _ => wpmr & 1u, writeCallback: (_, v) => {
                 if(((uint)v & 0xFFFFFF00u) == 0x4D434900u) wpmr = (uint)v & 1u;

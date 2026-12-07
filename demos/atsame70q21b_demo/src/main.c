@@ -1675,10 +1675,10 @@ static void test_fifos(void)
     volatile uint32_t *ssc_imr  = (volatile uint32_t *)0x4000404CU;
     volatile uint32_t *ssc_wpmr = (volatile uint32_t *)0x400040E4U;
     *ssc_wpmr = 0x53534301U; /* Lock SSC */
-    *ssc_ier  = 0x05U;       /* Must NOT be blocked by WPMR */
-    bool ssc_ier_ok = (*ssc_imr == 0x05U);
+    *ssc_ier  = 0x11U;       /* Must NOT be blocked by WPMR */
+    bool ssc_ier_ok = (*ssc_imr == 0x11U);
     *ssc_idr  = 0x01U;
-    bool ssc_idr_ok = (*ssc_imr == 0x04U);
+    bool ssc_idr_ok = (*ssc_imr == 0x10U);
     *ssc_cr   = 0x8000U;     /* SWRST */
     bool ssc_rst_ok = (*ssc_imr == 0U);
 
@@ -2679,6 +2679,69 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R890] PWM IER1/IER2/FPV2 & XDMAC GIM/CIM/CNDC Masks: [PASS]\n");
     } else {
         uart_puts("[NC-SAME70-R890] PWM IER1/IER2/FPV2 & XDMAC GIM/CIM/CNDC Masks: [FAIL]\n");
+    }
+    }
+
+    /* R891-R910: USART/HSMCI/SSC/ISI/I2SC/PMC IMR & SSC/HSMCI_DMA/SUPC_WUIR Masks */
+    {
+    volatile uint32_t *us0_ier = (volatile uint32_t *)0x40024008U;
+    volatile uint32_t *us0_idr = (volatile uint32_t *)0x4002400CU;
+    volatile uint32_t *us0_imr = (volatile uint32_t *)0x40024010U;
+    uint32_t us0_imr0 = *us0_imr;
+    *us0_ier = 0xFFFFFFFFU;
+    bool us0_910_ok = (*us0_imr == 0xFF0FE7E7U);
+    *us0_idr = 0xFFFFFFFFU; *us0_ier = us0_imr0;
+
+    volatile uint32_t *mci_ier = (volatile uint32_t *)0x40000044U;
+    volatile uint32_t *mci_idr = (volatile uint32_t *)0x40000048U;
+    volatile uint32_t *mci_imr = (volatile uint32_t *)0x4000004CU;
+    volatile uint32_t *mci_dma = (volatile uint32_t *)0x40000050U;
+    uint32_t mci_imr0 = *mci_imr, mci_dma0 = *mci_dma;
+    *mci_ier = 0xFFFFFFFFU; *mci_dma = 0xFFFFFFFFU;
+    bool mci910_ok = (*mci_imr == 0xFDFF113FU) && (*mci_dma == 0x00001173U);
+    *mci_idr = 0xFFFFFFFFU; *mci_ier = mci_imr0; *mci_dma = mci_dma0;
+
+    volatile uint32_t *ssc_rcmr = (volatile uint32_t *)0x40004010U;
+    volatile uint32_t *ssc_rfmr = (volatile uint32_t *)0x40004014U;
+    volatile uint32_t *ssc_tcmr = (volatile uint32_t *)0x40004018U;
+    volatile uint32_t *ssc_tfmr = (volatile uint32_t *)0x4000401CU;
+    volatile uint32_t *ssc_ier  = (volatile uint32_t *)0x40004044U;
+    volatile uint32_t *ssc_idr  = (volatile uint32_t *)0x40004048U;
+    volatile uint32_t *ssc_imr  = (volatile uint32_t *)0x4000404CU;
+    uint32_t rcmr0 = *ssc_rcmr, rfmr0 = *ssc_rfmr, tcmr0 = *ssc_tcmr, tfmr0 = *ssc_tfmr, simr0 = *ssc_imr;
+    *ssc_rcmr = 0xFFFFFFFFU; *ssc_rfmr = 0xFFFFFFFFU;
+    *ssc_tcmr = 0xFFFFFFFFU; *ssc_tfmr = 0xFFFFFFFFU;
+    *ssc_ier  = 0xFFFFFFFFU;
+    bool ssc910_ok = (*ssc_rcmr == 0xFFFF1FFFU) && (*ssc_rfmr == 0xF17F0FBFU) &&
+                     (*ssc_tcmr == 0xFFFF0FFFU) && (*ssc_tfmr == 0xF1FF0FBFU) && (*ssc_imr == 0x00000F33U);
+    *ssc_rcmr = rcmr0; *ssc_rfmr = rfmr0; *ssc_tcmr = tcmr0; *ssc_tfmr = tfmr0;
+    *ssc_idr  = 0xFFFFFFFFU; *ssc_ier = simr0;
+
+    volatile uint32_t *isi_ier  = (volatile uint32_t *)0x4004C018U;
+    volatile uint32_t *isi_idr  = (volatile uint32_t *)0x4004C01CU;
+    volatile uint32_t *isi_imr  = (volatile uint32_t *)0x4004C020U;
+    volatile uint32_t *i2s_ier  = (volatile uint32_t *)0x4008C018U;
+    volatile uint32_t *i2s_idr  = (volatile uint32_t *)0x4008C01CU;
+    volatile uint32_t *i2s_imr  = (volatile uint32_t *)0x4008C020U;
+    uint32_t isi_imr0 = *isi_imr, i2s_imr0 = *i2s_imr;
+    *isi_ier = 0xFFFFFFFFU; *i2s_ier = 0xFFFFFFFFU;
+    bool av910_ok = (*isi_imr == 0x0F030406U) && (*i2s_imr == 0x00000066U);
+    *isi_idr = 0xFFFFFFFFU; *isi_ier = isi_imr0;
+    *i2s_idr = 0xFFFFFFFFU; *i2s_ier = i2s_imr0;
+
+    volatile uint32_t *pmc_ier  = (volatile uint32_t *)0x400E0660U;
+    volatile uint32_t *pmc_idr  = (volatile uint32_t *)0x400E0664U;
+    volatile uint32_t *pmc_imr  = (volatile uint32_t *)0x400E066CU;
+    volatile uint32_t *supc_wuir = (volatile uint32_t *)0x400E1820U;
+    uint32_t pmc_imr0 = *pmc_imr, wuir0 = *supc_wuir;
+    *pmc_ier = 0xFFFFFFFFU; *supc_wuir = 0xFFFFFFFFU;
+    bool sys910_ok = (*pmc_imr == 0x0027FF4BU) && (*supc_wuir == 0x3FFF3FFFU);
+    *pmc_idr = 0xFFFFFFFFU; *pmc_ier = pmc_imr0; *supc_wuir = wuir0;
+
+    if (us0_910_ok && mci910_ok && ssc910_ok && av910_ok && sys910_ok) {
+        uart_puts("[NC-SAME70-R910] USART/HSMCI/SSC/ISI/I2SC/PMC IMR & SUPC_WUIR: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R910] USART/HSMCI/SSC/ISI/I2SC/PMC IMR & SUPC_WUIR: [FAIL]\n");
     }
     }
 }

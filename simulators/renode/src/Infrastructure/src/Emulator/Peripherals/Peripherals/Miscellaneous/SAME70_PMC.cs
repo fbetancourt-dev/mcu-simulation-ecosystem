@@ -200,14 +200,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Registers.InterruptEnable.Define(this)
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    imr |= (uint)val;
+                    imr = (imr | (uint)val) & 0x0027FF4Bu;
                     UpdateInterrupts();
                 }, name: "PMC_IER");
 
             Registers.InterruptDisable.Define(this)
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
-                    imr &= ~(uint)val;
+                    imr = (imr & ~(uint)val) & 0x0027FF4Bu;
                     UpdateInterrupts();
                 }, name: "PMC_IDR");
 

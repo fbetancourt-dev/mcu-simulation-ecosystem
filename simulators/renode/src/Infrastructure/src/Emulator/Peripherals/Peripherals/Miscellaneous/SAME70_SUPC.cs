@@ -70,7 +70,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 .WithValueField(0, 32, valueProviderCallback: _ => wumr, writeCallback: (_, v) => wumr = (uint)v & 0x000770EEu, name: "SUPC_WUMR");
 
             RegistersCollection.DefineRegister(0x10) // SUPC_WUIR
-                .WithValueField(0, 32, valueProviderCallback: _ => wuir, writeCallback: (_, v) => wuir = (uint)v, name: "SUPC_WUIR");
+                .WithValueField(0, 32, valueProviderCallback: _ => wuir, writeCallback: (_, v) => wuir = (uint)v & 0x3FFF3FFFu, name: "SUPC_WUIR");
 
             RegistersCollection.DefineRegister(0x14) // SUPC_SR (RO, RC bits 0,1,3,4,6 -> 0x5B)
                 .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>

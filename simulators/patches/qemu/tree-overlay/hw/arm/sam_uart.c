@@ -196,12 +196,12 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         break;
 
     case US_IER:
-        s->imr = (s->imr | val32) & (s->is_usart ? 0xFFFFFFFFU : 0x000082E3U);
+        s->imr = (s->imr | val32) & (s->is_usart ? 0xFF0FE7E7U : 0x000082E3U);
         sam_uart_update_irq(s);
         break;
 
     case US_IDR:
-        s->imr = (s->imr & ~val32) & (s->is_usart ? 0xFFFFFFFFU : 0x000082E3U);
+        s->imr = (s->imr & ~val32) & (s->is_usart ? 0xFF0FE7E7U : 0x000082E3U);
         sam_uart_update_irq(s);
         break;
 

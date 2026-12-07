@@ -320,11 +320,11 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         s->cstor = val32 & 0x0000007FU;
         break;
     case SAM_HSMCI_IER:
-        s->imr |= val32;
+        s->imr = (s->imr | val32) & 0xFDFF113FU;
         sam_hsmci_update_irq(s);
         break;
     case SAM_HSMCI_IDR:
-        s->imr &= ~val32;
+        s->imr = (s->imr & ~val32) & 0xFDFF113FU;
         sam_hsmci_update_irq(s);
         break;
     case SAM_HSMCI_DMA:
@@ -332,7 +332,7 @@ static void sam_hsmci_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             s->wpsr = 1U | ((uint32_t)offset << 8);
             break;
         }
-        s->dma = val32;
+        s->dma = val32 & 0x00001173U;
         break;
     case SAM_HSMCI_CFG:
         if (s->wpmr & 1U) {
