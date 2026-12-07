@@ -36,6 +36,8 @@ struct SamPwmState {
     uint32_t sr;
     uint32_t imr1;
     uint32_t isr1;
+    uint32_t imr2;
+    uint32_t isr2;
 
     uint32_t wpcr;
     uint32_t wpsr;

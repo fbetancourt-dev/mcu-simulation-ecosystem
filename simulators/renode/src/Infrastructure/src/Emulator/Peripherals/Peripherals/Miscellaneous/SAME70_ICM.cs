@@ -330,6 +330,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 RegistersCollection.DefineRegister(0x38 + (i * 4)) // ICM_UIHVAL0..7
                     .WithValueField(0, 32, valueProviderCallback: _ => uihval[idx], writeCallback: (_, v) => uihval[idx] = (uint)v, name: $"ICM_UIHVAL{i}");
             }
+
+            RegistersCollection.DefineRegister(0xFC) // ICM_VERSION
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000105u, name: "ICM_VERSION");
         }
 
         private uint cfg;

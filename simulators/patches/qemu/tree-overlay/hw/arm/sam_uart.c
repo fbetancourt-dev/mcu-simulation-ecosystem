@@ -97,6 +97,18 @@ static uint64_t sam_uart_read(void *opaque, hwaddr offset, unsigned size)
     case US_BRGR:
         val = s->brgr;
         break;
+    case 0x24: /* US_RTOR / UART_CMPR */
+        val = s->rtor;
+        break;
+    case 0x28: /* US_TTGR */
+        val = s->is_usart ? s->ttgr : 0;
+        break;
+    case 0x40: /* US_FIDI */
+        val = s->is_usart ? s->fidi : 0;
+        break;
+    case 0xFC: /* US_VERSION / UART_VERSION */
+        val = 0x00000830U;
+        break;
     case 0xE4: /* US_WPMR */
         val = s->wpmr & 1U;
         break;
@@ -244,6 +256,22 @@ static void sam_uart_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         s->brgr = val32;
         break;
 
+    case 0x24: /* US_RTOR / UART_CMPR */
+        s->rtor = s->is_usart ? (val32 & 0xFFFFU) : val32;
+        break;
+
+    case 0x28: /* US_TTGR */
+        if (s->is_usart) {
+            s->ttgr = val32 & 0xFFU;
+        }
+        break;
+
+    case 0x40: /* US_FIDI */
+        if (s->is_usart) {
+            s->fidi = val32 & 0x7FFU;
+        }
+        break;
+
     case 0xE4: /* US_WPMR / UART_WPMR */
     {
         uint32_t expected_key = s->is_usart ? 0x555341U : 0x554152U; /* "USA" vs "UAR" */
@@ -286,6 +314,9 @@ static void sam_uart_reset(DeviceState *dev)
     s->rhr = 0;
     s->thr = 0;
     s->brgr = 0;
+    s->rtor = 0;
+    s->ttgr = 0;
+    s->fidi = 0x174U;
     s->wpmr = 0;
     s->wpsr = 0;
     qemu_set_irq(s->irq, 0);

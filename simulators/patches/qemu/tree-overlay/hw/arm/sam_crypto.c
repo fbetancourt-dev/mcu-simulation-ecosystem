@@ -62,6 +62,8 @@ static uint64_t sam_trng_read(void *opaque, hwaddr offset, unsigned size)
         qemu_set_irq(s->irq, (s->imr & s->isr) ? 1 : 0);
         return val;
     }
+    case 0xFC: /* TRNG_VERSION */
+        return 0x00000101U;
     default:
         return 0;
     }
@@ -284,6 +286,8 @@ static uint64_t sam_aes_read(void *opaque, hwaddr offset, unsigned size)
         return s->imr;
     case 0x1C:
         return s->isr;
+    case 0xFC: /* AES_VERSION */
+        return 0x00000210U;
     default:
         return 0;
     }

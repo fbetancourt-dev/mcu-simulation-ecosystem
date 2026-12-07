@@ -1569,6 +1569,45 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R470] SPI_RDR.PCS/VER, TC_EMR/WPSR/VER & TWIHS_SMBTR/FILTR/VER: [FAIL]\n");
     }
     }
+
+    /* R471-R490: USART1 RTOR/TTGR/FIDI/VER, PWM0 IER2/IDR2/IMR2/VER & IP *_VERSION RO */
+    {
+    volatile uint32_t *us_rtor = (volatile uint32_t *)0x40028024U;
+    volatile uint32_t *us_ttgr = (volatile uint32_t *)0x40028028U;
+    volatile uint32_t *us_fidi = (volatile uint32_t *)0x40028040U;
+    volatile uint32_t *us_ver  = (volatile uint32_t *)0x400280FCU;
+    uint32_t fidi_reset = *us_fidi;
+    *us_rtor = 0x1234U;
+    *us_ttgr = 0x5AU;
+    *us_fidi = 0x100U;
+    bool usart_ok = (fidi_reset == 0x174U) && (*us_rtor == 0x1234U) && (*us_ttgr == 0x5AU) && (*us_fidi == 0x100U) && (*us_ver == 0x830U);
+    *us_rtor = 0U; *us_ttgr = 0U; *us_fidi = fidi_reset;
+
+    volatile uint32_t *pwm_ier2 = (volatile uint32_t *)0x40020034U;
+    volatile uint32_t *pwm_idr2 = (volatile uint32_t *)0x40020038U;
+    volatile uint32_t *pwm_imr2 = (volatile uint32_t *)0x4002003CU;
+    volatile uint32_t *pwm_ver  = (volatile uint32_t *)0x400200FCU;
+    *pwm_ier2 = 0x05U;
+    bool pwm_ier2_ok = ((*pwm_imr2 & 0x05U) == 0x05U);
+    *pwm_idr2 = 0x01U;
+    bool pwm_idr2_ok = ((*pwm_imr2 & 0x05U) == 0x04U) && (*pwm_ver == 0x511U);
+    *pwm_idr2 = 0x04U;
+
+    uint32_t trng_v = *(volatile uint32_t *)0x400700FCU;
+    uint32_t aes_v  = *(volatile uint32_t *)0x4006C0FCU;
+    uint32_t icm_v  = *(volatile uint32_t *)0x400480FCU;
+    uint32_t mci_v  = *(volatile uint32_t *)0x400000FCU;
+    uint32_t xdma_v = *(volatile uint32_t *)0x40078FFCU;
+    *(volatile uint32_t *)0x400700FCU = 0xDEADBEEFU;
+    bool ver_ok = (trng_v == 0x101U) && (*(volatile uint32_t *)0x400700FCU == 0x101U) &&
+                  (aes_v == 0x210U) && (icm_v == 0x105U) && (mci_v == 0x310U) && (xdma_v == 0x112U);
+
+    if (usart_ok && pwm_ier2_ok && pwm_idr2_ok && ver_ok) {
+        uart_puts("[NC-SAME70-R490] USART1 RTOR/TTGR/FIDI, PWM0 IER2/IMR2 & IP *_VERSION RO: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R490] USART1 RTOR/TTGR/FIDI, PWM0 IER2/IMR2 & IP *_VERSION RO: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

@@ -103,6 +103,9 @@ static uint64_t sam_hsmci_read(void *opaque, hwaddr offset, unsigned size)
         val = s->wpsr;
         s->wpsr = 0; /* Read-to-Clear */
         break;
+    case 0xFC: /* HSMCI_VERSION */
+        val = 0x00000310U;
+        break;
     default:
         val = 0;
         break;

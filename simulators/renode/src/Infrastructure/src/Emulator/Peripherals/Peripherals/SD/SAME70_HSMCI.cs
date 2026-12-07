@@ -221,6 +221,7 @@ namespace Antmicro.Renode.Peripherals.SD
                 else if((wpmr & 1u) != 0) wpsr = (0xE4u << 8) | 1u;
             }, name: "HSMCI_WPMR");
             RegistersCollection.DefineRegister(0xE8).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => { uint v = wpsr; wpsr = 0; return v; }, name: "HSMCI_WPSR");
+            RegistersCollection.DefineRegister(0xFC).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000310u, name: "HSMCI_VERSION");
         }
 
         private uint ReadFifoWord()

@@ -226,6 +226,27 @@ namespace Antmicro.Renode.Peripherals.UART
                     brgr = (uint)v;
                 }, name: "US_BRGR");
 
+            registers.DefineRegister(0x24) // US_RTOR / UART_CMPR
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => rtor,
+                    writeCallback: (_, v) => { rtor = isUart ? (uint)v : ((uint)v & 0xFFFFu); },
+                    name: "US_RTOR");
+
+            registers.DefineRegister(0x28) // US_TTGR
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => isUart ? 0u : ttgr,
+                    writeCallback: (_, v) => { if(!isUart) ttgr = (uint)v & 0xFFu; },
+                    name: "US_TTGR");
+
+            registers.DefineRegister(0x40) // US_FIDI
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => isUart ? 0u : fidi,
+                    writeCallback: (_, v) => { if(!isUart) fidi = (uint)v & 0x7FFu; },
+                    name: "US_FIDI");
+
+            registers.DefineRegister(0xFC) // US_VERSION
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000830u, name: "US_VERSION");
+
             registers.DefineRegister(0xE4) // US_WPMR / UART_WPMR
                 .WithValueField(0, 32, valueProviderCallback: _ => wpmr, writeCallback: (_, v) =>
                 {
@@ -254,7 +275,7 @@ namespace Antmicro.Renode.Peripherals.UART
         private readonly bool isUart;
 
         private readonly DoubleWordRegisterCollection registers;
-        private uint cr, mr, imr, csr, rhr, brgr, wpmr, wpsr;
+        private uint cr, mr, imr, csr, rhr, brgr, rtor, ttgr, fidi = 0x174u, wpmr, wpsr;
 
         private const uint CrRstrx = 1u << 2;
         private const uint CrRsttx = 1u << 3;

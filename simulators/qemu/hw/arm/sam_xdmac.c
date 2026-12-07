@@ -275,6 +275,9 @@ static uint64_t sam_xdmac_read(void *opaque, hwaddr offset, unsigned size)
     hwaddr reg_off = ch_space % XDMAC_CH_SIZE;
 
     if (ch_idx >= SAM_XDMAC_NUM_CHANNELS) {
+        if (offset == 0xFFC) { /* XDMAC_VERSION */
+            return 0x00000112U;
+        }
         return 0;
     }
 

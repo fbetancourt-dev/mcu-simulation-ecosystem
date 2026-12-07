@@ -205,6 +205,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 RegistersCollection.DefineRegister(0x60 + idx * 4) // AES_IVRx
                     .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => ivr[idx] = (uint)v, name: $"AES_IVR{idx}");
             }
+
+            RegistersCollection.DefineRegister(0xFC) // AES_VERSION
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000210u, name: "AES_VERSION");
         }
 
         private uint mr;

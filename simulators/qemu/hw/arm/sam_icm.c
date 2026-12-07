@@ -291,6 +291,9 @@ static uint64_t sam_icm_read(void *opaque, hwaddr offset, unsigned size)
         val = s->uihval[idx];
         break;
     }
+    case 0xFC: /* ICM_VERSION */
+        val = 0x00000105U;
+        break;
     default:
         qemu_log_mask(LOG_GUEST_ERROR, "sam_icm_read: bad offset 0x%" HWADDR_PRIx "\n", offset);
         break;
@@ -384,6 +387,9 @@ static void sam_icm_write(void *opaque, hwaddr offset, uint64_t val, unsigned si
         s->uihval[idx] = val32;
         break;
     }
+    case 0xFC: /* ICM_VERSION */
+        val = 0x00000105U;
+        break;
     default:
         qemu_log_mask(LOG_GUEST_ERROR, "sam_icm_write: bad offset 0x%" HWADDR_PRIx "\n", offset);
         break;

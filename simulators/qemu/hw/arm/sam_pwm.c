@@ -75,7 +75,18 @@ static uint64_t sam_pwm_read(void *opaque, hwaddr offset, unsigned size)
         case PWM_ISR1:
             val = s->isr1;
             s->isr1 = 0;
-            qemu_set_irq(s->irq, 0);
+            qemu_set_irq(s->irq, (s->isr2 & s->imr2) != 0);
+            break;
+        case 0x3C: /* PWM_IMR2 */
+            val = s->imr2;
+            break;
+        case 0x40: /* PWM_ISR2 */
+            val = s->isr2;
+            s->isr2 = 0;
+            qemu_set_irq(s->irq, (s->isr1 & s->imr1) != 0);
+            break;
+        case 0xFC: /* PWM_VERSION */
+            val = 0x00000511U;
             break;
         case PWM_WPSR:
             val = (s->wpcr & 0x3FU) | (s->wpsr & 0xFFFF0080U);
@@ -158,7 +169,15 @@ static void sam_pwm_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
             break;
         case PWM_IDR1:
             s->imr1 &= ~val32;
-            qemu_set_irq(s->irq, (s->isr1 & s->imr1) != 0);
+            qemu_set_irq(s->irq, ((s->isr1 & s->imr1) | (s->isr2 & s->imr2)) != 0);
+            break;
+        case 0x34: /* PWM_IER2 */
+            s->imr2 |= val32;
+            qemu_set_irq(s->irq, ((s->isr1 & s->imr1) | (s->isr2 & s->imr2)) != 0);
+            break;
+        case 0x38: /* PWM_IDR2 */
+            s->imr2 &= ~val32;
+            qemu_set_irq(s->irq, ((s->isr1 & s->imr1) | (s->isr2 & s->imr2)) != 0);
             break;
         case PWM_WPCR:
             if ((val32 & 0xFFFFFF00U) == PWM_WPKEY) {

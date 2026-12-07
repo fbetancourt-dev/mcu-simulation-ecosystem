@@ -335,6 +335,9 @@ namespace Antmicro.Renode.Peripherals.DMA
                 RegistersCollection.DefineRegister(baseOff + 0x34)
                     .WithValueField(0, 32, valueProviderCallback: _ => channels[ch].Cdus, writeCallback: (_, val) => channels[ch].Cdus = (uint)val, name: $"XDMAC_CDUS{ch}");
             }
+
+            RegistersCollection.DefineRegister(0xFFC) // XDMAC_VERSION
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000112u, name: "XDMAC_VERSION");
         }
 
         private class ChannelState

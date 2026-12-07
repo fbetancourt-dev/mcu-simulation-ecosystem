@@ -107,9 +107,38 @@ namespace Antmicro.Renode.Peripherals.Timers
                 {
                     uint v = isr1;
                     isr1 = 0;
-                    IRQ.Unset();
+                    IRQ.Set((isr2 & imr2) != 0);
                     return v;
                 }, name: "PWM_ISR1");
+
+            RegistersCollection.DefineRegister(0x34) // PWM_IER2
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    imr2 |= (uint)val;
+                    IRQ.Set(((isr1 & imr1) | (isr2 & imr2)) != 0);
+                }, name: "PWM_IER2");
+
+            RegistersCollection.DefineRegister(0x38) // PWM_IDR2
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
+                {
+                    imr2 &= ~(uint)val;
+                    IRQ.Set(((isr1 & imr1) | (isr2 & imr2)) != 0);
+                }, name: "PWM_IDR2");
+
+            RegistersCollection.DefineRegister(0x3C) // PWM_IMR2
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr2, name: "PWM_IMR2");
+
+            RegistersCollection.DefineRegister(0x40) // PWM_ISR2
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint v = isr2;
+                    isr2 = 0;
+                    IRQ.Set((isr1 & imr1) != 0);
+                    return v;
+                }, name: "PWM_ISR2");
+
+            RegistersCollection.DefineRegister(0xFC) // PWM_VERSION
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000511u, name: "PWM_VERSION");
 
             RegistersCollection.DefineRegister(0xE4) // PWM_WPCR
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
@@ -204,6 +233,8 @@ namespace Antmicro.Renode.Peripherals.Timers
         private uint sr;
         private uint imr1;
         private uint isr1;
+        private uint imr2;
+        private uint isr2;
         private uint wpcr;
         private uint wpsr;
         private readonly uint[] cmr = new uint[4];

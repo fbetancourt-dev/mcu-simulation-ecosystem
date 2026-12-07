@@ -88,6 +88,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     IRQ.Set((isr & imr) != 0);
                     return seed == 0 ? 0x12345678u : seed;
                 }, name: "TRNG_ODATA");
+
+            RegistersCollection.DefineRegister(0xFC) // TRNG_VERSION
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000101u, name: "TRNG_VERSION");
         }
 
         private bool enabled;
