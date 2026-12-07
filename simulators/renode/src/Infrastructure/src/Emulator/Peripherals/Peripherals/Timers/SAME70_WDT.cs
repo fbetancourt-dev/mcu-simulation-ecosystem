@@ -77,8 +77,13 @@ namespace Antmicro.Renode.Peripherals.Timers
                         RearmTimer();
                         this.Log(LogLevel.Noisy, "ATSAME70 WDT: Counter restarted with key 0x{0:X2}", key);
                     }
-                    else
+                    else if((v >> 24) != key)
                     {
+                        sr |= (1u << 1); // WDERR
+                        if((mr & (1u << 12)) != 0)
+                        {
+                            IRQ.Set(true);
+                        }
                         this.Log(LogLevel.Warning, "ATSAME70 WDT: Invalid WDT_CR write 0x{0:X8} (expected key 0x{1:X2})", v, key);
                     }
                 }, name: "WDT_CR");

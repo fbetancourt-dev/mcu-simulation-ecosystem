@@ -364,6 +364,11 @@ static void sam_wdt_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         /* KEY = 0xA5 in bits [31:24] and WDRSTT = bit 0 required for Watchdog Counter Reload */
         if ((val32 >> 24) == 0xA5 && (val32 & 0x1U)) {
             sam_wdt_rearm(s);
+        } else if ((val32 >> 24) != 0xA5) {
+            s->wdt_sr |= (1U << 1); /* WDERR */
+            if (s->wdt_mr & (1U << 12)) {
+                qemu_set_irq(s->wdt_irq, 1);
+            }
         }
     }
 }
@@ -406,6 +411,11 @@ static void sam_rswdt_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         /* DS60001527D §25.5.1: KEY = 0xC4 in bits [31:24] and WDRSTT = bit 0 */
         if ((val32 >> 24) == 0xC4U && (val32 & 0x1U)) {
             sam_rswdt_rearm(s);
+        } else if ((val32 >> 24) != 0xC4U) {
+            s->rswdt_sr |= (1U << 1); /* WDERR */
+            if (s->rswdt_mr & (1U << 12)) {
+                qemu_set_irq(s->rswdt_irq, 1);
+            }
         }
     }
 }
@@ -517,9 +527,30 @@ static void sam_eefc_write(void *opaque, hwaddr offset, uint64_t value, unsigned
             }
             break;
         }
+        case 0x02: /* WPL: Write Page and Lock */
+        case 0x04: /* EWPL: Erase and Write Page and Lock */
+        {
+            uint32_t region = (farg >> 5) & 0x7FU;
+            if (s->eefc_lock_bits[region >> 5] & (1U << (region & 0x1FU))) {
+                s->eefc_fsr |= (1U << 2); /* FLOCKE */
+            } else {
+                s->eefc_lock_bits[region >> 5] |= (1U << (region & 0x1FU));
+            }
+            break;
+        }
         case 0x05: /* EA: Erase All */
         case 0x07: /* EPA: Erase Pages */
+        {
+            uint32_t region = (farg >> 5) & 0x7FU;
+            if (offset == 0x05 || (s->eefc_lock_bits[0] | s->eefc_lock_bits[1] | s->eefc_lock_bits[2] | s->eefc_lock_bits[3])) {
+                if (fcmd == 0x05 && (s->eefc_lock_bits[0] | s->eefc_lock_bits[1] | s->eefc_lock_bits[2] | s->eefc_lock_bits[3])) {
+                    s->eefc_fsr |= (1U << 2); /* FLOCKE */
+                } else if (fcmd == 0x07 && (s->eefc_lock_bits[region >> 5] & (1U << (region & 0x1FU)))) {
+                    s->eefc_fsr |= (1U << 2); /* FLOCKE */
+                }
+            }
             break;
+        }
         case 0x08: /* SLB: Set Lock Bit */
         {
             uint32_t region = (farg >> 5) & 0x7FU;
@@ -1693,6 +1724,8 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     /* Connect AFEC0 DMA Request (line 0) to XDMAC Peripheral Request line 35 */
     qdev_connect_gpio_out_named(DEVICE(&s->afec0), "dma-req", 0,
                                 qdev_get_gpio_in_named(DEVICE(&s->xdmac), "request", 35));
+    qdev_connect_gpio_out_named(DEVICE(&s->afec1), "dma-req", 0,
+                                qdev_get_gpio_in_named(DEVICE(&s->xdmac), "request", 36));
 
     /* 14. GMAC Peripheral (Cadence GEM @ 0x40050000) -> IRQ 39 (Queue 0), IRQ 66 (Queue 1 per DS60001527D §14.1) */
     object_property_set_link(OBJECT(&s->gmac), "dma",

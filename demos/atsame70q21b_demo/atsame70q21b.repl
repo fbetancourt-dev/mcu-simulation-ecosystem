@@ -179,6 +179,7 @@ afec0: Analog.SAME70_AFEC @ sysbus 0x4003C000
 
 afec1: Analog.SAME70_AFEC @ sysbus 0x40064000
     IRQ -> nvic@40
+    DmaRequest -> xdmac@36
 
 // Analog Comparator Controller (ACC @ 0x40044000 -> IRQ 33)
 acc: Analog.SAME70_ACC @ sysbus 0x40044000

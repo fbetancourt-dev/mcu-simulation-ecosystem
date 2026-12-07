@@ -71,10 +71,12 @@ namespace Antmicro.Renode.Peripherals.Timers
             uint dtU = (val >> 24) & 0xFu;
             uint dtT = (val >> 28) & 0x3u;
 
-            if(centU > 9 || centT > 9) return false;
+            if(centU > 9 || centT > 2) return false;
             if(yrU > 9 || yrT > 9) return false;
-            if(moU > 9 || moT > 1) return false;
-            if(dtU > 9 || dtT > 3) return false;
+            uint month = moT * 10u + moU;
+            uint date = dtT * 10u + dtU;
+            if(moU > 9 || month < 1 || month > 12) return false;
+            if(dtU > 9 || date < 1 || date > 31) return false;
             return true;
         }
 

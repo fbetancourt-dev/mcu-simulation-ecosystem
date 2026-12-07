@@ -193,6 +193,12 @@ namespace Antmicro.Renode.Peripherals.Analog
                         }
                     }, name: "AFEC_COCR");
 
+            RegistersCollection.DefineRegister(0x94) // AFEC_ACR (protected by WPEN)
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => acr,
+                    writeCallback: (_, val) => { if(CheckWriteProtection(0x94)) acr = (uint)val & 0x00000303u; },
+                    name: "AFEC_ACR");
+
             RegistersCollection.DefineRegister(0xE4) // AFEC_WPMR
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => wpen,
@@ -216,10 +222,13 @@ namespace Antmicro.Renode.Peripherals.Analog
                     wpsr = 0;
                     return v;
                 }, name: "AFEC_WPSR");
+
+            RegistersCollection.DefineRegister(0xFC) // AFEC_VERSION
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000102u, name: "AFEC_VERSION");
         }
 
         private uint cr, mr, emr, seq1r, seq2r, chsr, lcdr, imr, isr;
-        private uint over, cwr, cgr, diffr, cselr;
+        private uint over, cwr, cgr, diffr, cselr, acr;
         private readonly uint[] cocr = new uint[NumChannels];
         private readonly uint[] cdr = new uint[NumChannels];
         private uint wpen, wpsr;

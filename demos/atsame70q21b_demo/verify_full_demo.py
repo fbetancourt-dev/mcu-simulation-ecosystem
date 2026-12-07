@@ -90,6 +90,7 @@ def test_qemu():
     assert "[NC-SAME70-R410-UNALIGN] CCR.UNALIGN_TRP -> UsageFault (CFSR.UNALIGNED): [PASS]" in stdout, "R410 UNALIGN_TRP failed in QEMU"
     assert "[NC-SAME70-R430] TC0 CPCS Timer, CKGR_PLLAR Lock/Unlock, TCMCR & SVCALLACT: [PASS]" in stdout, "R430 parity NC failed in QEMU"
     assert "[NC-SAME70-R430-BUSFAULT] BusFault->HardFault Escalation & BFAR: [PASS]" in stdout, "R430 BusFault failed in QEMU"
+    assert "[NC-SAME70-R450] RTC_WPMR/NVCAL, EEFC WPL/EPA FLOCKE, AFEC_ACR & WDT_WDERR: [PASS]" in stdout, "R450 parity NC failed in QEMU"
     assert "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]" in stdout, "AES-256 CBC failed in QEMU"
     assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
@@ -337,6 +338,7 @@ def test_renode():
         "[NC-SAME70-R390] EBI CS1-3, USBHS DPRAM, BootROM, RTT Tick, HSMCI FIFO & DIV_0_TRP: [PASS]",
         "[NC-SAME70-R410] EEFC_WPSR, CKGR_MOR Disable & MemManage->HardFault: [PASS]",
         "[NC-SAME70-R430] TC0 CPCS Timer, CKGR_PLLAR Lock/Unlock, TCMCR & SVCALLACT: [PASS]",
+        "[NC-SAME70-R450] RTC_WPMR/NVCAL, EEFC WPL/EPA FLOCKE, AFEC_ACR & WDT_WDERR: [PASS]",
         "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]",
     ]:
         assert marker in stdout, f"Missing marker in Renode output: {marker}"

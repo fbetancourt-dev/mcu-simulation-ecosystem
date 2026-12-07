@@ -35,8 +35,10 @@
 #define AFEC_CSELR 0x64
 #define AFEC_CDR   0x68
 #define AFEC_COCR  0x6C
+#define AFEC_ACR   0x94
 #define AFEC_WPMR  0xE4
 #define AFEC_WPSR  0xE8
+#define AFEC_VER   0xFC
 #define AFEC_WPKEY 0x414443
 
 /* ISR Status Bits */
@@ -131,6 +133,8 @@ static uint64_t sam_afec_read(void *opaque, hwaddr offset, unsigned size)
         return (ch < SAM_AFEC_NUM_CHANNELS) ? s->cocr[ch] : 0U;
     }
     case AFEC_WPMR:  return s->wpen; /* WPKEY reads as 0 per DS60001527 */
+    case AFEC_ACR:   return s->acr;
+    case AFEC_VER:   return 0x00000102U;
     case AFEC_WPSR: {
         uint32_t val = s->wpsr;
         s->wpsr = 0; /* Read-to-clear: clears WPVS and WPVSRC */
@@ -171,7 +175,7 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         if (offset == AFEC_MR || offset == AFEC_EMR || offset == AFEC_SEQ1R ||
             offset == AFEC_SEQ2R || offset == AFEC_CHER || offset == AFEC_CHDR ||
             offset == AFEC_CWR || offset == AFEC_CGR || offset == AFEC_DIFFR ||
-            offset == AFEC_COCR) {
+            offset == AFEC_COCR || offset == AFEC_ACR) {
             s->wpsr = (((uint32_t)offset & 0xFFFF) << 8) | 1U;
             return;
         }
@@ -225,6 +229,9 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         break;
     case AFEC_CSELR:
         s->cselr = val32 & 0x0FU;
+        break;
+    case AFEC_ACR:
+        s->acr = val32 & 0x00000303U;
         break;
     case AFEC_COCR: {
         uint32_t ch = s->cselr & 0x0FU;

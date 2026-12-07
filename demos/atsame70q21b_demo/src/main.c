@@ -1473,6 +1473,55 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R430-BUSFAULT] BusFault->HardFault Escalation & BFAR: [FAIL]\n");
     }
     }
+
+    /* R431-R450: RTC NVCAL, EEFC SLB/WPL/EPA FLOCKE, AFEC_ACR WP & WDT_SR.WDERR */
+    {
+    volatile uint32_t *rtc_calr = (volatile uint32_t *)0x400E186CU;
+    volatile uint32_t *rtc_ver  = (volatile uint32_t *)0x400E188CU;
+    uint32_t rtc_calr_orig = *rtc_calr;
+    *rtc_calr = 0x01132026U; /* Invalid BCD month 13 */
+    bool rtc_nvcal_ok = ((*rtc_ver & (1U << 1)) != 0U);
+    *rtc_calr = rtc_calr_orig;
+
+    volatile uint32_t *eefc_fcr = (volatile uint32_t *)0x400E0C04U;
+    volatile uint32_t *eefc_fsr = (volatile uint32_t *)0x400E0C08U;
+    (void)*eefc_fsr;
+    *eefc_fcr = 0x5A000008U; /* SLB region 0 */
+    *eefc_fcr = 0x5A000007U; /* EPA region 0 -> must latch FLOCKE */
+    bool eefc_flocke_ok = ((*eefc_fsr & (1U << 2)) != 0U) && ((*eefc_fsr & (1U << 2)) == 0U);
+    *eefc_fcr = 0x5A000009U; /* CLB region 0 */
+    *eefc_fcr = 0x5A000002U; /* WPL region 0 -> locks region 0 cleanly */
+    *eefc_fcr = 0x5A000001U; /* WP region 0 -> FLOCKE */
+    bool eefc_wpl_ok = ((*eefc_fsr & (1U << 2)) != 0U);
+    *eefc_fcr = 0x5A000009U; /* CLB region 0 */
+
+    volatile uint32_t *afec_cselr = (volatile uint32_t *)0x4003C064U;
+    volatile uint32_t *afec_acr   = (volatile uint32_t *)0x4003C094U;
+    volatile uint32_t *afec_wpmr  = (volatile uint32_t *)0x4003C0E4U;
+    volatile uint32_t *afec_wpsr  = (volatile uint32_t *)0x4003C0E8U;
+    volatile uint32_t *afec_ver   = (volatile uint32_t *)0x4003C0FCU;
+    (void)*afec_wpsr;
+    uint32_t cselr_orig = *afec_cselr, acr_orig = *afec_acr;
+    *afec_wpmr = 0x41444301U; /* "ADC" | WPEN=1 */
+    *afec_acr  = 0x00000101U; /* Protected -> WPSR.WPVS */
+    *afec_cselr = 0x00000003U; /* Unprotected per Errata 2.1 */
+    bool afec_ok = ((*afec_wpsr & 1U) != 0U) && (*afec_cselr == 3U) && (*afec_ver != 0U);
+    *afec_wpmr  = 0x41444300U;
+    *afec_acr   = acr_orig;
+    *afec_cselr = cselr_orig;
+
+    volatile uint32_t *wdt_cr = (volatile uint32_t *)0x400E1850U;
+    volatile uint32_t *wdt_sr = (volatile uint32_t *)0x400E1858U;
+    (void)*wdt_sr;
+    *wdt_cr = 0xBAD00001U; /* Invalid key -> WDERR */
+    bool wdt_err_ok = ((*wdt_sr & (1U << 1)) != 0U) && ((*wdt_sr & (1U << 1)) == 0U);
+
+    if (rtc_nvcal_ok && eefc_flocke_ok && eefc_wpl_ok && afec_ok && wdt_err_ok) {
+        uart_puts("[NC-SAME70-R450] RTC_WPMR/NVCAL, EEFC WPL/EPA FLOCKE, AFEC_ACR & WDT_WDERR: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R450] RTC_WPMR/NVCAL, EEFC WPL/EPA FLOCKE, AFEC_ACR & WDT_WDERR: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)

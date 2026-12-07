@@ -64,9 +64,35 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     }
                     break;
                 }
-                case 0x05: // EA (Erase All)
-                case 0x07: // EPA (Erase Pages)
+                case 0x02: // WPL (Write Page and Lock)
+                case 0x04: // EWPL (Erase and Write Page and Lock)
+                {
+                    int region = (farg >> 5) & 0x7F;
+                    if((lockBits[region >> 5] & (1u << (region & 0x1F))) != 0)
+                    {
+                        fsr |= FlockeMask;
+                    }
+                    else
+                    {
+                        lockBits[region >> 5] |= (1u << (region & 0x1F));
+                    }
                     break;
+                }
+                case 0x05: // EA (Erase All)
+                    if((lockBits[0] | lockBits[1] | lockBits[2] | lockBits[3]) != 0)
+                    {
+                        fsr |= FlockeMask;
+                    }
+                    break;
+                case 0x07: // EPA (Erase Pages)
+                {
+                    int region = (farg >> 5) & 0x7F;
+                    if((lockBits[region >> 5] & (1u << (region & 0x1F))) != 0)
+                    {
+                        fsr |= FlockeMask;
+                    }
+                    break;
+                }
                 case 0x08: // SLB (Set Lock Bit)
                 {
                     int region = (farg >> 5) & 0x7F;
