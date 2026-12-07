@@ -21,6 +21,12 @@ flash: Memory.MappedMemory @ sysbus 0x00400000
 flash_boot: Memory.MappedMemory @ sysbus 0x00000000
     size: 0x00200000
 
+ebi_cs0: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x01000000
+
+sdram: Memory.MappedMemory @ sysbus 0x70000000
+    size: 0x00200000
+
 nvic: IRQControllers.NVIC @ sysbus 0xE000E000
     priorityMask: 0xE0
     systickFrequency: 300000000

@@ -802,6 +802,7 @@ static void sam_rtc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         if (val32 & 0x03) {
             s->rtc_sr |= (1U << 0); /* ACKUPD = 1 */
         }
+        qemu_set_irq(s->rtc_irq, (s->rtc_sr & s->rtc_imr) ? 1 : 0);
         break;
     case RTC_MR:
         s->rtc_mr = val32;
@@ -834,12 +835,15 @@ static void sam_rtc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
     case RTC_SCCR:
         /* Status Clear Command Register clears RTC_SR flags */
         s->rtc_sr &= ~(val32 & 0x3F);
+        qemu_set_irq(s->rtc_irq, (s->rtc_sr & s->rtc_imr) ? 1 : 0);
         break;
     case RTC_IER:
         s->rtc_imr |= (val32 & 0x3F);
+        qemu_set_irq(s->rtc_irq, (s->rtc_sr & s->rtc_imr) ? 1 : 0);
         break;
     case RTC_IDR:
         s->rtc_imr &= ~(val32 & 0x3F);
+        qemu_set_irq(s->rtc_irq, (s->rtc_sr & s->rtc_imr) ? 1 : 0);
         break;
     case RTC_VER:
         /* Strictly Read-Only in silicon: writes discarded */
@@ -1329,6 +1333,15 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     memory_region_init_alias(&s->sram_alias, OBJECT(dev), "atsame70.sram_alias",
                              &s->sram, 0, ATSAME70_SRAM_SIZE);
     memory_region_add_subregion(system_memory, ATSAME70_SRAM_ALIAS, &s->sram_alias);
+
+    /* 4b. External EBI CS0 (16 MB @ 0x60000000) & SDRAM (2 MB @ 0x70000000) */
+    memory_region_init_ram(&s->ebi_cs0, OBJECT(dev), "atsame70.ebi_cs0",
+                           ATSAME70_EBI_CS0_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, ATSAME70_EBI_CS0_BASE, &s->ebi_cs0);
+
+    memory_region_init_ram(&s->sdram, OBJECT(dev), "atsame70.sdram",
+                           ATSAME70_SDRAM_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, ATSAME70_SDRAM_BASE, &s->sdram);
 
     /* 5. Cortex-M7 Core (ARMv7M) */
     armv7m = DEVICE(&s->armv7m);

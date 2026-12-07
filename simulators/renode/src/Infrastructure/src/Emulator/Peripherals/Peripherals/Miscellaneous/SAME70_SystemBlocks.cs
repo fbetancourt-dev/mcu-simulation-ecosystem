@@ -36,6 +36,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public GPIO IRQ { get; }
 
+        protected void UpdateInterrupts() => IRQ.Set((sr & imr) != 0);
+
         protected virtual void DefineRegisters()
         {
             RegistersCollection.DefineRegister(0xE4) // WPMR
@@ -107,8 +109,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, valueProviderCallback: _ => regs[4], writeCallback: (_, v) => { if(CheckWp(0x10)) regs[4] = (uint)v; }, name: "SSC_RCMR");
             RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, valueProviderCallback: _ => regs[6], writeCallback: (_, v) => { if(CheckWp(0x18)) regs[6] = (uint)v; }, name: "SSC_TCMR");
             RegistersCollection.DefineRegister(0x40).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "SSC_SR");
-            RegistersCollection.DefineRegister(0x44).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => imr |= (uint)v, name: "SSC_IER");
-            RegistersCollection.DefineRegister(0x48).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => imr &= ~(uint)v, name: "SSC_IDR");
+            RegistersCollection.DefineRegister(0x44).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; UpdateInterrupts(); }, name: "SSC_IER");
+            RegistersCollection.DefineRegister(0x48).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; UpdateInterrupts(); }, name: "SSC_IDR");
             RegistersCollection.DefineRegister(0x4C).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "SSC_IMR");
         }
     }
@@ -121,8 +123,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => regs[1], writeCallback: (_, v) => { if(CheckWp(0x04)) regs[1] = (uint)v; }, name: "ISI_CFG2");
             RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(((uint)v & 0x4u) != 0) Reset(); }, name: "ISI_CR");
             RegistersCollection.DefineRegister(0x14).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "ISI_SR");
-            RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => imr |= (uint)v, name: "ISI_IER");
-            RegistersCollection.DefineRegister(0x1C).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => imr &= ~(uint)v, name: "ISI_IDR");
+            RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; UpdateInterrupts(); }, name: "ISI_IER");
+            RegistersCollection.DefineRegister(0x1C).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; UpdateInterrupts(); }, name: "ISI_IDR");
             RegistersCollection.DefineRegister(0x20).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "ISI_IMR");
         }
     }
@@ -135,8 +137,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => regs[1], writeCallback: (_, v) => { if(CheckWp(0x04)) regs[1] = (uint)v; }, name: "SDRAMC_TR");
             RegistersCollection.DefineRegister(0x08).WithValueField(0, 32, valueProviderCallback: _ => regs[2], writeCallback: (_, v) => { if(CheckWp(0x08)) regs[2] = (uint)v; }, name: "SDRAMC_CR");
             RegistersCollection.DefineRegister(0x10).WithValueField(0, 32, valueProviderCallback: _ => regs[4], writeCallback: (_, v) => { if(CheckWp(0x10)) regs[4] = (uint)v; }, name: "SDRAMC_LPR");
-            RegistersCollection.DefineRegister(0x14).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => imr |= (uint)v, name: "SDRAMC_IER");
-            RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => imr &= ~(uint)v, name: "SDRAMC_IDR");
+            RegistersCollection.DefineRegister(0x14).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; UpdateInterrupts(); }, name: "SDRAMC_IER");
+            RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; UpdateInterrupts(); }, name: "SDRAMC_IDR");
             RegistersCollection.DefineRegister(0x1C).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "SDRAMC_IMR");
             RegistersCollection.DefineRegister(0x20).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "SDRAMC_ISR");
         }
@@ -149,8 +151,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             RegistersCollection.DefineRegister(0x00).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { if(((uint)v & 0x80u) != 0) Reset(); }, name: "I2SC_CR");
             RegistersCollection.DefineRegister(0x04).WithValueField(0, 32, valueProviderCallback: _ => regs[1], writeCallback: (_, v) => { if(CheckWp(0x04)) regs[1] = (uint)v; }, name: "I2SC_MR");
             RegistersCollection.DefineRegister(0x08).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => sr, name: "I2SC_SR");
-            RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => imr |= (uint)v, name: "I2SC_IER");
-            RegistersCollection.DefineRegister(0x1C).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => imr &= ~(uint)v, name: "I2SC_IDR");
+            RegistersCollection.DefineRegister(0x18).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr |= (uint)v; UpdateInterrupts(); }, name: "I2SC_IER");
+            RegistersCollection.DefineRegister(0x1C).WithValueField(0, 32, FieldMode.Write, writeCallback: (_, v) => { imr &= ~(uint)v; UpdateInterrupts(); }, name: "I2SC_IDR");
             RegistersCollection.DefineRegister(0x20).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => imr, name: "I2SC_IMR");
         }
     }

@@ -2159,6 +2159,7 @@ static void nvic_writel(NVICState *s, uint32_t offset, uint32_t value,
                 fpccr_s = value;
             }
             cpu->env.v7m.fpccr[M_REG_S] = fpccr_s;
+            arm_rebuild_hflags(&cpu->env);
         }
         break;
     case 0xf38: /* FPCAR */

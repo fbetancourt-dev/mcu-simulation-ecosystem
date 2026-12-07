@@ -31,6 +31,10 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_BOOT_BASE    0x00000000
 #define ATSAME70_SRAM_BASE    0x20000000
 #define ATSAME70_SRAM_ALIAS   0x20400000
+#define ATSAME70_EBI_CS0_BASE 0x60000000
+#define ATSAME70_EBI_CS0_SIZE (16 * 1024 * 1024) /* 16 MB */
+#define ATSAME70_SDRAM_BASE   0x70000000
+#define ATSAME70_SDRAM_SIZE   (2 * 1024 * 1024)  /* 2 MB */
 
 #define ATSAME70_PMC_BASE     0x400E0600
 #define ATSAME70_UART0_BASE   0x400E0800
@@ -164,6 +168,8 @@ struct ATSAME70SoCState {
     MemoryRegion flash_alias;
     MemoryRegion sram;
     MemoryRegion sram_alias;
+    MemoryRegion ebi_cs0;
+    MemoryRegion sdram;
 
     MemoryRegion pmc_iomem;
     MemoryRegion wdt_iomem;

@@ -5999,7 +5999,7 @@ static bool trans_ISB(DisasContext *s, arg_ISB *a)
      * self-modifying code correctly and also to take
      * any pending interrupts immediately.
      */
-    s->base.is_jmp = DISAS_TOO_MANY;
+    s->base.is_jmp = DISAS_UPDATE_EXIT;
     return true;
 }
 
@@ -6013,7 +6013,7 @@ static bool trans_SB(DisasContext *s, arg_SB *a)
      * for TCG; MB and end the TB instead.
      */
     tcg_gen_mb(TCG_MO_ALL | TCG_BAR_SC);
-    s->base.is_jmp = DISAS_TOO_MANY;
+    s->base.is_jmp = DISAS_UPDATE_EXIT;
     return true;
 }
 

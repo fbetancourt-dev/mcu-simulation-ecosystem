@@ -1133,6 +1133,64 @@ static void test_fifos(void)
     } else {
         uart_puts("[NC-SAME70-R330] TWIHS1/2, TC1-3 WPMR, SVC/PendSV Tail-Chain & BASEPRI: [FAIL]\n");
     }
+
+    /* R331-R350: EBI CS0 (0x60000000), SDRAM (0x70000000) & FPU Lazy/Eager/NoSave SVC */
+    volatile uint32_t *ebi_cs0 = (volatile uint32_t *)0x60000000U;
+    volatile uint32_t *sdram   = (volatile uint32_t *)0x70000000U;
+    *ebi_cs0 = 0x5A5A1234U;
+    *sdram   = 0xA5A55678U;
+    bool ext_mem_ok = (*ebi_cs0 == 0x5A5A1234U) && (*sdram == 0xA5A55678U);
+
+    extern volatile uint32_t g_svc_lr;
+    volatile uint32_t *fpccr = (volatile uint32_t *)0xE000EF34U;
+    uint32_t fpccr_orig = *fpccr;
+    const uint32_t fpin = 0x43400010U;
+    const uint32_t clob[4] = { 0x3F800000U, 0x40000000U, 0x40400000U, 0x40800000U };
+    uint32_t fpu_in[16], fpu_out[16], fpout = 0;
+    for (uint32_t i = 0; i < 16; i++) fpu_in[i] = 0xA5000000U | ((i * 0x01010101U) & 0x00FFFFFFU);
+
+    bool fpu_ok = true;
+    const uint32_t modes[3] = { (1U << 31) | (1U << 30), (1U << 31), 0U };
+    for (int m = 0; m < 3; m++) {
+        uint32_t ctrl;
+        __asm__ volatile ("mrs %0, control" : "=r"(ctrl));
+        __asm__ volatile ("msr control, %0\nisb" :: "r"(ctrl & ~(1U << 2)) : "memory");
+        *fpccr = (*fpccr & ~((1U << 31) | (1U << 30))) | modes[m];
+        __asm__ volatile ("dsb\nisb" ::: "memory");
+        g_svc_lr = 0U;
+        __asm__ volatile (
+            "vldmia %[in], {s0-s15}\n\t"
+            "vmsr   fpscr, %[fi]\n\t"
+            "svc    #0x3F\n\t"
+            "vmrs   %[fo], fpscr\n\t"
+            "vstmia %[out], {s0-s15}\n\t"
+            : [fo] "=&r"(fpout)
+            : [in] "r"(fpu_in), [out] "r"(fpu_out), [fi] "r"(fpin)
+            : "d0","d1","d2","d3","d4","d5","d6","d7","memory"
+        );
+        __asm__ volatile ("mrs %0, control" : "=r"(ctrl));
+        bool preserved = (modes[m] & (1U << 31)) != 0U;
+        uint32_t err = 0;
+        if (((ctrl >> 2) & 1U) != (preserved ? 1U : 0U)) err |= 1U;
+        if ((*fpccr & 1U) != 0U) err |= 2U;
+        if (((g_svc_lr >> 4) & 1U) != (preserved ? 0U : 1U)) err |= 4U;
+        for (uint32_t i = 0; i < 16; i++) {
+            uint32_t exp = (!preserved && i < 4) ? clob[i] : fpu_in[i];
+            if (fpu_out[i] != exp) err |= 8U;
+        }
+        if (fpout != (preserved ? fpin : 0U)) err |= 16U;
+        if (err) {
+            fpu_ok = false;
+        }
+    }
+    *fpccr = fpccr_orig;
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+
+    if (ext_mem_ok && fpu_ok) {
+        uart_puts("[NC-SAME70-R350] EBI CS0, SDRAM & FPU Lazy/Eager/NoSave SVC: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R350] EBI CS0, SDRAM & FPU Lazy/Eager/NoSave SVC: [FAIL]\n");
+    }
 }
 
 static void test_dacc(void)
@@ -1333,6 +1391,7 @@ static void test_pwm_write_protection(void)
 static volatile uint32_t pioa_irq_fired = 0;
 volatile uint32_t svc_order[4] = {0};
 volatile uint32_t svc_oi = 0;
+volatile uint32_t g_svc_lr = 0;
 
 __attribute__((used)) void svc_c_handler(uint32_t *frame)
 {
@@ -1342,16 +1401,34 @@ __attribute__((used)) void svc_c_handler(uint32_t *frame)
     if (svc_oi < 4U) svc_order[svc_oi++] = 0x1FFU;
 }
 
-__attribute__((naked)) void SVC_Handler(void)
-{
-    __asm__ volatile (
-        "tst lr, #4\n"
-        "ite eq\n"
-        "mrseq r0, msp\n"
-        "mrsne r0, psp\n"
-        "b svc_c_handler\n"
-    );
-}
+__asm__(
+    ".syntax unified\n"
+    ".thumb\n"
+    ".section .text.SVC_Handler,\"ax\",%progbits\n"
+    ".global SVC_Handler\n"
+    ".thumb_func\n"
+    ".type SVC_Handler, %function\n"
+    "SVC_Handler:\n"
+    "   tst   lr, #4\n"
+    "   ite   eq\n"
+    "   mrseq r0, msp\n"
+    "   mrsne r0, psp\n"
+    "   ldr   r1, [r0, #24]\n"
+    "   ldrb  r2, [r1, #-2]\n"
+    "   cmp   r2, #0x3F\n"
+    "   bne   svc_c_handler\n"
+    "   ldr   r1, =g_svc_lr\n"
+    "   str   lr, [r1]\n"
+    "   vmov.f32 s0, #1.0\n"
+    "   vmov.f32 s1, #2.0\n"
+    "   vmov.f32 s2, #3.0\n"
+    "   vmov.f32 s3, #4.0\n"
+    "   movs  r1, #0\n"
+    "   vmsr  fpscr, r1\n"
+    "   bx    lr\n"
+    ".ltorg\n"
+    ".size SVC_Handler, .-SVC_Handler\n"
+);
 
 void PendSV_Handler(void)
 {
