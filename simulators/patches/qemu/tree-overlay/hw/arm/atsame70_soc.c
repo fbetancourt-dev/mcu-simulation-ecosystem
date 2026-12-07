@@ -1157,6 +1157,40 @@ static const MemoryRegionOps sam_twihs_ops = {
 };
 
 /* TC0..3 (Timer Counters, 3 channels + QDEC block each) */
+static void sam_tc_rearm(SamTcState *tc, uint32_t ch)
+{
+    if (!tc->timer[ch]) {
+        return;
+    }
+    if (!(tc->sr[ch] & (1U << 16))) { /* CLKSTA == 0 */
+        timer_del(tc->timer[ch]);
+        return;
+    }
+    timer_mod(tc->timer[ch], qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 10000ULL);
+}
+
+static void sam_tc_tick(void *opaque)
+{
+    SamTcChanCtx *ctx = opaque;
+    SamTcState *tc = ctx->tc;
+    uint32_t ch = ctx->ch;
+    if (!(tc->sr[ch] & (1U << 16))) {
+        return;
+    }
+    tc->cv[ch] = (tc->cv[ch] + 1U) & 0xFFFFU;
+    if (tc->cv[ch] == 0U) {
+        tc->sr[ch] |= (1U << 0); /* COVFS */
+    }
+    if ((tc->cmr[ch] & (1U << 15)) && tc->rc[ch] > 0U && tc->cv[ch] == (tc->rc[ch] & 0xFFFFU)) {
+        tc->sr[ch] |= (1U << 4); /* CPCS */
+        if (tc->cmr[ch] & (1U << 14)) { /* CPCTRG */
+            tc->cv[ch] = 0U;
+        }
+    }
+    qemu_set_irq(tc->irq[ch], (tc->sr[ch] & tc->imr[ch] & 0xFFU) ? 1 : 0);
+    sam_tc_rearm(tc, ch);
+}
+
 static uint64_t sam_tc_read(void *opaque, hwaddr offset, unsigned size)
 {
     SamTcState *tc = opaque;
@@ -1215,14 +1249,19 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
             }
             if (val32 & (1U << 1)) {
                 tc->sr[ch] &= ~(1U << 16);
+                if (tc->timer[ch]) {
+                    timer_del(tc->timer[ch]);
+                }
             }
             if ((val32 & (1U << 2)) && (tc->sr[ch] & (1U << 16))) { /* SWTRG */
                 if ((tc->bmr & (1U << 8)) && (tc->bmr & (1U << 9)) && ch == 0) {
                     tc->cv[0] = 4096U; /* 1024-line 4x QDEC position */
                     tc->qisr |= (1U << 0); /* IDX */
-                }
-                if ((tc->bmr & (1U << 8)) && (tc->bmr & (1U << 10)) && ch == 1) {
+                } else if ((tc->bmr & (1U << 8)) && (tc->bmr & (1U << 10)) && ch == 1) {
                     tc->cv[1] = 1500U; /* Velocity capture */
+                } else {
+                    tc->cv[ch] = 0U;
+                    sam_tc_rearm(tc, ch);
                 }
             }
             break;
@@ -1856,6 +1895,10 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
         memory_region_add_subregion(system_memory, tc_cfg[i].base, tc_iomems[i]);
         for (int ch = 0; ch < 3; ch++) {
             s->tc[i].irq[ch] = qdev_get_gpio_in(armv7m, tc_cfg[i].irqs[ch]);
+            s->tc[i].chan_ctx[ch].tc = &s->tc[i];
+            s->tc[i].chan_ctx[ch].ch = ch;
+            s->tc[i].timer[ch] = timer_new_ns(QEMU_CLOCK_VIRTUAL, sam_tc_tick,
+                                              &s->tc[i].chan_ctx[ch]);
         }
     }
 
@@ -1936,9 +1979,16 @@ static void atsame70_soc_reset(DeviceState *dev)
     }
     for (int i = 0; i < 4; i++) {
         qemu_irq irqs[3] = { s->tc[i].irq[0], s->tc[i].irq[1], s->tc[i].irq[2] };
+        QEMUTimer *timers[3] = { s->tc[i].timer[0], s->tc[i].timer[1], s->tc[i].timer[2] };
+        SamTcChanCtx ctxs[3] = { s->tc[i].chan_ctx[0], s->tc[i].chan_ctx[1], s->tc[i].chan_ctx[2] };
         memset(&s->tc[i], 0, sizeof(s->tc[i]));
         for (int ch = 0; ch < 3; ch++) {
             s->tc[i].irq[ch] = irqs[ch];
+            s->tc[i].timer[ch] = timers[ch];
+            s->tc[i].chan_ctx[ch] = ctxs[ch];
+            if (s->tc[i].timer[ch]) {
+                timer_del(s->tc[i].timer[ch]);
+            }
             qemu_set_irq(s->tc[i].irq[ch], 0);
         }
     }

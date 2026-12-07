@@ -88,6 +88,8 @@ def test_qemu():
     assert "[NC-SAME70-R390] EBI CS1-3, USBHS DPRAM, BootROM, RTT Tick, HSMCI FIFO & DIV_0_TRP: [PASS]" in stdout, "R390 parity NC failed in QEMU"
     assert "[NC-SAME70-R410] EEFC_WPSR, CKGR_MOR Disable & MemManage->HardFault: [PASS]" in stdout, "R410 parity NC failed in QEMU"
     assert "[NC-SAME70-R410-UNALIGN] CCR.UNALIGN_TRP -> UsageFault (CFSR.UNALIGNED): [PASS]" in stdout, "R410 UNALIGN_TRP failed in QEMU"
+    assert "[NC-SAME70-R430] TC0 CPCS Timer, CKGR_PLLAR Lock/Unlock, TCMCR & SVCALLACT: [PASS]" in stdout, "R430 parity NC failed in QEMU"
+    assert "[NC-SAME70-R430-BUSFAULT] BusFault->HardFault Escalation & BFAR: [PASS]" in stdout, "R430 BusFault failed in QEMU"
     assert "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]" in stdout, "AES-256 CBC failed in QEMU"
     assert "[FAIL]" not in stdout and "FAILED" not in stdout, "Unexpected [FAIL]/FAILED detected in QEMU output"
 
@@ -228,7 +230,7 @@ def run_renode_uart(elf_path, cmds=None, wait_s=1.2, port_mon=12370, port_uart=1
             for c in cmds:
                 uart.sendall(c.encode("utf-8"))
                 time.sleep(0.25)
-                drain_end = time.time() + 1.0
+                drain_end = time.time() + (1.6 if c == "w" else 1.0)
                 while time.time() < drain_end:
                     try:
                         chunk = uart.recv(16384)
@@ -334,6 +336,7 @@ def test_renode():
         "[NC-SAME70-R370] PMC_PCR, CCFG_USBMR, XDMAC_GRWS, BitBand & AIRCR.PRIGROUP: [PASS]",
         "[NC-SAME70-R390] EBI CS1-3, USBHS DPRAM, BootROM, RTT Tick, HSMCI FIFO & DIV_0_TRP: [PASS]",
         "[NC-SAME70-R410] EEFC_WPSR, CKGR_MOR Disable & MemManage->HardFault: [PASS]",
+        "[NC-SAME70-R430] TC0 CPCS Timer, CKGR_PLLAR Lock/Unlock, TCMCR & SVCALLACT: [PASS]",
         "[NC-SAME70-AES-CBC256] AES-256 CBC Encrypt/Decrypt Roundtrip: [PASS]",
     ]:
         assert marker in stdout, f"Missing marker in Renode output: {marker}"

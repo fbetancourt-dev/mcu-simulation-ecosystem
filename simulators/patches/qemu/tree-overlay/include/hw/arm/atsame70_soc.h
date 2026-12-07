@@ -149,7 +149,14 @@ typedef struct SamTwihsState {
     qemu_irq irq;
 } SamTwihsState;
 
-typedef struct SamTcState {
+typedef struct SamTcState SamTcState;
+
+typedef struct SamTcChanCtx {
+    SamTcState *tc;
+    uint32_t ch;
+} SamTcChanCtx;
+
+struct SamTcState {
     uint32_t cmr[3];
     uint32_t cv[3];
     uint32_t ra[3];
@@ -163,7 +170,9 @@ typedef struct SamTcState {
     uint32_t fmr;
     uint32_t wpmr;
     qemu_irq irq[3];
-} SamTcState;
+    QEMUTimer *timer[3];
+    SamTcChanCtx chan_ctx[3];
+};
 
 struct ATSAME70SoCState {
     /*< private >*/

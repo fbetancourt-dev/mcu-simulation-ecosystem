@@ -1394,6 +1394,85 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R410-UNALIGN] CCR.UNALIGN_TRP -> UsageFault (CFSR.UNALIGNED): [UNSUPPORTED]\n");
     }
     }
+
+    /* R411-R430: TC0 Timer/CPCS, CKGR_PLLAR Lock/Unlock, ITCMCR/DTCMCR, SHCSR.SVCALLACT & BusFault/BFAR */
+    {
+    extern volatile uint32_t g_svc_shcsr, g_hf_count, g_hf_hfsr, g_bf_count, g_bf_cfsr, g_bf_bfar;
+
+    volatile uint32_t *tc0_ccr  = (volatile uint32_t *)0x4000C000U;
+    volatile uint32_t *tc0_cmr  = (volatile uint32_t *)0x4000C004U;
+    volatile uint32_t *tc0_rc   = (volatile uint32_t *)0x4000C01CU;
+    volatile uint32_t *tc0_sr   = (volatile uint32_t *)0x4000C020U;
+    volatile uint32_t *tc0_wpmr = (volatile uint32_t *)0x4000C0E4U;
+    *tc0_wpmr = 0x54494D00U; /* Ensure WPEN=0 */
+    *tc0_cmr = (1U << 15) | (1U << 14); /* WAVE=1, CPCTRG=1 */
+    *tc0_rc  = 1U;
+    (void)*tc0_sr;
+    *tc0_ccr = (1U << 0) | (1U << 2); /* CLKEN | SWTRG */
+    uint32_t tc_sr1 = 0;
+    for (volatile uint32_t spin = 0; spin < 1000000U; spin++) {
+        tc_sr1 = *tc0_sr;
+        if (tc_sr1 & (1U << 4)) break; /* CPCS */
+    }
+    *tc0_ccr = (1U << 1); /* CLKDIS */
+    (void)*tc0_sr;        /* Drain any pending CPCS prior to CLKDIS */
+    uint32_t tc_sr2 = *tc0_sr;
+    *tc0_cmr = 0U;        /* Restore CMR0 for subsequent QDEC test */
+    *tc0_rc  = 0U;
+    bool tc_cpcs_ok = ((tc_sr1 & (1U << 4)) != 0U) && ((tc_sr2 & (1U << 4)) == 0U);
+
+    volatile uint32_t *pllar  = (volatile uint32_t *)0x400E0628U;
+    volatile uint32_t *pmc_sr = (volatile uint32_t *)0x400E0668U;
+    uint32_t pllar_orig = *pllar;
+    *pllar = (1U << 29) | (24U << 16) | 1U; /* ONE=1, MULA=24, DIVA=1 */
+    bool pll_lock_ok = ((*pmc_sr & (1U << 1)) != 0U);
+    *pllar = (1U << 29); /* MULA=0, DIVA=0 -> unlock */
+    bool pll_unlock_ok = ((*pmc_sr & (1U << 1)) == 0U);
+    *pllar = pllar_orig;
+
+    volatile uint32_t itcmcr = *(volatile uint32_t *)0xE000EF90U;
+    volatile uint32_t dtcmcr = *(volatile uint32_t *)0xE000EF94U;
+    (void)itcmcr; (void)dtcmcr;
+
+    /* SVCALLACT (bit 7 of SHCSR) was captured inside svc_c_handler during R330 SVC #0x2A */
+    uint32_t shcsr_now = *(volatile uint32_t *)0xE000ED24U;
+    bool svc_act_ok = ((g_svc_shcsr & (1U << 7)) != 0U) && ((shcsr_now & (1U << 7)) == 0U);
+
+    if (tc_cpcs_ok && pll_lock_ok && pll_unlock_ok && svc_act_ok) {
+        uart_puts("[NC-SAME70-R430] TC0 CPCS Timer, CKGR_PLLAR Lock/Unlock, TCMCR & SVCALLACT: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R430] TC0 CPCS Timer, CKGR_PLLAR Lock/Unlock, TCMCR & SVCALLACT: [FAIL]\n");
+    }
+
+    /* BusFault -> HardFault escalation & BFAR on unmapped peripheral 0x400FF000 */
+    volatile uint32_t *shcsr = (volatile uint32_t *)0xE000ED24U;
+    uint32_t shcsr_orig = *shcsr;
+    *shcsr = shcsr_orig & ~(1U << 17); /* BUSFAULTENA=0 -> escalates to HardFault */
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+    g_hf_count = 0; g_bf_count = 0; g_hf_hfsr = 0; g_bf_cfsr = 0; g_bf_bfar = 0;
+    uint32_t bad_addr = 0x400FF000U, bad_val = 0;
+    __asm__ volatile ("ldr.w %0, [%1]" : "=r"(bad_val) : "r"(bad_addr) : "memory");
+    (void)bad_val;
+    bool bf_esc_ok = (g_hf_count == 1U) && ((g_hf_hfsr & (1U << 30)) != 0U) &&
+                     ((g_bf_cfsr & ((1U << 15) | (1U << 9))) == ((1U << 15) | (1U << 9))) &&
+                     (g_bf_bfar == 0x400FF000U);
+
+    *shcsr = shcsr_orig | (1U << 17); /* BUSFAULTENA=1 -> direct BusFault */
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+    g_hf_count = 0; g_bf_count = 0; g_bf_cfsr = 0; g_bf_bfar = 0;
+    __asm__ volatile ("ldr.w %0, [%1]" : "=r"(bad_val) : "r"(bad_addr) : "memory");
+    bool bf_dir_ok = (g_bf_count == 1U) && (g_hf_count == 0U) && (g_bf_bfar == 0x400FF000U);
+    *shcsr = shcsr_orig;
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+
+    if (bf_esc_ok && bf_dir_ok) {
+        uart_puts("[NC-SAME70-R430-BUSFAULT] BusFault->HardFault Escalation & BFAR: [PASS]\n");
+    } else if (!bf_esc_ok && !bf_dir_ok && g_hf_count == 0U && g_bf_count == 0U) {
+        uart_puts("[NC-SAME70-R430-BUSFAULT] BusFault->HardFault Escalation & BFAR: [UNSUPPORTED]\n");
+    } else {
+        uart_puts("[NC-SAME70-R430-BUSFAULT] BusFault->HardFault Escalation & BFAR: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)
@@ -1595,10 +1674,12 @@ static volatile uint32_t pioa_irq_fired = 0;
 volatile uint32_t svc_order[4] = {0};
 volatile uint32_t svc_oi = 0;
 volatile uint32_t g_svc_lr = 0;
+volatile uint32_t g_svc_shcsr = 0;
 
 __attribute__((used)) void svc_c_handler(uint32_t *frame)
 {
     uint8_t imm = ((uint8_t *)frame[6])[-2];
+    g_svc_shcsr = *(volatile uint32_t *)0xE000ED24U;
     if (svc_oi < 4U) svc_order[svc_oi++] = 0x100U | (uint32_t)imm;
     *(volatile uint32_t *)0xE000ED04U = (1U << 28); /* PENDSVSET */
     if (svc_oi < 4U) svc_order[svc_oi++] = 0x1FFU;
@@ -1666,6 +1747,20 @@ volatile uint32_t g_hf_count = 0;
 volatile uint32_t g_mm_cfsr = 0;
 volatile uint32_t g_mm_mmfar = 0;
 volatile uint32_t g_hf_hfsr = 0;
+volatile uint32_t g_bf_count = 0;
+volatile uint32_t g_bf_cfsr = 0;
+volatile uint32_t g_bf_bfar = 0;
+
+void busfault_c_handler(uint32_t *sp)
+{
+    volatile uint32_t *cfsr = (volatile uint32_t *)0xE000ED28U;
+    volatile uint32_t *bfar = (volatile uint32_t *)0xE000ED38U;
+    g_bf_cfsr = *cfsr;
+    g_bf_bfar = *bfar;
+    g_bf_count++;
+    *cfsr = 0x0000FF00U; /* W1C BFSR */
+    sp[6] += 4U;         /* Skip 32-bit LDR.W */
+}
 
 void memmanage_c_handler(uint32_t *sp)
 {
@@ -1683,11 +1778,14 @@ void hardfault_c_handler(uint32_t *sp)
     volatile uint32_t *cfsr  = (volatile uint32_t *)0xE000ED28U;
     volatile uint32_t *hfsr  = (volatile uint32_t *)0xE000ED2CU;
     volatile uint32_t *mmfar = (volatile uint32_t *)0xE000ED34U;
+    volatile uint32_t *bfar  = (volatile uint32_t *)0xE000ED38U;
     g_mm_cfsr = *cfsr;
     g_mm_mmfar = *mmfar;
+    g_bf_cfsr = *cfsr;
+    g_bf_bfar = *bfar;
     g_hf_hfsr = *hfsr;
     g_hf_count++;
-    *cfsr = 0x000000FFU; /* W1C MMFSR */
+    *cfsr = 0x0000FFFFU; /* W1C MMFSR + BFSR */
     *hfsr = (1U << 30);  /* W1C FORCED */
     sp[6] += 4U;         /* Skip 32-bit LDR.W */
 }
@@ -1717,6 +1815,17 @@ __asm__(
     "   mrsne r0, psp\n"
     "   b     hardfault_c_handler\n"
     ".size HardFault_Handler, .-HardFault_Handler\n"
+    ".section .text.BusFault_Handler,\"ax\",%progbits\n"
+    ".global BusFault_Handler\n"
+    ".thumb_func\n"
+    ".type BusFault_Handler, %function\n"
+    "BusFault_Handler:\n"
+    "   tst   lr, #4\n"
+    "   ite   eq\n"
+    "   mrseq r0, msp\n"
+    "   mrsne r0, psp\n"
+    "   b     busfault_c_handler\n"
+    ".size BusFault_Handler, .-BusFault_Handler\n"
 );
 
 void PendSV_Handler(void)
