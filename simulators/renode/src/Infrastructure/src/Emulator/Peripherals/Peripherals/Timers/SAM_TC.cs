@@ -192,6 +192,22 @@ namespace Antmicro.Renode.Peripherals.Timers
                 .WithReservedBits(8, 24)
             );
 
+            Registers.ExtendedMode0.DefineMany(this, NumberOfChannels, stepInBytes: ChannelSize, setup: (reg, id) => reg
+                .WithValueField(0, 32,
+                    valueProviderCallback: _ => emr[id],
+                    writeCallback: (_, value) =>
+                    {
+                        if((wpmr & 1u) != 0)
+                        {
+                            wpsr = 1u | ((uint)(0x30 + id * ChannelSize) << 8);
+                        }
+                        else
+                        {
+                            emr[id] = (uint)value;
+                        }
+                    }, name: "TC_EMR")
+            );
+
             Registers.BlockControl.Define(this)
                 .WithFlag(0, FieldMode.Set, writeCallback: (_, value) =>
                 {
@@ -259,13 +275,32 @@ namespace Antmicro.Renode.Peripherals.Timers
                         {
                             wpmr = (uint)value & 1u;
                         }
+                        else if((wpmr & 1u) != 0)
+                        {
+                            wpsr = 1u | (0xE4u << 8);
+                        }
                     },
                     name: "TC_WPMR")
+            ;
+
+            Registers.WriteProtectionStatus.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    uint v = wpsr;
+                    wpsr = 0;
+                    return v;
+                }, name: "TC_WPSR")
+            ;
+
+            Registers.Version.Define(this)
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000403u, name: "TC_VER")
             ;
         }
 
         private uint blockMode;
         private uint wpmr;
+        private uint wpsr;
+        private readonly uint[] emr = new uint[NumberOfChannels];
         private readonly Channel[] channels;
         private const int NumberOfChannels = 3;
         private const int ChannelSize = 0x40;
@@ -284,6 +319,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             InterruptEnable0 = 0x24, // TC_IER WO 0x00 + channel * 0x40 + 0x24
             InterruptDisable0 = 0x28, // TC_IDR WO 0x00 + channel * 0x40 + 0x28
             InterruptMask0 = 0x2C, // TC_IMR RO 0x00 + channel * 0x40 + 0x2C
+            ExtendedMode0 = 0x30, // TC_EMR RW 0x00 + channel * 0x40 + 0x30
 
             ChannelControl1 = 0x40,
             ChannelMode1 = 0x44,
@@ -319,6 +355,8 @@ namespace Antmicro.Renode.Peripherals.Timers
             QdecInterruptStatus = 0xD4, // TC_QISR RO
             FaultMode = 0xD8, // TC_FMR RW
             WriteProtectionMode = 0xE4, // TC_WPMR RW
+            WriteProtectionStatus = 0xE8, // TC_WPSR RO
+            Version = 0xFC, // TC_VER RO
         }
 
         private class Channel

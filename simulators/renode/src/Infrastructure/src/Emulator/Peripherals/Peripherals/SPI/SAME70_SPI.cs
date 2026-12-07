@@ -111,9 +111,10 @@ namespace Antmicro.Renode.Peripherals.SPI
                         sr |= (1u << 3); // OVRES
                     }
                     uint tx = (uint)val & 0xFFFFu;
+                    uint pcs = ((mr & (1u << 1)) != 0) ? (((uint)val >> 16) & 0xFu) : ((mr >> 16) & 0xFu);
                     if((mr & (1u << 7)) != 0) // LLB (Local Loopback)
                     {
-                        rdr = tx;
+                        rdr = tx | (pcs << 16);
                         jedecState = 0;
                     }
                     else
@@ -122,26 +123,26 @@ namespace Antmicro.Renode.Peripherals.SPI
                         if(b == 0x9Fu)
                         {
                             jedecState = 1;
-                            rdr = 0xFFu;
+                            rdr = 0xFFu | (pcs << 16);
                         }
                         else if(jedecState == 1)
                         {
-                            rdr = 0xEFu;
+                            rdr = 0xEFu | (pcs << 16);
                             jedecState = 2;
                         }
                         else if(jedecState == 2)
                         {
-                            rdr = 0x40u;
+                            rdr = 0x40u | (pcs << 16);
                             jedecState = 3;
                         }
                         else if(jedecState == 3)
                         {
-                            rdr = 0x18u;
+                            rdr = 0x18u | (pcs << 16);
                             jedecState = 0;
                         }
                         else
                         {
-                            rdr = 0xFFu;
+                            rdr = 0xFFu | (pcs << 16);
                         }
                     }
                     sr |= (SrRdrf | SrTdre | SrTxempty);
@@ -209,6 +210,9 @@ namespace Antmicro.Renode.Peripherals.SPI
                     wpsr = 0;
                     return v;
                 }, name: "SPI_WPSR");
+
+            RegistersCollection.DefineRegister(0xFC) // SPI_VERSION
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => 0x00000232u, name: "SPI_VERSION");
         }
 
         private const uint SrRdrf = 1u << 0;

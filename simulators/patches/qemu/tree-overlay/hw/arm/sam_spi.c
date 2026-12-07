@@ -64,6 +64,8 @@ static uint64_t sam_spi_read(void *opaque, hwaddr offset, unsigned size)
         val = s->wpsr;
         s->wpsr = 0;
         return val;
+    case 0xFC: /* SPI_VERSION */
+        return 0x00000232U;
     default:
         if (offset >= SPI_CSR0 && offset <= SPI_CSR3 && (offset & 3) == 0) {
             return s->csr[(offset - SPI_CSR0) >> 2];
@@ -116,25 +118,26 @@ static void sam_spi_write(void *opaque, hwaddr offset, uint64_t value,
         if (s->sr & SPI_SR_RDRF) {
             s->sr |= SPI_SR_OVRES;
         }
+        uint32_t pcs = (s->mr & (1U << 1)) ? ((val32 >> 16) & 0xFU) : ((s->mr >> 16) & 0xFU);
         if (s->mr & (1U << 7)) { /* LLB */
-            s->rdr = val32 & 0xFFFFU;
+            s->rdr = (val32 & 0xFFFFU) | (pcs << 16);
             s->jedec_state = 0;
         } else {
             uint8_t b = val32 & 0xFFU;
             if (b == 0x9F) {
                 s->jedec_state = 1;
-                s->rdr = 0xFF;
+                s->rdr = 0xFFU | (pcs << 16);
             } else if (s->jedec_state == 1) {
-                s->rdr = 0xEF;
+                s->rdr = 0xEFU | (pcs << 16);
                 s->jedec_state = 2;
             } else if (s->jedec_state == 2) {
-                s->rdr = 0x40;
+                s->rdr = 0x40U | (pcs << 16);
                 s->jedec_state = 3;
             } else if (s->jedec_state == 3) {
-                s->rdr = 0x18;
+                s->rdr = 0x18U | (pcs << 16);
                 s->jedec_state = 0;
             } else {
-                s->rdr = 0xFF;
+                s->rdr = 0xFFU | (pcs << 16);
             }
         }
         s->sr |= SPI_SR_RDRF | SPI_SR_TDRE | SPI_SR_TXEMPTY;

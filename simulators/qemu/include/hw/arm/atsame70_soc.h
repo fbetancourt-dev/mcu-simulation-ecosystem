@@ -146,6 +146,8 @@ typedef struct SamTwihsState {
     bool     has_fxos8700;
     uint32_t wpmr;
     uint32_t wpsr;
+    uint32_t smbtr;
+    uint32_t filtr;
     qemu_irq irq;
 } SamTwihsState;
 
@@ -169,6 +171,8 @@ struct SamTcState {
     uint32_t qisr;
     uint32_t fmr;
     uint32_t wpmr;
+    uint32_t wpsr;
+    uint32_t emr[3];
     qemu_irq irq[3];
     QEMUTimer *timer[3];
     SamTcChanCtx chan_ctx[3];

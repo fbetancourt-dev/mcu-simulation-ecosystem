@@ -1522,6 +1522,53 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R450] RTC_WPMR/NVCAL, EEFC WPL/EPA FLOCKE, AFEC_ACR & WDT_WDERR: [FAIL]\n");
     }
     }
+
+    /* R451-R470: SPI_RDR.PCS & VERSION, TC_EMR/WPSR/VER & TWIHS_SMBTR/FILTR/VER */
+    {
+    volatile uint32_t *spi_cr  = (volatile uint32_t *)0x40008000U;
+    volatile uint32_t *spi_mr  = (volatile uint32_t *)0x40008004U;
+    volatile uint32_t *spi_rdr = (volatile uint32_t *)0x40008008U;
+    volatile uint32_t *spi_tdr = (volatile uint32_t *)0x4000800CU;
+    volatile uint32_t *spi_ver = (volatile uint32_t *)0x400080FCU;
+    uint32_t mr_orig = *spi_mr;
+    *spi_cr = (1U << 0); /* SPIEN */
+    *spi_mr = (1U << 7) | (1U << 1) | (1U << 0); /* LLB=1, PS=1, MSTR=1 */
+    (void)*spi_rdr;
+    *spi_tdr = (2U << 16) | 0xA5U; /* PCS=2, data=0xA5 */
+    uint32_t rdr_val = *spi_rdr;
+    bool spi_ok = ((rdr_val & 0xFFFFU) == 0xA5U) && (((rdr_val >> 16) & 0xFU) == 2U) && (*spi_ver != 0U);
+    *spi_mr = mr_orig;
+
+    volatile uint32_t *tc_emr  = (volatile uint32_t *)0x4000C030U;
+    volatile uint32_t *tc_wpmr = (volatile uint32_t *)0x4000C0E4U;
+    volatile uint32_t *tc_wpsr = (volatile uint32_t *)0x4000C0E8U;
+    volatile uint32_t *tc_ver  = (volatile uint32_t *)0x4000C0FCU;
+    (void)*tc_wpsr;
+    *tc_wpmr = 0x54494D00U;
+    *tc_emr  = 0x00000003U;
+    *tc_wpmr = 0x54494D01U; /* WPEN=1 */
+    *tc_emr  = 0x000000AAU; /* Blocked -> WPSR */
+    uint32_t tc_wpsr1 = *tc_wpsr;
+    uint32_t tc_wpsr2 = *tc_wpsr;
+    bool tc_ok = (*tc_emr == 3U) && ((tc_wpsr1 & 1U) == 1U) && (tc_wpsr2 == 0U) && (*tc_ver != 0U);
+    *tc_wpmr = 0x54494D00U;
+    *tc_emr  = 0U;
+
+    volatile uint32_t *twi_smbtr = (volatile uint32_t *)0x40018038U;
+    volatile uint32_t *twi_filtr = (volatile uint32_t *)0x40018044U;
+    volatile uint32_t *twi_ver   = (volatile uint32_t *)0x400180FCU;
+    *twi_smbtr = 0x12345678U;
+    *twi_filtr = 0x00000101U;
+    bool twi_ok = (*twi_smbtr == 0x12345678U) && (*twi_filtr == 0x00000101U) && (*twi_ver != 0U);
+    *twi_smbtr = 0U;
+    *twi_filtr = 0U;
+
+    if (spi_ok && tc_ok && twi_ok) {
+        uart_puts("[NC-SAME70-R470] SPI_RDR.PCS/VER, TC_EMR/WPSR/VER & TWIHS_SMBTR/FILTR/VER: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R470] SPI_RDR.PCS/VER, TC_EMR/WPSR/VER & TWIHS_SMBTR/FILTR/VER: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)
@@ -1882,8 +1929,11 @@ void PendSV_Handler(void)
     if (svc_oi < 4U) svc_order[svc_oi++] = 0x200U;
 }
 
+volatile uint32_t g_pioa_iabr = 0;
+
 void PIOA_Handler(void)
 {
+    g_pioa_iabr = *(volatile uint32_t *)0xE000E300U; /* NVIC_IABR0 active bit 10 inside ISR */
     (void)(*(volatile uint32_t *)(PIOA_BASE + 0x4CU)); /* Read PIO_ISR */
     pioa_irq_fired++;
 }
@@ -1951,6 +2001,11 @@ static void test_interrupts(void)
     if (core_ok && nvic_irq_ok && tc_wpmr_ok && cache_id_ok) {
         uart_puts("    Core: Cortex-M7 (0xC27) & NVIC 3-bit Priority (0xE0) Verified [PASS]\n");
         uart_puts("    NVIC IRQ10 (PIOA_Handler) End-to-End Dispatch [PASS]\n");
+        if (((g_pioa_iabr & (1U << 10)) != 0U) && (((*(volatile uint32_t *)0xE000E300U) & (1U << 10)) == 0U)) {
+            uart_puts("[NC-SAME70-R470-IABR] NVIC_IABR0 Bit 10 Active in ISR & Cleared on Exit: [PASS]\n");
+        } else {
+            uart_puts("[NC-SAME70-R470-IABR] NVIC_IABR0 Bit 10 Active in ISR & Cleared on Exit: [FAIL]\n");
+        }
         uart_puts("    TC0_WPMR (TIM Key 0x54494D) Write-Protection Lockout [PASS]\n");
         uart_puts(">>> [CORTEX-M7-CACHE] Memory Hierarchy & Fault System: PASS\n");
     } else {

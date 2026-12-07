@@ -1050,10 +1050,13 @@ static const MemoryRegionOps sam_rtc_ops = {
 #define TWIHS_IER  0x24
 #define TWIHS_IDR  0x28
 #define TWIHS_IMR  0x2C
-#define TWIHS_RHR  0x30
-#define TWIHS_THR  0x34
-#define TWIHS_WPMR 0xE4
-#define TWIHS_WPSR 0xE8
+#define TWIHS_RHR   0x30
+#define TWIHS_THR   0x34
+#define TWIHS_SMBTR 0x38
+#define TWIHS_FILTR 0x44
+#define TWIHS_WPMR  0xE4
+#define TWIHS_WPSR  0xE8
+#define TWIHS_VER   0xFC
 
 static void sam_twihs_update_irq(SamTwihsState *t)
 {
@@ -1079,6 +1082,8 @@ static uint64_t sam_twihs_read(void *opaque, hwaddr offset, unsigned size)
         t->sr &= ~(1U << 1); /* RXRDY cleared on RHR read */
         sam_twihs_update_irq(t);
         return t->rhr;
+    case TWIHS_SMBTR: return t->smbtr;
+    case TWIHS_FILTR: return t->filtr;
     case TWIHS_WPMR:
         return t->wpmr & 1U;
     case TWIHS_WPSR:
@@ -1087,6 +1092,7 @@ static uint64_t sam_twihs_read(void *opaque, hwaddr offset, unsigned size)
         t->wpsr = 0; /* Read-to-Clear */
         return wpsr;
     }
+    case TWIHS_VER:  return 0x00000602U;
     default:         return 0;
     }
 }
@@ -1154,6 +1160,12 @@ static void sam_twihs_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         break;
     case TWIHS_CWGR:
         t->cwgr = val32;
+        break;
+    case TWIHS_SMBTR:
+        t->smbtr = val32;
+        break;
+    case TWIHS_FILTR:
+        t->filtr = val32;
         break;
     case TWIHS_IER:
         t->imr |= val32;
@@ -1242,6 +1254,7 @@ static uint64_t sam_tc_read(void *opaque, hwaddr offset, unsigned size)
             return val;
         }
         case 0x2C: return tc->imr[ch];
+        case 0x30: return tc->emr[ch];
         default:   return 0;
         }
     }
@@ -1256,6 +1269,13 @@ static uint64_t sam_tc_read(void *opaque, hwaddr offset, unsigned size)
     }
     case 0xD8: return tc->fmr;
     case 0xE4: return tc->wpmr & 0x1U;
+    case 0xE8:
+    {
+        uint32_t wpsr = tc->wpsr;
+        tc->wpsr = 0;
+        return wpsr;
+    }
+    case 0xFC: return 0x00000403U;
     default:   return 0;
     }
 }
@@ -1267,6 +1287,8 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
     if (offset == 0xE4) { /* TC_WPMR */
         if ((val32 & 0xFFFFFF00U) == 0x54494D00U) { /* "TIM" */
             tc->wpmr = val32 & 0x1U;
+        } else if (tc->wpmr & 0x1U) {
+            tc->wpsr = 1U | ((uint32_t)offset << 8);
         }
         return;
     }
@@ -1296,10 +1318,22 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
                 }
             }
             break;
-        case 0x04: if (!(tc->wpmr & 0x1U)) { tc->cmr[ch] = val32; } break;
-        case 0x14: if (!(tc->wpmr & 0x1U) && (tc->cmr[ch] & (1U << 15))) { tc->ra[ch] = val32; } break;
-        case 0x18: if (!(tc->wpmr & 0x1U) && (tc->cmr[ch] & (1U << 15))) { tc->rb[ch] = val32; } break;
-        case 0x1C: if (!(tc->wpmr & 0x1U)) { tc->rc[ch] = val32; } break;
+        case 0x04:
+            if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
+            else { tc->cmr[ch] = val32; }
+            break;
+        case 0x14:
+            if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
+            else if (tc->cmr[ch] & (1U << 15)) { tc->ra[ch] = val32; }
+            break;
+        case 0x18:
+            if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
+            else if (tc->cmr[ch] & (1U << 15)) { tc->rb[ch] = val32; }
+            break;
+        case 0x1C:
+            if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
+            else { tc->rc[ch] = val32; }
+            break;
         case 0x24:
             tc->imr[ch] |= val32;
             qemu_set_irq(tc->irq[ch], (tc->sr[ch] & tc->imr[ch] & 0xFFU) ? 1 : 0);
@@ -1307,6 +1341,10 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
         case 0x28:
             tc->imr[ch] &= ~val32;
             qemu_set_irq(tc->irq[ch], (tc->sr[ch] & tc->imr[ch] & 0xFFU) ? 1 : 0);
+            break;
+        case 0x30:
+            if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
+            else { tc->emr[ch] = val32; }
             break;
         default:   break;
         }
@@ -1324,10 +1362,16 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
             }
         }
         break;
-    case 0xC4: if (!(tc->wpmr & 0x1U)) { tc->bmr = val32; } break;
+    case 0xC4:
+        if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
+        else { tc->bmr = val32; }
+        break;
     case 0xC8: tc->qimr |= val32; break;
     case 0xCC: tc->qimr &= ~val32; break;
-    case 0xD8: if (!(tc->wpmr & 0x1U)) { tc->fmr = val32; } break;
+    case 0xD8:
+        if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
+        else { tc->fmr = val32; }
+        break;
     default:   break;
     }
 }
