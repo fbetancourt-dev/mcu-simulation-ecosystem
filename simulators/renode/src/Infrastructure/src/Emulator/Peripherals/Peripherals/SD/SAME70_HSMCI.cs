@@ -190,39 +190,19 @@ namespace Antmicro.Renode.Peripherals.SD
             }
 
             RegistersCollection.DefineRegister(0x30) // HSMCI_RDR
-                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
-                {
-                    if(rxIdx < SectorSize)
-                    {
-                        uint v = BitConverter.ToUInt32(diskStorage, activeSectorBase + rxIdx);
-                        rxIdx += 4;
-                        if(rxIdx >= SectorSize)
-                        {
-                            sr &= ~SrRxrdy;
-                            sr |= (SrBlke | SrXfrdone | SrFifoempty);
-                            UpdateInterrupts();
-                        }
-                        return v;
-                    }
-                    sr |= SrFifoempty;
-                    return 0;
-                }, name: "HSMCI_RDR");
+                .WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => ReadFifoWord(), name: "HSMCI_RDR");
 
             RegistersCollection.DefineRegister(0x34) // HSMCI_TDR
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
-                {
-                    if(txIdx < SectorSize)
-                    {
-                        Buffer.BlockCopy(BitConverter.GetBytes((uint)val), 0, diskStorage, activeSectorBase + txIdx, 4);
-                        txIdx += 4;
-                        if(txIdx >= SectorSize)
-                        {
-                            sr &= ~SrTxrdy;
-                            sr |= (SrBlke | SrXfrdone | SrNotbusy);
-                            UpdateInterrupts();
-                        }
-                    }
-                }, name: "HSMCI_TDR");
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => WriteFifoWord((uint)val), name: "HSMCI_TDR");
+
+            for(long off = 0x200; off < 0x400; off += 4)
+            {
+                RegistersCollection.DefineRegister(off)
+                    .WithValueField(0, 32,
+                        valueProviderCallback: _ => ReadFifoWord(),
+                        writeCallback: (_, val) => WriteFifoWord((uint)val),
+                        name: $"HSMCI_FIFO_{off:X3}");
+            }
 
             RegistersCollection.DefineRegister(0x40).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ =>
             {
@@ -241,6 +221,39 @@ namespace Antmicro.Renode.Peripherals.SD
                 else if((wpmr & 1u) != 0) wpsr = (0xE4u << 8) | 1u;
             }, name: "HSMCI_WPMR");
             RegistersCollection.DefineRegister(0xE8).WithValueField(0, 32, FieldMode.Read, valueProviderCallback: _ => { uint v = wpsr; wpsr = 0; return v; }, name: "HSMCI_WPSR");
+        }
+
+        private uint ReadFifoWord()
+        {
+            if(rxIdx < SectorSize)
+            {
+                uint v = BitConverter.ToUInt32(diskStorage, activeSectorBase + rxIdx);
+                rxIdx += 4;
+                if(rxIdx >= SectorSize)
+                {
+                    sr &= ~SrRxrdy;
+                    sr |= (SrBlke | SrXfrdone | SrFifoempty);
+                    UpdateInterrupts();
+                }
+                return v;
+            }
+            sr |= SrFifoempty;
+            return 0;
+        }
+
+        private void WriteFifoWord(uint val)
+        {
+            if(txIdx < SectorSize)
+            {
+                Buffer.BlockCopy(BitConverter.GetBytes(val), 0, diskStorage, activeSectorBase + txIdx, 4);
+                txIdx += 4;
+                if(txIdx >= SectorSize)
+                {
+                    sr &= ~SrTxrdy;
+                    sr |= (SrBlke | SrXfrdone | SrNotbusy);
+                    UpdateInterrupts();
+                }
+            }
         }
 
         private const int SectorSize = 512;

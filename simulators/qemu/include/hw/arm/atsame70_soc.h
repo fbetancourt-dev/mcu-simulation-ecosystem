@@ -8,6 +8,7 @@
 #define HW_ARM_ATSAME70_SOC_H
 
 #include "hw/core/sysbus.h"
+#include "qemu/timer.h"
 #include "hw/arm/armv7m.h"
 #include "hw/arm/sam_pio.h"
 #include "hw/arm/sam_uart.h"
@@ -31,10 +32,17 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_BOOT_BASE    0x00000000
 #define ATSAME70_SRAM_BASE    0x20000000
 #define ATSAME70_SRAM_ALIAS   0x20400000
-#define ATSAME70_EBI_CS0_BASE 0x60000000
-#define ATSAME70_EBI_CS0_SIZE (16 * 1024 * 1024) /* 16 MB */
-#define ATSAME70_SDRAM_BASE   0x70000000
-#define ATSAME70_SDRAM_SIZE   (2 * 1024 * 1024)  /* 2 MB */
+#define ATSAME70_BOOT_ROM_BASE    0x00800000
+#define ATSAME70_BOOT_ROM_SIZE    (16 * 1024)       /* 16 KB Boot ROM */
+#define ATSAME70_EBI_CS0_BASE     0x60000000
+#define ATSAME70_EBI_CS0_SIZE     (16 * 1024 * 1024) /* 16 MB */
+#define ATSAME70_EBI_CS1_BASE     0x61000000
+#define ATSAME70_EBI_CS2_BASE     0x62000000
+#define ATSAME70_EBI_CS3_BASE     0x63000000
+#define ATSAME70_SDRAM_BASE       0x70000000
+#define ATSAME70_SDRAM_SIZE       (2 * 1024 * 1024)  /* 2 MB */
+#define ATSAME70_USBHS_DPRAM_BASE 0xA0100000
+#define ATSAME70_USBHS_DPRAM_SIZE (64 * 1024)        /* 64 KB USBHS DPRAM */
 
 #define ATSAME70_PMC_BASE     0x400E0600
 #define ATSAME70_UART0_BASE   0x400E0800
@@ -168,8 +176,13 @@ struct ATSAME70SoCState {
     MemoryRegion flash_alias;
     MemoryRegion sram;
     MemoryRegion sram_alias;
+    MemoryRegion boot_rom;
     MemoryRegion ebi_cs0;
+    MemoryRegion ebi_cs1;
+    MemoryRegion ebi_cs2;
+    MemoryRegion ebi_cs3;
     MemoryRegion sdram;
+    MemoryRegion usbhs_dpram;
 
     MemoryRegion pmc_iomem;
     MemoryRegion wdt_iomem;
@@ -257,9 +270,13 @@ struct ATSAME70SoCState {
     uint32_t pmc_pcr;
     uint32_t pmc_pcr_pid[64];
     uint32_t wdt_mr;
+    uint32_t wdt_sr;
     bool wdt_mr_written;
+    QEMUTimer *wdt_timer;
     uint32_t rswdt_mr;
+    uint32_t rswdt_sr;
     bool rswdt_mr_written;
+    QEMUTimer *rswdt_timer;
     uint32_t gpnvm;
     uint32_t rstc_sr;
     uint32_t eefc_fmr;
@@ -279,6 +296,7 @@ struct ATSAME70SoCState {
     uint32_t rtt_ar;
     uint32_t rtt_vr;
     uint32_t rtt_sr;
+    QEMUTimer *rtt_timer;
     uint32_t rtc_cr;
     uint32_t rtc_mr;
     uint32_t rtc_timr;

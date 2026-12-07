@@ -21,11 +21,26 @@ flash: Memory.MappedMemory @ sysbus 0x00400000
 flash_boot: Memory.MappedMemory @ sysbus 0x00000000
     size: 0x00200000
 
+boot_rom: Memory.MappedMemory @ sysbus 0x00800000
+    size: 0x00004000
+
 ebi_cs0: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x01000000
+
+ebi_cs1: Memory.MappedMemory @ sysbus 0x61000000
+    size: 0x01000000
+
+ebi_cs2: Memory.MappedMemory @ sysbus 0x62000000
+    size: 0x01000000
+
+ebi_cs3: Memory.MappedMemory @ sysbus 0x63000000
     size: 0x01000000
 
 sdram: Memory.MappedMemory @ sysbus 0x70000000
     size: 0x00200000
+
+usbhs_dpram: Memory.MappedMemory @ sysbus 0xA0100000
+    size: 0x00010000
 
 // Cortex-M7 Bit-Banding aliases (SRAM @ 0x22000000, Peripherals @ 0x42000000)
 bitband_sram: Miscellaneous.BitBanding @ sysbus <0x22000000, +0x02000000>
@@ -172,6 +187,7 @@ acc: Analog.SAME70_ACC @ sysbus 0x40044000
 // Digital-to-Analog Converter (DACC @ 0x40040000) -> IRQ 30
 dacc: Analog.SAME70_DACC @ sysbus 0x40040000
     IRQ -> nvic@30
+    DmaRequest -> xdmac@30
 
 // Extensible DMA Controller (XDMAC @ 0x40078000) -> IRQ 58
 xdmac: DMA.SAME70_XDMAC @ sysbus 0x40078000

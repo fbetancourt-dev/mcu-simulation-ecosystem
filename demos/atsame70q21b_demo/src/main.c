@@ -1242,6 +1242,67 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R370] PMC_PCR, CCFG_USBMR, XDMAC_GRWS, BitBand & AIRCR.PRIGROUP: [FAIL]\n");
     }
     }
+
+    /* R371-R390: EBI CS1-3, USBHS DPRAM, Boot ROM, RTT Tick/RTTRST, HSMCI FIFO & DIV_0_TRP */
+    {
+    extern volatile uint32_t g_uf_count;
+    extern volatile uint32_t g_uf_cfsr;
+    volatile uint32_t *cs1 = (volatile uint32_t *)0x61000000U;
+    volatile uint32_t *cs2 = (volatile uint32_t *)0x62000000U;
+    volatile uint32_t *cs3 = (volatile uint32_t *)0x63000000U;
+    volatile uint32_t *dpram = (volatile uint32_t *)0xA0100000U;
+    volatile uint32_t *boot_rom = (volatile uint32_t *)0x00800000U;
+    *cs1 = 0x11112222U;
+    *cs2 = 0x33334444U;
+    *cs3 = 0x55556666U;
+    *dpram = 0xA010CAFEU;
+    volatile uint32_t rom_val = *boot_rom;
+    (void)rom_val;
+    bool mem_ok = (*cs1 == 0x11112222U) && (*cs2 == 0x33334444U) && (*cs3 == 0x55556666U) && (*dpram == 0xA010CAFEU);
+
+    volatile uint32_t *rtt_mr = (volatile uint32_t *)0x400E1830U;
+    volatile uint32_t *rtt_vr = (volatile uint32_t *)0x400E1838U;
+    uint32_t rtt_mr_orig = *rtt_mr;
+    *rtt_mr = (1U << 18) | 1U; /* RTTRST + RTPRES=1 (~30.5us tick) */
+    uint32_t vr_after = 0;
+    for (volatile uint32_t spin = 0; spin < 200000U; spin++) {
+        vr_after = *rtt_vr;
+        if (vr_after > 0U) break;
+    }
+    bool rtt_tick_ok = (vr_after > 0U);
+    *rtt_mr = (1U << 18) | (rtt_mr_orig & 0xFFFFU);
+
+    volatile uint32_t *hsmci_fifo = (volatile uint32_t *)0x40000200U;
+    volatile uint32_t fifo_rd = *hsmci_fifo;
+    (void)fifo_rd;
+
+    volatile uint32_t *ccr   = (volatile uint32_t *)0xE000ED14U;
+    volatile uint32_t *shcsr = (volatile uint32_t *)0xE000ED24U;
+    uint32_t ccr_orig = *ccr, shcsr_orig = *shcsr;
+    *shcsr = shcsr_orig | (1U << 18); /* USGFAULTENA */
+    *ccr = ccr_orig & ~(1U << 4);     /* DIV_0_TRP = 0 */
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+    g_uf_count = 0; g_uf_cfsr = 0;
+    int32_t num = 42, den = 0, res = 0;
+    __asm__ volatile ("sdiv %0, %1, %2" : "=r"(res) : "r"(num), "r"(den));
+    (void)res;
+    bool no_trap_ok = (g_uf_count == 0U);
+
+    *ccr = ccr_orig | (1U << 4);      /* DIV_0_TRP = 1 */
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+    __asm__ volatile ("sdiv %0, %1, %2" : "=r"(res) : "r"(num), "r"(den));
+    bool div0_trap_ok = (g_uf_count == 1U) && ((g_uf_cfsr & (1U << 25)) != 0U);
+
+    *ccr = ccr_orig;
+    *shcsr = shcsr_orig;
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+
+    if (mem_ok && rtt_tick_ok && no_trap_ok && div0_trap_ok) {
+        uart_puts("[NC-SAME70-R390] EBI CS1-3, USBHS DPRAM, BootROM, RTT Tick, HSMCI FIFO & DIV_0_TRP: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R390] EBI CS1-3, USBHS DPRAM, BootROM, RTT Tick, HSMCI FIFO & DIV_0_TRP: [FAIL]\n");
+    }
+    }
 }
 
 static void test_dacc(void)
@@ -1479,6 +1540,34 @@ __asm__(
     "   bx    lr\n"
     ".ltorg\n"
     ".size SVC_Handler, .-SVC_Handler\n"
+);
+
+volatile uint32_t g_uf_count = 0;
+volatile uint32_t g_uf_cfsr = 0;
+
+void usagefault_c_handler(uint32_t *sp)
+{
+    volatile uint32_t *cfsr = (volatile uint32_t *)0xE000ED28U;
+    g_uf_cfsr = *cfsr;
+    g_uf_count++;
+    *cfsr = 0xFFFF0000U; /* W1C UFSR */
+    sp[6] += 4U;         /* Skip 32-bit SDIV instruction */
+}
+
+__asm__(
+    ".syntax unified\n"
+    ".thumb\n"
+    ".section .text.UsageFault_Handler,\"ax\",%progbits\n"
+    ".global UsageFault_Handler\n"
+    ".thumb_func\n"
+    ".type UsageFault_Handler, %function\n"
+    "UsageFault_Handler:\n"
+    "   tst   lr, #4\n"
+    "   ite   eq\n"
+    "   mrseq r0, msp\n"
+    "   mrsne r0, psp\n"
+    "   b     usagefault_c_handler\n"
+    ".size UsageFault_Handler, .-UsageFault_Handler\n"
 );
 
 void PendSV_Handler(void)

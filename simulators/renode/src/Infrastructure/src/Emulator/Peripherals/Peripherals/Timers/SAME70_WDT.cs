@@ -8,6 +8,7 @@ using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Timers
 {
@@ -18,6 +19,8 @@ namespace Antmicro.Renode.Peripherals.Timers
             this.key = key;
             this.resetMode = resetMode;
             IRQ = new GPIO();
+            timer = new LimitTimer(machine.ClockSource, 256, this, "wdt", limit: 0x1000, direction: Direction.Descending, enabled: false, eventEnabled: true, autoUpdate: true);
+            timer.LimitReached += OnUnderflow;
             DefineRegisters();
             Reset();
         }
@@ -29,11 +32,38 @@ namespace Antmicro.Renode.Peripherals.Timers
             mrWritten = false;
             sr = 0;
             IRQ.Unset();
+            RearmTimer();
         }
 
         public long Size => 0x10;
 
         public GPIO IRQ { get; }
+
+        private void RearmTimer()
+        {
+            timer.Enabled = false;
+            if((mr & (1u << 15)) != 0) // WDDIS = 1
+            {
+                return;
+            }
+            uint wdv = mr & 0xFFFu;
+            timer.Reset();
+            timer.Limit = wdv + 1u;
+            timer.Enabled = true;
+        }
+
+        private void OnUnderflow()
+        {
+            if((mr & (1u << 15)) != 0)
+            {
+                return;
+            }
+            sr |= 1u; // WDUNF
+            if((mr & (1u << 12)) != 0) // WDFIEN
+            {
+                IRQ.Set(true);
+            }
+        }
 
         private void DefineRegisters()
         {
@@ -44,6 +74,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                     if((v >> 24) == key && (v & 0x1u) != 0)
                     {
                         // Watchdog counter reloaded
+                        RearmTimer();
                         this.Log(LogLevel.Noisy, "ATSAME70 WDT: Counter restarted with key 0x{0:X2}", key);
                     }
                     else
@@ -62,6 +93,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                         {
                             mr = (uint)val;
                             mrWritten = true;
+                            RearmTimer();
                             this.Log(LogLevel.Noisy, "ATSAME70 WDT: WDT_MR latched to 0x{0:X8}", mr);
                         }
                         else
@@ -82,6 +114,7 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         private readonly uint key;
         private readonly uint resetMode;
+        private readonly LimitTimer timer;
         private uint mr;
         private bool mrWritten;
         private uint sr;

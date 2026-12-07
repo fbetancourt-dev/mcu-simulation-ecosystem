@@ -16,6 +16,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         public SAME70_DACC(IMachine machine) : base(machine)
         {
             IRQ = new GPIO();
+            DmaRequest = new GPIO();
             DefineRegisters();
             Reset();
         }
@@ -36,11 +37,13 @@ namespace Antmicro.Renode.Peripherals.Analog
             chOutput[0] = 0;
             chOutput[1] = 0;
             IRQ.Unset();
+            DmaRequest.Unset();
         }
 
         public long Size => 0x100;
 
         public GPIO IRQ { get; }
+        public GPIO DmaRequest { get; }
 
         public ushort GetChannelOutput(int channel) => (channel >= 0 && channel < 2) ? chOutput[channel] : (ushort)0;
 
@@ -71,6 +74,8 @@ namespace Antmicro.Renode.Peripherals.Analog
             isr |= (ch == 0) ? (IntEoc0 | IntTxrdy0) : (IntEoc1 | IntTxrdy1);
             chsr |= (ch == 0) ? ChsrDacrdy0 : ChsrDacrdy1;
             UpdateInterrupts();
+            DmaRequest.Set(true);
+            DmaRequest.Set(false);
         }
 
         private void DefineRegisters()

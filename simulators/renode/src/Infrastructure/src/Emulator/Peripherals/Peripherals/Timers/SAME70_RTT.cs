@@ -39,6 +39,11 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         public GPIO IRQ { get; }
 
+        private void UpdateInterrupts()
+        {
+            IRQ.Set(((sr & 0x3u) & (mr >> 16)) != 0);
+        }
+
         private void OnTick()
         {
             if((mr & (1u << 20)) != 0) // RTTDIS
@@ -51,9 +56,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             {
                 sr |= (1u << 0); // ALMS
             }
-            bool irq = ((sr & 0x1u) != 0 && (mr & (1u << 16)) != 0) ||
-                       ((sr & 0x2u) != 0 && (mr & (1u << 17)) != 0);
-            IRQ.Set(irq);
+            UpdateInterrupts();
         }
 
         private void DefineRegisters()
@@ -71,13 +74,13 @@ namespace Antmicro.Renode.Peripherals.Timers
                         mr = v & ~(1u << 18); // RTTRST self-clearing
                         uint pres = mr & 0xFFFFu;
                         timer.Enabled = false;
-                        timer.Limit = pres == 0 ? 0x10000u : pres;
                         if((v & (1u << 18)) != 0)
                         {
                             timer.Reset();
                         }
+                        timer.Limit = pres == 0 ? 0x10000u : pres;
                         timer.Enabled = (mr & (1u << 20)) == 0;
-                        IRQ.Set(((sr & 0x3u) & (mr >> 16)) != 0);
+                        UpdateInterrupts();
                     }, name: "RTT_MR");
 
             RegistersCollection.DefineRegister(0x04)
@@ -89,7 +92,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                         if(vr == ar + 1 || vr == ar)
                         {
                             sr |= (1u << 0);
-                            IRQ.Set((mr & (1u << 16)) != 0);
+                            UpdateInterrupts();
                         }
                     },
                     name: "RTT_AR");

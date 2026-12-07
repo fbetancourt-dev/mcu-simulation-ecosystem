@@ -267,6 +267,66 @@ static const MemoryRegionOps sam_pmc_ops = {
 #define WDT_MR 0x04
 #define WDT_SR 0x08
 
+static void sam_wdt_rearm(ATSAME70SoCState *s)
+{
+    if (!s->wdt_timer) {
+        return;
+    }
+    if (s->wdt_mr & (1U << 15)) { /* WDDIS = 1 */
+        timer_del(s->wdt_timer);
+        return;
+    }
+    uint32_t wdv = s->wdt_mr & 0xFFFU;
+    uint64_t period_ns = ((uint64_t)(wdv + 1U) * 1000000000ULL) / 256ULL;
+    if (period_ns < 500000ULL) {
+        period_ns = 500000ULL;
+    }
+    timer_mod(s->wdt_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + period_ns);
+}
+
+static void sam_wdt_timeout(void *opaque)
+{
+    ATSAME70SoCState *s = opaque;
+    if (s->wdt_mr & (1U << 15)) {
+        return;
+    }
+    s->wdt_sr |= 1U; /* WDUNF */
+    if (s->wdt_mr & (1U << 12)) { /* WDFIEN */
+        qemu_set_irq(s->wdt_irq, 1);
+    }
+    sam_wdt_rearm(s);
+}
+
+static void sam_rswdt_rearm(ATSAME70SoCState *s)
+{
+    if (!s->rswdt_timer) {
+        return;
+    }
+    if (s->rswdt_mr & (1U << 15)) { /* WDDIS = 1 */
+        timer_del(s->rswdt_timer);
+        return;
+    }
+    uint32_t wdv = s->rswdt_mr & 0xFFFU;
+    uint64_t period_ns = ((uint64_t)(wdv + 1U) * 1000000000ULL) / 256ULL;
+    if (period_ns < 500000ULL) {
+        period_ns = 500000ULL;
+    }
+    timer_mod(s->rswdt_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + period_ns);
+}
+
+static void sam_rswdt_timeout(void *opaque)
+{
+    ATSAME70SoCState *s = opaque;
+    if (s->rswdt_mr & (1U << 15)) {
+        return;
+    }
+    s->rswdt_sr |= 1U; /* WDUNF */
+    if (s->rswdt_mr & (1U << 12)) { /* WDFIEN */
+        qemu_set_irq(s->rswdt_irq, 1);
+    }
+    sam_rswdt_rearm(s);
+}
+
 static uint64_t sam_wdt_read(void *opaque, hwaddr offset, unsigned size)
 {
     ATSAME70SoCState *s = opaque;
@@ -274,7 +334,12 @@ static uint64_t sam_wdt_read(void *opaque, hwaddr offset, unsigned size)
     case WDT_MR:
         return s->wdt_mr;
     case WDT_SR:
-        return 0; /* Clean state / no timeout */
+    {
+        uint32_t val = s->wdt_sr;
+        s->wdt_sr = 0;
+        qemu_set_irq(s->wdt_irq, 0);
+        return val;
+    }
     default:
         return 0;
     }
@@ -288,12 +353,13 @@ static void sam_wdt_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         if (!s->wdt_mr_written) {
             s->wdt_mr = (uint32_t)value;
             s->wdt_mr_written = true;
+            sam_wdt_rearm(s);
         }
     } else if (offset == WDT_CR) {
         uint32_t val32 = value;
-        /* KEY = 0xA5 in bits [31:24] required for Watchdog Counter Reload */
-        if ((val32 >> 24) == 0xA5) {
-            /* Counter reloaded */
+        /* KEY = 0xA5 in bits [31:24] and WDRSTT = bit 0 required for Watchdog Counter Reload */
+        if ((val32 >> 24) == 0xA5 && (val32 & 0x1U)) {
+            sam_wdt_rearm(s);
         }
     }
 }
@@ -311,7 +377,13 @@ static uint64_t sam_rswdt_read(void *opaque, hwaddr offset, unsigned size)
     ATSAME70SoCState *s = opaque;
     switch (offset) {
     case WDT_MR: return s->rswdt_mr;
-    case WDT_SR: return 0;
+    case WDT_SR:
+    {
+        uint32_t val = s->rswdt_sr;
+        s->rswdt_sr = 0;
+        qemu_set_irq(s->rswdt_irq, 0);
+        return val;
+    }
     default:     return 0;
     }
 }
@@ -323,12 +395,13 @@ static void sam_rswdt_write(void *opaque, hwaddr offset, uint64_t value, unsigne
         if (!s->rswdt_mr_written) {
             s->rswdt_mr = (uint32_t)value;
             s->rswdt_mr_written = true;
+            sam_rswdt_rearm(s);
         }
     } else if (offset == WDT_CR) {
         uint32_t val32 = (uint32_t)value;
-        /* DS60001527D §25.5.1: KEY = 0xC4 in bits [31:24] required for RSWDT Counter Reload */
-        if ((val32 >> 24) == 0xC4U) {
-            /* Counter reloaded */
+        /* DS60001527D §25.5.1: KEY = 0xC4 in bits [31:24] and WDRSTT = bit 0 */
+        if ((val32 >> 24) == 0xC4U && (val32 & 0x1U)) {
+            sam_rswdt_rearm(s);
         }
     }
 }
@@ -678,6 +751,45 @@ static const MemoryRegionOps sam_gpbr_ops = {
 #define RTT_VR 0x08
 #define RTT_SR 0x0C
 
+static void sam_rtt_update_irq(ATSAME70SoCState *s)
+{
+    bool irq = ((s->rtt_sr & 0x3U) & (s->rtt_mr >> 16)) != 0;
+    qemu_set_irq(s->rtt_irq, irq ? 1 : 0);
+}
+
+static void sam_rtt_rearm(ATSAME70SoCState *s)
+{
+    if (!s->rtt_timer) {
+        return;
+    }
+    if (s->rtt_mr & (1U << 20)) { /* RTTDIS */
+        timer_del(s->rtt_timer);
+        return;
+    }
+    uint32_t pres = s->rtt_mr & 0xFFFFU;
+    uint32_t div = (pres == 0) ? 0x10000U : pres;
+    uint64_t period_ns = ((uint64_t)div * 1000000000ULL) / 32768ULL;
+    if (period_ns < 30000ULL) {
+        period_ns = 30000ULL;
+    }
+    timer_mod(s->rtt_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + period_ns);
+}
+
+static void sam_rtt_tick(void *opaque)
+{
+    ATSAME70SoCState *s = opaque;
+    if (s->rtt_mr & (1U << 20)) {
+        return;
+    }
+    s->rtt_vr++;
+    s->rtt_sr |= (1U << 1); /* RTTINC */
+    if (s->rtt_vr == s->rtt_ar + 1U) {
+        s->rtt_sr |= (1U << 0); /* ALMS */
+    }
+    sam_rtt_update_irq(s);
+    sam_rtt_rearm(s);
+}
+
 static uint64_t sam_rtt_read(void *opaque, hwaddr offset, unsigned size)
 {
     ATSAME70SoCState *s = opaque;
@@ -714,14 +826,15 @@ static void sam_rtt_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
         }
         /* RTTRST is self-clearing command bit in hardware */
         s->rtt_mr = val32 & ~(1U << 18);
-        qemu_set_irq(s->rtt_irq, ((s->rtt_sr & 0x3U) & (s->rtt_mr >> 16)) ? 1 : 0);
+        sam_rtt_rearm(s);
+        sam_rtt_update_irq(s);
         break;
     case RTT_AR:
         s->rtt_ar = val32;
         /* Check if matching existing VR */
         if (s->rtt_vr == (s->rtt_ar + 1) || s->rtt_vr == s->rtt_ar) {
             s->rtt_sr |= (1U << 0); /* ALMS */
-            qemu_set_irq(s->rtt_irq, (s->rtt_mr & (1U << 16)) ? 1 : 0);
+            sam_rtt_update_irq(s);
         }
         break;
     case RTT_VR:
@@ -1357,14 +1470,34 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
                              &s->sram, 0, ATSAME70_SRAM_SIZE);
     memory_region_add_subregion(system_memory, ATSAME70_SRAM_ALIAS, &s->sram_alias);
 
-    /* 4b. External EBI CS0 (16 MB @ 0x60000000) & SDRAM (2 MB @ 0x70000000) */
+    /* 4b. Boot ROM (16 KB RO @ 0x00800000), External EBI CS0..CS3 (16 MB each), SDRAM (2 MB) & USBHS DPRAM (64 KB) */
+    memory_region_init_rom(&s->boot_rom, OBJECT(dev), "atsame70.boot_rom",
+                           ATSAME70_BOOT_ROM_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, ATSAME70_BOOT_ROM_BASE, &s->boot_rom);
+
     memory_region_init_ram(&s->ebi_cs0, OBJECT(dev), "atsame70.ebi_cs0",
                            ATSAME70_EBI_CS0_SIZE, &error_fatal);
     memory_region_add_subregion(system_memory, ATSAME70_EBI_CS0_BASE, &s->ebi_cs0);
 
+    memory_region_init_ram(&s->ebi_cs1, OBJECT(dev), "atsame70.ebi_cs1",
+                           ATSAME70_EBI_CS0_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, ATSAME70_EBI_CS1_BASE, &s->ebi_cs1);
+
+    memory_region_init_ram(&s->ebi_cs2, OBJECT(dev), "atsame70.ebi_cs2",
+                           ATSAME70_EBI_CS0_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, ATSAME70_EBI_CS2_BASE, &s->ebi_cs2);
+
+    memory_region_init_ram(&s->ebi_cs3, OBJECT(dev), "atsame70.ebi_cs3",
+                           ATSAME70_EBI_CS0_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, ATSAME70_EBI_CS3_BASE, &s->ebi_cs3);
+
     memory_region_init_ram(&s->sdram, OBJECT(dev), "atsame70.sdram",
                            ATSAME70_SDRAM_SIZE, &error_fatal);
     memory_region_add_subregion(system_memory, ATSAME70_SDRAM_BASE, &s->sdram);
+
+    memory_region_init_ram(&s->usbhs_dpram, OBJECT(dev), "atsame70.usbhs_dpram",
+                           ATSAME70_USBHS_DPRAM_SIZE, &error_fatal);
+    memory_region_add_subregion(system_memory, ATSAME70_USBHS_DPRAM_BASE, &s->usbhs_dpram);
 
     /* 5. Cortex-M7 Core (ARMv7M) */
     armv7m = DEVICE(&s->armv7m);
@@ -1391,11 +1524,14 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
                           "atsame70.wdt", 0x10);
     memory_region_add_subregion(system_memory, ATSAME70_WDT_BASE, &s->wdt_iomem);
     s->wdt_irq = qdev_get_gpio_in(armv7m, 4);
+    s->wdt_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, sam_wdt_timeout, s);
 
     memory_region_init_io(&s->rswdt_iomem, OBJECT(dev), &sam_rswdt_ops, s,
                           "atsame70.rswdt", 0x10);
     memory_region_add_subregion(system_memory, ATSAME70_RSWDT_BASE, &s->rswdt_iomem);
     s->rswdt_irq = qdev_get_gpio_in(armv7m, 63);
+    s->rswdt_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, sam_rswdt_timeout, s);
+    s->rtt_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, sam_rtt_tick, s);
 
     /* 8. PIOA..PIOE Peripherals (0x400E0E00..0x400E1600) -> IRQs 10, 11, 12, 16, 17 */
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->pioa), errp)) {
@@ -1748,10 +1884,16 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->pmc_ocr = 0x00404040U;
     s->pmc_wpmr = 0;        /* Write protection disabled */
     s->pmc_wpsr = 0;
+    s->pmc_pcr = 0;
+    memset(s->pmc_pcr_pid, 0, sizeof(s->pmc_pcr_pid));
     s->wdt_mr = 0x3FFF2FFF; /* Default reset value with WDDIS=0 */
+    s->wdt_sr = 0;
     s->wdt_mr_written = false;
     s->rswdt_mr = 0x3FFFAFFFU; /* DS60001527D §25.5.2: WDDIS=1 at reset */
+    s->rswdt_sr = 0;
     s->rswdt_mr_written = false;
+    sam_wdt_rearm(s);
+    sam_rswdt_rearm(s);
     s->gpnvm = 0x02;        /* GPNVM1 = 1 (Boot from Flash) */
     s->rstc_sr = (3U << 8) | (1U << 16); /* RSTTYP = 3, NRSTL = 1 */
     s->rstc_mr = 0x01;
@@ -1789,6 +1931,7 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->rtt_ar = 0xFFFFFFFF;
     s->rtt_vr = 0x00000000;
     s->rtt_sr = 0x00000000;
+    sam_rtt_rearm(s);
     s->rtc_cr = 0x00000000;
     s->rtc_mr = 0x00000000;
     s->rtc_timr = 0x00000000;
