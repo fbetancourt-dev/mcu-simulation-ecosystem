@@ -225,6 +225,7 @@ struct ATSAME70SoCState {
     MemoryRegion sdramc_iomem;
     MemoryRegion i2sc0_iomem;
     MemoryRegion i2sc1_iomem;
+    MemoryRegion dwt_iomem;
 
     SamPioState pioa;
     SamPioState piob;
@@ -359,6 +360,10 @@ struct ATSAME70SoCState {
         uint32_t imr;
         uint32_t regs[64];
     } sys_blocks[6];
+    uint32_t dwt_ctrl;
+    uint32_t dwt_cyccnt_offset;
+    uint32_t dwt_last_cyc;
+    int64_t  dwt_base_ns;
 };
 
 #endif

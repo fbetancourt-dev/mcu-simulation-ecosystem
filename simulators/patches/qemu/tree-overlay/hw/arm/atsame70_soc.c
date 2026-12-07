@@ -1757,6 +1757,59 @@ static const MemoryRegionOps sam_wpmr_block_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
+static uint64_t sam_dwt_read(void *opaque, hwaddr offset, unsigned size)
+{
+    ATSAME70SoCState *s = ATSAME70_SOC(opaque);
+    switch (offset) {
+    case 0x00:
+        return s->dwt_ctrl;
+    case 0x04:
+        if (s->dwt_ctrl & 1U) {
+            int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+            uint64_t elapsed = (now > s->dwt_base_ns) ? (uint64_t)(now - s->dwt_base_ns) : 0ULL;
+            uint32_t cyc = s->dwt_cyccnt_offset + (uint32_t)((elapsed * 300ULL) / 1000ULL);
+            if (cyc <= s->dwt_last_cyc) {
+                s->dwt_cyccnt_offset += 64U;
+                cyc = s->dwt_cyccnt_offset + (uint32_t)((elapsed * 300ULL) / 1000ULL);
+            }
+            s->dwt_last_cyc = cyc;
+            return cyc;
+        }
+        return s->dwt_cyccnt_offset;
+    default:
+        return 0;
+    }
+}
+
+static void sam_dwt_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
+{
+    ATSAME70SoCState *s = ATSAME70_SOC(opaque);
+    uint32_t v = (uint32_t)val;
+    if (offset == 0x00) {
+        bool was_en = (s->dwt_ctrl & 1U) != 0;
+        bool now_en = (v & 1U) != 0;
+        int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        if (was_en && !now_en) {
+            uint64_t elapsed = (now > s->dwt_base_ns) ? (uint64_t)(now - s->dwt_base_ns) : 0ULL;
+            s->dwt_cyccnt_offset += (uint32_t)((elapsed * 300ULL) / 1000ULL);
+        } else if (!was_en && now_en) {
+            s->dwt_base_ns = now;
+        }
+        s->dwt_ctrl = (v & 0x007FFFFFU) | 0x40000000U;
+    } else if (offset == 0x04) {
+        s->dwt_cyccnt_offset = v;
+        s->dwt_last_cyc = v;
+        s->dwt_base_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    }
+}
+
+static const MemoryRegionOps sam_dwt_ops = {
+    .read = sam_dwt_read,
+    .write = sam_dwt_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
+
 static void atsame70_soc_init(Object *obj)
 {
     ATSAME70SoCState *s = ATSAME70_SOC(obj);
@@ -2226,6 +2279,9 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
                               &s->sys_blocks[i], extra_blocks[i].name, 0x100);
         memory_region_add_subregion(system_memory, extra_blocks[i].base, extra_mrs[i]);
     }
+    memory_region_init_io(&s->dwt_iomem, OBJECT(dev), &sam_dwt_ops, s,
+                          "atsame70.dwt", 0x1000);
+    memory_region_add_subregion_overlap(&s->armv7m.container, 0xE0001000, &s->dwt_iomem, 2);
 }
 
 static void atsame70_soc_reset(DeviceState *dev)
@@ -2318,6 +2374,10 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->acc_mr = 0;
     s->acc_imr = 0;
     s->acc_isr = 0;
+    s->dwt_ctrl = 0x40000000U;
+    s->dwt_cyccnt_offset = 0;
+    s->dwt_last_cyc = 0;
+    s->dwt_base_ns = 0;
     s->acc_acr = 0;
     s->acc_wpmr = 0;
     s->acc_wpsr = 0;

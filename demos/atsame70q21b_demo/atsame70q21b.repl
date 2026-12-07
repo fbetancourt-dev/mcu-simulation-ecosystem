@@ -298,6 +298,9 @@ i2sc0: Miscellaneous.SAME70_I2SC @ sysbus 0x4008C000
 i2sc1: Miscellaneous.SAME70_I2SC @ sysbus 0x40090000
     IRQ -> nvic@70
 
+dwt: Miscellaneous.DWT @ sysbus 0xE0001000
+    frequency: 300000000
+
 sysbus:
     init:
         Tag <0x400E0940 0x4> "CIDR" 0xa1020e01
