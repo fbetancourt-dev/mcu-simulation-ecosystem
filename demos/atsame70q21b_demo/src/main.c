@@ -1072,6 +1072,67 @@ static void test_fifos(void)
         if (!excl_ok)     uart_puts(" excl");
         uart_puts("\n");
     }
+
+    /* R311-R330: TWIHS1/2 full WPMR/WPSR, TC1-3 full WPMR/CMR, SVC+PendSV+BASEPRI */
+    bool twi12_ok = true;
+    const uint32_t twi_bases[2] = { 0x4001C000U, 0x40060000U };
+    for (int idx = 0; idx < 2; idx++) {
+        volatile uint32_t *cr   = (volatile uint32_t *)(twi_bases[idx] + 0x00U);
+        volatile uint32_t *cwgr = (volatile uint32_t *)(twi_bases[idx] + 0x10U);
+        volatile uint32_t *sr   = (volatile uint32_t *)(twi_bases[idx] + 0x20U);
+        volatile uint32_t *wpmr = (volatile uint32_t *)(twi_bases[idx] + 0xE4U);
+        volatile uint32_t *wpsr = (volatile uint32_t *)(twi_bases[idx] + 0xE8U);
+        *cr = (1U << 7); /* SWRST */
+        if ((*sr & 0x03000009U) != 0x03000009U) twi12_ok = false;
+        *wpmr = 0x54574900U;
+        *cwgr = 0x00010203U;
+        *wpmr = 0x54574901U;
+        *cwgr = 0xAAAAAAAAU;
+        uint32_t w = *wpsr;
+        if (*cwgr != 0x00010203U || w != ((0x10U << 8) | 1U) || *wpsr != 0U) twi12_ok = false;
+        *wpmr = 0x54574900U;
+        *cwgr = 0U;
+    }
+
+    bool tc123_ok = true;
+    const uint32_t tc_bases[3] = { 0x40010000U, 0x40014000U, 0x40054000U };
+    for (int idx = 0; idx < 3; idx++) {
+        volatile uint32_t *cmr0 = (volatile uint32_t *)(tc_bases[idx] + 0x04U);
+        volatile uint32_t *rc0  = (volatile uint32_t *)(tc_bases[idx] + 0x1CU);
+        volatile uint32_t *wpmr = (volatile uint32_t *)(tc_bases[idx] + 0xE4U);
+        *wpmr = 0x54494D00U;
+        *cmr0 = (1U << 15);
+        *rc0  = 0x5555U;
+        *wpmr = 0x54494D01U; /* Lock TIM */
+        *rc0  = 0xAAAAU;
+        *cmr0 = 0U;
+        if (*rc0 != 0x5555U || (*cmr0 & (1U << 15)) == 0U) tc123_ok = false;
+        *wpmr = 0x54494D00U;
+        *rc0  = 0U;
+        *cmr0 = 0U;
+    }
+
+    extern volatile uint32_t svc_order[4];
+    extern volatile uint32_t svc_oi;
+    *(volatile uint32_t *)0xE000ED1CU = 0x00000000U; /* SHPR2: SVC prio 0 */
+    *(volatile uint32_t *)0xE000ED20U = 0xE0E00000U; /* SHPR3: PendSV/SysTick prio 7 */
+    svc_oi = 0U;
+    __asm__ volatile ("cpsie i\nsvc #0x2A\ndsb\nisb" ::: "memory");
+    bool svc_tail_ok = (svc_oi == 3U) && (svc_order[0] == 0x12AU) &&
+                       (svc_order[1] == 0x1FFU) && (svc_order[2] == 0x200U);
+
+    __asm__ volatile ("msr basepri, %0\ndsb\nisb" :: "r"(0x40U) : "memory");
+    *(volatile uint32_t *)0xE000ED04U = (1U << 28); /* Pend PendSV while BASEPRI=0x40 */
+    __asm__ volatile ("dsb\nisb" ::: "memory");
+    bool basepri_masked_ok = (svc_oi == 3U);
+    __asm__ volatile ("msr basepri, %0\ndsb\nisb" :: "r"(0U) : "memory");
+    bool basepri_unmasked_ok = (svc_oi == 4U) && (svc_order[3] == 0x200U);
+
+    if (twi12_ok && tc123_ok && svc_tail_ok && basepri_masked_ok && basepri_unmasked_ok) {
+        uart_puts("[NC-SAME70-R330] TWIHS1/2, TC1-3 WPMR, SVC/PendSV Tail-Chain & BASEPRI: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R330] TWIHS1/2, TC1-3 WPMR, SVC/PendSV Tail-Chain & BASEPRI: [FAIL]\n");
+    }
 }
 
 static void test_dacc(void)
@@ -1270,6 +1331,32 @@ static void test_pwm_write_protection(void)
 }
 
 static volatile uint32_t pioa_irq_fired = 0;
+volatile uint32_t svc_order[4] = {0};
+volatile uint32_t svc_oi = 0;
+
+__attribute__((used)) void svc_c_handler(uint32_t *frame)
+{
+    uint8_t imm = ((uint8_t *)frame[6])[-2];
+    if (svc_oi < 4U) svc_order[svc_oi++] = 0x100U | (uint32_t)imm;
+    *(volatile uint32_t *)0xE000ED04U = (1U << 28); /* PENDSVSET */
+    if (svc_oi < 4U) svc_order[svc_oi++] = 0x1FFU;
+}
+
+__attribute__((naked)) void SVC_Handler(void)
+{
+    __asm__ volatile (
+        "tst lr, #4\n"
+        "ite eq\n"
+        "mrseq r0, msp\n"
+        "mrsne r0, psp\n"
+        "b svc_c_handler\n"
+    );
+}
+
+void PendSV_Handler(void)
+{
+    if (svc_oi < 4U) svc_order[svc_oi++] = 0x200U;
+}
 
 void PIOA_Handler(void)
 {

@@ -50,7 +50,7 @@ namespace Antmicro.Renode.Peripherals.Timers
         {
             // channel mode changes with write to channel mode register so we need to set condition before write
             var channel = offset / ChannelSize;
-            if(channel < NumberOfChannels && (offset % ChannelSize) == (long)Registers.ChannelMode0)
+            if((wpmr & 1u) == 0 && channel < NumberOfChannels && (offset % ChannelSize) == (long)Registers.ChannelMode0)
             {
                 channels[channel].WaveformMode = BitHelper.IsBitSet(value, 15);
             }

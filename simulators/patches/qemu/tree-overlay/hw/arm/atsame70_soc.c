@@ -870,36 +870,36 @@ static const MemoryRegionOps sam_rtc_ops = {
 #define TWIHS_WPMR 0xE4
 #define TWIHS_WPSR 0xE8
 
-static void sam_twihs_update_irq(ATSAME70SoCState *s)
+static void sam_twihs_update_irq(SamTwihsState *t)
 {
-    qemu_set_irq(s->twihs0_irq, (s->twihs_sr & s->twihs_imr) ? 1 : 0);
+    qemu_set_irq(t->irq, (t->sr & t->imr) ? 1 : 0);
 }
 
 static uint64_t sam_twihs_read(void *opaque, hwaddr offset, unsigned size)
 {
-    ATSAME70SoCState *s = opaque;
+    SamTwihsState *t = opaque;
     switch (offset) {
-    case TWIHS_MMR:  return s->twihs_mmr;
-    case TWIHS_IADR: return s->twihs_iadr;
-    case TWIHS_CWGR: return s->twihs_cwgr;
+    case TWIHS_MMR:  return t->mmr;
+    case TWIHS_IADR: return t->iadr;
+    case TWIHS_CWGR: return t->cwgr;
     case TWIHS_SR:
     {
-        uint32_t val = s->twihs_sr;
-        s->twihs_sr &= ~(1U << 8); /* NACK cleared on read */
-        sam_twihs_update_irq(s);
+        uint32_t val = t->sr;
+        t->sr &= ~(1U << 8); /* NACK cleared on read */
+        sam_twihs_update_irq(t);
         return val;
     }
-    case TWIHS_IMR:  return s->twihs_imr;
+    case TWIHS_IMR:  return t->imr;
     case TWIHS_RHR:
-        s->twihs_sr &= ~(1U << 1); /* RXRDY cleared on RHR read */
-        sam_twihs_update_irq(s);
-        return s->twihs_rhr;
+        t->sr &= ~(1U << 1); /* RXRDY cleared on RHR read */
+        sam_twihs_update_irq(t);
+        return t->rhr;
     case TWIHS_WPMR:
-        return s->twihs_wpmr & 1U;
+        return t->wpmr & 1U;
     case TWIHS_WPSR:
     {
-        uint32_t wpsr = s->twihs_wpsr;
-        s->twihs_wpsr = 0; /* Read-to-Clear */
+        uint32_t wpsr = t->wpsr;
+        t->wpsr = 0; /* Read-to-Clear */
         return wpsr;
     }
     default:         return 0;
@@ -908,87 +908,87 @@ static uint64_t sam_twihs_read(void *opaque, hwaddr offset, unsigned size)
 
 static void sam_twihs_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 {
-    ATSAME70SoCState *s = opaque;
+    SamTwihsState *t = opaque;
     uint32_t val32 = value;
-    uint8_t dadr = (s->twihs_mmr >> 16) & 0x7FU;
-    bool mread = (s->twihs_mmr & (1U << 12)) != 0;
+    uint8_t dadr = (t->mmr >> 16) & 0x7FU;
+    bool mread = (t->mmr & (1U << 12)) != 0;
 
     if (offset == TWIHS_WPMR) {
         if ((val32 & 0xFFFFFF00U) == 0x54574900U) { /* "TWI" */
-            s->twihs_wpmr = val32 & 1U;
-        } else if (s->twihs_wpmr & 1U) {
-            s->twihs_wpsr = 1U | (0xE4U << 8);
+            t->wpmr = val32 & 1U;
+        } else if (t->wpmr & 1U) {
+            t->wpsr = 1U | (0xE4U << 8);
         }
         return;
     }
-    if ((s->twihs_wpmr & 1U) &&
+    if ((t->wpmr & 1U) &&
         (offset == TWIHS_MMR || offset == TWIHS_IADR || offset == TWIHS_CWGR)) {
-        s->twihs_wpsr = 1U | (((uint32_t)offset & 0xFFFFU) << 8);
+        t->wpsr = 1U | (((uint32_t)offset & 0xFFFFU) << 8);
         return;
     }
 
     switch (offset) {
     case TWIHS_CR:
         if (val32 & (1U << 7)) { /* SWRST */
-            s->twihs_mmr = 0;
-            s->twihs_iadr = 0;
-            s->twihs_cwgr = 0;
-            s->twihs_sr = 0x03000009U; /* SDA=1, SCL=1, SVREAD=1, TXCOMP=1 per DS60001527D §43.7 */
-            s->twihs_imr = 0;
-            s->twihs_rhr = 0;
-            s->twihs_reg_ptr = 0;
-            s->twihs_reg_latched = false;
-            sam_twihs_update_irq(s);
+            t->mmr = 0;
+            t->iadr = 0;
+            t->cwgr = 0;
+            t->sr = 0x03000009U; /* SDA=1, SCL=1, SVREAD=1, TXCOMP=1 per DS60001527D §43.7 */
+            t->imr = 0;
+            t->rhr = 0;
+            t->reg_ptr = 0;
+            t->reg_latched = false;
+            sam_twihs_update_irq(t);
         }
         if (val32 & (1U << 2)) { /* MSEN: Master Mode Enable -> TXRDY=1 */
-            s->twihs_sr |= (1U << 2);
-            sam_twihs_update_irq(s);
+            t->sr |= (1U << 2);
+            sam_twihs_update_irq(t);
         }
         if (val32 & (1U << 3)) { /* MSDIS */
-            s->twihs_sr &= ~(1U << 2);
-            sam_twihs_update_irq(s);
+            t->sr &= ~(1U << 2);
+            sam_twihs_update_irq(t);
         }
         if ((val32 & (1U << 0)) && mread) { /* START in Master Read */
-            if (dadr == 0x1DU) {
-                uint8_t reg = s->twihs_reg_latched ? s->twihs_reg_ptr : (uint8_t)(s->twihs_iadr & 0xFFU);
-                s->twihs_rhr = (reg == 0x0DU) ? 0xC7U : 0x00U; /* FXOS8700CQ WHO_AM_I */
-                s->twihs_sr |= (1U << 1) | (1U << 0); /* RXRDY | TXCOMP */
-                s->twihs_sr &= ~(1U << 8);
+            if (t->has_fxos8700 && dadr == 0x1DU) {
+                uint8_t reg = t->reg_latched ? t->reg_ptr : (uint8_t)(t->iadr & 0xFFU);
+                t->rhr = (reg == 0x0DU) ? 0xC7U : 0x00U; /* FXOS8700CQ WHO_AM_I */
+                t->sr |= (1U << 1) | (1U << 0); /* RXRDY | TXCOMP */
+                t->sr &= ~(1U << 8);
             } else {
-                s->twihs_sr |= (1U << 8) | (1U << 0); /* NACK | TXCOMP */
-                s->twihs_sr &= ~(1U << 1);
+                t->sr |= (1U << 8) | (1U << 0); /* NACK | TXCOMP */
+                t->sr &= ~(1U << 1);
             }
-            sam_twihs_update_irq(s);
+            sam_twihs_update_irq(t);
         }
         break;
     case TWIHS_MMR:
-        s->twihs_mmr = val32;
+        t->mmr = val32;
         break;
     case TWIHS_IADR:
-        s->twihs_iadr = val32;
+        t->iadr = val32;
         break;
     case TWIHS_CWGR:
-        s->twihs_cwgr = val32;
+        t->cwgr = val32;
         break;
     case TWIHS_IER:
-        s->twihs_imr |= val32;
-        sam_twihs_update_irq(s);
+        t->imr |= val32;
+        sam_twihs_update_irq(t);
         break;
     case TWIHS_IDR:
-        s->twihs_imr &= ~val32;
-        sam_twihs_update_irq(s);
+        t->imr &= ~val32;
+        sam_twihs_update_irq(t);
         break;
     case TWIHS_THR:
-        s->twihs_thr = (uint8_t)val32;
-        if (dadr == 0x1DU) {
-            s->twihs_reg_ptr = s->twihs_thr;
-            s->twihs_reg_latched = true;
-            s->twihs_sr |= (1U << 2) | (1U << 0); /* TXRDY | TXCOMP */
-            s->twihs_sr &= ~(1U << 8);
+        t->thr = (uint8_t)val32;
+        if (t->has_fxos8700 && dadr == 0x1DU) {
+            t->reg_ptr = t->thr;
+            t->reg_latched = true;
+            t->sr |= (1U << 2) | (1U << 0); /* TXRDY | TXCOMP */
+            t->sr &= ~(1U << 8);
         } else {
-            s->twihs_sr |= (1U << 8) | (1U << 0); /* NACK */
+            t->sr |= (1U << 8) | (1U << 0); /* NACK */
         }
-        sam_twihs_update_irq(s);
+        sam_twihs_update_irq(t);
         break;
     default:
         break;
@@ -1002,52 +1002,52 @@ static const MemoryRegionOps sam_twihs_ops = {
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
 
-/* TC0 (Timer Counter 0 @ 0x4000C000, 3 channels + QDEC block) */
+/* TC0..3 (Timer Counters, 3 channels + QDEC block each) */
 static uint64_t sam_tc_read(void *opaque, hwaddr offset, unsigned size)
 {
-    ATSAME70SoCState *s = opaque;
+    SamTcState *tc = opaque;
     if (offset < 0xC0) {
         uint32_t ch = offset >> 6;
         uint32_t reg = offset & 0x3F;
         switch (reg) {
-        case 0x04: return s->tc_cmr[ch];
-        case 0x10: return s->tc_cv[ch];
-        case 0x14: return s->tc_ra[ch];
-        case 0x18: return s->tc_rb[ch];
-        case 0x1C: return s->tc_rc[ch];
+        case 0x04: return tc->cmr[ch];
+        case 0x10: return tc->cv[ch];
+        case 0x14: return tc->ra[ch];
+        case 0x18: return tc->rb[ch];
+        case 0x1C: return tc->rc[ch];
         case 0x20:
         {
-            uint32_t val = s->tc_sr[ch];
-            s->tc_sr[ch] &= ~(0xFFU); /* Flags cleared on read, CLKSTA kept */
-            qemu_set_irq(s->tc0_irq[ch], 0);
+            uint32_t val = tc->sr[ch];
+            tc->sr[ch] &= ~(0xFFU); /* Flags cleared on read, CLKSTA kept */
+            qemu_set_irq(tc->irq[ch], 0);
             return val;
         }
-        case 0x2C: return s->tc_imr[ch];
+        case 0x2C: return tc->imr[ch];
         default:   return 0;
         }
     }
     switch (offset) {
-    case 0xC4: return s->tc_bmr;
-    case 0xD0: return s->tc_qimr;
+    case 0xC4: return tc->bmr;
+    case 0xD0: return tc->qimr;
     case 0xD4:
     {
-        uint32_t val = s->tc_qisr;
-        s->tc_qisr &= ~(0x0FU); /* IDX, DIRCHG, QERR, MPE cleared on read */
+        uint32_t val = tc->qisr;
+        tc->qisr &= ~(0x0FU); /* IDX, DIRCHG, QERR, MPE cleared on read */
         return val;
     }
-    case 0xD8: return s->tc_fmr;
-    case 0xE4: return s->tc_wpmr & 0x1U;
+    case 0xD8: return tc->fmr;
+    case 0xE4: return tc->wpmr & 0x1U;
     default:   return 0;
     }
 }
 
 static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 {
-    ATSAME70SoCState *s = opaque;
+    SamTcState *tc = opaque;
     uint32_t val32 = value;
     if (offset == 0xE4) { /* TC_WPMR */
         if ((val32 & 0xFFFFFF00U) == 0x54494D00U) { /* "TIM" */
-            s->tc_wpmr = val32 & 0x1U;
+            tc->wpmr = val32 & 0x1U;
         }
         return;
     }
@@ -1057,32 +1057,32 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
         switch (reg) {
         case 0x00: /* TC_CCR */
             if (val32 & (1U << 0)) {
-                s->tc_sr[ch] |= (1U << 16); /* CLKSTA = 1 */
+                tc->sr[ch] |= (1U << 16); /* CLKSTA = 1 */
             }
             if (val32 & (1U << 1)) {
-                s->tc_sr[ch] &= ~(1U << 16);
+                tc->sr[ch] &= ~(1U << 16);
             }
-            if ((val32 & (1U << 2)) && (s->tc_sr[ch] & (1U << 16))) { /* SWTRG */
-                if ((s->tc_bmr & (1U << 8)) && (s->tc_bmr & (1U << 9)) && ch == 0) {
-                    s->tc_cv[0] = 4096U; /* 1024-line 4x QDEC position */
-                    s->tc_qisr |= (1U << 0); /* IDX */
+            if ((val32 & (1U << 2)) && (tc->sr[ch] & (1U << 16))) { /* SWTRG */
+                if ((tc->bmr & (1U << 8)) && (tc->bmr & (1U << 9)) && ch == 0) {
+                    tc->cv[0] = 4096U; /* 1024-line 4x QDEC position */
+                    tc->qisr |= (1U << 0); /* IDX */
                 }
-                if ((s->tc_bmr & (1U << 8)) && (s->tc_bmr & (1U << 10)) && ch == 1) {
-                    s->tc_cv[1] = 1500U; /* Velocity capture */
+                if ((tc->bmr & (1U << 8)) && (tc->bmr & (1U << 10)) && ch == 1) {
+                    tc->cv[1] = 1500U; /* Velocity capture */
                 }
             }
             break;
-        case 0x04: if (!(s->tc_wpmr & 0x1U)) { s->tc_cmr[ch] = val32; } break;
-        case 0x14: if (!(s->tc_wpmr & 0x1U) && (s->tc_cmr[ch] & (1U << 15))) { s->tc_ra[ch] = val32; } break;
-        case 0x18: if (!(s->tc_wpmr & 0x1U) && (s->tc_cmr[ch] & (1U << 15))) { s->tc_rb[ch] = val32; } break;
-        case 0x1C: if (!(s->tc_wpmr & 0x1U)) { s->tc_rc[ch] = val32; } break;
+        case 0x04: if (!(tc->wpmr & 0x1U)) { tc->cmr[ch] = val32; } break;
+        case 0x14: if (!(tc->wpmr & 0x1U) && (tc->cmr[ch] & (1U << 15))) { tc->ra[ch] = val32; } break;
+        case 0x18: if (!(tc->wpmr & 0x1U) && (tc->cmr[ch] & (1U << 15))) { tc->rb[ch] = val32; } break;
+        case 0x1C: if (!(tc->wpmr & 0x1U)) { tc->rc[ch] = val32; } break;
         case 0x24:
-            s->tc_imr[ch] |= val32;
-            qemu_set_irq(s->tc0_irq[ch], (s->tc_sr[ch] & s->tc_imr[ch] & 0xFFU) ? 1 : 0);
+            tc->imr[ch] |= val32;
+            qemu_set_irq(tc->irq[ch], (tc->sr[ch] & tc->imr[ch] & 0xFFU) ? 1 : 0);
             break;
         case 0x28:
-            s->tc_imr[ch] &= ~val32;
-            qemu_set_irq(s->tc0_irq[ch], (s->tc_sr[ch] & s->tc_imr[ch] & 0xFFU) ? 1 : 0);
+            tc->imr[ch] &= ~val32;
+            qemu_set_irq(tc->irq[ch], (tc->sr[ch] & tc->imr[ch] & 0xFFU) ? 1 : 0);
             break;
         default:   break;
         }
@@ -1091,19 +1091,19 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
     switch (offset) {
     case 0xC0: /* TC_BCR SYNC */
         if (val32 & 0x1U) {
-            if ((s->tc_bmr & (1U << 8)) && (s->tc_bmr & (1U << 9))) {
-                s->tc_cv[0] = 4096U;
-                s->tc_qisr |= (1U << 0); /* IDX */
+            if ((tc->bmr & (1U << 8)) && (tc->bmr & (1U << 9))) {
+                tc->cv[0] = 4096U;
+                tc->qisr |= (1U << 0); /* IDX */
             }
-            if ((s->tc_bmr & (1U << 8)) && (s->tc_bmr & (1U << 10))) {
-                s->tc_cv[1] = 1500U;
+            if ((tc->bmr & (1U << 8)) && (tc->bmr & (1U << 10))) {
+                tc->cv[1] = 1500U;
             }
         }
         break;
-    case 0xC4: if (!(s->tc_wpmr & 0x1U)) { s->tc_bmr = val32; } break;
-    case 0xC8: s->tc_qimr |= val32; break;
-    case 0xCC: s->tc_qimr &= ~val32; break;
-    case 0xD8: if (!(s->tc_wpmr & 0x1U)) { s->tc_fmr = val32; } break;
+    case 0xC4: if (!(tc->wpmr & 0x1U)) { tc->bmr = val32; } break;
+    case 0xC8: tc->qimr |= val32; break;
+    case 0xCC: tc->qimr &= ~val32; break;
+    case 0xD8: if (!(tc->wpmr & 0x1U)) { tc->fmr = val32; } break;
     default:   break;
     }
 }
@@ -1212,48 +1212,6 @@ static void sam_acc_write(void *opaque, hwaddr offset, uint64_t value, unsigned 
 static const MemoryRegionOps sam_acc_ops = {
     .read = sam_acc_read,
     .write = sam_acc_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 4, .max_access_size = 4 },
-};
-
-static uint64_t sam_twihs_extra_read(void *opaque, hwaddr offset, unsigned size)
-{
-    uint32_t *sr = opaque;
-    return (offset == 0x20) ? *sr : 0;
-}
-
-static void sam_twihs_extra_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
-{
-    uint32_t *sr = opaque;
-    if (offset == 0x00 && (val & (1U << 7))) {
-        *sr = 0x03000009U;
-    }
-}
-
-static const MemoryRegionOps sam_twihs_extra_ops = {
-    .read = sam_twihs_extra_read,
-    .write = sam_twihs_extra_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 4, .max_access_size = 4 },
-};
-
-static uint64_t sam_tc_extra_read(void *opaque, hwaddr offset, unsigned size)
-{
-    uint32_t *bmr = opaque;
-    return (offset == 0xC4) ? *bmr : 0;
-}
-
-static void sam_tc_extra_write(void *opaque, hwaddr offset, uint64_t val, unsigned size)
-{
-    uint32_t *bmr = opaque;
-    if (offset == 0xC4) {
-        *bmr = (uint32_t)val & 0x03F3FF3FU;
-    }
-}
-
-static const MemoryRegionOps sam_tc_extra_ops = {
-    .read = sam_tc_extra_read,
-    .write = sam_tc_extra_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = { .min_access_size = 4, .max_access_size = 4 },
 };
@@ -1682,38 +1640,38 @@ static void atsame70_soc_realize(DeviceState *dev, Error **errp)
     s->acc_irq = qdev_get_gpio_in(armv7m, ATSAME70_ACC_IRQ);
 
     /* 30. TWIHS0..2 Peripherals */
-    memory_region_init_io(&s->twihs0_iomem, OBJECT(dev), &sam_twihs_ops, s,
+    s->twihs[0].has_fxos8700 = true;
+    memory_region_init_io(&s->twihs0_iomem, OBJECT(dev), &sam_twihs_ops, &s->twihs[0],
                           "atsame70.twihs0", 0x128);
     memory_region_add_subregion(system_memory, ATSAME70_TWIHS0_BASE, &s->twihs0_iomem);
-    s->twihs0_irq = qdev_get_gpio_in(armv7m, ATSAME70_TWIHS0_IRQ);
+    s->twihs[0].irq = qdev_get_gpio_in(armv7m, ATSAME70_TWIHS0_IRQ);
 
-    memory_region_init_io(&s->twihs1_iomem, OBJECT(dev), &sam_twihs_extra_ops,
-                          &s->twihs_extra_sr[0], "atsame70.twihs1", 0x128);
+    memory_region_init_io(&s->twihs1_iomem, OBJECT(dev), &sam_twihs_ops,
+                          &s->twihs[1], "atsame70.twihs1", 0x128);
     memory_region_add_subregion(system_memory, ATSAME70_TWIHS1_BASE, &s->twihs1_iomem);
+    s->twihs[1].irq = qdev_get_gpio_in(armv7m, ATSAME70_TWIHS1_IRQ);
 
-    memory_region_init_io(&s->twihs2_iomem, OBJECT(dev), &sam_twihs_extra_ops,
-                          &s->twihs_extra_sr[1], "atsame70.twihs2", 0x128);
+    memory_region_init_io(&s->twihs2_iomem, OBJECT(dev), &sam_twihs_ops,
+                          &s->twihs[2], "atsame70.twihs2", 0x128);
     memory_region_add_subregion(system_memory, ATSAME70_TWIHS2_BASE, &s->twihs2_iomem);
+    s->twihs[2].irq = qdev_get_gpio_in(armv7m, ATSAME70_TWIHS2_IRQ);
 
     /* 31. TC0..3 Peripherals */
-    memory_region_init_io(&s->tc0_iomem, OBJECT(dev), &sam_tc_ops, s,
-                          "atsame70.tc0", 0x100);
-    memory_region_add_subregion(system_memory, ATSAME70_TC0_BASE, &s->tc0_iomem);
-    s->tc0_irq[0] = qdev_get_gpio_in(armv7m, ATSAME70_TC0_CH0_IRQ);
-    s->tc0_irq[1] = qdev_get_gpio_in(armv7m, ATSAME70_TC0_CH1_IRQ);
-    s->tc0_irq[2] = qdev_get_gpio_in(armv7m, ATSAME70_TC0_CH2_IRQ);
-
-    memory_region_init_io(&s->tc1_iomem, OBJECT(dev), &sam_tc_extra_ops,
-                          &s->tc_extra_bmr[0], "atsame70.tc1", 0x100);
-    memory_region_add_subregion(system_memory, ATSAME70_TC1_BASE, &s->tc1_iomem);
-
-    memory_region_init_io(&s->tc2_iomem, OBJECT(dev), &sam_tc_extra_ops,
-                          &s->tc_extra_bmr[1], "atsame70.tc2", 0x100);
-    memory_region_add_subregion(system_memory, ATSAME70_TC2_BASE, &s->tc2_iomem);
-
-    memory_region_init_io(&s->tc3_iomem, OBJECT(dev), &sam_tc_extra_ops,
-                          &s->tc_extra_bmr[2], "atsame70.tc3", 0x100);
-    memory_region_add_subregion(system_memory, ATSAME70_TC3_BASE, &s->tc3_iomem);
+    static const struct { const char *name; hwaddr base; int irqs[3]; } tc_cfg[4] = {
+        { "atsame70.tc0", ATSAME70_TC0_BASE, { ATSAME70_TC0_CH0_IRQ, ATSAME70_TC0_CH1_IRQ, ATSAME70_TC0_CH2_IRQ } },
+        { "atsame70.tc1", ATSAME70_TC1_BASE, { ATSAME70_TC1_CH0_IRQ, ATSAME70_TC1_CH1_IRQ, ATSAME70_TC1_CH2_IRQ } },
+        { "atsame70.tc2", ATSAME70_TC2_BASE, { ATSAME70_TC2_CH0_IRQ, ATSAME70_TC2_CH1_IRQ, ATSAME70_TC2_CH2_IRQ } },
+        { "atsame70.tc3", ATSAME70_TC3_BASE, { ATSAME70_TC3_CH0_IRQ, ATSAME70_TC3_CH1_IRQ, ATSAME70_TC3_CH2_IRQ } },
+    };
+    MemoryRegion *tc_iomems[4] = { &s->tc0_iomem, &s->tc1_iomem, &s->tc2_iomem, &s->tc3_iomem };
+    for (int i = 0; i < 4; i++) {
+        memory_region_init_io(tc_iomems[i], OBJECT(dev), &sam_tc_ops, &s->tc[i],
+                              tc_cfg[i].name, 0x100);
+        memory_region_add_subregion(system_memory, tc_cfg[i].base, tc_iomems[i]);
+        for (int ch = 0; ch < 3; ch++) {
+            s->tc[i].irq[ch] = qdev_get_gpio_in(armv7m, tc_cfg[i].irqs[ch]);
+        }
+    }
 
     /* 32. Remaining DS60001527D Table 14-1 Blocks (SMC, SSC, ISI, SDRAMC, I2SC0..1) */
     static const struct { const char *name; hwaddr base; uint32_t key; } extra_blocks[6] = {
@@ -1774,29 +1732,23 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->eefc_frr_buf[0] = s->gpnvm;
     s->eefc_frr_idx = 0;
     s->eefc_frr_len = 1;
-    s->twihs_mmr = 0;
-    s->twihs_iadr = 0;
-    s->twihs_cwgr = 0;
-    s->twihs_sr = 0x03000009U; /* SDA=1, SCL=1, SVREAD=1, TXCOMP=1 per DS60001527D §43.7 */
-    s->twihs_imr = 0;
-    s->twihs_rhr = 0;
-    s->twihs_thr = 0;
-    s->twihs_reg_ptr = 0;
-    s->twihs_reg_latched = false;
-    s->twihs_wpmr = 0;
-    s->twihs_wpsr = 0;
-    memset(s->tc_cmr, 0, sizeof(s->tc_cmr));
-    memset(s->tc_cv, 0, sizeof(s->tc_cv));
-    memset(s->tc_ra, 0, sizeof(s->tc_ra));
-    memset(s->tc_rb, 0, sizeof(s->tc_rb));
-    memset(s->tc_rc, 0, sizeof(s->tc_rc));
-    memset(s->tc_sr, 0, sizeof(s->tc_sr));
-    memset(s->tc_imr, 0, sizeof(s->tc_imr));
-    s->tc_bmr = 0;
-    s->tc_qimr = 0;
-    s->tc_qisr = 0;
-    s->tc_fmr = 0;
-    s->tc_wpmr = 0;
+    for (int i = 0; i < 3; i++) {
+        bool has_sensor = s->twihs[i].has_fxos8700;
+        qemu_irq irq = s->twihs[i].irq;
+        memset(&s->twihs[i], 0, sizeof(s->twihs[i]));
+        s->twihs[i].has_fxos8700 = has_sensor;
+        s->twihs[i].irq = irq;
+        s->twihs[i].sr = 0x03000009U; /* SDA=1, SCL=1, SVREAD=1, TXCOMP=1 per DS60001527D §43.7 */
+        qemu_set_irq(s->twihs[i].irq, 0);
+    }
+    for (int i = 0; i < 4; i++) {
+        qemu_irq irqs[3] = { s->tc[i].irq[0], s->tc[i].irq[1], s->tc[i].irq[2] };
+        memset(&s->tc[i], 0, sizeof(s->tc[i]));
+        for (int ch = 0; ch < 3; ch++) {
+            s->tc[i].irq[ch] = irqs[ch];
+            qemu_set_irq(s->tc[i].irq[ch], 0);
+        }
+    }
     s->rtt_mr = 0x00008000; /* Default RTPRES = 0x8000 */
     s->rtt_ar = 0xFFFFFFFF;
     s->rtt_vr = 0x00000000;
@@ -1819,9 +1771,6 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->acc_acr = 0;
     s->acc_wpmr = 0;
     s->acc_wpsr = 0;
-    s->twihs_extra_sr[0] = 0x03000009U;
-    s->twihs_extra_sr[1] = 0x03000009U;
-    memset(s->tc_extra_bmr, 0, sizeof(s->tc_extra_bmr));
     for (int i = 0; i < 6; i++) {
         s->sys_blocks[i].wpmr = 0;
         s->sys_blocks[i].wpsr = 0;
@@ -1829,10 +1778,6 @@ static void atsame70_soc_reset(DeviceState *dev)
     }
     qemu_set_irq(s->pmc_irq, 0);
     qemu_set_irq(s->eefc_irq, 0);
-    qemu_set_irq(s->twihs0_irq, 0);
-    for (int i = 0; i < 3; i++) {
-        qemu_set_irq(s->tc0_irq[i], 0);
-    }
     qemu_set_irq(s->acc_irq, 0);
     qemu_set_irq(s->wdt_irq, 0);
     qemu_set_irq(s->rswdt_irq, 0);

@@ -57,8 +57,17 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_TC0_CH1_IRQ  24
 #define ATSAME70_TC0_CH2_IRQ  25
 #define ATSAME70_TC1_BASE     0x40010000
+#define ATSAME70_TC1_CH0_IRQ  26
+#define ATSAME70_TC1_CH1_IRQ  27
+#define ATSAME70_TC1_CH2_IRQ  28
 #define ATSAME70_TC2_BASE     0x40014000
+#define ATSAME70_TC2_CH0_IRQ  47
+#define ATSAME70_TC2_CH1_IRQ  48
+#define ATSAME70_TC2_CH2_IRQ  49
 #define ATSAME70_TC3_BASE     0x40054000
+#define ATSAME70_TC3_CH0_IRQ  50
+#define ATSAME70_TC3_CH1_IRQ  51
+#define ATSAME70_TC3_CH2_IRQ  52
 #define ATSAME70_SMC_BASE     0x40080000
 #define ATSAME70_SSC_BASE     0x40004000
 #define ATSAME70_ISI_BASE     0x4004C000
@@ -111,6 +120,38 @@ OBJECT_DECLARE_SIMPLE_TYPE(ATSAME70SoCState, ATSAME70_SOC)
 #define ATSAME70_UTMI_BASE    0x400E0400
 #define ATSAME70_GPBR_BASE    0x400E1890
 
+
+typedef struct SamTwihsState {
+    uint32_t mmr;
+    uint32_t iadr;
+    uint32_t cwgr;
+    uint32_t sr;
+    uint32_t imr;
+    uint8_t  rhr;
+    uint8_t  thr;
+    uint8_t  reg_ptr;
+    bool     reg_latched;
+    bool     has_fxos8700;
+    uint32_t wpmr;
+    uint32_t wpsr;
+    qemu_irq irq;
+} SamTwihsState;
+
+typedef struct SamTcState {
+    uint32_t cmr[3];
+    uint32_t cv[3];
+    uint32_t ra[3];
+    uint32_t rb[3];
+    uint32_t rc[3];
+    uint32_t sr[3];
+    uint32_t imr[3];
+    uint32_t bmr;
+    uint32_t qimr;
+    uint32_t qisr;
+    uint32_t fmr;
+    uint32_t wpmr;
+    qemu_irq irq[3];
+} SamTcState;
 
 struct ATSAME70SoCState {
     /*< private >*/
@@ -223,33 +264,10 @@ struct ATSAME70SoCState {
     uint32_t eefc_frr_len;
     qemu_irq eefc_irq;
     qemu_irq pmc_irq;
-    /* TWIHS0 state */
-    uint32_t twihs_mmr;
-    uint32_t twihs_iadr;
-    uint32_t twihs_cwgr;
-    uint32_t twihs_sr;
-    uint32_t twihs_imr;
-    uint8_t  twihs_rhr;
-    uint8_t  twihs_thr;
-    uint8_t  twihs_reg_ptr;
-    bool     twihs_reg_latched;
-    uint32_t twihs_wpmr;
-    uint32_t twihs_wpsr;
-    qemu_irq twihs0_irq;
-    /* TC0 state (3 channels + QDEC block) */
-    uint32_t tc_cmr[3];
-    uint32_t tc_cv[3];
-    uint32_t tc_ra[3];
-    uint32_t tc_rb[3];
-    uint32_t tc_rc[3];
-    uint32_t tc_sr[3];
-    uint32_t tc_imr[3];
-    uint32_t tc_bmr;
-    uint32_t tc_qimr;
-    uint32_t tc_qisr;
-    uint32_t tc_fmr;
-    uint32_t tc_wpmr;
-    qemu_irq tc0_irq[3];
+    /* TWIHS0..2 state */
+    SamTwihsState twihs[3];
+    /* TC0..3 state (3 channels + QDEC block each) */
+    SamTcState tc[4];
     uint32_t rtt_mr;
     uint32_t rtt_ar;
     uint32_t rtt_vr;
@@ -279,8 +297,6 @@ struct ATSAME70SoCState {
     qemu_irq rswdt_irq;
     qemu_irq supc_irq;
     qemu_irq rstc_irq;
-    uint32_t twihs_extra_sr[2];
-    uint32_t tc_extra_bmr[3];
     struct {
         uint32_t wpkey;
         uint32_t wpmr;
