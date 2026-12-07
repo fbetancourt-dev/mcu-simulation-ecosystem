@@ -2802,6 +2802,178 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R930] SDRAMC_IMR, MCAN TEST/RXBC/Acks, QSPI_ICR, ICM_IMR & USBHS_DEVCTRL: [FAIL]\n");
     }
     }
+
+    /* External SPI Flash & RAM Catalog Test on SPI1 CS0..CS3 */
+    {
+    volatile uint32_t *spi1_cr  = (volatile uint32_t *)0x40058000U;
+    volatile uint32_t *spi1_mr  = (volatile uint32_t *)0x40058004U;
+    volatile uint32_t *spi1_rdr = (volatile uint32_t *)0x40058008U;
+    volatile uint32_t *spi1_tdr = (volatile uint32_t *)0x4005800CU;
+    volatile uint32_t *spi1_sr  = (volatile uint32_t *)0x40058010U;
+    *spi1_cr = (1U << 7); /* SWRST */
+    *spi1_mr = (1U << 0) | (1U << 4); /* MSTR | MODFDIS */
+    *spi1_cr = (1U << 0); /* SPIEN */
+
+    uint8_t xfer_b(uint8_t tx) {
+        while (!(*spi1_sr & (1U << 1))) {}
+        *spi1_tdr = tx;
+        while (!(*spi1_sr & (1U << 0))) {}
+        return (uint8_t)(*spi1_rdr & 0xFFU);
+    }
+    void sel_cs(uint32_t pcs) {
+        *spi1_cr = (1U << 24); /* LASTXFER */
+        *spi1_mr = (1U << 0) | (1U << 4) | ((pcs & 0xFU) << 16);
+    }
+    void end_cs(void) { *spi1_cr = (1U << 24); }
+
+    /* CS0 (0xE): W25Q128JV (EF 40 18) */
+    sel_cs(0xEU);
+    xfer_b(0x9FU);
+    uint8_t w_m = xfer_b(0xFFU), w_t = xfer_b(0xFFU), w_c = xfer_b(0xFFU);
+    end_cs();
+    sel_cs(0xEU); xfer_b(0x06U); end_cs(); /* WREN */
+    sel_cs(0xEU); xfer_b(0x02U); xfer_b(0x00U); xfer_b(0x10U); xfer_b(0x00U); xfer_b(0xA5U); xfer_b(0x5AU); end_cs();
+    sel_cs(0xEU); xfer_b(0x03U); xfer_b(0x00U); xfer_b(0x10U); xfer_b(0x00U);
+    uint8_t w_r0 = xfer_b(0xFFU), w_r1 = xfer_b(0xFFU);
+    end_cs();
+    /* Negative control: Flash cannot 0->1 without erase */
+    sel_cs(0xEU); xfer_b(0x06U); end_cs();
+    sel_cs(0xEU); xfer_b(0x02U); xfer_b(0x00U); xfer_b(0x10U); xfer_b(0x00U); xfer_b(0xFFU); end_cs();
+    sel_cs(0xEU); xfer_b(0x03U); xfer_b(0x00U); xfer_b(0x10U); xfer_b(0x00U);
+    uint8_t w_nc = xfer_b(0xFFU);
+    end_cs();
+    sel_cs(0xEU); xfer_b(0x06U); end_cs();
+    sel_cs(0xEU); xfer_b(0x20U); xfer_b(0x00U); xfer_b(0x10U); xfer_b(0x00U); end_cs();
+    sel_cs(0xEU); xfer_b(0x03U); xfer_b(0x00U); xfer_b(0x10U); xfer_b(0x00U);
+    uint8_t w_er = xfer_b(0xFFU);
+    end_cs();
+    bool w25_ok = (w_m == 0xEFU && w_t == 0x40U && w_c == 0x18U) &&
+                  (w_r0 == 0xA5U && w_r1 == 0x5AU && w_nc == 0xA5U && w_er == 0xFFU);
+
+    /* CS1 (0xD): SST26VF064B (BF 26 43) */
+    sel_cs(0xDU);
+    xfer_b(0x9FU);
+    uint8_t s_m = xfer_b(0xFFU), s_t = xfer_b(0xFFU), s_c = xfer_b(0xFFU);
+    end_cs();
+    sel_cs(0xDU); xfer_b(0x06U); end_cs();
+    sel_cs(0xDU); xfer_b(0x02U); xfer_b(0x00U); xfer_b(0x20U); xfer_b(0x00U); xfer_b(0x3CU); xfer_b(0xC3U); end_cs();
+    sel_cs(0xDU); xfer_b(0x03U); xfer_b(0x00U); xfer_b(0x20U); xfer_b(0x00U);
+    uint8_t s_r0 = xfer_b(0xFFU), s_r1 = xfer_b(0xFFU);
+    end_cs();
+    bool sst_ok = (s_m == 0xBFU && s_t == 0x26U && s_c == 0x43U) && (s_r0 == 0x3CU && s_r1 == 0xC3U);
+
+    /* CS2 (0xB): 23LC1024 (128 KB Serial SRAM) */
+    sel_cs(0xBU); xfer_b(0x05U); uint8_t l_mr = xfer_b(0xFFU); end_cs();
+    sel_cs(0xBU); xfer_b(0x02U); xfer_b(0x01U); xfer_b(0x00U); xfer_b(0x00U); xfer_b(0xDEU); xfer_b(0xADU); end_cs();
+    sel_cs(0xBU); xfer_b(0x02U); xfer_b(0x01U); xfer_b(0x00U); xfer_b(0x00U); xfer_b(0x12U); xfer_b(0x34U); end_cs(); /* Direct overwrite */
+    sel_cs(0xBU); xfer_b(0x03U); xfer_b(0x01U); xfer_b(0x00U); xfer_b(0x00U);
+    uint8_t l_r0 = xfer_b(0xFFU), l_r1 = xfer_b(0xFFU);
+    end_cs();
+    bool sram_ok = (l_mr == 0x40U) && (l_r0 == 0x12U && l_r1 == 0x34U);
+
+    /* CS3 (0x7): APS6404L (8 MB SPI PSRAM, 0D 5D) */
+    sel_cs(0x7U);
+    xfer_b(0x9FU); xfer_b(0x00U); xfer_b(0x00U); xfer_b(0x00U);
+    uint8_t p_mfid = xfer_b(0xFFU), p_kgd = xfer_b(0xFFU);
+    end_cs();
+    sel_cs(0x7U); xfer_b(0x02U); xfer_b(0x10U); xfer_b(0x00U); xfer_b(0x00U); xfer_b(0xCAU); xfer_b(0xFEU); end_cs();
+    sel_cs(0x7U); xfer_b(0x0BU); xfer_b(0x10U); xfer_b(0x00U); xfer_b(0x00U); xfer_b(0x00U); /* Fast Read + dummy */
+    uint8_t p_r0 = xfer_b(0xFFU), p_r1 = xfer_b(0xFFU);
+    end_cs();
+    bool psram_ok = (p_mfid == 0x0DU && p_kgd == 0x5DU) && (p_r0 == 0xCAU && p_r1 == 0xFEU);
+
+    /* SPIMEM R1-R20 20-Round Datasheet Edge-Case Validations */
+    bool w25_r20 = true;
+    sel_cs(0xEU); xfer_b(0x90U); xfer_b(0x00U); xfer_b(0x00U); xfer_b(0x00U);
+    if (xfer_b(0xFFU) != 0xEFU || xfer_b(0xFFU) != 0x17U) { w25_r20 = false; }
+    end_cs();
+    sel_cs(0xEU); xfer_b(0xB9U); end_cs(); /* Deep Power-Down */
+    sel_cs(0xEU); xfer_b(0x9FU);
+    if (xfer_b(0xFFU) != 0xFFU) { w25_r20 = false; }
+    end_cs();
+    sel_cs(0xEU); xfer_b(0xABU); xfer_b(0x00U); xfer_b(0x00U); xfer_b(0x00U);
+    if (xfer_b(0xFFU) != 0x17U) { w25_r20 = false; }
+    end_cs();
+    sel_cs(0xEU); xfer_b(0x9FU);
+    if (xfer_b(0xFFU) != 0xEFU || xfer_b(0xFFU) != 0x40U || xfer_b(0xFFU) != 0x18U) { w25_r20 = false; }
+    end_cs();
+    /* Program without WREN must be rejected */
+    sel_cs(0xEU); xfer_b(0x02U); xfer_b(0x00U); xfer_b(0x10U); xfer_b(0x02U); xfer_b(0x12U); end_cs();
+    sel_cs(0xEU); xfer_b(0x03U); xfer_b(0x00U); xfer_b(0x10U); xfer_b(0x02U);
+    if (xfer_b(0xFFU) != 0xFFU) { w25_r20 = false; }
+    end_cs();
+    /* 32KB Block Erase (0x52) at 0x008000 */
+    sel_cs(0xEU); xfer_b(0x06U); end_cs();
+    sel_cs(0xEU); xfer_b(0x02U); xfer_b(0x00U); xfer_b(0x80U); xfer_b(0x00U); xfer_b(0x34U); end_cs();
+    sel_cs(0xEU); xfer_b(0x06U); end_cs();
+    sel_cs(0xEU); xfer_b(0x52U); xfer_b(0x00U); xfer_b(0x80U); xfer_b(0x00U); end_cs();
+    sel_cs(0xEU); xfer_b(0x03U); xfer_b(0x00U); xfer_b(0x80U); xfer_b(0x00U);
+    if (xfer_b(0xFFU) != 0xFFU) { w25_r20 = false; }
+    end_cs();
+
+    bool sst_r20 = true;
+    sel_cs(0xDU); xfer_b(0x35U);
+    if (xfer_b(0xFFU) != 0x08U) { sst_r20 = false; } /* RDCR default IOC=1 */
+    end_cs();
+    sel_cs(0xDU); xfer_b(0x06U); end_cs();
+    sel_cs(0xDU); xfer_b(0x02U); xfer_b(0x00U); xfer_b(0x01U); xfer_b(0x00U); xfer_b(0x11U); end_cs();
+    sel_cs(0xDU); xfer_b(0x06U); end_cs();
+    sel_cs(0xDU); xfer_b(0x02U); xfer_b(0x00U); xfer_b(0x20U); xfer_b(0x10U); xfer_b(0x22U); end_cs();
+    sel_cs(0xDU); xfer_b(0x06U); end_cs();
+    sel_cs(0xDU); xfer_b(0xD8U); xfer_b(0x00U); xfer_b(0x00U); xfer_b(0x00U); end_cs(); /* 8KB erase [0..0x1FFF] */
+    sel_cs(0xDU); xfer_b(0x03U); xfer_b(0x00U); xfer_b(0x01U); xfer_b(0x00U);
+    if (xfer_b(0xFFU) != 0xFFU) { sst_r20 = false; }
+    end_cs();
+    sel_cs(0xDU); xfer_b(0x03U); xfer_b(0x00U); xfer_b(0x20U); xfer_b(0x10U);
+    if (xfer_b(0xFFU) != 0x22U) { sst_r20 = false; }
+    end_cs();
+
+    bool sram_r20 = true;
+    sel_cs(0xBU); xfer_b(0x01U); xfer_b(0xC0U); end_cs(); /* Reserved mode 0xC0 rejected */
+    sel_cs(0xBU); xfer_b(0x05U);
+    if (xfer_b(0xFFU) == 0xC0U) { sram_r20 = false; }
+    end_cs();
+    /* Seed 0x000101 = 0x77 in sequential mode, switch to Byte mode (0x00) */
+    sel_cs(0xBU); xfer_b(0x02U); xfer_b(0x00U); xfer_b(0x01U); xfer_b(0x01U); xfer_b(0x77U); end_cs();
+    sel_cs(0xBU); xfer_b(0x01U); xfer_b(0x00U); end_cs();
+    sel_cs(0xBU); xfer_b(0x02U); xfer_b(0x00U); xfer_b(0x01U); xfer_b(0x00U); xfer_b(0xAAU); xfer_b(0xBBU); end_cs();
+    sel_cs(0xBU); xfer_b(0x01U); xfer_b(0x40U); end_cs();
+    sel_cs(0xBU); xfer_b(0x03U); xfer_b(0x00U); xfer_b(0x01U); xfer_b(0x00U);
+    if (xfer_b(0xFFU) != 0xAAU || xfer_b(0xFFU) != 0x77U) { sram_r20 = false; }
+    end_cs();
+    /* 32B Page-wrap mode (0x80): write at 0x00011F wraps to 0x000100 */
+    sel_cs(0xBU); xfer_b(0x01U); xfer_b(0x80U); end_cs();
+    sel_cs(0xBU); xfer_b(0x02U); xfer_b(0x00U); xfer_b(0x01U); xfer_b(0x1FU); xfer_b(0xC1U); xfer_b(0xC2U); end_cs();
+    sel_cs(0xBU); xfer_b(0x03U); xfer_b(0x00U); xfer_b(0x01U); xfer_b(0x00U);
+    if (xfer_b(0xFFU) != 0xC2U) { sram_r20 = false; }
+    end_cs();
+    sel_cs(0xBU); xfer_b(0x01U); xfer_b(0x40U); end_cs();
+
+    bool psram_r20 = true;
+    sel_cs(0x7U); xfer_b(0x66U); end_cs(); /* Reset Enable */
+    sel_cs(0x7U); xfer_b(0x99U); end_cs(); /* Reset */
+    sel_cs(0x7U); xfer_b(0x9FU); xfer_b(0x00U); xfer_b(0x00U); xfer_b(0x00U);
+    if (xfer_b(0xFFU) != 0x0DU || xfer_b(0xFFU) != 0x5DU || xfer_b(0xFFU) != 0x40U) { psram_r20 = false; }
+    end_cs();
+
+    *spi1_cr = (1U << 7); /* Clean reset */
+
+    if (w25_ok && sst_ok && sram_ok && psram_ok) {
+        uart_puts("[NC-SAME70-SPIMEM] W25Q128JV, SST26VF064B, 23LC1024 & APS6404L: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-SPIMEM] W25Q128JV, SST26VF064B, 23LC1024 & APS6404L: [FAIL]\n");
+    }
+    if (w25_r20 && sst_r20 && sram_r20 && psram_r20) {
+        uart_puts("[NC-SAME70-SPIMEM-R20] 20-Round Datasheet Edge Cases: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-SPIMEM-R20] 20-Round Datasheet Edge Cases: [FAIL] flags=");
+        uart_putc(w25_r20 ? '1' : '0');
+        uart_putc(sst_r20 ? '1' : '0');
+        uart_putc(sram_r20 ? '1' : '0');
+        uart_putc(psram_r20 ? '1' : '0');
+        uart_puts("\n");
+    }
+    }
 }
 
 static void test_dacc(void)
