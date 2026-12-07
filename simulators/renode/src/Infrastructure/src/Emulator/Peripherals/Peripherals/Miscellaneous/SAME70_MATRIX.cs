@@ -79,7 +79,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         valueProviderCallback: _ => scfg[idx],
                         writeCallback: (_, val) =>
                         {
-                            if(CheckWriteProtection((uint)scfgOff)) scfg[idx] = (uint)val;
+                            if(CheckWriteProtection((uint)scfgOff)) scfg[idx] = (uint)val & 0x003F01FFu;
                         }, name: $"MATRIX_SCFG{idx}");
 
                 long prasOff = 0x080 + idx * 8;
@@ -114,7 +114,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => ccfgCan0,
                     writeCallback: (_, val) =>
                     {
-                        if(CheckWriteProtection(0x110)) ccfgCan0 = (uint)val;
+                        if(CheckWriteProtection(0x110)) ccfgCan0 = ((uint)val & 0xFFFF0000u) | (ccfgCan0 & 0x0000FFFFu);
                     }, name: "CCFG_CAN0");
 
             RegistersCollection.DefineRegister(0x114)
@@ -138,7 +138,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => ccfgDynckg,
                     writeCallback: (_, val) =>
                     {
-                        if(CheckWriteProtection(0x11C)) ccfgDynckg = (uint)val;
+                        if(CheckWriteProtection(0x11C)) ccfgDynckg = (uint)val & 0x00000007u;
                     }, name: "CCFG_DYNCKG");
 
             RegistersCollection.DefineRegister(0x120)
@@ -146,7 +146,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => ccfgUsbmr,
                     writeCallback: (_, val) =>
                     {
-                        if(CheckWriteProtection(0x120)) ccfgUsbmr = (uint)val;
+                        if(CheckWriteProtection(0x120)) ccfgUsbmr = (uint)val & 0x00000001u;
                     }, name: "CCFG_USBMR");
 
             RegistersCollection.DefineRegister(0x124)

@@ -239,12 +239,12 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
     case MCAN_SIDFC:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->sidfc = val;
+            s->sidfc = val & 0x00FFFFFCU;
         }
         break;
     case MCAN_XIDFC:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->xidfc = val;
+            s->xidfc = val & 0x007FFFFCU;
         }
         break;
     case MCAN_XIDAM:
@@ -270,7 +270,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
     case MCAN_RXF0C:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->rxf0c = val;
+            s->rxf0c = val & 0xFF7FFFFCU;
         }
         break;
     case MCAN_RXF0S:
@@ -287,7 +287,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
     case MCAN_RXF1C:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->rxf1c = val;
+            s->rxf1c = val & 0xFF7FFFFCU;
         }
         break;
     case MCAN_RXF1S:
@@ -298,7 +298,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
     case MCAN_TXBC:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->txbc = val;
+            s->txbc = val & 0x7F3FFFFCU;
             s->txfqs = (s->txbc >> 24) & 0x3FU;
         }
         break;
@@ -345,7 +345,7 @@ static void sam_mcan_write(void *opaque, hwaddr offset, uint64_t val, unsigned s
         break;
     case MCAN_TXEFC:
         if ((s->cccr & 0x03U) == 0x03U) {
-            s->txefc = val;
+            s->txefc = val & 0x3F3FFFFCU;
         }
         break;
     case MCAN_TXEFS:

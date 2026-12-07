@@ -90,10 +90,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 {
                     int off = cs * 0x10 + r * 4;
                     int idx = off >> 2;
+                    uint mask = r == 0 ? 0x3F3F3F3Fu : (r == 1 ? 0x7F7F7F7Fu : (r == 2 ? 0x01FF01FFu : 0xFFFFFFFFu));
                     RegistersCollection.DefineRegister(off)
                         .WithValueField(0, 32,
                             valueProviderCallback: _ => regs[idx],
-                            writeCallback: (_, v) => { if(CheckWp((uint)off)) regs[idx] = (uint)v; },
+                            writeCallback: (_, v) => { if(CheckWp((uint)off)) regs[idx] = (uint)v & mask; },
                             name: $"SMC_CS{cs}_R{r}");
                 }
             }

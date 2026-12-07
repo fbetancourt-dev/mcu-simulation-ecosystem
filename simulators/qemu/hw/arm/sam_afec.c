@@ -219,7 +219,7 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         s->seq1r = val32;
         break;
     case AFEC_SEQ2R:
-        s->seq2r = val32;
+        s->seq2r = val32 & 0x0000FFFFU;
         break;
     case AFEC_CHER:
         s->chsr |= (val32 & 0xFFFU);
@@ -236,7 +236,7 @@ static void sam_afec_write(void *opaque, hwaddr offset, uint64_t value, unsigned
         sam_afec_update_irq(s);
         break;
     case AFEC_CWR:
-        s->cwr = val32;
+        s->cwr = val32 & 0x0FFF0FFFU;
         break;
     case AFEC_CGR:
         s->cgr = val32 & 0x00FFFFFFU;

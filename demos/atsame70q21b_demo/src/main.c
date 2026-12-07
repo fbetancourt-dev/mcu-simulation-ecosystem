@@ -859,10 +859,10 @@ static void test_fifos(void)
     bool pio_wp_ok = ((*pioa_owsr & (1U << 7)) == 0U) && ((*pioa_wpsr & 1U) != 0U);
     *pioa_wpmr = 0x50494F00U; /* Unlock */
 
-    *smc_cs0 = 0x11223344U;
+    *smc_cs0 = 0x11223334U;
     *smc_wpmr = 0x534D4301U;
     *smc_cs0 = 0xDEADBEEFU;
-    bool smc_ok = (*smc_cs0 == 0x11223344U);
+    bool smc_ok = (*smc_cs0 == 0x11223334U);
     *smc_wpmr = 0x534D4300U;
 
     *i2sc_mr = 0x00000011U;
@@ -2502,6 +2502,74 @@ static void test_fifos(void)
         uart_puts("[NC-SAME70-R830] US_MR, TC, PMC_PLLAR, ICM & XDMAC Reserved-Bit Masks: [PASS]\n");
     } else {
         uart_puts("[NC-SAME70-R830] US_MR, TC, PMC_PLLAR, ICM & XDMAC Reserved-Bit Masks: [FAIL]\n");
+    }
+    }
+
+    /* R831-R850: TC IER/CMR, MATRIX/SMC, MCAN FIFO/Filter & AFEC CWR/SEQ2R Masks */
+    {
+    volatile uint32_t *tc1_cmr = (volatile uint32_t *)0x4000C044U;
+    volatile uint32_t *tc1_ier = (volatile uint32_t *)0x4000C064U;
+    volatile uint32_t *tc1_idr = (volatile uint32_t *)0x4000C068U;
+    volatile uint32_t *tc1_imr = (volatile uint32_t *)0x4000C06CU;
+    uint32_t tcmr0 = *tc1_cmr;
+    *tc1_cmr = 0x7FFF7FFFU; /* Capture mode (WAVE=0) */
+    *tc1_ier = 0xFFFFFFFFU;
+    bool tc850_ok = ((*tc1_cmr & 0xFFF03800U) == 0U) && ((*tc1_cmr & 0x7U) == 0x7U) &&
+                    ((*tc1_imr & 0xFFFFFF00U) == 0U) && ((*tc1_imr & 0x7DU) == 0x7DU);
+    *tc1_idr = 0xFFFFFFFFU;
+    *tc1_cmr = tcmr0;
+
+    volatile uint32_t *mat_scfg0  = (volatile uint32_t *)0x40088040U;
+    volatile uint32_t *ccfg_can0  = (volatile uint32_t *)0x40088110U;
+    volatile uint32_t *ccfg_dyn   = (volatile uint32_t *)0x4008811CU;
+    volatile uint32_t *ccfg_usbmr = (volatile uint32_t *)0x40088120U;
+    uint32_t scfg0 = *mat_scfg0, can0_0 = *ccfg_can0, dyn0 = *ccfg_dyn, usbmr0 = *ccfg_usbmr;
+    *mat_scfg0 = 0xFFFFFFFFU; *ccfg_can0 = 0xFFFFFFFFU;
+    *ccfg_dyn  = 0xFFFFFFFFU; *ccfg_usbmr = 0xFFFFFFFFU;
+    bool mat850_ok = (*mat_scfg0 == 0x003F01FFU) &&
+                     (*ccfg_can0 == (0xFFFF0000U | (can0_0 & 0x0000FFFFU))) &&
+                     (*ccfg_dyn == 0x00000007U) && (*ccfg_usbmr == 0x00000001U);
+    *mat_scfg0 = scfg0; *ccfg_can0 = can0_0; *ccfg_dyn = dyn0; *ccfg_usbmr = usbmr0;
+
+    volatile uint32_t *smc_setup0 = (volatile uint32_t *)0x40080000U;
+    volatile uint32_t *smc_pulse0 = (volatile uint32_t *)0x40080004U;
+    volatile uint32_t *smc_cycle0 = (volatile uint32_t *)0x40080008U;
+    uint32_t ss0 = *smc_setup0, sp0 = *smc_pulse0, sc0 = *smc_cycle0;
+    *smc_setup0 = 0xFFFFFFFFU; *smc_pulse0 = 0xFFFFFFFFU; *smc_cycle0 = 0xFFFFFFFFU;
+    bool smc850_ok = (*smc_setup0 == 0x3F3F3F3FU) && (*smc_pulse0 == 0x7F7F7F7FU) && (*smc_cycle0 == 0x01FF01FFU);
+    *smc_setup0 = ss0; *smc_pulse0 = sp0; *smc_cycle0 = sc0;
+
+    volatile uint32_t *mcan_cccr  = (volatile uint32_t *)0x40030018U;
+    volatile uint32_t *mcan_sidfc = (volatile uint32_t *)0x40030084U;
+    volatile uint32_t *mcan_xidfc = (volatile uint32_t *)0x40030088U;
+    volatile uint32_t *mcan_rxf0c = (volatile uint32_t *)0x400300A0U;
+    volatile uint32_t *mcan_rxf1c = (volatile uint32_t *)0x400300B0U;
+    volatile uint32_t *mcan_txbc  = (volatile uint32_t *)0x400300C0U;
+    volatile uint32_t *mcan_txefc = (volatile uint32_t *)0x400300F0U;
+    uint32_t cccr0 = *mcan_cccr;
+    *mcan_cccr = 0x03U;
+    uint32_t sid0 = *mcan_sidfc, xid0 = *mcan_xidfc, rf0_0 = *mcan_rxf0c;
+    uint32_t rf1_0 = *mcan_rxf1c, txbc0 = *mcan_txbc, txefc0 = *mcan_txefc;
+    *mcan_sidfc = 0xFFFFFFFFU; *mcan_xidfc = 0xFFFFFFFFU; *mcan_rxf0c = 0xFFFFFFFFU;
+    *mcan_rxf1c = 0xFFFFFFFFU; *mcan_txbc  = 0xFFFFFFFFU; *mcan_txefc = 0xFFFFFFFFU;
+    bool mcan850_ok = (*mcan_sidfc == 0x00FFFFFCU) && (*mcan_xidfc == 0x007FFFFCU) &&
+                      (*mcan_rxf0c == 0xFF7FFFFCU) && (*mcan_rxf1c == 0xFF7FFFFCU) &&
+                      (*mcan_txbc  == 0x7F3FFFFCU) && (*mcan_txefc == 0x3F3FFFFCU);
+    *mcan_sidfc = sid0; *mcan_xidfc = xid0; *mcan_rxf0c = rf0_0;
+    *mcan_rxf1c = rf1_0; *mcan_txbc = txbc0; *mcan_txefc = txefc0;
+    *mcan_cccr = cccr0;
+
+    volatile uint32_t *afec_seq2r = (volatile uint32_t *)0x4003C010U;
+    volatile uint32_t *afec_cwr   = (volatile uint32_t *)0x4003C050U;
+    uint32_t seq2r0 = *afec_seq2r, cwr0 = *afec_cwr;
+    *afec_seq2r = 0xFFFFFFFFU; *afec_cwr = 0xFFFFFFFFU;
+    bool afec850_ok = (*afec_seq2r == 0x0000FFFFU) && (*afec_cwr == 0x0FFF0FFFU);
+    *afec_seq2r = seq2r0; *afec_cwr = cwr0;
+
+    if (tc850_ok && mat850_ok && smc850_ok && mcan850_ok && afec850_ok) {
+        uart_puts("[NC-SAME70-R850] TC IER/CMR, MATRIX/SMC, MCAN FIFO/Filter & AFEC CWR/SEQ2R: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R850] TC IER/CMR, MATRIX/SMC, MCAN FIFO/Filter & AFEC CWR/SEQ2R: [FAIL]\n");
     }
     }
 }

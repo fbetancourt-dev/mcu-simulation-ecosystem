@@ -130,7 +130,7 @@ namespace Antmicro.Renode.Peripherals.Analog
             RegistersCollection.DefineRegister(0x0C) // AFEC_SEQ1R
                 .WithValueField(0, 32, valueProviderCallback: _ => seq1r, writeCallback: (_, val) => { if(CheckWriteProtection(0x0C)) seq1r = (uint)val; }, name: "AFEC_SEQ1R");
             RegistersCollection.DefineRegister(0x10) // AFEC_SEQ2R
-                .WithValueField(0, 32, valueProviderCallback: _ => seq2r, writeCallback: (_, val) => { if(CheckWriteProtection(0x10)) seq2r = (uint)val; }, name: "AFEC_SEQ2R");
+                .WithValueField(0, 32, valueProviderCallback: _ => seq2r, writeCallback: (_, val) => { if(CheckWriteProtection(0x10)) seq2r = (uint)val & 0x0000FFFFu; }, name: "AFEC_SEQ2R");
             RegistersCollection.DefineRegister(0x14) // AFEC_CHER
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => { if(CheckWriteProtection(0x14)) chsr |= ((uint)val & 0xFFFu); }, name: "AFEC_CHER");
             RegistersCollection.DefineRegister(0x18) // AFEC_CHDR
@@ -172,7 +172,7 @@ namespace Antmicro.Renode.Peripherals.Analog
                     return v;
                 }, name: "AFEC_OVER");
             RegistersCollection.DefineRegister(0x50) // AFEC_CWR
-                .WithValueField(0, 32, valueProviderCallback: _ => cwr, writeCallback: (_, val) => { if(CheckWriteProtection(0x50)) cwr = (uint)val; }, name: "AFEC_CWR");
+                .WithValueField(0, 32, valueProviderCallback: _ => cwr, writeCallback: (_, val) => { if(CheckWriteProtection(0x50)) cwr = (uint)val & 0x0FFF0FFFu; }, name: "AFEC_CWR");
             RegistersCollection.DefineRegister(0x54) // AFEC_CGR
                 .WithValueField(0, 32, valueProviderCallback: _ => cgr, writeCallback: (_, val) => { if(CheckWriteProtection(0x54)) cgr = (uint)val & 0x00FFFFFFu; }, name: "AFEC_CGR");
             RegistersCollection.DefineRegister(0x58) // AFEC_SHMR

@@ -1437,7 +1437,7 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
             break;
         case 0x04:
             if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
-            else { tc->cmr[ch] = val32; }
+            else { tc->cmr[ch] = (val32 & (1U << 15)) ? val32 : (val32 & 0x000FC7FFU); }
             break;
         case 0x08: /* TC_SMMR */
             if (tc->wpmr & 0x1U) { tc->wpsr = 1U | ((uint32_t)offset << 8); }
@@ -1456,11 +1456,11 @@ static void sam_tc_write(void *opaque, hwaddr offset, uint64_t value, unsigned s
             else { tc->rc[ch] = val32; }
             break;
         case 0x24:
-            tc->imr[ch] |= val32;
+            tc->imr[ch] = (tc->imr[ch] | val32) & 0x000000FFU;
             qemu_set_irq(tc->irq[ch], (tc->sr[ch] & tc->imr[ch] & 0xFFU) ? 1 : 0);
             break;
         case 0x28:
-            tc->imr[ch] &= ~val32;
+            tc->imr[ch] = (tc->imr[ch] & ~val32) & 0x000000FFU;
             qemu_set_irq(tc->irq[ch], (tc->sr[ch] & tc->imr[ch] & 0xFFU) ? 1 : 0);
             break;
         case 0x30:
@@ -1724,8 +1724,15 @@ static void sam_wpmr_block_write(void *opaque, hwaddr offset, uint64_t val, unsi
         v &= 0xFFFFFF3FU;
     } else if (blk->kind == SAM_BLK_I2SC && offset == 0x04) {
         v &= 0xFF3F771DU;
-    } else if (blk->kind == SAM_BLK_SMC && offset == 0x80) {
-        v &= 0x000F0001U;
+    } else if (blk->kind == SAM_BLK_SMC) {
+        if (offset < 0x40) {
+            uint32_t r = (uint32_t)(offset & 0xFU);
+            if (r == 0x00) v &= 0x3F3F3F3FU;
+            else if (r == 0x04) v &= 0x7F7F7F7FU;
+            else if (r == 0x08) v &= 0x01FF01FFU;
+        } else if (offset == 0x80) {
+            v &= 0x000F0001U;
+        }
     } else if (blk->kind == SAM_BLK_SDRAMC) {
         if (offset == 0x00) v &= 0x00000007U;
         else if (offset == 0x04) v &= 0x00000FFFU;

@@ -139,7 +139,7 @@ static void sam_matrix_write(void *opaque, hwaddr offset, uint64_t value, unsign
     } else if (offset >= 0x40 && offset < 0x80) {
         unsigned idx = (offset - 0x40) >> 2;
         if (idx < SAM_MATRIX_MAX_SLAVES) {
-            s->scfg[idx] = val32;
+            s->scfg[idx] = val32 & 0x003F01FFU;
         }
     } else if (offset >= 0x80 && offset < 0x100) {
         unsigned idx = (offset - 0x80) >> 3;
@@ -156,7 +156,7 @@ static void sam_matrix_write(void *opaque, hwaddr offset, uint64_t value, unsign
             s->mrcr = val32;
             break;
         case MATRIX_CCFG_CAN0:
-            s->ccfg_can0 = val32;
+            s->ccfg_can0 = (val32 & 0xFFFF0000U) | (s->ccfg_can0 & 0x0000FFFFU);
             break;
         case MATRIX_CCFG_SYSIO:
             s->ccfg_sysio = val32;
@@ -165,10 +165,10 @@ static void sam_matrix_write(void *opaque, hwaddr offset, uint64_t value, unsign
             s->ccfg_pccr = val32;
             break;
         case MATRIX_CCFG_DYNCKG:
-            s->ccfg_dynckg = val32;
+            s->ccfg_dynckg = val32 & 0x00000007U;
             break;
         case MATRIX_CCFG_USBMR:
-            s->ccfg_usbmr = val32;
+            s->ccfg_usbmr = val32 & 0x00000001U;
             break;
         case MATRIX_CCFG_SMCNFCS:
             s->ccfg_smcnfcs = val32 & 0x0000001FU;
