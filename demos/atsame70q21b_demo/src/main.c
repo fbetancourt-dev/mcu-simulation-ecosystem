@@ -948,6 +948,65 @@ static void test_fifos(void)
     } else {
         uart_puts("[NC-SAME70-R270] UART/USART WPKEY & Invalid-Key WPSR Latching: [FAIL]\n");
     }
+
+    /* R271-R290: QSPI_WPSR invalid-key, XDMAC_GRWS WO, MCAN0 TXBAR multi-buf, AES OFB/CFB */
+    volatile uint32_t *qspi_wpmr = (volatile uint32_t *)0x4007C0E4U;
+    volatile uint32_t *qspi_wpsr = (volatile uint32_t *)0x4007C0E8U;
+    *qspi_wpmr = 0x51535001U;
+    *qspi_wpmr = 0xBAD00000U;
+    uint32_t qspi_w = *qspi_wpsr;
+    bool qspi_key_ok = (qspi_w == ((0xE4U << 8) | 1U)) && (*qspi_wpsr == 0U);
+    *qspi_wpmr = 0x51535000U;
+
+    volatile uint32_t *xdmac_grws = (volatile uint32_t *)0x40078030U;
+    volatile uint32_t *xdmac_grwr = (volatile uint32_t *)0x40078034U;
+    *xdmac_grws = 0x00000001U;
+    bool xdmac_wo_ok = (*xdmac_grws == 0U);
+    *xdmac_grwr = 0x00000001U;
+
+    volatile uint32_t *mcan_cccr  = (volatile uint32_t *)0x40030018U;
+    volatile uint32_t *mcan_txbar = (volatile uint32_t *)0x400300D0U;
+    volatile uint32_t *mcan_txbto = (volatile uint32_t *)0x400300D8U;
+    *mcan_cccr = 0U; /* Exit INIT */
+    *mcan_txbar = (1U << 1);
+    bool mcan_mb_ok = ((*mcan_txbto & (1U << 1)) != 0U) && ((*mcan_txbar & (1U << 1)) == 0U);
+    *mcan_cccr = 1U;
+
+    volatile uint32_t *aes_cr     = (volatile uint32_t *)0x4006C000U;
+    volatile uint32_t *aes_mr     = (volatile uint32_t *)0x4006C004U;
+    volatile uint32_t *aes_keywr  = (volatile uint32_t *)0x4006C020U;
+    volatile uint32_t *aes_idatar = (volatile uint32_t *)0x4006C040U;
+    volatile uint32_t *aes_odatar = (volatile uint32_t *)0x4006C050U;
+    volatile uint32_t *aes_ivr    = (volatile uint32_t *)0x4006C060U;
+    uint32_t pt[4] = {0x11223344U, 0x55667788U, 0x99AABBCCU, 0xDDEEFF00U};
+    uint32_t ct[4] = {0};
+    bool aes_ofb_cfb_ok = true;
+    for (uint32_t mode = 2U; mode <= 3U; mode++) { /* 2=OFB, 3=CFB */
+        *aes_cr = (1U << 8); /* SWRST */
+        *aes_mr = (0U << 8) | (mode << 12) | 1U; /* SMOD=0, OPMOD=mode, CIPHER=1 */
+        for (int i = 0; i < 4; i++) aes_keywr[i] = 0x0F0E0D0CU - (uint32_t)i;
+        for (int i = 0; i < 4; i++) aes_ivr[i] = 0x01020304U + (uint32_t)i;
+        for (int i = 0; i < 4; i++) aes_idatar[i] = pt[i];
+        *aes_cr = 1U; /* START */
+        for (int i = 0; i < 4; i++) ct[i] = aes_odatar[i];
+        *aes_cr = (1U << 8); /* SWRST */
+        *aes_mr = (0U << 8) | (mode << 12) | 0U; /* CIPHER=0 */
+        for (int i = 0; i < 4; i++) aes_keywr[i] = 0x0F0E0D0CU - (uint32_t)i;
+        for (int i = 0; i < 4; i++) aes_ivr[i] = 0x01020304U + (uint32_t)i;
+        for (int i = 0; i < 4; i++) aes_idatar[i] = ct[i];
+        *aes_cr = 1U; /* START */
+        for (int i = 0; i < 4; i++) {
+            if (aes_odatar[i] != pt[i] || ct[i] == pt[i]) {
+                aes_ofb_cfb_ok = false;
+            }
+        }
+    }
+
+    if (qspi_key_ok && xdmac_wo_ok && mcan_mb_ok && aes_ofb_cfb_ok) {
+        uart_puts("[NC-SAME70-R290] QSPI_WPSR, XDMAC_GRWS WO, MCAN TXBAR & AES OFB/CFB: [PASS]\n");
+    } else {
+        uart_puts("[NC-SAME70-R290] QSPI_WPSR, XDMAC_GRWS WO, MCAN TXBAR & AES OFB/CFB: [FAIL]\n");
+    }
 }
 
 static void test_dacc(void)

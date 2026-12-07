@@ -1774,6 +1774,8 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->twihs_thr = 0;
     s->twihs_reg_ptr = 0;
     s->twihs_reg_latched = false;
+    s->twihs_wpmr = 0;
+    s->twihs_wpsr = 0;
     memset(s->tc_cmr, 0, sizeof(s->tc_cmr));
     memset(s->tc_cv, 0, sizeof(s->tc_cv));
     memset(s->tc_ra, 0, sizeof(s->tc_ra));
@@ -1811,6 +1813,24 @@ static void atsame70_soc_reset(DeviceState *dev)
     s->twihs_extra_sr[0] = 0x03000009U;
     s->twihs_extra_sr[1] = 0x03000009U;
     memset(s->tc_extra_bmr, 0, sizeof(s->tc_extra_bmr));
+    for (int i = 0; i < 6; i++) {
+        s->sys_blocks[i].wpmr = 0;
+        s->sys_blocks[i].wpsr = 0;
+        memset(s->sys_blocks[i].regs, 0, sizeof(s->sys_blocks[i].regs));
+    }
+    qemu_set_irq(s->pmc_irq, 0);
+    qemu_set_irq(s->eefc_irq, 0);
+    qemu_set_irq(s->twihs0_irq, 0);
+    for (int i = 0; i < 3; i++) {
+        qemu_set_irq(s->tc0_irq[i], 0);
+    }
+    qemu_set_irq(s->acc_irq, 0);
+    qemu_set_irq(s->wdt_irq, 0);
+    qemu_set_irq(s->rswdt_irq, 0);
+    qemu_set_irq(s->rtt_irq, 0);
+    qemu_set_irq(s->rtc_irq, 0);
+    qemu_set_irq(s->rstc_irq, 0);
+    qemu_set_irq(s->supc_irq, 0);
 }
 
 static void atsame70_soc_class_init(ObjectClass *klass, const void *data)

@@ -116,6 +116,7 @@ static void sam_trng_reset(DeviceState *dev)
     s->isr = 0;
     s->odata = 0;
     s->rng_state = 0x12345678;
+    qemu_set_irq(s->irq, 0);
 }
 
 static void sam_trng_init(Object *obj)
@@ -179,16 +180,22 @@ static void sam_aes_perform_encryption(SamAESState *s)
         iv_bytes[i * 4 + 3] = (uint8_t)((iv >> 24) & 0xFF);
     }
 
-    if (opmod == 4) { /* CTR: forward encrypt counter block & XOR */
+    if (opmod == 2 || opmod == 3 || opmod == 4) { /* OFB (2), CFB (3), CTR (4) */
         uint8_t keystream[16];
         AES_set_encrypt_key(key_bytes, key_bits, &aes_key);
         AES_encrypt(iv_bytes, keystream, &aes_key);
         for (int i = 0; i < 16; i++) {
             out_bytes[i] = in_bytes[i] ^ keystream[i];
         }
-        for (int b = 15; b >= 0; b--) {
-            if (++iv_bytes[b] != 0) {
-                break;
+        if (opmod == 2) { /* OFB chains keystream */
+            memcpy(iv_bytes, keystream, 16);
+        } else if (opmod == 3) { /* CFB-128 chains ciphertext */
+            memcpy(iv_bytes, encrypt ? out_bytes : in_bytes, 16);
+        } else { /* CTR increments 128-bit counter */
+            for (int b = 15; b >= 0; b--) {
+                if (++iv_bytes[b] != 0) {
+                    break;
+                }
             }
         }
         for (int i = 0; i < 4; i++) {
@@ -377,6 +384,7 @@ static void sam_aes_reset(DeviceState *dev)
     memset(s->idatar, 0, sizeof(s->idatar));
     memset(s->odatar, 0, sizeof(s->odatar));
     memset(s->ivr, 0, sizeof(s->ivr));
+    qemu_set_irq(s->irq, 0);
 }
 
 static void sam_aes_init(Object *obj)

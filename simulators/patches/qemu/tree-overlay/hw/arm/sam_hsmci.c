@@ -415,6 +415,7 @@ static void sam_hsmci_reset(DeviceState *dev)
     /* FAT32 BPB Signature 0x55AA at offset 510..511 */
     s->sector_data[510] = 0x55;
     s->sector_data[511] = 0xAA;
+    qemu_set_irq(s->irq, 0);
 }
 
 static const VMStateDescription vmstate_sam_hsmci = {

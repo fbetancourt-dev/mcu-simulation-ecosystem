@@ -193,6 +193,7 @@ static void sam_spi_reset(DeviceState *dev)
     s->wpmr = 0;
     s->wpsr = 0;
     s->jedec_state = 0;
+    qemu_set_irq(s->irq, 0);
 }
 
 static void sam_spi_realize(DeviceState *dev, Error **errp)

@@ -53,6 +53,7 @@ static void sam_dacc_reset_defaults(SamDaccState *s)
     s->ch_output[0] = 0;
     s->ch_output[1] = 0;
     sam_dacc_update_irq(s);
+    qemu_set_irq(s->dma_req, 0);
 }
 
 static bool sam_dacc_is_write_protected(SamDaccState *s, hwaddr offset)

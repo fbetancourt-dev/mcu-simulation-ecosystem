@@ -187,6 +187,8 @@ static void sam_qspi_mmio_write(void *opaque, hwaddr offset, uint64_t val64, uns
     case SAM_QSPI_WPMR:
         if ((val & 0xFFFFFF00) == SAM_QSPI_WPMR_WPKEY) {
             s->wpmr = val & SAM_QSPI_WPMR_WPEN;
+        } else if (s->wpmr & SAM_QSPI_WPMR_WPEN) {
+            s->wpsr = SAM_QSPI_WPSR_WPVS | (0xE4U << 8);
         }
         break;
 

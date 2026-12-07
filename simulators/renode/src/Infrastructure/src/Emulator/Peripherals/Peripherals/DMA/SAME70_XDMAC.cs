@@ -31,7 +31,6 @@ namespace Antmicro.Renode.Peripherals.DMA
             gs = 0;
             grs = 0;
             gws = 0;
-            grws = 0;
             gsws = 0;
             for(int i = 0; i < NumChannels; i++)
             {
@@ -267,10 +266,10 @@ namespace Antmicro.Renode.Peripherals.DMA
                 .WithValueField(0, 32, valueProviderCallback: _ => grs, writeCallback: (_, val) => grs = (uint)val, name: "XDMAC_GRS");
             RegistersCollection.DefineRegister(0x2C) // XDMAC_GWS
                 .WithValueField(0, 32, valueProviderCallback: _ => gws, writeCallback: (_, val) => gws = (uint)val, name: "XDMAC_GWS");
-            RegistersCollection.DefineRegister(0x30) // XDMAC_GRWS
-                .WithValueField(0, 32, valueProviderCallback: _ => grws, writeCallback: (_, val) => grws = (uint)val, name: "XDMAC_GRWS");
-            RegistersCollection.DefineRegister(0x34) // XDMAC_GRWR
-                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => grws &= ~(uint)val, name: "XDMAC_GRWR");
+            RegistersCollection.DefineRegister(0x30) // XDMAC_GRWS (Write-Only)
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => grs |= (uint)val, name: "XDMAC_GRWS");
+            RegistersCollection.DefineRegister(0x34) // XDMAC_GRWR (Write-Only)
+                .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) => grs &= ~(uint)val, name: "XDMAC_GRWR");
             RegistersCollection.DefineRegister(0x38) // XDMAC_GSWR
                 .WithValueField(0, 32, FieldMode.Write, writeCallback: (_, val) =>
                 {
@@ -281,6 +280,7 @@ namespace Antmicro.Renode.Peripherals.DMA
                         if((v & (1u << i)) != 0 && (gs & (1u << i)) != 0)
                         {
                             TransferChannel(i, true);
+                            gsws &= ~(1u << i);
                         }
                     }
                 }, name: "XDMAC_GSWR");
@@ -367,7 +367,6 @@ namespace Antmicro.Renode.Peripherals.DMA
         private uint gs;
         private uint grs;
         private uint gws;
-        private uint grws;
         private uint gsws;
     }
 }

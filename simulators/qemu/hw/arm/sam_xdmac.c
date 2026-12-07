@@ -263,7 +263,7 @@ static uint64_t sam_xdmac_read(void *opaque, hwaddr offset, unsigned size)
         case XDMAC_GS:    return s->gs;
         case XDMAC_GRS:   return s->grs;
         case XDMAC_GWS:   return s->gws;
-        case XDMAC_GRWS:  return s->grws;
+        case XDMAC_GRWS:  return 0; /* Write-Only per DS60001527D §36.6.1.12 */
         case XDMAC_GSWS:  return s->gsws;
         default:          return 0;
         }
@@ -360,6 +360,7 @@ static void sam_xdmac_write(void *opaque, hwaddr offset, uint64_t value, unsigne
             for (int i = 0; i < SAM_XDMAC_NUM_CHANNELS; i++) {
                 if ((val32 & (1U << i)) && (s->gs & (1U << i))) {
                     sam_xdmac_transfer_channel(s, i, true);
+                    s->gsws &= ~(1U << i);
                 }
             }
             break;
