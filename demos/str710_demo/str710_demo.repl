@@ -1,5 +1,11 @@
 // STMicroelectronics STR710FZ2 Platform Description (legacy alias: STR710RZ, ARM7TDMI / ARMv4T @ 66MHz)
 // 256KB Flash + 16KB Data Flash, 64KB SRAM, Native C# APB1 / APB2 Peripherals (RM0002)
+//
+// Silicon Limitations & Errata Notes (STR71xF Datasheet Rev 12 / RM0002):
+// - No standalone Errata Sheet: silicon notes are integrated into RM0002, Datasheet, and AN1782/AN2100.
+// - HDLC: deprecated in later RM0002 revisions due to silicon bugs (inverted REN/TEN readback, FM0/Manchester).
+// - I2C/BSPI/HDLC Mux (Datasheet Sec. 3.1): I2C0 shares P1.13/P1.14 with HDLC; I2C1 muxed with BSPI (max 2xSPI+1xI2C or 1xSPI+2xI2C).
+// - JTAG Recovery: repurposing JTAG pins requires alternate BOOT mode or holding RESET to regain debug access.
 
 cpu: CPU.ARMv7R @ sysbus
     cpuType: "arm7tdmi"
@@ -24,9 +30,18 @@ flash_regs: MemoryControllers.STR71x_FMI @ sysbus 0x40100000
 sram: Memory.MappedMemory @ sysbus 0x20000000
     size: 0x00010000
 
-// External Memory Interface (EMI) @ 0x60000000 (64MB: 4 banks x 16MB) & Controller @ 0x6C000000
-emi_mem: Memory.MappedMemory @ sysbus 0x60000000
-    size: 0x04000000
+// External Memory Interface (EMI): 4x 16MB banks with 16MB gaps & Controller @ 0x6C000000
+emi_bank0: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x01000000
+
+emi_bank1: Memory.MappedMemory @ sysbus 0x62000000
+    size: 0x01000000
+
+emi_bank2: Memory.MappedMemory @ sysbus 0x64000000
+    size: 0x01000000
+
+emi_bank3: Memory.MappedMemory @ sysbus 0x66000000
+    size: 0x01000000
 
 emi: MemoryControllers.STR71x_EMI @ sysbus 0x6C000000
 
@@ -34,8 +49,9 @@ emi: MemoryControllers.STR71x_EMI @ sysbus 0x6C000000
 prccu: Miscellaneous.STR71x_PRCCU @ sysbus 0xA0000000
     flash: flash
     sram: sram
-    emi: emi_mem
+    emi: emi_bank0
     emiController: emi
+    eicController: eic
     IRQ -> eic@2
 
 // APB1 Bus Bridge & Peripherals (0xC0000000)
@@ -124,13 +140,15 @@ ioport1: GPIOPort.STR71x_IOPort @ sysbus 0xE0004000
     apbBit: 3
 
 ioport2: GPIOPort.STR71x_IOPort @ sysbus 0xE0005000
-    defaultPd: 0x0000
+    defaultPd: 0x0001
+    resetOutputMask: 0x0001
     apb: apb2_ctrl
     apbBit: 4
 
 adc: Analog.STR71x_ADC @ sysbus 0xE0007000
     apb: apb2_ctrl
     apbBit: 6
+    prccu: prccu
     IRQ -> eic@18
 
 ckout: Miscellaneous.STR71x_CKOUT @ sysbus 0xE0008000

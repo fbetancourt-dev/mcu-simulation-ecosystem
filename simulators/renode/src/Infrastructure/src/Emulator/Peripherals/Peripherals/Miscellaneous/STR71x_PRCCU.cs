@@ -10,21 +10,55 @@ using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.CPU;
+using Antmicro.Renode.Peripherals.IRQControllers;
 using Antmicro.Renode.Peripherals.Memory;
+using Antmicro.Renode.Peripherals.Timers;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Miscellaneous
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_PRCCU : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_PRCCU(IMachine machine, MappedMemory flash = null, MappedMemory sram = null, MappedMemory emi = null, ulong baseOscillatorHz = 16000000, MemoryControllers.STR71x_EMI emiController = null) : base(machine)
+        public enum LowPowerMode
+        {
+            None,
+            Wfi,
+            LpWfi,
+            Stop,
+            Standby
+        }
+
+        public STR71x_PRCCU(IMachine machine, MappedMemory flash = null, MappedMemory sram = null, MappedMemory emi = null, ulong baseOscillatorHz = 16000000, MemoryControllers.STR71x_EMI emiController = null, uint bootPins = 0, bool pkg64 = false, STR71x_EIC eicController = null) : base(machine)
         {
             this.flash = flash;
             this.sram = sram;
             this.emi = emi;
             this.baseOscillatorHz = baseOscillatorHz;
             this.EmiController = emiController;
+            this.EicController = eicController;
+            this.bootPins = bootPins & 0x3u;
+            this.pkg64 = pkg64;
             IRQ = new GPIO();
+
+            wrenTimer = new LimitTimer(machine.ClockSource, baseOscillatorHz, this, "wren_timer", 64, direction: Direction.Ascending, enabled: false, workMode: WorkMode.OneShot, eventEnabled: true);
+            wrenTimer.LimitReached += () =>
+            {
+                pwrcr &= ~(1u << 15);
+                wrenTimer.Enabled = false;
+            };
+
+            pll2LockTimer = new LimitTimer(machine.ClockSource, 1000000, this, "pll2_lock_timer", 100, direction: Direction.Ascending, enabled: false, workMode: WorkMode.OneShot, eventEnabled: true);
+            pll2LockTimer.LimitReached += () =>
+            {
+                if((pll2cr & (1u << 7)) != 0)
+                {
+                    pll2cr |= (1u << 15);
+                }
+                pll2LockTimer.Enabled = false;
+            };
+
             DefineRegisters();
             Reset();
         }
@@ -35,6 +69,18 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public bool IsInLowPowerMode { get; private set; }
 
+        public LowPowerMode CurrentLowPowerMode { get; private set; }
+
+        public bool IsUsbClockEnabled => (pll2cr & (1u << 8)) != 0;
+
+        public bool IsPll2Locked => (pll2cr & (1u << 15)) != 0;
+
+        public bool IsPeripheralPowerDown(int bit) => (bit == 0 || bit == 1 || bit == 3) && (per & (1u << bit)) == 0;
+
+        public uint PerPowerDownMask => (~per) & 0x0Bu;
+
+        public STR71x_EIC EicController { get; set; }
+
         public void RecordResetCause(uint rstrMask)
         {
             rstr |= (rstrMask & 0x0007u);
@@ -44,9 +90,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             if(IsInLowPowerMode)
             {
+                var wasStandby = CurrentLowPowerMode == LowPowerMode.Standby;
                 IsInLowPowerMode = false;
+                CurrentLowPowerMode = LowPowerMode.None;
                 ccr &= ~0x0006u;
+                smr |= 0x0001u;
                 pwrcr &= ~(1u << 6);
+                if(wasStandby)
+                {
+                    RecordResetCause(0x0001u);
+                }
             }
         }
 
@@ -62,12 +115,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             pdivr = 0x00000000;
             rstr = 0x00000000;
             pll2cr = 0x00000000;
-            bootcr = 0x00000000;
+            bootcr = 0x01C0u | (pkg64 ? 0x0200u : 0u) | (bootPins & 0x3u);
             pwrcr = 0x00000000;
+            wrenTimer.Enabled = false;
+            pll2LockTimer.Enabled = false;
             IsInLowPowerMode = false;
-            if(currentBootMode != 0x0u)
+            CurrentLowPowerMode = LowPowerMode.None;
+            if(currentBootMode != (bootPins & 0x3u))
             {
-                ApplyBootRemap(0x0u);
+                ApplyBootRemap(bootPins & 0x3u);
             }
             RecalculateClocks();
             IRQ.Unset();
@@ -102,12 +158,45 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     sysClk = (rclk * mulTable[mulIdx]) / div;
                 }
             }
+            var mdiv = 1u << (int)(mdivr & 0x3u);
+            var mclk = Math.Max(1ul, sysClk / mdiv);
+            wrenTimer.Frequency = mclk;
+
             var pdiv2 = 1u << (int)((pdivr >> 8) & 0x3u);
             var apb2 = Math.Max(1ul, sysClk / pdiv2);
             if(apb2 != CurrentApb2ClockHz)
             {
                 CurrentApb2ClockHz = apb2;
                 PeripheralClockChanged?.Invoke(apb2);
+            }
+        }
+
+        private void UpdateLowPowerState()
+        {
+            if((pwrcr & (1u << 6)) != 0)
+            {
+                CurrentLowPowerMode = LowPowerMode.Standby;
+                IsInLowPowerMode = true;
+            }
+            else if((ccr & 0x0004u) != 0)
+            {
+                CurrentLowPowerMode = LowPowerMode.LpWfi;
+                IsInLowPowerMode = true;
+            }
+            else if((ccr & 0x0002u) != 0)
+            {
+                CurrentLowPowerMode = LowPowerMode.Wfi;
+                IsInLowPowerMode = true;
+            }
+            else if((smr & 0x0001u) == 0)
+            {
+                CurrentLowPowerMode = LowPowerMode.Stop;
+                IsInLowPowerMode = true;
+            }
+            else
+            {
+                CurrentLowPowerMode = LowPowerMode.None;
+                IsInLowPowerMode = false;
             }
         }
 
@@ -136,11 +225,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 return;
             }
 
+            var bootWindowSize = Math.Min((ulong)target.Size, 0x00040000UL);
             if(sysbus.WhatIsAt(0x00000000) != null)
             {
                 sysbus.UnregisterFromAddress(0x00000000);
             }
-            sysbus.Register(target, new BusPointRegistration(0x00000000));
+            sysbus.Register(target, new BusRangeRegistration(0x00000000, bootWindowSize));
             if(flash != null && sysbus.WhatIsAt(0x40000000) == null)
             {
                 sysbus.Register(flash, new BusPointRegistration(0x40000000));
@@ -154,6 +244,21 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 sysbus.Register(emi, new BusPointRegistration(0x60000000));
             }
             currentBootMode = bootMode;
+
+            try
+            {
+                foreach(var cpu in sysbus.GetCPUs())
+                {
+                    if(cpu is TranslationCPU tcpu)
+                    {
+                        tcpu.InvalidateTranslationBlocks();
+                    }
+                }
+            }
+            catch(Exception ex)
+            {
+                this.Log(LogLevel.Debug, "Failed to invalidate CPU translation blocks on boot remap: {0}", ex.Message);
+            }
         }
 
         private void DefineRegisters()
@@ -164,7 +269,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     writeCallback: (_, val) =>
                     {
                         ccr = (uint)val;
-                        IsInLowPowerMode = (ccr & 0x0006u) != 0 || (pwrcr & (1u << 6)) != 0;
+                        UpdateLowPowerState();
                     }, name: "RCCU_CCR");
 
             Registers.RCCU_CFR.Define(this)
@@ -181,7 +286,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         {
                             v &= ~0x1u;
                         }
-                        cfr = (cfr & 0x00000002u) | (v & ~0x00000002u);
+                        // Bits [14:11] are W1C (rc_w1), bit 1 (LOCK) is RO
+                        const uint w1cMask = 0x7800u;
+                        var clearedFlags = cfr & ~(v & w1cMask);
+                        cfr = (clearedFlags & (0x00000002u | w1cMask)) | (v & ~(0x00000002u | w1cMask));
                         RecalculateClocks();
                     }, name: "RCCU_CFR");
 
@@ -211,8 +319,17 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Registers.RCCU_SMR.Define(this)
                 .WithValueField(0, 32,
                     valueProviderCallback: _ => smr,
-                    writeCallback: (_, val) => smr = (uint)val & 0x0003u,
-                    name: "RCCU_SMR");
+                    writeCallback: (_, val) =>
+                    {
+                        var v = (uint)val & 0x0003u;
+                        if((v & 0x1u) == 0 && (EicController?.HasPendingInterruptWithoutIvrRead ?? false))
+                        {
+                            this.Log(LogLevel.Warning, "RCCU_SMR.HALT blocked by pending interrupt without EIC_IVR read (silicon erratum)");
+                            v |= 0x1u;
+                        }
+                        smr = v;
+                        UpdateLowPowerState();
+                    }, name: "RCCU_SMR");
 
             Registers.PCU_MDIVR.Define(this)
                 .WithValueField(0, 32,
@@ -250,10 +367,20 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => pll2cr,
                     writeCallback: (_, val) =>
                     {
-                        pll2cr = (uint)val & 0x07FFu;
+                        var prevLock = pll2cr & (1u << 15);
+                        pll2cr = ((uint)val & 0x07FFu) | prevLock;
                         if((pll2cr & (1u << 7)) != 0)
                         {
-                            pll2cr |= (1u << 15);
+                            if((pll2cr & (1u << 15)) == 0)
+                            {
+                                pll2LockTimer.Reset();
+                                pll2LockTimer.Enabled = true;
+                            }
+                        }
+                        else
+                        {
+                            pll2LockTimer.Enabled = false;
+                            pll2cr &= ~(1u << 15);
                         }
                     }, name: "PCU_PLL2CR");
 
@@ -262,8 +389,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => bootcr,
                     writeCallback: (_, val) =>
                     {
-                        var roBits = bootcr & 0x0070u;
-                        var next = ((uint)val & 0xFF8Fu) | roBits;
+                        const uint roMask = 0x0270u; // RO bits [9, 6, 5, 4]
+                        var roBits = bootcr & roMask;
+                        var next = ((uint)val & ~roMask & 0xFFFFu) | roBits;
                         var nextBm = next & 0x3u;
                         if(nextBm != currentBootMode)
                         {
@@ -279,12 +407,28 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     writeCallback: (_, val) =>
                     {
                         var v = (uint)val & 0xFFFFu;
-                        var wren = ((v & (1u << 15)) != 0) || ((pwrcr & (1u << 15)) != 0);
-                        if(wren)
+                        if((pwrcr & (1u << 15)) == 0)
                         {
-                            pwrcr = v;
-                            IsInLowPowerMode = (ccr & 0x0006u) != 0 || (pwrcr & (1u << 6)) != 0;
+                            if((v & (1u << 15)) != 0)
+                            {
+                                pwrcr |= (1u << 15);
+                                wrenTimer.Reset();
+                                wrenTimer.Enabled = true;
+                            }
+                            return;
                         }
+
+                        pwrcr = v;
+                        if((pwrcr & (1u << 15)) != 0)
+                        {
+                            wrenTimer.Reset();
+                            wrenTimer.Enabled = true;
+                        }
+                        else
+                        {
+                            wrenTimer.Enabled = false;
+                        }
+                        UpdateLowPowerState();
                     }, name: "PCU_PWRCR");
         }
 
@@ -292,6 +436,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly MappedMemory sram;
         private readonly MappedMemory emi;
         private readonly ulong baseOscillatorHz;
+        private readonly uint bootPins;
+        private readonly bool pkg64;
+        private readonly LimitTimer wrenTimer;
+        private readonly LimitTimer pll2LockTimer;
         private uint currentBootMode = 0x0u;
 
         private uint ccr;

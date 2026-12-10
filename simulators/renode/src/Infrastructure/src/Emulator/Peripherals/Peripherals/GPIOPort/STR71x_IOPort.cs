@@ -16,11 +16,13 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_IOPort : BaseGPIOPort, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
     {
-        public STR71x_IOPort(IMachine machine, ushort defaultPd = 0x3000, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine, NumberOfPins)
+        public STR71x_IOPort(IMachine machine, ushort defaultPd = 0x3000, STR71x_APBBridge apb = null, int apbBit = -1, ushort forcedOutputMask = 0x0000, ushort resetOutputMask = 0x0000) : base(machine, NumberOfPins)
         {
             this.defaultPd = defaultPd;
             this.apb = apb;
             this.apbBit = apbBit;
+            this.forcedOutputMask = forcedOutputMask;
+            this.resetOutputMask = resetOutputMask;
             RegistersCollection = new DoubleWordRegisterCollection(this);
             DefineRegisters();
             Reset();
@@ -40,9 +42,6 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             RegistersCollection.Write(offset, value);
         }
 
-        private readonly STR71x_APBBridge apb;
-        private readonly int apbBit;
-
         public override void OnGPIO(int number, bool value)
         {
             base.OnGPIO(number, value);
@@ -58,8 +57,8 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             RegistersCollection.Reset();
             Array.Clear(externalDriven, 0, externalDriven.Length);
             pc0 = 0xFFFF;
-            pc1 = 0xFFFF;
-            pc2 = 0;
+            pc1 = (ushort)(0xFFFF & ~resetOutputMask);
+            pc2 = resetOutputMask;
             pd = defaultPd;
             var outputMask = GetOutputMask();
             for(var i = 0; i < NumberOfPins; i++)
@@ -77,7 +76,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
 
         private ushort GetOutputMask()
         {
-            return (ushort)((pc2 & ~pc1) | 0x0700);
+            return (ushort)((pc2 & ~pc1) | forcedOutputMask);
         }
 
         private void UpdateConnections(ushort oldMask, ushort oldPd)
@@ -162,7 +161,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                         var outputMask = GetOutputMask();
                         pd = (ushort)val;
                         UpdateConnections(outputMask, oldPd);
-                        if(defaultPd != 0)
+                        if(defaultPd != 0 && defaultPd != 0x0001)
                         {
                             if(((oldPd ^ pd) & (1 << 8)) != 0)
                             {
@@ -183,6 +182,10 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
 
         private readonly bool[] externalDriven = new bool[NumberOfPins];
         private readonly ushort defaultPd;
+        private readonly ushort forcedOutputMask;
+        private readonly ushort resetOutputMask;
+        private readonly STR71x_APBBridge apb;
+        private readonly int apbBit;
         private ushort pc0;
         private ushort pc1;
         private ushort pc2;

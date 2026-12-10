@@ -74,11 +74,12 @@ namespace Antmicro.Renode.Peripherals.SPI
 
         private void EnqueueRx(ushort word)
         {
-            if(rxFifo.Count < 10)
+            var maxDepth = (csr2 & 0x0001) != 0 ? 1 : 10; // DFIFO (bit 0) = 1 -> 1-word depth
+            if(rxFifo.Count < maxDepth)
             {
                 rxFifo.Enqueue(word);
                 csr2 |= 0x0010;
-                if(rxFifo.Count == 10)
+                if(rxFifo.Count == maxDepth)
                 {
                     csr2 |= 0x000C; // RFF
                 }
@@ -119,7 +120,8 @@ namespace Antmicro.Renode.Peripherals.SPI
                 .WithValueField(0, 16, FieldMode.Write,
                     writeCallback: (_, val) =>
                     {
-                        if((csr1 & 0x0001) != 0)
+                        // Require both BSPE (bit 0) and MSTR (bit 1) to initiate master transfers
+                        if((csr1 & 0x0003) == 0x0003)
                         {
                             var v = (ushort)val;
                             if(TryGetByAddress(0, out var slave))
@@ -130,10 +132,13 @@ namespace Antmicro.Renode.Peripherals.SPI
                             else if(v == 0x9F)
                             {
                                 rxFifo.Clear();
-                                rxFifo.Enqueue(0xEF);
-                                rxFifo.Enqueue(0x40);
-                                rxFifo.Enqueue(0x18);
-                                csr2 |= 0x0010;
+                                csr2 &= unchecked((ushort)~0x002C);
+                                EnqueueRx(0xEF);
+                                if((csr2 & 0x0001) == 0)
+                                {
+                                    EnqueueRx(0x40);
+                                    EnqueueRx(0x18);
+                                }
                             }
                             else
                             {
@@ -150,12 +155,15 @@ namespace Antmicro.Renode.Peripherals.SPI
                     writeCallback: (_, val) =>
                     {
                         csr1 = (ushort)val;
-                        if((csr1 & 0x0001) == 0)
+                        if((csr1 & 0x0001) == 0 || (csr1 & 0x0002) == 0)
                         {
                             if(TryGetByAddress(0, out var slave))
                             {
                                 slave.FinishTransmission();
                             }
+                        }
+                        if((csr1 & 0x0001) == 0)
+                        {
                             rxFifo.Clear();
                             csr2Latched = false;
                             csr2 = (ushort)((csr2 & ~0x003C) | 0x0040);
@@ -165,7 +173,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                 .WithReservedBits(16, 16);
 
             Registers.CSR2.Define(this)
-                .WithValueField(0, 16, FieldMode.Read,
+                .WithValueField(0, 16,
                     valueProviderCallback: _ =>
                     {
                         if((csr2 & 0x0020) != 0)
@@ -173,6 +181,11 @@ namespace Antmicro.Renode.Peripherals.SPI
                             csr2Latched = true;
                         }
                         return csr2;
+                    },
+                    writeCallback: (_, val) =>
+                    {
+                        // DFIFO (bit 0) is writable to configure 1-word (1) vs 10-word (0) RX FIFO depth
+                        csr2 = (ushort)((csr2 & ~0x0001) | ((ushort)val & 0x0001));
                     }, name: "BSPI_CSR2")
                 .WithReservedBits(16, 16);
 

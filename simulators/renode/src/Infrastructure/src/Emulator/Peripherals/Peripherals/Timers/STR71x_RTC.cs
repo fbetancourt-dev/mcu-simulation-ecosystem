@@ -58,10 +58,16 @@ namespace Antmicro.Renode.Peripherals.Timers
             timer.Divider = 1;
             timer.Enabled = true;
             counter = 0;
+            pendingCounter = 0;
             crh = 0x0000;
             crl = 0x0028; // RTOFF = 1 | RSF = 1 (synchronized)
             prl = 0x00007FFF;
+            pendingPrl = 0x00007FFF;
             alr = 0xFFFFFFFF;
+            pendingAlr = 0xFFFFFFFF;
+            prlDirty = false;
+            counterDirty = false;
+            alrDirty = false;
             IRQ.Unset();
         }
 
@@ -71,6 +77,10 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         private void OnSecondTick()
         {
+            if(prl == 0)
+            {
+                return;
+            }
             counter++;
             crl |= 0x0001; // SECF
             if(counter == alr)
@@ -104,14 +114,31 @@ namespace Antmicro.Renode.Peripherals.Timers
 
             Registers.CRL.Define(this)
                 .WithValueField(0, 16,
-                    valueProviderCallback: _ => (ushort)(crl | 0x0020),
+                    valueProviderCallback: _ => crl,
                     writeCallback: (_, val) =>
                     {
                         var v = (ushort)val;
+                        var wasCnf = (crl & 0x0010) != 0;
+                        var nowCnf = (v & 0x0010) != 0;
+
+                        if(!wasCnf && nowCnf)
+                        {
+                            pendingPrl = prl;
+                            pendingCounter = counter;
+                            pendingAlr = alr;
+                            prlDirty = false;
+                            counterDirty = false;
+                            alrDirty = false;
+                        }
+                        else if(wasCnf && !nowCnf)
+                        {
+                            CommitPendingConfiguration();
+                        }
+
                         // SECF/ALRF/OWF (bits 2:0) are rc_w0 (write 0 clears, write 1 has no effect);
                         // RSF (bit 3) is set by hardware when CNF clears or stays synchronized
-                        var rsf = (v & 0x0010) == 0 ? (ushort)0x0008 : (ushort)(crl & v & 0x0008);
-                        crl = (ushort)((crl & 0x0020) | (crl & (v & 0x0007)) | rsf | (v & 0x0010));
+                        var rsf = !nowCnf ? (ushort)0x0008 : (ushort)(crl & v & 0x0008);
+                        crl = (ushort)(0x0020 | (crl & (v & 0x0007)) | rsf | (v & 0x0010));
                         UpdateInterrupt();
                     }, name: "RTC_CRL")
                 .WithReservedBits(16, 16);
@@ -120,11 +147,12 @@ namespace Antmicro.Renode.Peripherals.Timers
                 .WithValueField(0, 16, FieldMode.Write,
                     writeCallback: (_, val) =>
                     {
-                        prl = (prl & 0x0000FFFFu) | (((uint)val & 0xFu) << 16);
-                        timer.Enabled = false;
-                        timer.Limit = prl + 1;
-                        timer.Value = 0;
-                        timer.Enabled = true;
+                        if((crl & 0x0010) == 0) // Requires CNF == 1
+                        {
+                            return;
+                        }
+                        pendingPrl = (pendingPrl & 0x0000FFFFu) | (((uint)val & 0xFu) << 16);
+                        prlDirty = true;
                     }, name: "RTC_PRLH")
                 .WithReservedBits(16, 16);
 
@@ -132,11 +160,12 @@ namespace Antmicro.Renode.Peripherals.Timers
                 .WithValueField(0, 16, FieldMode.Write,
                     writeCallback: (_, val) =>
                     {
-                        prl = (prl & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
-                        timer.Enabled = false;
-                        timer.Limit = prl + 1;
-                        timer.Value = 0;
-                        timer.Enabled = true;
+                        if((crl & 0x0010) == 0) // Requires CNF == 1
+                        {
+                            return;
+                        }
+                        pendingPrl = (pendingPrl & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
+                        prlDirty = true;
                     }, name: "RTC_PRLL")
                 .WithReservedBits(16, 16);
 
@@ -165,7 +194,12 @@ namespace Antmicro.Renode.Peripherals.Timers
                     valueProviderCallback: _ => (ushort)((counter >> 16) & 0xFFFF),
                     writeCallback: (_, val) =>
                     {
-                        counter = (counter & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16);
+                        if((crl & 0x0010) == 0) // Requires CNF == 1
+                        {
+                            return;
+                        }
+                        pendingCounter = (pendingCounter & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16);
+                        counterDirty = true;
                     }, name: "RTC_CNTH")
                 .WithReservedBits(16, 16);
 
@@ -174,29 +208,86 @@ namespace Antmicro.Renode.Peripherals.Timers
                     valueProviderCallback: _ => (ushort)(counter & 0xFFFF),
                     writeCallback: (_, val) =>
                     {
-                        counter = (counter & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
+                        if((crl & 0x0010) == 0) // Requires CNF == 1
+                        {
+                            return;
+                        }
+                        pendingCounter = (pendingCounter & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
+                        counterDirty = true;
                     }, name: "RTC_CNTL")
                 .WithReservedBits(16, 16);
 
             Registers.ALRH.Define(this)
                 .WithValueField(0, 16, FieldMode.Write,
-                    writeCallback: (_, val) => alr = (alr & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16),
+                    writeCallback: (_, val) =>
+                    {
+                        if((crl & 0x0010) == 0) // Requires CNF == 1
+                        {
+                            return;
+                        }
+                        pendingAlr = (pendingAlr & 0x0000FFFFu) | (((uint)val & 0xFFFFu) << 16);
+                        alrDirty = true;
+                    },
                     name: "RTC_ALRH")
                 .WithReservedBits(16, 16);
 
             Registers.ALRL.Define(this)
                 .WithValueField(0, 16, FieldMode.Write,
-                    writeCallback: (_, val) => alr = (alr & 0xFFFF0000u) | ((uint)val & 0xFFFFu),
+                    writeCallback: (_, val) =>
+                    {
+                        if((crl & 0x0010) == 0) // Requires CNF == 1
+                        {
+                            return;
+                        }
+                        pendingAlr = (pendingAlr & 0xFFFF0000u) | ((uint)val & 0xFFFFu);
+                        alrDirty = true;
+                    },
                     name: "RTC_ALRL")
                 .WithReservedBits(16, 16);
         }
 
+        private void CommitPendingConfiguration()
+        {
+            if(prlDirty)
+            {
+                prl = pendingPrl;
+                timer.Enabled = false;
+                if(prl == 0)
+                {
+                    timer.Value = 0;
+                }
+                else
+                {
+                    timer.Limit = prl + 1;
+                    timer.Value = 0;
+                    timer.Enabled = true;
+                }
+                prlDirty = false;
+            }
+            if(counterDirty)
+            {
+                counter = pendingCounter;
+                counterDirty = false;
+            }
+            if(alrDirty)
+            {
+                alr = pendingAlr;
+                alrDirty = false;
+            }
+        }
+
         private readonly LimitTimer timer;
         private uint counter;
+        private uint pendingCounter;
         private ushort crh;
         private ushort crl;
         private uint prl;
+        private uint pendingPrl;
         private uint alr;
+        private uint pendingAlr;
+        private bool prlDirty;
+        private bool counterDirty;
+        private bool alrDirty;
 
         private enum Registers : long
         {

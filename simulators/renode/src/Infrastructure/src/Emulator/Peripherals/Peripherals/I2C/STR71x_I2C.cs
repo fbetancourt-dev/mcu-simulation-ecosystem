@@ -14,8 +14,8 @@ using Antmicro.Renode.Peripherals.Miscellaneous;
 
 namespace Antmicro.Renode.Peripherals.I2C
 {
-    [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
-    public class STR71x_I2C : SimpleContainer<II2CPeripheral>, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
+    [AllowedTranslations(AllowedTranslation.ByteToWord)]
+    public class STR71x_I2C : SimpleContainer<II2CPeripheral>, IWordPeripheral, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
     {
         public STR71x_I2C(IMachine machine, ushort defaultDeviceId = 0x00C7, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
         {
@@ -27,6 +27,20 @@ namespace Antmicro.Renode.Peripherals.I2C
             RegistersCollection = new DoubleWordRegisterCollection(this);
             DefineRegisters();
             Reset();
+        }
+
+        public ushort ReadWord(long offset)
+        {
+            return (ushort)RegistersCollection.Read(offset);
+        }
+
+        public void WriteWord(long offset, ushort value)
+        {
+            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
+            {
+                return;
+            }
+            RegistersCollection.Write(offset, value);
         }
 
         public uint ReadDoubleWord(long offset)
@@ -57,6 +71,7 @@ namespace Antmicro.Renode.Peripherals.I2C
             oar2 = 0;
             dr = defaultDeviceId;
             eccr = 0;
+            sr1Read = false;
             sr2Read = false;
             activeSlave?.FinishTransmission();
             activeSlave = null;
@@ -110,18 +125,20 @@ namespace Antmicro.Renode.Peripherals.I2C
                         if(sr2Read)
                         {
                             var hadEndad = (sr2 & 0x0020) != 0;
-                            sr2 &= unchecked((ushort)~0x003E); // ENDAD | AF | STOPF | ARLO | BERR cleared after SR2 read + CR write
+                            sr2 &= unchecked((ushort)~0x003E); // ENDAD | AF | STOPF | ARLO | BERR cleared after SR1 + SR2 read + CR write
                             sr1 &= unchecked((ushort)~0x0080); // EVF
                             if(hadEndad && activeSlave != null)
                             {
                                 sr1 |= 0x0088; // Ready for first byte (EV7/EV8: BTF | EVF)
                             }
+                            sr1Read = false;
                             sr2Read = false;
                         }
                         if((cr & 0x0020) == 0) // PE=0
                         {
                             FlushActiveTransfer(true);
                             activeReadMode = false;
+                            sr1Read = false;
                             sr2Read = false;
                             cr &= unchecked((ushort)~0x000A);
                             sr1 = 0;
@@ -153,13 +170,20 @@ namespace Antmicro.Renode.Peripherals.I2C
                 .WithReservedBits(16, 16);
 
             Registers.SR1.Define(this)
-                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ => sr1, name: "I2C_SR1")
+                .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ =>
+                {
+                    sr1Read = true;
+                    return sr1;
+                }, name: "I2C_SR1")
                 .WithReservedBits(16, 16);
 
             Registers.SR2.Define(this)
                 .WithValueField(0, 16, FieldMode.Read, valueProviderCallback: _ =>
                 {
-                    sr2Read = true;
+                    if(sr1Read)
+                    {
+                        sr2Read = true;
+                    }
                     return sr2;
                 }, name: "I2C_SR2")
                 .WithReservedBits(16, 16);
@@ -191,6 +215,11 @@ namespace Antmicro.Renode.Peripherals.I2C
                     {
                         if(activeSlave != null && activeReadMode)
                         {
+                            if(!sr1Read && (sr1 & 0x0008) != 0)
+                            {
+                                return dr;
+                            }
+                            sr1Read = false;
                             var bytes = activeSlave.Read(1);
                             dr = (bytes != null && bytes.Length > 0) ? bytes[0] : (ushort)0xFF;
                             if((cr & 0x0004) != 0) // ACK=1 -> next byte ready
@@ -203,9 +232,10 @@ namespace Antmicro.Renode.Peripherals.I2C
                             }
                             UpdateInterrupts();
                         }
-                        else if((sr1 & 0x0088) != 0)
+                        else if((sr1 & 0x0008) != 0 && sr1Read)
                         {
-                            sr1 &= unchecked((ushort)~0x0088); // Clear BTF & EVF on DR read
+                            sr1Read = false;
+                            sr1 &= unchecked((ushort)~0x0088); // Clear BTF & EVF on SR1 read + DR read
                             UpdateInterrupts();
                         }
                         return dr;
@@ -218,8 +248,13 @@ namespace Antmicro.Renode.Peripherals.I2C
                             return;
                         }
 
-                        if((sr1 & 0x0001) != 0) // SB set -> Address phase
+                        if((sr1 & 0x0001) != 0) // SB set -> requires SR1 read before DR write
                         {
+                            if(!sr1Read)
+                            {
+                                return;
+                            }
+                            sr1Read = false;
                             cr &= unchecked((ushort)~0x0008);
                             var addr7 = (v >> 1) & 0x7F;
                             activeReadMode = (v & 0x01) != 0;
@@ -254,6 +289,11 @@ namespace Antmicro.Renode.Peripherals.I2C
                         }
                         else if(activeSlave != null && !activeReadMode)
                         {
+                            if((sr1 & 0x0008) != 0 && !sr1Read)
+                            {
+                                return;
+                            }
+                            sr1Read = false;
                             txBuffer.Add((byte)(v & 0xFF));
                             sr1 |= 0x0088; // EVF | BTF
                         }
@@ -281,6 +321,7 @@ namespace Antmicro.Renode.Peripherals.I2C
         private readonly List<byte> txBuffer = new List<byte>();
         private II2CPeripheral activeSlave;
         private bool activeReadMode;
+        private bool sr1Read;
         private bool sr2Read;
         private ushort cr;
         private ushort sr1;

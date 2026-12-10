@@ -61,6 +61,11 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
             if(value == rising)
             {
                 pr |= mask;
+                if(IsInStopMode && (mr & mask) != 0)
+                {
+                    IsInStopMode = false;
+                    ctrl &= unchecked((byte)~0x04);
+                }
                 UpdateInterrupt();
             }
         }
@@ -74,8 +79,12 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
             tr = 0;
             pr = 0;
             lastPinState = 0;
+            stopSequenceState = StopSequenceState.Idle;
+            IsInStopMode = false;
             IRQ.Unset();
         }
+
+        public bool IsInStopMode { get; private set; }
 
         public GPIO IRQ { get; }
 
@@ -106,7 +115,24 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                     valueProviderCallback: _ => ctrl,
                     writeCallback: (_, val) =>
                     {
-                        ctrl = (byte)(val & 0x07);
+                        var stopBit = (val & 0x04) != 0;
+                        switch(stopSequenceState)
+                        {
+                            case StopSequenceState.Idle:
+                                stopSequenceState = stopBit ? StopSequenceState.GotFirstOne : StopSequenceState.Idle;
+                                break;
+                            case StopSequenceState.GotFirstOne:
+                                stopSequenceState = stopBit ? StopSequenceState.GotFirstOne : StopSequenceState.GotZero;
+                                break;
+                            case StopSequenceState.GotZero:
+                                if(stopBit)
+                                {
+                                    IsInStopMode = true;
+                                }
+                                stopSequenceState = StopSequenceState.Idle;
+                                break;
+                        }
+                        ctrl = (byte)(((byte)val & 0x03) | (IsInStopMode ? 0x04 : 0x00));
                         UpdateInterrupt();
                     }, name: "XTI_CTRL")
                 .WithReservedBits(8, 24);
@@ -172,6 +198,14 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
         private ushort tr;
         private ushort pr;
         private ushort lastPinState;
+        private StopSequenceState stopSequenceState;
+
+        private enum StopSequenceState
+        {
+            Idle,
+            GotFirstOne,
+            GotZero,
+        }
 
         private enum Registers : long
         {

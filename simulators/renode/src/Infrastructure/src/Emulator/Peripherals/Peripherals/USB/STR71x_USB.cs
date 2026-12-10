@@ -18,10 +18,12 @@ namespace Antmicro.Renode.Peripherals.USB
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_USB : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_USB(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
+        public STR71x_USB(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1, STR71x_PRCCU prccu = null, bool externalUsbClk = false) : base(machine)
         {
             this.apb = apb;
             this.apbBit = apbBit;
+            this.prccu = prccu;
+            this.externalUsbClk = externalUsbClk;
             IRQ = new GPIO();
             LowPriorityIRQ = new GPIO();
             sofTimer = new LimitTimer(
@@ -51,6 +53,8 @@ namespace Antmicro.Renode.Peripherals.USB
 
         private readonly STR71x_APBBridge apb;
         private readonly int apbBit;
+        private readonly STR71x_PRCCU prccu;
+        private readonly bool externalUsbClk;
 
         public override void Reset()
         {
@@ -71,9 +75,25 @@ namespace Antmicro.Renode.Peripherals.USB
 
         public long Size => 0x1000;
 
+        private bool IsUsbClockEnabled()
+        {
+            if(prccu == null)
+            {
+                return true;
+            }
+            var pll2cr = prccu.ReadDoubleWord(0x4C); // PCU_PLL2CR
+            var usbEn = (pll2cr & (1u << 8)) != 0;
+            if(!usbEn)
+            {
+                return false;
+            }
+            var pll2Locked = (pll2cr & (1u << 15)) != 0;
+            return pll2Locked || externalUsbClk;
+        }
+
         private void OnSofTick()
         {
-            if((cntr & 0x000B) != 0)
+            if((cntr & 0x000B) != 0 || !IsUsbClockEnabled())
             {
                 return;
             }
@@ -144,7 +164,7 @@ namespace Antmicro.Renode.Peripherals.USB
                             var rcW0 = (ushort)((cur & v) & 0x8080);
                             epr[ep] = (ushort)(ro | rw | toggle | rcW0);
 
-                            if(((epr[ep] & 0x0030) == 0x0030) && ((daddr & 0x0080) != 0) && ((cntr & 0x0008) == 0))
+                            if(((epr[ep] & 0x0030) == 0x0030) && ((daddr & 0x0080) != 0) && ((cntr & 0x0008) == 0) && IsUsbClockEnabled())
                             {
                                 // STAT_TX VALID -> NAK, toggle DTOG_TX (bit 6), assert CTR_TX (bit 7)
                                 epr[ep] = (ushort)(((epr[ep] & ~0x0030) ^ 0x0040) | 0x00A0);

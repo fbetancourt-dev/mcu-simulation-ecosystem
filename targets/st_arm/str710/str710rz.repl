@@ -1,0 +1,188 @@
+// STMicroelectronics STR710RZ Platform Description (ROMless, ARM7TDMI / ARMv4T @ 66MHz)
+// 64KB SRAM, 4x 16MB EMI Banks (booting from EMI Bank 0 @ 0x60000000 / 0x00000000), Native C# APB1 / APB2 Peripherals (RM0002)
+
+cpu: CPU.ARMv7R @ sysbus
+    cpuType: "arm7tdmi"
+
+// SRAM: 64KB @ 0x20000000
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x00010000
+
+// External Memory Interface (EMI): 4x 16MB banks with 16MB gaps & Controller @ 0x6C000000
+// ROMless STR710RZ boots from EMI Bank 0 @ 0x60000000 with hardware boot alias @ 0x00000000
+emi_bank0: Memory.MappedMemory @ {
+    sysbus 0x60000000;
+    sysbus 0x00000000
+}
+    size: 0x01000000
+
+emi_bank1: Memory.MappedMemory @ sysbus 0x62000000
+    size: 0x01000000
+
+emi_bank2: Memory.MappedMemory @ sysbus 0x64000000
+    size: 0x01000000
+
+emi_bank3: Memory.MappedMemory @ sysbus 0x66000000
+    size: 0x01000000
+
+emi: MemoryControllers.STR71x_EMI @ sysbus 0x6C000000
+
+// PRCCU / PCU / BOOTCR @ 0xA0000000 (bootPins: 3 -> EXTMEM/EMI boot)
+prccu: Miscellaneous.STR71x_PRCCU @ sysbus 0xA0000000
+    sram: sram
+    emi: emi_bank0
+    emiController: emi
+    bootPins: 3
+    IRQ -> eic@2
+
+// APB1 Bus Bridge & Peripherals (0xC0000000)
+apb1_ctrl: Miscellaneous.STR71x_APBBridge @ sysbus 0xC0000000
+    busBaseAddress: 0xC0000000
+
+i2c0: I2C.STR71x_I2C @ sysbus 0xC0001000
+    apb: apb1_ctrl
+    apbBit: 0
+    ErrorIRQ -> eic@7
+    IRQ -> eic@15
+
+i2c1: I2C.STR71x_I2C @ sysbus 0xC0002000
+    defaultDeviceId: 0x00A5
+    apb: apb1_ctrl
+    apbBit: 1
+    ErrorIRQ -> eic@8
+    IRQ -> eic@16
+
+uart0: UART.STR71x_UART @ sysbus 0xC0004000
+    apb: apb1_ctrl
+    apbBit: 3
+    IRQ -> eic@9
+
+uart1: UART.STR71x_UART @ sysbus 0xC0005000
+    apb: apb1_ctrl
+    apbBit: 4
+    IRQ -> eic@10
+
+uart2: UART.STR71x_UART @ sysbus 0xC0006000
+    apb: apb1_ctrl
+    apbBit: 5
+    IRQ -> eic@11
+
+uart3: UART.STR71x_UART @ sysbus 0xC0007000
+    apb: apb1_ctrl
+    apbBit: 6
+    IRQ -> eic@12
+
+usb: USB.STR71x_USB @ sysbus 0xC0008000
+    apb: apb1_ctrl
+    apbBit: 7
+    IRQ -> eic@6
+    LowPriorityIRQ -> eic@26
+
+can: CAN.STR71x_CAN @ sysbus 0xC0009000
+    apb: apb1_ctrl
+    apbBit: 8
+    IRQ -> eic@17
+
+bspi0: SPI.STR71x_BSPI @ sysbus 0xC000A000
+    apb: apb1_ctrl
+    apbBit: 9
+    IRQ -> eic@13
+
+bspi1: SPI.STR71x_BSPI @ sysbus 0xC000B000
+    apb: apb1_ctrl
+    apbBit: 10
+    IRQ -> eic@14
+
+hdlc: Miscellaneous.STR71x_HDLC @ sysbus 0xC000E000
+    apb: apb1_ctrl
+    apbBit: 13
+    IRQ -> eic@25
+
+hdlc_ram: Memory.MappedMemory @ sysbus 0xC000E800
+    size: 0x00000800
+
+// APB2 Bus Bridge & Peripherals (0xE0000000)
+apb2_ctrl: Miscellaneous.STR71x_APBBridge @ sysbus 0xE0000000
+    busBaseAddress: 0xE0000000
+
+xti: IRQControllers.STR71x_XTI @ sysbus 0xE0001000
+    apb: apb2_ctrl
+    apbBit: 0
+    IRQ -> eic@5
+
+ioport0: GPIOPort.STR71x_IOPort @ sysbus 0xE0003000
+    defaultPd: 0x3000
+    apb: apb2_ctrl
+    apbBit: 2
+
+ioport1: GPIOPort.STR71x_IOPort @ sysbus 0xE0004000
+    defaultPd: 0x0000
+    apb: apb2_ctrl
+    apbBit: 3
+
+ioport2: GPIOPort.STR71x_IOPort @ sysbus 0xE0005000
+    defaultPd: 0x0001
+    resetOutputMask: 0x0001
+    apb: apb2_ctrl
+    apbBit: 4
+
+adc: Analog.STR71x_ADC @ sysbus 0xE0007000
+    apb: apb2_ctrl
+    apbBit: 6
+    prccu: prccu
+    IRQ -> eic@18
+
+ckout: Miscellaneous.STR71x_CKOUT @ sysbus 0xE0008000
+
+tim0: Timers.STR71x_TIM @ sysbus 0xE0009000
+    frequency: 48000000
+    prccu: prccu
+    apb2: apb2_ctrl
+    apbBit: 8
+    hasDedicatedOutputs: true
+    IRQ -> eic@0
+    OverflowIRQ -> eic@29
+    OutputCompare1IRQ -> eic@30
+    OutputCompare2IRQ -> eic@31
+
+tim1: Timers.STR71x_TIM @ sysbus 0xE000A000
+    frequency: 48000000
+    prccu: prccu
+    apb2: apb2_ctrl
+    apbBit: 9
+    IRQ -> eic@19
+
+tim2: Timers.STR71x_TIM @ sysbus 0xE000B000
+    frequency: 48000000
+    prccu: prccu
+    apb2: apb2_ctrl
+    apbBit: 10
+    IRQ -> eic@20
+
+tim3: Timers.STR71x_TIM @ sysbus 0xE000C000
+    frequency: 48000000
+    prccu: prccu
+    apb2: apb2_ctrl
+    apbBit: 11
+    IRQ -> eic@21
+
+rtc: Timers.STR71x_RTC @ sysbus 0xE000D000
+    frequency: 32768
+    apb: apb2_ctrl
+    apbBit: 12
+    IRQ -> eic@3
+
+wdg: Timers.STR71x_WDG @ sysbus 0xE000E000
+    frequency: 48000000
+    prccu: prccu
+    IRQ -> eic@4
+
+// Enhanced Interrupt Controller (EIC) @ 0xE000F800 + ARM high-vector alias @ 0xFFFFF800
+eic: IRQControllers.STR71x_EIC @ {
+    sysbus 0xE000F800;
+    sysbus 0xFFFFF800
+}
+    apb: apb2_ctrl
+    apbBit: 14
+    IRQ -> cpu@0
+    FIQ -> cpu@1

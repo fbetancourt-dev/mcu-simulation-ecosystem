@@ -39,6 +39,7 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
             nvwpr1 = 0xFFFFFFFF;
             nvapr0 = 0xFFFFFFFF;
             nvapr1 = 0xFFFFFFFF;
+            ActiveOperationBank = -1;
             IRQ.Unset();
         }
 
@@ -46,8 +47,44 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
 
         public long Size => 0x1000;
 
+        public bool IsPowerDown => (cr0 & BitPWD) != 0;
+
+        public bool IsBank0Busy => (cr0 & BitBSYA0) != 0;
+
+        public bool IsBank1Busy => (cr0 & BitBSYA1) != 0;
+
+        public int ActiveOperationBank { get; private set; } = -1;
+
+        public bool CanReadBank(int bank)
+        {
+            if(IsPowerDown)
+            {
+                return false;
+            }
+            if(bank == 0)
+            {
+                return !IsBank0Busy;
+            }
+            if(bank == 1)
+            {
+                return !IsBank1Busy;
+            }
+            return false;
+        }
+
         private void ExecuteCommand(uint v)
         {
+            if((cr0 & BitPWD) != 0)
+            {
+                er |= BitRESER | BitERR;
+                cr0 &= ~(BitSER | BitWPG | BitDWPG);
+                if((cr0 & BitINTM) != 0)
+                {
+                    IRQ.Set(true);
+                }
+                return;
+            }
+
             if((er & BitERR) != 0)
             {
                 cr0 &= ~(BitSER | BitWPG | BitDWPG);
@@ -62,89 +99,136 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                 return;
             }
 
+            var bank0Active = false;
+            var bank1Active = false;
+
             if((v & BitSER) != 0)
             {
-                var prevErr = er & BitERR;
-                if(dflash != null)
-                {
-                    if((cr1 & (1u << 16)) != 0)
-                    {
-                        if((nvwpr1 & (1u << 0)) == 0)
-                        {
-                            er |= BitWPERR | BitERR;
-                        }
-                        else
-                        {
-                            EraseRange(dflash, 0x0000, 0x2000);
-                        }
-                    }
-                    if((cr1 & (1u << 17)) != 0)
-                    {
-                        if((nvwpr1 & (1u << 1)) == 0)
-                        {
-                            er |= BitWPERR | BitERR;
-                        }
-                        else
-                        {
-                            EraseRange(dflash, 0x2000, 0x2000);
-                        }
-                    }
-                }
-                if(flash != null && (cr1 & 0xFFu) != 0)
-                {
-                    for(var sec = 0; sec < 8; sec++)
-                    {
-                        if((cr1 & (1u << sec)) != 0)
-                        {
-                            if((nvwpr0 & (1u << sec)) == 0)
-                            {
-                                er |= BitWPERR | BitERR;
-                                this.Log(LogLevel.Warning, "Sector {0} is write-protected in NVWPR0", sec);
-                            }
-                            else
-                            {
-                                EraseRange(flash, SectorOffsets[sec], SectorLengths[sec]);
-                            }
-                        }
-                    }
-                }
-                if((er & BitERR) == 0 && prevErr == 0)
-                {
-                    cr1 &= ~0x000300FFu;
-                }
+                bank0Active = flash != null && (cr1 & 0xFFu) != 0;
+                bank1Active = dflash != null && (cr1 & 0x30000u) != 0;
             }
-            else if((v & BitWPG) != 0)
+            else if((v & (BitWPG | BitDWPG)) != 0)
             {
-                if((ar & 0x3u) != 0)
+                if(IsBank1Address(ar))
                 {
-                    er |= BitSEQER | BitERR;
+                    bank1Active = true;
                 }
-                else
+                else if(IsBank0Address(ar))
                 {
-                    ProgramBytes(ar, dr0, 4);
-                }
-            }
-            else if((v & BitDWPG) != 0)
-            {
-                if((ar & 0x7u) != 0)
-                {
-                    er |= BitSEQER | BitERR;
-                }
-                else
-                {
-                    if(ProgramBytes(ar, dr0, 4))
-                    {
-                        ProgramBytes(ar + 4, dr1, 4);
-                    }
+                    bank0Active = true;
                 }
             }
 
-            cr0 &= ~(BitSER | BitWPG | BitDWPG);
+            if(bank0Active)
+            {
+                cr0 |= BitBSYA0;
+                ActiveOperationBank = 0;
+            }
+            if(bank1Active)
+            {
+                cr0 |= BitBSYA1;
+                ActiveOperationBank = bank0Active ? 0 : 1;
+            }
+
+            try
+            {
+                if((v & BitSER) != 0)
+                {
+                    var prevErr = er & BitERR;
+                    if(dflash != null)
+                    {
+                        if((cr1 & (1u << 16)) != 0)
+                        {
+                            if((nvwpr1 & (1u << 0)) == 0)
+                            {
+                                er |= BitWPERR | BitERR;
+                            }
+                            else
+                            {
+                                EraseRange(dflash, 0x0000, 0x2000);
+                            }
+                        }
+                        if((cr1 & (1u << 17)) != 0)
+                        {
+                            if((nvwpr1 & (1u << 1)) == 0)
+                            {
+                                er |= BitWPERR | BitERR;
+                            }
+                            else
+                            {
+                                EraseRange(dflash, 0x2000, 0x2000);
+                            }
+                        }
+                    }
+                    if(flash != null && (cr1 & 0xFFu) != 0)
+                    {
+                        for(var sec = 0; sec < 8; sec++)
+                        {
+                            if((cr1 & (1u << sec)) != 0)
+                            {
+                                if((nvwpr0 & (1u << sec)) == 0)
+                                {
+                                    er |= BitWPERR | BitERR;
+                                    this.Log(LogLevel.Warning, "Sector {0} is write-protected in NVWPR0", sec);
+                                }
+                                else
+                                {
+                                    EraseRange(flash, SectorOffsets[sec], SectorLengths[sec]);
+                                }
+                            }
+                        }
+                    }
+                    if((er & BitERR) == 0 && prevErr == 0)
+                    {
+                        cr1 &= ~0x000300FFu;
+                    }
+                }
+                else if((v & BitWPG) != 0)
+                {
+                    if((ar & 0x3u) != 0)
+                    {
+                        er |= BitSEQER | BitERR;
+                    }
+                    else
+                    {
+                        ProgramBytes(ar, dr0, 4);
+                    }
+                }
+                else if((v & BitDWPG) != 0)
+                {
+                    if((ar & 0x7u) != 0)
+                    {
+                        er |= BitSEQER | BitERR;
+                    }
+                    else
+                    {
+                        if(ProgramBytes(ar, dr0, 4))
+                        {
+                            ProgramBytes(ar + 4, dr1, 4);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                cr0 &= ~(BitSER | BitWPG | BitDWPG | BitBSYA0 | BitBSYA1);
+                ActiveOperationBank = -1;
+            }
 
             if((cr0 & BitINTM) != 0)
             {
                 IRQ.Set(true);
             }
+        }
+
+        private static bool IsBank0Address(uint addr)
+        {
+            return (addr >= 0x40000000u && addr < 0x40040000u) || addr < 0x00040000u;
+        }
+
+        private static bool IsBank1Address(uint addr)
+        {
+            return (addr >= 0x400C0000u && addr < 0x400C4000u) || (addr >= 0x000C0000u && addr < 0x000C4000u);
         }
 
         private void EraseRange(MappedMemory mem, uint offset, uint length)
@@ -165,7 +249,7 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
         {
             MappedMemory target = null;
             uint rel = 0;
-            if(dflash != null && ((addr >= 0x400C0000u && addr < 0x400C4000u) || (addr >= 0x000C0000u && addr < 0x000C4000u)))
+            if(dflash != null && IsBank1Address(addr))
             {
                 target = dflash;
                 rel = addr >= 0x400C0000u ? (addr - 0x400C0000u) : (addr - 0x000C0000u);
@@ -176,7 +260,7 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                     return false;
                 }
             }
-            else if(flash != null && ((addr >= 0x40000000u && addr < 0x40040000u) || addr < 0x00040000u))
+            else if(flash != null && IsBank0Address(addr))
             {
                 target = flash;
                 rel = addr >= 0x40000000u ? (addr - 0x40000000u) : addr;
@@ -229,7 +313,8 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                     writeCallback: (_, val) =>
                     {
                         var v = (uint)val;
-                        cr0 = v & ~BitWMS;
+                        // BSYA0 (bit 1) and BSYA1 (bit 2) are hardware status bits
+                        cr0 = (v & ~(BitWMS | BitBSYA0 | BitBSYA1)) | (cr0 & (BitBSYA0 | BitBSYA1));
                         if((cr0 & BitINTM) == 0)
                         {
                             IRQ.Unset();
@@ -269,7 +354,7 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                     valueProviderCallback: _ => er,
                     writeCallback: (_, val) =>
                     {
-                        // W1C on error flags
+                        // W1C on error flags (including ERR, WPERR, SEQER, RESER)
                         er &= ~(uint)val;
                         if((er & BitERR) == 0)
                         {
@@ -315,14 +400,19 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
         private uint nvapr0;
         private uint nvapr1;
 
-        private const uint BitERR   = 1u << 0;
-        private const uint BitWPERR = 1u << 2;
-        private const uint BitSEQER = 1u << 7;
-        private const uint BitINTM  = 1u << 20;
-        private const uint BitSER   = 1u << 27;
-        private const uint BitDWPG  = 1u << 28;
-        private const uint BitWPG   = 1u << 29;
-        private const uint BitWMS   = 1u << 31;
+        private const uint BitERR    = 1u << 0;
+        private const uint BitWPERR  = 1u << 2;
+        private const uint BitSEQER  = 1u << 7;
+        private const uint BitRESER  = 1u << 8;
+
+        private const uint BitBSYA0  = 1u << 1;
+        private const uint BitBSYA1  = 1u << 2;
+        private const uint BitPWD    = 1u << 15;
+        private const uint BitINTM   = 1u << 20;
+        private const uint BitSER    = 1u << 27;
+        private const uint BitDWPG   = 1u << 28;
+        private const uint BitWPG    = 1u << 29;
+        private const uint BitWMS    = 1u << 31;
 
         private static readonly uint[] SectorOffsets =
         {

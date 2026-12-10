@@ -10,6 +10,7 @@ using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.CPU;
 using Antmicro.Renode.Peripherals.Miscellaneous;
 
 namespace Antmicro.Renode.Peripherals.IRQControllers
@@ -64,6 +65,26 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                 }
 
                 gpioState[number] = value;
+                if(number == 0 && (fir & 0x1u) != 0)
+                {
+                    // TIM0 routed to FIQ0 when EIC_FIR.FIE0 is enabled
+                    if(value)
+                    {
+                        fir |= (1u << 2);
+                    }
+                    UpdateInterrupts();
+                    return;
+                }
+                if(number == 4 && (fir & 0x2u) != 0)
+                {
+                    // WDG routed to FIQ1 when EIC_FIR.FIE1 is enabled
+                    if(value)
+                    {
+                        fir |= (1u << 3);
+                    }
+                    UpdateInterrupts();
+                    return;
+                }
                 if(value)
                 {
                     ipr |= (1u << number);
@@ -89,8 +110,34 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                 Array.Clear(prioStack, 0, prioStack.Length);
                 Array.Clear(cicrStack, 0, cicrStack.Length);
                 Array.Clear(gpioState, 0, gpioState.Length);
+                isInWaitState = false;
+                ivrReadSinceLastPending = false;
                 IRQ.Unset();
                 FIQ.Unset();
+            }
+        }
+
+        public bool IsInWaitState
+        {
+            get
+            {
+                lock(irqLock)
+                {
+                    return isInWaitState;
+                }
+            }
+        }
+
+        public bool HasPendingInterruptWithoutIvrRead
+        {
+            get
+            {
+                lock(irqLock)
+                {
+                    var irqPending = (icr & 0x1u) != 0 && FindBestPendingIrq(out _, out var bestPrio) && bestPrio > (cipr & 0xFu);
+                    var fiqPending = (icr & 0x2u) != 0 && ((fir & 0x3u) & ((fir >> 2) & 0x3u)) != 0;
+                    return (irqPending && !ivrReadSinceLastPending) || fiqPending;
+                }
             }
         }
 
@@ -140,8 +187,9 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                     {
                         lock(irqLock)
                         {
-                            if((icr & 0x1u) != 0 && FindBestPendingIrq(out var bestCh, out var bestPrio) && bestPrio > (cipr & 0xFu))
+                            if(isInWaitState && (icr & 0x1u) != 0 && FindBestPendingIrq(out var bestCh, out var bestPrio) && bestPrio > (cipr & 0xFu))
                             {
+                                CheckCpuIrqMode();
                                 if(sp < StackDepth)
                                 {
                                     prioStack[sp] = cipr & 0xFu;
@@ -152,6 +200,8 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                                 cipr = bestPrio;
                                 var offsetVal = (sir[bestCh] >> 16) & 0xFFFFu;
                                 ivr = (ivr & 0xFFFF0000u) | offsetVal;
+                                isInWaitState = false;
+                                ivrReadSinceLastPending = true;
                                 UpdateInterrupts();
                             }
                             return ivr;
@@ -208,9 +258,17 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                                 cipr = prioStack[sp];
                                 cicr = cicrStack[sp];
                             }
-                            // Re-latch any still-asserted level-active IRQ lines
+                            // Re-latch any still-asserted level-active IRQ lines (unless routed to FIQ)
                             for(var ch = 0; ch < NumberOfChannels; ch++)
                             {
+                                if(ch == 0 && (fir & 0x1u) != 0)
+                                {
+                                    continue;
+                                }
+                                if(ch == 4 && (fir & 0x2u) != 0)
+                                {
+                                    continue;
+                                }
                                 if(gpioState[ch])
                                 {
                                     ipr |= (1u << ch);
@@ -260,9 +318,38 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
             return bestChannel >= 0;
         }
 
+        private void CheckCpuIrqMode()
+        {
+            try
+            {
+                var sysbus = machine.GetSystemBus(this);
+                foreach(var cpu in sysbus.GetCPUs())
+                {
+                    var cpsrProp = cpu.GetType().GetProperty("CPSR");
+                    if(cpsrProp != null)
+                    {
+                        var val = cpsrProp.GetValue(cpu);
+                        if(val is RegisterValue regVal && (regVal.RawValue & 0x1Fu) != 0x12u)
+                        {
+                            this.Log(LogLevel.Noisy, "EIC_IVR read while CPU mode is 0x{0:X2} (not IRQ 0x12)", regVal.RawValue & 0x1Fu);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore if CPU/sysbus does not expose CPSR
+            }
+        }
+
         private void UpdateInterrupts()
         {
             var irqActive = (icr & 0x1u) != 0 && FindBestPendingIrq(out _, out var bestPrio) && bestPrio > (cipr & 0xFu);
+            if(irqActive && !isInWaitState)
+            {
+                ivrReadSinceLastPending = false;
+            }
+            isInWaitState = irqActive;
             IRQ.Set(irqActive);
 
             var fiqPending = (fir & 0x3u) & ((fir >> 2) & 0x3u);
@@ -278,6 +365,8 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
         private uint ier;
         private uint ipr;
         private int sp;
+        private bool isInWaitState;
+        private bool ivrReadSinceLastPending;
 
         private readonly uint[] sir;
         private readonly uint[] prioStack;

@@ -28,7 +28,10 @@ OBJECT_DECLARE_SIMPLE_TYPE(STR71xSoCState, STR71X_SOC)
 
 #define STR71X_PRCCU_BASE       0xA0000000
 #define STR71X_EMI_MEM_BASE     0x60000000
-#define STR71X_EMI_MEM_SIZE     (64 * 1024 * 1024)
+#define STR71X_EMI_BANK_SIZE    (16 * 1024 * 1024)
+#define STR71X_EMI_BANK_STRIDE  (32 * 1024 * 1024)
+#define STR71X_EMI_NUM_BANKS    4
+#define STR71X_EMI_MEM_SIZE     STR71X_EMI_BANK_SIZE
 #define STR71X_EMI_BOOT_SIZE    (2 * 1024 * 1024)
 #define STR71X_EMI_BASE         0x6C000000
 #define STR71X_APB1_BASE        0xC0000000
@@ -183,6 +186,8 @@ typedef struct STR71xI2CState {
     uint16_t oar1;
     uint16_t oar2;
     uint16_t eccr;
+    bool     sr1_read_latched;
+    bool     sr2_read_latched;
 } STR71xI2CState;
 
 /* Parameterized IOPORT / GPIO instance (IOPORT0..2) */
@@ -215,6 +220,8 @@ struct STR71xSoCState {
     MemoryRegion sram_alias;
     MemoryRegion emi_boot_mem;
     MemoryRegion emi_boot_alias;
+    MemoryRegion emi_bank_iomem[STR71X_EMI_NUM_BANKS - 1];
+    uint8_t     *emi_bank_data[STR71X_EMI_NUM_BANKS - 1];
 
     MemoryRegion prccu_iomem;
     MemoryRegion emi_iomem;
@@ -234,6 +241,8 @@ struct STR71xSoCState {
     uint32_t pcu_rstr;
     uint32_t pcu_pll2cr;
     uint32_t pcu_pwrcr;
+    QEMUTimer *pcu_wren_timer;
+    QEMUTimer *pll2_lock_timer;
 
     /* APB Bridge Clock Gating & Software Reset Registers (@ +0x10 / +0x14) */
     uint32_t apb1_ckdis;
@@ -262,8 +271,11 @@ struct STR71xSoCState {
     uint8_t  eic_prio_stack[16];
     uint8_t  eic_cicr_stack[16];
     uint8_t  eic_sp;
+    bool     eic_nirq_asserted;
+    bool     ivr_read_since_pending;
     uint8_t  xti_sr;
     uint8_t  xti_ctrl;
+    uint8_t  xti_stop_seq;
     uint16_t xti_mr;
     uint16_t xti_tr;
     uint16_t xti_pr;
@@ -332,6 +344,8 @@ struct STR71xSoCState {
     uint16_t adc_data1;
     uint16_t adc_data2;
     uint16_t adc_data3;
+    QEMUTimer *adc_timer;
+    uint8_t  adc_rr_ch;
 
     /* Bank 1 Data Flash (16 KB @ 0x400C0000) & Flash Controller (@ 0x40100000) */
     MemoryRegion dflash;

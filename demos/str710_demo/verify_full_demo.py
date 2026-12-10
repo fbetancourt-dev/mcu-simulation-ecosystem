@@ -207,13 +207,14 @@ def test_renode():
         send_cmd("sysbus WriteWord 0xE0009014 0x0000", 1.5)
         send_cmd("sysbus WriteWord 0xE0009010 0x1234", 1.5)
         tim0_cntr = send_cmd("sysbus ReadWord 0xE0009010", 1.5)
-        send_cmd("sysbus WriteWord 0xE0007020 0x0020", 1.5)
+        send_cmd("sysbus WriteWord 0xE0007020 0x0040", 1.5)  # AXT=1, ch0
+        send_cmd("emulation RunFor \"0.001\"", 1.5)
         adc_csr = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
         print(f"[*] PRCCU BOOTCR: {prccu_bootcr.strip()}")
         assert "0x0001" in can_cr, f"Unexpected Renode CAN_CR reset: {can_cr}"
         assert "0x00C7" in i2c0_dr, f"Unexpected Renode I2C0_DR: {i2c0_dr}"
         assert "0xFFFC" in tim0_cntr, f"Unexpected Renode TIM0_CNTR reset on write: {tim0_cntr}"
-        assert "0x0060" in adc_csr or "0x0040" in adc_csr, f"Unexpected Renode ADC_CSR EOC: {adc_csr}"
+        assert "0x2041" in adc_csr or "0x0041" in adc_csr, f"Unexpected Renode ADC_CSR DA0 after RunFor: {adc_csr}"
 
         # Verify native C# EIC alias coherence + autonomous LimitTimer physical IRQ delivery
         send_cmd("sysbus WriteDoubleWord 0xE000F820 0x20000001", 0.3)
@@ -267,12 +268,12 @@ def test_renode():
         flash_restored = send_cmd("sysbus ReadDoubleWord 0x00000100", 1.5)
         assert flash_ref_val in flash_restored, f"BOOTCR Reset did not restore Flash ({flash_ref_val}): {flash_restored}"
         bootcr_after_reset = send_cmd("sysbus ReadDoubleWord 0xA0000050", 1.5)
-        assert "0x00000000" in bootcr_after_reset, f"BOOTCR not 0 after Reset: {bootcr_after_reset}"
+        assert "0x000001C0" in bootcr_after_reset, f"BOOTCR not 0x000001C0 after Reset: {bootcr_after_reset}"
 
         # APB2_SWRES: set ADC non-zero first, then reset ADC (bit 6 -> 0xE0007020) and verify CSR clears
         send_cmd("sysbus WriteWord 0xE0007020 0x0020", 1.5)
         adc_csr_active = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
-        assert "0x0060" in adc_csr_active or "0x0040" in adc_csr_active, f"ADC_CSR not non-zero before SWRES: {adc_csr_active}"
+        assert "0x0020" in adc_csr_active, f"ADC_CSR not 0x0020 before SWRES: {adc_csr_active}"
         send_cmd("sysbus WriteDoubleWord 0xE0000014 0x00000040", 1.5)
         adc_csr_reset = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
         assert "0x0000" in adc_csr_reset, f"APB2 SWRES did not reset ADC: {adc_csr_reset}"
@@ -284,14 +285,15 @@ def test_renode():
         uart0_br_gated = send_cmd("sysbus ReadWord 0xC0004000", 1.5)
         assert "0x0024" in uart0_br_before and "0x0024" in uart0_br_gated, f"APB1 CKDIS failed to gate UART0: {uart0_br_gated} vs {uart0_br_before}"
         send_cmd("sysbus WriteDoubleWord 0xC0000010 0x00000000", 1.5)  # Re-enable UART0 clock
-        send_cmd("sysbus WriteDoubleWord 0x63000000 0xDEADBEEF", 1.5)  # EMI Bank 3 (64MB)
-        emi_b3 = send_cmd("sysbus ReadDoubleWord 0x63000000", 1.5)
-        assert "0xdeadbeef" in emi_b3.lower(), f"EMI 64MB Bank 3 readback failed: {emi_b3}"
+        send_cmd("sysbus WriteDoubleWord 0x66000000 0xDEADBEEF", 1.5)  # EMI Bank 3 (16MB @ 0x66000000)
+        emi_b3 = send_cmd("sysbus ReadDoubleWord 0x66000000", 1.5)
+        assert "0xdeadbeef" in emi_b3.lower(), f"EMI 16MB Bank 3 readback failed: {emi_b3}"
 
-        # USB: FRES=1 lockout NC + 1ms SOF FNR progression when enabled
+        # USB: FRES=1 lockout NC + 1ms SOF FNR progression when PCU_PLL2CR (USBEN|PLL2EN) & CNTR enabled
         send_cmd("sysbus WriteWord 0xC000884C 0x0085", 1.5)  # DADDR while FRES=1
         usb_daddr_locked = send_cmd("sysbus ReadWord 0xC000884C", 1.5)
         assert "0x0000" in usb_daddr_locked, f"USB FRES=1 failed to gate DADDR: {usb_daddr_locked}"
+        send_cmd("sysbus WriteDoubleWord 0xA000004C 0x00000180", 1.5)  # PCU_PLL2CR: USBEN (bit 8) | PLL2EN (bit 7)
         send_cmd("sysbus WriteWord 0xC0008840 0x0000", 1.5)  # Clear FRES/PDWN
         send_cmd("emulation RunFor \"0.003\"", 1.5)
         usb_fnr = send_cmd("sysbus ReadWord 0xC0008848", 1.5)
@@ -340,18 +342,21 @@ def test_renode():
         # I2C0: ENDAD (SR2=0x20) must NOT raise ErrorIRQ (EIC ch7 = 0x80)
         send_cmd("sysbus WriteDoubleWord 0xE000F840 0xFFFFFFFF", 1.5)  # Clear EIC_IPR
         send_cmd("sysbus WriteWord 0xC0001000 0x0029", 1.5)  # PE | START | ITE
+        send_cmd("sysbus ReadWord 0xC0001004", 1.5)          # Read SR1 (clears SB gate before DR write)
         send_cmd("sysbus WriteWord 0xC0001018 0x0052", 1.5)  # Address -> sets ENDAD
         i2c_eic_ipr = send_cmd("sysbus ReadDoubleWord 0xE000F840", 1.5)
         i2c_ipr_val = int(next(l.strip() for l in i2c_eic_ipr.splitlines() if l.strip().startswith("0x")), 16)
         assert (i2c_ipr_val & 0x80) == 0, f"I2C0 ENDAD erroneously raised ErrorIRQ: {i2c_eic_ipr}"
         assert (i2c_ipr_val & 0x8000) != 0, f"I2C0 EVF did not raise I2C0 IRQ ch15: {i2c_eic_ipr}"
-        # ENDAD clear requires SR2 read before CR write
-        send_cmd("sysbus WriteWord 0xC0001000 0x0021", 1.5)  # CR write without SR2 read
+        # ENDAD clear requires SR1 + SR2 read before CR write
+        send_cmd("sysbus WriteWord 0xC0001000 0x0021", 1.5)  # CR write without SR1+SR2 read
         i2c_sr2_kept = send_cmd("sysbus ReadWord 0xC0001008", 1.5)
-        assert "0x0020" in i2c_sr2_kept, f"I2C0 ENDAD cleared without prior SR2 read: {i2c_sr2_kept}"
-        send_cmd("sysbus WriteWord 0xC0001000 0x0021", 1.5)  # CR write after SR2 read
+        assert "0x0020" in i2c_sr2_kept, f"I2C0 ENDAD cleared without prior SR1+SR2 read: {i2c_sr2_kept}"
+        send_cmd("sysbus ReadWord 0xC0001004", 1.5)          # Read SR1
+        send_cmd("sysbus ReadWord 0xC0001008", 1.5)          # Read SR2
+        send_cmd("sysbus WriteWord 0xC0001000 0x0021", 1.5)  # CR write after SR1+SR2 read
         i2c_sr2_cleared = send_cmd("sysbus ReadWord 0xC0001008", 1.5)
-        assert "0x0000" in i2c_sr2_cleared, f"I2C0 ENDAD not cleared after SR2 read + CR write: {i2c_sr2_cleared}"
+        assert "0x0000" in i2c_sr2_cleared, f"I2C0 ENDAD not cleared after SR1+SR2 read + CR write: {i2c_sr2_cleared}"
 
         # APB2_SWRES bit 14: resets EIC at 0xE000F800 (RM0002 Table 55)
         send_cmd("sysbus WriteDoubleWord 0xE000F820 0x00001234", 1.5)
@@ -371,12 +376,14 @@ def test_renode():
         assert v1 == "0xFFFC" and v2 == "0xFFFC", f"TIM0 advanced while gated: {v1} -> {v2}"
         send_cmd("sysbus WriteDoubleWord 0xE0000010 0x00000000", 1.5)  # Ungate
 
-        # RTC: SEC + ALR interrupts via LimitTimer
+        # RTC: SEC + ALR interrupts via LimitTimer (requires CRL.CNF=1 to write PRLL/CNT/ALR)
+        send_cmd("sysbus WriteWord 0xE000D004 0x0010", 1.5)  # CRL: CNF=1
         send_cmd("sysbus WriteWord 0xE000D00C 0x0003", 1.5)  # PRLL = 3 (8192 Hz tick)
         send_cmd("sysbus WriteWord 0xE000D018 0x0000", 1.5)  # CNTH = 0
         send_cmd("sysbus WriteWord 0xE000D01C 0x0000", 1.5)  # CNTL = 0
         send_cmd("sysbus WriteWord 0xE000D020 0x0000", 1.5)  # ALRH = 0
         send_cmd("sysbus WriteWord 0xE000D024 0x0005", 1.5)  # ALRL = 5
+        send_cmd("sysbus WriteWord 0xE000D004 0x0000", 1.5)  # CRL: CNF=0 (commit)
         send_cmd("sysbus WriteWord 0xE000D000 0x0003", 1.5)  # CRH = SECIE | ALRIE
         send_cmd("emulation RunFor \"0.005\"", 1.5)
         rtc_crl = send_cmd("sysbus ReadWord 0xE000D004", 1.5)
@@ -387,7 +394,8 @@ def test_renode():
         send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00000040", 1.5)  # PWRDWN without WREN -> ignored
         pwrcr_no_wren = send_cmd("sysbus ReadDoubleWord 0xA0000054", 1.5)
         assert "0x00000000" in pwrcr_no_wren, f"PWRCR accepted write without WREN: {pwrcr_no_wren}"
-        send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00008040", 1.5)  # WREN | PWRDWN -> accepted
+        send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00008000", 1.5)  # Step 1: arm WREN
+        send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00008040", 1.5)  # Step 2: WREN | PWRDWN -> accepted
         pwrcr_wren = send_cmd("sysbus ReadDoubleWord 0xA0000054", 1.5)
         assert "0x00008040" in pwrcr_wren, f"PWRCR with WREN failed: {pwrcr_wren}"
         lp_on = send_cmd("sysbus.prccu IsInLowPowerMode", 1.5)
@@ -395,7 +403,8 @@ def test_renode():
         send_cmd("sysbus.prccu WakeupFromLowPower", 1.5)
         lp_wake = send_cmd("sysbus.prccu IsInLowPowerMode", 1.5)
         assert "False" in lp_wake, f"PRCCU WakeupFromLowPower failed: {lp_wake}"
-        send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00008040", 1.5)
+        send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00008000", 1.5)  # Step 1: arm WREN
+        send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00008040", 1.5)  # Step 2: WREN | PWRDWN
         send_cmd("sysbus.prccu Reset", 1.5)
         lp_reset = send_cmd("sysbus.prccu IsInLowPowerMode", 1.5)
         assert "False" in lp_reset, f"PRCCU Reset left IsInLowPowerMode True: {lp_reset}"
@@ -412,15 +421,18 @@ def test_renode():
         load_i2c_out = send_cmd("machine LoadPlatformDescriptionFromString \"tmp103: Sensors.TMP103 @ i2c0 0x48\"", 2.0)
         assert "error" not in load_i2c_out.lower(), f"Failed to attach TMP103 to i2c0: {load_i2c_out}"
         send_cmd("sysbus WriteWord 0xC0001000 0x0029", 1.5)  # PE | START | ITE
+        send_cmd("sysbus ReadWord 0xC0001004", 1.5)          # Read SR1 before DR write
         send_cmd("sysbus WriteWord 0xC0001018 0x0090", 1.5)  # 0x48 << 1 | W -> ACK (ENDAD=0x20)
+        send_cmd("sysbus ReadWord 0xC0001004", 1.5)          # Read SR1 before SR2 so CR write clears ENDAD
         i2c_ack = send_cmd("sysbus ReadWord 0xC0001008", 1.5)
         assert "0x0020" in i2c_ack, f"Attached I2C LM75 did not ACK: {i2c_ack}"
         send_cmd("sysbus WriteWord 0xC0001000 0x0029", 1.5)  # PE | START | ITE (clears ENDAD & sets SB)
+        send_cmd("sysbus ReadWord 0xC0001004", 1.5)          # Read SR1 before DR write
         send_cmd("sysbus WriteWord 0xC0001018 0x009E", 1.5)  # 0x4F << 1 | W (no slave) -> AF=0x10
         i2c_nack = send_cmd("sysbus ReadWord 0xC0001008", 1.5)
         assert "0x0010" in i2c_nack, f"Unaddressed I2C slave did not set AF=0x10: {i2c_nack}"
 
-        send_cmd("sysbus WriteWord 0xC000A008 0x0001", 1.5)  # BSPI0 CSR1 BSPE=1
+        send_cmd("sysbus WriteWord 0xC000A008 0x0003", 1.5)  # BSPI0 CSR1 BSPE=1 | MSTR=1
         send_cmd("sysbus WriteWord 0xC000A004 0x009F", 1.5)  # BSPI0 TXR JEDEC
         bspi_jedec = send_cmd("sysbus ReadWord 0xC000A000", 1.5)
         assert "0x00EF" in bspi_jedec, f"BSPI0 JEDEC RXR failed: {bspi_jedec}"

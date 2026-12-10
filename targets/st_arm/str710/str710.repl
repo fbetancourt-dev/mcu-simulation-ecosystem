@@ -30,9 +30,18 @@ flash_regs: MemoryControllers.STR71x_FMI @ sysbus 0x40100000
 sram: Memory.MappedMemory @ sysbus 0x20000000
     size: 0x00010000
 
-// External Memory Interface (EMI) @ 0x60000000 (64MB: 4 banks x 16MB) & Controller @ 0x6C000000
-emi_mem: Memory.MappedMemory @ sysbus 0x60000000
-    size: 0x04000000
+// External Memory Interface (EMI): 4x 16MB banks with 16MB gaps & Controller @ 0x6C000000
+emi_bank0: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x01000000
+
+emi_bank1: Memory.MappedMemory @ sysbus 0x62000000
+    size: 0x01000000
+
+emi_bank2: Memory.MappedMemory @ sysbus 0x64000000
+    size: 0x01000000
+
+emi_bank3: Memory.MappedMemory @ sysbus 0x66000000
+    size: 0x01000000
 
 emi: MemoryControllers.STR71x_EMI @ sysbus 0x6C000000
 
@@ -40,8 +49,9 @@ emi: MemoryControllers.STR71x_EMI @ sysbus 0x6C000000
 prccu: Miscellaneous.STR71x_PRCCU @ sysbus 0xA0000000
     flash: flash
     sram: sram
-    emi: emi_mem
+    emi: emi_bank0
     emiController: emi
+    eicController: eic
     IRQ -> eic@2
 
 // APB1 Bus Bridge & Peripherals (0xC0000000)
@@ -130,13 +140,15 @@ ioport1: GPIOPort.STR71x_IOPort @ sysbus 0xE0004000
     apbBit: 3
 
 ioport2: GPIOPort.STR71x_IOPort @ sysbus 0xE0005000
-    defaultPd: 0x0000
+    defaultPd: 0x0001
+    resetOutputMask: 0x0001
     apb: apb2_ctrl
     apbBit: 4
 
 adc: Analog.STR71x_ADC @ sysbus 0xE0007000
     apb: apb2_ctrl
     apbBit: 6
+    prccu: prccu
     IRQ -> eic@18
 
 ckout: Miscellaneous.STR71x_CKOUT @ sysbus 0xE0008000

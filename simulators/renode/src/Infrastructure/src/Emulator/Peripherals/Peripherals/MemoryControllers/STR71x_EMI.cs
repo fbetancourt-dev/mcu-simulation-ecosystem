@@ -8,6 +8,7 @@ using System;
 
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
+using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
 
 namespace Antmicro.Renode.Peripherals.MemoryControllers
@@ -32,26 +33,110 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
 
         public long Size => 0x1000;
 
-        public bool IsBankEnabled(int bank) => bank >= 0 && bank < 4 && (bcon[bank] & 0x8000) != 0;
+        public bool IsBankEnabled(int bank) => bank >= 0 && bank < BankCount && (bcon[bank] & BitBE) != 0;
 
-        public int GetWaitStates(int bank) => (bank >= 0 && bank < 4) ? ((bcon[bank] >> 2) & 0x0F) : 0;
+        public int GetWaitStates(int bank) => (bank >= 0 && bank < BankCount) ? ((bcon[bank] >> 2) & 0x0F) : 0;
 
-        public int GetBusWidthBits(int bank) => (bank >= 0 && bank < 4) ? ((bcon[bank] & 0x03) == 1 ? 16 : 8) : 16;
+        public int GetTotalCycleLength(int bank) => GetWaitStates(bank) + 1;
+
+        public int GetBusWidthBits(int bank) => (bank >= 0 && bank < BankCount) ? ((bcon[bank] & 0x03) == 1 ? 16 : 8) : 16;
+
+        public bool IsBusSizeValid(int bank) => bank >= 0 && bank < BankCount && (bcon[bank] & 0x03) <= 1;
+
+        public bool ValidateBankAccess(int bank, out string reason)
+        {
+            if(bank < 0 || bank >= BankCount)
+            {
+                reason = $"Invalid EMI bank index {bank}";
+                return false;
+            }
+            if(!IsBankEnabled(bank))
+            {
+                reason = $"EMI bank {bank} is disabled (BCON{bank}.BE=0)";
+                return false;
+            }
+            if(!IsBusSizeValid(bank))
+            {
+                reason = $"EMI bank {bank} has reserved B_SIZE encoding 0x{bcon[bank] & 0x03:X}";
+                return false;
+            }
+            reason = null;
+            return true;
+        }
+
+        public int GetBankForAddress(uint address)
+        {
+            for(var i = 0; i < BankCount; i++)
+            {
+                var bankBase = BankBaseAddress + ((uint)i * BankStride);
+                if(address >= bankBase && address < bankBase + BankSize)
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        public ulong GetAccessDurationNs(int bank, ulong emiClockHz)
+        {
+            if(emiClockHz == 0)
+            {
+                return 0;
+            }
+            var cycles = (ulong)GetTotalCycleLength(bank);
+            return (cycles * 1000000000ul) / emiClockHz;
+        }
 
         private void DefineRegisters()
         {
-            for(var i = 0; i < 4; i++)
+            for(var i = 0; i < BankCount; i++)
             {
                 var idx = i;
                 RegistersCollection.DefineRegister(idx * 4)
-                    .WithValueField(0, 16,
-                        valueProviderCallback: _ => bcon[idx],
-                        writeCallback: (_, val) => bcon[idx] = (ushort)(val & 0x803F),
-                        name: $"EMI_BCON{idx}")
+                    .WithValueField(0, 2,
+                        valueProviderCallback: _ => (uint)(bcon[idx] & 0x03),
+                        writeCallback: (_, val) =>
+                        {
+                            var bsize = (ushort)(val & 0x03);
+                            if(bsize > 1)
+                            {
+                                this.Log(LogLevel.Warning, "EMI_BCON{0}: reserved B_SIZE encoding {1} written", idx, bsize);
+                            }
+                            bcon[idx] = (ushort)((bcon[idx] & ~0x0003) | bsize);
+                        },
+                        name: $"EMI_BCON{idx}_B_SIZE")
+                    .WithValueField(2, 4,
+                        valueProviderCallback: _ => (uint)((bcon[idx] >> 2) & 0x0F),
+                        writeCallback: (_, val) =>
+                        {
+                            bcon[idx] = (ushort)((bcon[idx] & ~0x003C) | (((ushort)val & 0x0F) << 2));
+                        },
+                        name: $"EMI_BCON{idx}_C_LENGTH")
+                    .WithReservedBits(6, 9)
+                    .WithFlag(15,
+                        valueProviderCallback: _ => (bcon[idx] & BitBE) != 0,
+                        writeCallback: (_, val) =>
+                        {
+                            if(val)
+                            {
+                                bcon[idx] |= BitBE;
+                            }
+                            else
+                            {
+                                bcon[idx] &= unchecked((ushort)~BitBE);
+                            }
+                        },
+                        name: $"EMI_BCON{idx}_BE")
                     .WithReservedBits(16, 16);
             }
         }
 
-        private readonly ushort[] bcon = new ushort[4];
+        private readonly ushort[] bcon = new ushort[BankCount];
+
+        private const int BankCount = 4;
+        private const ushort BitBE = 0x8000;
+        private const uint BankBaseAddress = 0x60000000;
+        private const uint BankSize = 0x01000000;
+        private const uint BankStride = 0x02000000;
     }
 }

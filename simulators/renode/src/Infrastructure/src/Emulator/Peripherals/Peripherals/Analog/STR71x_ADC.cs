@@ -10,17 +10,36 @@ using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.Miscellaneous;
+using Antmicro.Renode.Peripherals.Timers;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Analog
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_ADC : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_ADC(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
+        public STR71x_ADC(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1, STR71x_PRCCU prccu = null) : base(machine)
         {
             this.apb = apb;
             this.apbBit = apbBit;
+            this.prccu = prccu;
             IRQ = new GPIO();
+
+            var clockHz = prccu != null && prccu.CurrentApb2ClockHz > 0 ? prccu.CurrentApb2ClockHz : DefaultApb2ClockHz;
+            conversionTimer = new LimitTimer(machine.ClockSource, clockHz, this, "adc_conv", limit: 1, direction: Direction.Ascending, enabled: false, workMode: WorkMode.Periodic, eventEnabled: true);
+            conversionTimer.LimitReached += OnConversionTimerTick;
+
+            if(prccu != null)
+            {
+                prccu.PeripheralClockChanged += newHz =>
+                {
+                    if(newHz > 0)
+                    {
+                        conversionTimer.Frequency = newHz;
+                    }
+                };
+            }
+
             DefineRegisters();
             Reset();
         }
@@ -34,27 +53,111 @@ namespace Antmicro.Renode.Peripherals.Analog
             base.WriteDoubleWord(offset, value);
         }
 
-        private readonly STR71x_APBBridge apb;
-        private readonly int apbBit;
-
         public override void Reset()
         {
             base.Reset();
             csr = 0;
             cpr = 5;
             Array.Clear(data, 0, data.Length);
+            conversionTimer.Enabled = false;
+            UpdateTimerPeriod();
             IRQ.Unset();
+        }
+
+        public void SetChannelVoltage(int ch, double volts)
+        {
+            if(ch < 0 || ch >= ChannelCount)
+            {
+                return;
+            }
+            channelVoltages[ch] = Math.Max(0.0, Math.Min(2.5, volts));
+        }
+
+        public double GetChannelVoltage(int ch)
+        {
+            return (ch >= 0 && ch < ChannelCount) ? channelVoltages[ch] : 0.0;
         }
 
         public GPIO IRQ { get; }
 
         public long Size => 0x1000;
 
+        private bool IsAdcPowerEnabled()
+        {
+            if(prccu == null)
+            {
+                return true;
+            }
+            return (prccu.ReadDoubleWord(BootcrOffset) & BootcrAdcEnBit) != 0;
+        }
+
+        private static ushort EncodeSigned12Bit(double volts)
+        {
+            // STR71x sigma-delta ADC: 12-bit two's complement centered at 1.25V = 0x000
+            // 0.0V = 0x800 (-2048), 2.5V = 0x7FF (+2047)
+            var clamped = Math.Max(0.0, Math.Min(2.5, volts));
+            var raw = (int)Math.Round(((clamped - 1.25) / 1.25) * 2048.0);
+            if(raw < -2048)
+            {
+                raw = -2048;
+            }
+            else if(raw > 2047)
+            {
+                raw = 2047;
+            }
+            return (ushort)(raw & 0x0FFF);
+        }
+
+        private void UpdateTimerPeriod()
+        {
+            // RM0002 §14.4.2: fADC = fPCLK2 / (2 * PRESC), 512 oversampling cycles per channel
+            var presc = Math.Max(2u, (uint)(cpr & 0x0FFF));
+            var channelsPerCycle = (csr & BitAXT) != 0 ? 1u : (uint)ChannelCount;
+            conversionTimer.Limit = (ulong)presc * 2ul * 512ul * channelsPerCycle;
+        }
+
+        private void OnConversionTimerTick()
+        {
+            if(!IsAdcPowerEnabled())
+            {
+                return;
+            }
+            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
+            {
+                return;
+            }
+
+            if((csr & BitAXT) != 0)
+            {
+                var ch = (csr >> 4) & 0x03;
+                SampleChannel(ch);
+            }
+            else
+            {
+                for(var ch = 0; ch < ChannelCount; ch++)
+                {
+                    SampleChannel(ch);
+                }
+            }
+            UpdateInterrupt();
+        }
+
+        private void SampleChannel(int ch)
+        {
+            var daBit = (ushort)(1 << ch);
+            if((csr & daBit) != 0)
+            {
+                csr |= BitOR;
+            }
+            data[ch] = EncodeSigned12Bit(channelVoltages[ch]);
+            csr |= daBit;
+        }
+
         private void UpdateInterrupt()
         {
-            var eoc = (csr & 0x0040) != 0;
-            var ie = (csr & 0x0080) != 0;
-            IRQ.Set(eoc && ie);
+            var da = csr & MaskDA;
+            var ie = (csr >> 8) & MaskDA;
+            IRQ.Set((da & ie) != 0);
         }
 
         private void DefineRegisters()
@@ -65,16 +168,15 @@ namespace Antmicro.Renode.Peripherals.Analog
                     writeCallback: (_, val) =>
                     {
                         var v = (ushort)val;
-                        // EOC (0x0040) is rc_w0 (software writes 0 to clear)
-                        var nextEoc = (ushort)(csr & v & 0x0040);
-                        csr = (ushort)((v & ~0x0060) | nextEoc);
-                        if((v & 0x0020) != 0) // STR (self-clearing on completion)
+                        // DA[3:0] (bits 3:0) and OR (bit 13) are cleared by writing 0; writing 1 has no effect
+                        var nextDa = (ushort)(csr & v & MaskDA);
+                        var nextOr = (ushort)(csr & v & BitOR);
+                        var writable = (ushort)(v & (MaskIE | BitAXT | MaskA));
+                        csr = (ushort)(writable | nextDa | nextOr);
+                        UpdateTimerPeriod();
+                        if(IsAdcPowerEnabled())
                         {
-                            data[0] = 0x07F8;
-                            data[1] = 0x0C00;
-                            data[2] = 0x03FF;
-                            data[3] = 0x0FFF;
-                            csr |= 0x0040; // DA0/EOC
+                            conversionTimer.Enabled = true;
                         }
                         UpdateInterrupt();
                     }, name: "ADC_CSR")
@@ -83,24 +185,54 @@ namespace Antmicro.Renode.Peripherals.Analog
             Registers.CPR.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => cpr,
-                    writeCallback: (_, val) => cpr = (ushort)(val & 0x0FFF),
+                    writeCallback: (_, val) =>
+                    {
+                        cpr = (ushort)(val & 0x0FFF);
+                        UpdateTimerPeriod();
+                        if(IsAdcPowerEnabled())
+                        {
+                            conversionTimer.Enabled = true;
+                        }
+                    },
                     name: "ADC_CPR")
                 .WithReservedBits(16, 16);
 
-            for(var i = 0; i < 4; i++)
+            for(var i = 0; i < ChannelCount; i++)
             {
                 var ch = i;
                 RegistersCollection.DefineRegister(ch * 8)
                     .WithValueField(0, 16, FieldMode.Read,
-                        valueProviderCallback: _ => data[ch],
+                        valueProviderCallback: _ =>
+                        {
+                            var val = data[ch];
+                            csr &= (ushort)~(1 << ch);
+                            UpdateInterrupt();
+                            return val;
+                        },
                         name: $"ADC_DATA{ch}")
                     .WithReservedBits(16, 16);
             }
         }
 
-        private readonly ushort[] data = new ushort[4];
+        private readonly double[] channelVoltages = { 1.65, 2.10, 0.625, 1.25 };
+        private readonly ushort[] data = new ushort[ChannelCount];
+        private readonly STR71x_APBBridge apb;
+        private readonly int apbBit;
+        private readonly STR71x_PRCCU prccu;
+        private readonly LimitTimer conversionTimer;
         private ushort csr;
         private ushort cpr;
+
+        private const int ChannelCount = 4;
+        private const ulong DefaultApb2ClockHz = 48000000ul;
+        private const long BootcrOffset = 0x50;
+        private const uint BootcrAdcEnBit = 1u << 8;
+
+        private const ushort MaskDA = 0x000F;
+        private const ushort MaskA  = 0x0030;
+        private const ushort BitAXT = 0x0040;
+        private const ushort MaskIE = 0x0F00;
+        private const ushort BitOR  = 0x2000;
 
         private enum Registers : long
         {

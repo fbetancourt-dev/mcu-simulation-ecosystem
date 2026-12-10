@@ -914,13 +914,17 @@ static void test_str710_rtc_power(void)
 {
     uart0_puts(">>> [RTC-PRCCU] Testing STR710 32-bit RTC Prescaler & Low-Power Stop Modes...\n");
 
-    /* Program RTC Prescaler, Counter and Alarm */
+    /* Program RTC Prescaler, Counter and Alarm (RM0002 requires CRL.CNF=1) */
+    while (!(RTC_CRL & 0x0020U)) {} /* Wait RTOFF */
+    RTC_CRL |= 0x0010U;             /* Enter CNF=1 */
     RTC_PRLH = 0x0000;
     RTC_PRLL = 0x7FFF; /* 32767 Prescaler Division -> 1 Hz Tick */
     RTC_CNTH = 0x0012;
     RTC_CNTL = 0xD687; /* Seconds Counter */
     RTC_ALRH = 0x0012;
     RTC_ALRL = 0xD700; /* Alarm Target */
+    RTC_CRL &= ~0x0010U;            /* Exit CNF=0 */
+    while (!(RTC_CRL & 0x0020U)) {} /* Wait RTOFF */
 
     uint16_t prll = RTC_PRLL;
     uint16_t cnth = RTC_CNTH;
@@ -971,8 +975,12 @@ static void test_str710_rtc_standby_wakeup(void)
 {
     uart0_puts(">>> [RTC-STANDBY] Arming RTC Alarm for Immediate STANDBY Wake-up...\n");
     uint32_t cnt = ((uint32_t)RTC_CNTH << 16) | RTC_CNTL;
+    while (!(RTC_CRL & 0x0020U)) {}
+    RTC_CRL |= 0x0010U;
     RTC_ALRH = (uint16_t)(cnt >> 16);
     RTC_ALRL = (uint16_t)(cnt & 0xFFFF);
+    RTC_CRL &= ~0x0010U;
+    while (!(RTC_CRL & 0x0020U)) {}
     uart0_puts("    Entering STANDBY Mode (PCU_PWRCR WREN + PWRDWN)...\n");
     PRCCU_PCU_PWRCR |= (1U << 15) | (1U << 6);
 }
