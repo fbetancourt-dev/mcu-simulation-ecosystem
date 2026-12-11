@@ -212,9 +212,10 @@ static void str71x_eic_raise(STR71xSoCState *s, int ch)
 static void str71x_uart_reset(STR71xUARTState *u)
 {
     u->br = 0x0024;
-    u->cr = 0x0003;
+    u->cr = 0x0000; /* RM0002 §11.4.4 reset value */
     u->ier = 0;
     u->sr = 0x0006; /* TxEmpty (bit 1) | TxHalfEmpty (bit 2) */
+    u->rx_timeout_expired = false;
     u->gtr = 0;
     u->tor = 0;
     u->rx_head = 0;
@@ -680,33 +681,38 @@ static void str71x_prccu_write(void *opaque, hwaddr offset, uint64_t value, unsi
     case 0x54: /* PCU_PWRCR: bit 15 WREN, bit 6 PWRDWN (Standby) */
         {
             bool was_wren = (s->pcu_pwrcr & (1U << 15)) != 0;
-            bool next_wren = (val & (1U << 15)) != 0;
             if (!was_wren) {
-                /* Write-protected: only WREN bit (15) may be updated */
-                s->pcu_pwrcr = (s->pcu_pwrcr & 0x7FFFU) | (next_wren ? 0x8000U : 0U);
-            } else {
-                s->pcu_pwrcr = val & 0xFFFFU;
-                if (val & (1U << 6)) {
-                    uint32_t cnt = str71x_rtc_get_cnt(s);
-                    uint32_t alr = ((uint32_t)s->rtc_alrh << 16) | s->rtc_alrl;
-                    if (cnt >= alr) {
-                        s->rccu_cfr = 0x00008088;
-                        s->rtc_crl |= 0x0002;
-                        qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
+                /* WREN=0: every bit except WREN itself is write-protected. */
+                if (val & (1U << 15)) {
+                    s->pcu_pwrcr |= 0x8000U;
+                    if (s->pcu_wren_timer) {
+                        uint64_t rclk_hz = str71x_get_rclk_hz(s);
+                        uint64_t win_ns = (64ULL * 1000000000ULL) / (rclk_hz ? rclk_hz : 1ULL);
+                        if (win_ns < 100ULL) {
+                            win_ns = 100ULL;
+                        }
+                        timer_mod_ns(s->pcu_wren_timer,
+                                     qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + (int64_t)win_ns);
                     }
                 }
+                break;
             }
-            if (s->pcu_wren_timer) {
-                if (s->pcu_pwrcr & 0x8000U) {
-                    uint64_t rclk_hz = str71x_get_rclk_hz(s);
-                    uint64_t win_ns = (64ULL * 1000000000ULL) / (rclk_hz ? rclk_hz : 1ULL);
-                    if (win_ns < 100ULL) {
-                        win_ns = 100ULL;
-                    }
-                    timer_mod_ns(s->pcu_wren_timer,
-                                 qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + (int64_t)win_ns);
+            /* WREN=1: bits 14:10 are read-only, 9:3 are writable, and WREN itself is
+             * set-only: software cannot clear it (hardware does after 64 MCLK cycles). */
+            s->pcu_pwrcr = (s->pcu_pwrcr & 0x7C00U) | (val & 0x03F8U) | 0x8000U;
+            if (val & (1U << 6)) {
+                uint32_t cnt = str71x_rtc_get_cnt(s);
+                uint32_t alr = ((uint32_t)s->rtc_alrh << 16) | s->rtc_alrl;
+                if (cnt >= alr) {
+                    s->rccu_cfr = 0x00008088;
+                    s->rtc_crl |= 0x0002;
+                    qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
                 } else {
-                    timer_del(s->pcu_wren_timer);
+                    /* The unattended demo has no deterministic wake source. Do not latch
+                     * a phantom standby request; log it as unimplemented. */
+                    s->pcu_pwrcr &= ~(1U << 6);
+                    qemu_log_mask(LOG_UNIMP,
+                                  "STR710 PCU: PWRDWN ignored (RTC alarm not reached)\n");
                 }
             }
         }
@@ -915,8 +921,11 @@ static uint16_t str71x_uart_compute_sr(const STR71xUARTState *u)
     if (u->tx_count >= cap) {
         sr |= 0x0200U; /* TxFull (bit 9) */
     }
-    if (u->rx_count == 0) {
-        sr &= ~0x00C0U; /* TimeOutNotEmpty (bit 6) | TimeOutIdle (bit 7) only when RX FIFO has >= 1 unread byte */
+    /* RM0002 §11.3.3: TimeoutNotEmpty = FIFO not empty AND counter zero;
+     * TimeoutIdle = FIFO empty AND counter zero. Both are derived, never latched stale. */
+    sr &= ~0x00C0U;
+    if (u->rx_timeout_expired) {
+        sr |= (u->rx_count > 0) ? 0x0040U : 0x0080U;
     }
     return sr;
 }
@@ -933,12 +942,16 @@ static void str71x_uart_update_irq(STR71xSoCState *s, int idx)
     }
 }
 
+/* Reload the 8-bit timeout counter (RM0002 §11.3.3): RxBUFR read, start of a
+ * received character, or a UART_TOR write. The counter also runs while the RX
+ * FIFO is empty, which is what eventually sets TimeoutIdle. */
 static void str71x_uart_schedule_rx_timeout(STR71xUARTState *u)
 {
     if (!u->rx_timeout_timer) {
         return;
     }
-    if (u->rx_count == 0 || u->tor == 0) {
+    u->rx_timeout_expired = false;
+    if (u->tor == 0 || !(u->cr & 0x0080U)) {
         timer_del(u->rx_timeout_timer);
         return;
     }
@@ -953,10 +966,8 @@ static void str71x_uart_schedule_rx_timeout(STR71xUARTState *u)
 static void str71x_uart_rx_timeout_tick(void *opaque)
 {
     STR71xUARTState *u = opaque;
-    if (u->rx_count > 0) {
-        u->sr |= 0x0080U; /* TimeOutIdle (bit 7) */
-        str71x_uart_update_irq(u->soc, u->index);
-    }
+    u->rx_timeout_expired = true;
+    str71x_uart_update_irq(u->soc, u->index);
 }
 
 static void str71x_uart_push_rx(STR71xUARTState *u, uint8_t ch)
@@ -1017,12 +1028,7 @@ static uint64_t str71x_uart_read(STR71xSoCState *s, int idx, hwaddr uoff, unsign
             u->rx_count--;
         }
         u->sr &= ~0x0020U; /* Clear OverrunError (bit 5) */
-        if (u->rx_count == 0) {
-            u->sr &= ~0x00C0U; /* Clear TimeOutNotEmpty (bit 6) & TimeOutIdle (bit 7) */
-            if (u->rx_timeout_timer) {
-                timer_del(u->rx_timeout_timer);
-            }
-        }
+        str71x_uart_schedule_rx_timeout(u); /* RM0002: RxBUFR read reloads the counter */
         str71x_uart_update_irq(s, idx);
         qemu_chr_fe_accept_input(&u->chr);
         return ch;
@@ -1086,6 +1092,9 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
     }
     if (reg == 0x0C) {
         u->cr = str71x_reg16_merge(u->cr, val64, uoff, size);
+        if (!(u->cr & 0x0080U) && u->rx_timeout_timer) {
+            timer_del(u->rx_timeout_timer); /* Run=0 freezes the baud clock */
+        }
         str71x_uart_update_irq(s, idx);
         if ((u->cr & 0x0080) && (u->cr & 0x0100)) {
             qemu_chr_fe_accept_input(&u->chr);
@@ -1127,11 +1136,78 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
         u->rx_tail = 0;
         u->rx_count = 0;
         u->sr &= ~0x00F8U; /* Clear PE (3), FE (4), OE (5), TimeOutNotEmpty (6), TimeOutIdle (7) */
+        u->rx_timeout_expired = false;
         if (u->rx_timeout_timer) {
             timer_del(u->rx_timeout_timer);
         }
         str71x_uart_update_irq(s, idx);
         return;
+    }
+}
+
+/* BSPIn_CSR2 status bits (RM0002 §10.10.2) */
+#define STR71X_BSPI_RFNE (1U << 3)
+#define STR71X_BSPI_RFF  (1U << 4)
+#define STR71X_BSPI_ROFL (1U << 5)
+#define STR71X_BSPI_TFE  (1U << 6)
+#define STR71X_BSPI_TUFL (1U << 7)
+#define STR71X_BSPI_TFF  (1U << 8)
+#define STR71X_BSPI_TFNE (1U << 9)
+
+/* RFE[3:0] / TFE[3:0]: 0 -> 1 word, 9 -> 10 words, 10..15 -> default 1 word. */
+static uint8_t str71x_bspi_rx_depth(const STR71xBSPIState *b)
+{
+    uint8_t rfe = (b->csr1 >> 12) & 0x0FU;
+    return (rfe <= 9) ? (uint8_t)(rfe + 1U) : 1U;
+}
+
+static uint8_t str71x_bspi_tx_depth(const STR71xBSPIState *b)
+{
+    uint8_t tfe = (b->csr2 >> 10) & 0x0FU;
+    return (tfe <= 9) ? (uint8_t)(tfe + 1U) : 1U;
+}
+
+static void str71x_bspi_refresh_flags(STR71xBSPIState *b)
+{
+    uint16_t csr2 = b->csr2 & ~(STR71X_BSPI_RFNE | STR71X_BSPI_RFF |
+                                STR71X_BSPI_TFE | STR71X_BSPI_TFF | STR71X_BSPI_TFNE);
+    if (b->rx_count > 0) {
+        csr2 |= STR71X_BSPI_RFNE;
+    }
+    if (b->rx_count >= str71x_bspi_rx_depth(b)) {
+        csr2 |= STR71X_BSPI_RFF;
+    }
+    if (b->tx_count == 0) {
+        csr2 |= STR71X_BSPI_TFE;
+    }
+    if (b->tx_count > 0) {
+        csr2 |= STR71X_BSPI_TFNE;
+    }
+    if (b->tx_count >= str71x_bspi_tx_depth(b)) {
+        csr2 |= STR71X_BSPI_TFF;
+    }
+    b->csr2 = csr2;
+}
+
+static void str71x_bspi_update_irq(STR71xSoCState *s, int idx)
+{
+    STR71xBSPIState *b = &s->bspi[idx];
+    uint16_t rie = b->csr1 & 0x000CU;
+    bool irq = false;
+
+    if (rie == 0x0004U && (b->csr2 & STR71X_BSPI_RFNE)) {
+        irq = true; /* RIE=01: interrupt on RX FIFO not empty */
+    } else if (rie == 0x000CU && (b->csr2 & STR71X_BSPI_RFF)) {
+        irq = true; /* RIE=11: interrupt on RX FIFO full */
+    }
+    if ((b->csr1 & 0x0010U) && (b->csr2 & STR71X_BSPI_ROFL)) {
+        irq = true; /* REIE: receive overflow */
+    }
+    if (irq) {
+        str71x_eic_raise(s, str71x_bspi_irqs[idx]);
+    } else {
+        s->eic_ipr &= ~(1U << str71x_bspi_irqs[idx]);
+        str71x_update_irq(s);
     }
 }
 
@@ -1154,16 +1230,16 @@ static uint64_t str71x_bspi_read(STR71xSoCState *s, int idx, hwaddr boff, unsign
             }
             b->rx_tail = (b->rx_tail + 1) % 10;
             b->rx_count--;
-            b->csr2 &= ~0x0C; /* Clear RFF, TFF */
             if (b->csr2_read_latched) {
-                b->csr2 &= ~0x20; /* Clear ROFL */
+                b->csr2 &= ~STR71X_BSPI_ROFL; /* ROFL clears after CSR2 read + FIFO read */
                 b->csr2_read_latched = false;
             }
             if (b->rx_count == 0) {
                 b->rx_head = 0;
                 b->rx_tail = 0;
-                b->csr2 &= ~0x10; /* Clear RFNE */
             }
+            str71x_bspi_refresh_flags(b);
+            str71x_bspi_update_irq(s, idx);
             return val;
         }
         return 0;
@@ -1204,14 +1280,26 @@ static void str71x_bspi_write(STR71xSoCState *s, int idx, hwaddr boff, uint64_t 
             return;
         }
         uint16_t tx = (uint16_t)(val64 & 0xFFFF);
+        uint8_t tx_depth = str71x_bspi_tx_depth(b);
+        if (b->tx_count >= tx_depth) {
+            b->csr2 |= STR71X_BSPI_TFF;
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "STR710 BSPI%d: Tx FIFO full (depth %u), word 0x%04x discarded\n",
+                          idx, tx_depth, tx);
+            str71x_bspi_update_irq(s, idx);
+            return;
+        }
+        b->tx_count++;
+        str71x_bspi_refresh_flags(b);
+
         if (tx == 0x9F && !(idx == 0 && virtual_sd_spi_is_active(&b->sd_spi))) {
+            /* JEDEC ID model shortcut: preload the three response bytes. */
             b->rx_fifo[0] = 0xEF;
             b->rx_fifo[1] = 0x40;
             b->rx_fifo[2] = 0x18;
             b->rx_count = 3;
             b->rx_head = 3;
             b->rx_tail = 0;
-            b->csr2 |= 0x10; /* RFNE */
         } else {
             uint16_t rx_word = tx;
             /* Only route 8-bit SD-SPI traffic on BSPI0 when tx fits in 8 bits */
@@ -1222,25 +1310,23 @@ static void str71x_bspi_write(STR71xSoCState *s, int idx, hwaddr boff, uint64_t 
                     rx_word = sd_rx;
                 }
             }
-            uint8_t cap = (b->csr2 & 0x0001U) ? 1 : 10; /* CSR2.DFIFO (bit 0) disables 10-word FIFO */
+            uint8_t cap = str71x_bspi_rx_depth(b);
             if (b->rx_count < cap) {
                 b->rx_fifo[b->rx_head] = rx_word;
                 b->rx_head = (b->rx_head + 1) % 10;
                 b->rx_count++;
-                b->csr2 |= 0x10; /* RFNE */
-                if (b->rx_count >= cap) {
-                    b->csr2 |= 0x0C; /* RFF & TFF */
-                }
             } else {
-                b->csr2 |= 0x20; /* ROFL */
+                b->csr2 |= STR71X_BSPI_ROFL; /* RM0002 §10.10.2: FIFO full, word lost */
                 qemu_log_mask(LOG_GUEST_ERROR,
-                              "STR710 BSPI%d: RX FIFO Overrun! Word 0x%04x dropped, ROFL set\n",
-                              idx, tx);
+                              "STR710 BSPI%d: RX FIFO overrun (depth %u)! Word 0x%04x dropped, ROFL set\n",
+                              idx, cap, tx);
             }
         }
-        if (b->csr1 & 0x000C) { /* RIE */
-            str71x_eic_raise(s, str71x_bspi_irqs[idx]);
+        if (b->tx_count > 0) {
+            b->tx_count--; /* word consumed by the shift register (instant model) */
         }
+        str71x_bspi_refresh_flags(b);
+        str71x_bspi_update_irq(s, idx);
         return;
     }
     if (reg == 0x08) {
@@ -1249,18 +1335,36 @@ static void str71x_bspi_write(STR71xSoCState *s, int idx, hwaddr boff, uint64_t 
             b->rx_count = 0;
             b->rx_head = 0;
             b->rx_tail = 0;
-            b->csr2 = (b->csr2 & ~0x3C) | 0x0040; /* Clear RFF, TFF, RFNE, ROFL; set TFE */
+            b->tx_count = 0;
+            b->csr2 &= ~(STR71X_BSPI_RFNE | STR71X_BSPI_RFF | STR71X_BSPI_ROFL |
+                         STR71X_BSPI_TFNE | STR71X_BSPI_TFF | STR71X_BSPI_TUFL);
+            b->csr2 |= STR71X_BSPI_TFE;
             b->sd_spi.active = false;
             b->sd_spi.receiving_data = false;
             b->sd_spi.cmd_idx = 0;
             b->sd_spi.resp_idx = 0;
             b->sd_spi.resp_len = 0;
         }
+        str71x_bspi_refresh_flags(b);
+        str71x_bspi_update_irq(s, idx);
         return;
     }
-    if (reg == 0x0C) { /* BSPI_CSR2: bit 0 (DFIFO) is R/W, status flags are RO */
-        uint16_t next = str71x_reg16_merge(b->csr2, val64, boff, size);
-        b->csr2 = (b->csr2 & ~0x0001U) | (next & 0x0001U);
+    if (reg == 0x0C) { /* BSPI_CSR2: TIE[15:14] and TFE[13:10] are R/W, DFIFO is W/self-clear */
+        uint16_t merged = str71x_reg16_merge(b->csr2, val64, boff, size);
+        b->csr2 = (b->csr2 & ~0xFC01U) | (merged & 0xFC01U);
+        if (b->csr2 & 0x0001U) {
+            /* DFIFO: reset FIFO pointers, force RFE=0 (one word), data is lost, bit self-clears */
+            b->rx_count = 0;
+            b->rx_head = 0;
+            b->rx_tail = 0;
+            b->tx_count = 0;
+            b->csr1 &= ~0xF000U;
+            b->csr2 &= ~(STR71X_BSPI_RFNE | STR71X_BSPI_RFF | STR71X_BSPI_ROFL |
+                         STR71X_BSPI_TFNE | STR71X_BSPI_TFF | STR71X_BSPI_TUFL | 0x0001U);
+            b->csr2 |= STR71X_BSPI_TFE;
+        }
+        str71x_bspi_refresh_flags(b);
+        str71x_bspi_update_irq(s, idx);
         return;
     }
     if (reg == 0x10) {

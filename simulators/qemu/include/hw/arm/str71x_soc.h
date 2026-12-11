@@ -149,6 +149,7 @@ typedef struct STR71xUARTState {
     uint8_t  tx_count;
     QEMUTimer *tx_timer;
     QEMUTimer *rx_timeout_timer;
+    bool rx_timeout_expired; /* 8-bit TOR counter reached zero (RM0002 §11.3.3) */
 } STR71xUARTState;
 
 /* Parameterized TIM instance (TIM0..3) */

@@ -469,16 +469,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             return;
                         }
 
-                        pwrcr = v;
-                        if((pwrcr & (1u << 15)) != 0)
-                        {
-                            wrenTimer.Reset();
-                            wrenTimer.Enabled = true;
-                        }
-                        else
-                        {
-                            wrenTimer.Enabled = false;
-                        }
+                        // WREN=1: bits 14:10 are read-only, bits 9:3 are writable, and
+                        // WREN itself is set-only (hardware clears it after 64 MCLK cycles).
+                        pwrcr = (pwrcr & 0x7C00u) | (v & 0x03F8u) | (1u << 15);
                         UpdateLowPowerState();
                     }, name: "PCU_PWRCR");
         }

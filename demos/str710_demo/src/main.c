@@ -36,6 +36,7 @@
 #define PRCCU_RCCU_SMR (*(volatile uint32_t *)0xA0000020)
 #define PRCCU_PCU_PDIVR (*(volatile uint32_t *)0xA0000044)
 #define PRCCU_BOOTCR   (*(volatile uint32_t *)0xA0000050)
+#define PRCCU_PWRCR    (*(volatile uint32_t *)0xA0000054)
 #define PRCCU_PCU_PWRCR (*(volatile uint32_t *)0xA0000054)
 
 /* --- APB Bridge Clock Control & Software Reset Registers (+0x10 / +0x14) --- */
@@ -123,7 +124,9 @@
 #define UART_RxBUFR(b) (*(volatile uint16_t *)((b) + 0x08))
 #define UART_CR(b)     (*(volatile uint16_t *)((b) + 0x0C))
 #define UART_IER(b)    (*(volatile uint16_t *)((b) + 0x10))
+#define UART_IER(b)    (*(volatile uint16_t *)((b) + 0x10))
 #define UART_SR(b)     (*(volatile uint16_t *)((b) + 0x14))
+#define UART_TOR(b)    (*(volatile uint16_t *)((b) + 0x1C))
 #define UART_TxRSTR(b) (*(volatile uint16_t *)((b) + 0x20))
 #define UART_RxRSTR(b) (*(volatile uint16_t *)((b) + 0x24))
 #define UART1_BASE     0xC0005000U
@@ -554,7 +557,7 @@ static void test_fatfs(void)
     /* Negative control: BSPE=0 rejects SPI transfers */
     *bspi0_csr1 = 0x0002; /* MSTR=1, BSPE=0 */
     *bspi0_txr = 0x40;
-    int neg_ok = ((*bspi0_csr2 & 0x10) == 0);
+    int neg_ok = ((*bspi0_csr2 & 0x08) == 0); /* RFNE must stay clear */
 
     *bspi0_csr1 = 0x0003; /* MSTR=1, BSPE=1 */
     #define BSPI_XFER(b) ({ *bspi0_txr = (uint16_t)(b); (uint8_t)(*bspi0_rxr); })
@@ -644,12 +647,12 @@ static void test_fifos(void)
     uart0_puts("    BSPI0 RX/TX FIFO Depth: 10 Words (16-bit width) per direction\n");
     uart0_puts("    Status Flags: TFF (TX FIFO Full), RFF (RX FIFO Full), TFNE, RFNE Monitored\n");
 
-    /* Ensure BSPI is enabled (BSPE=1) per RM0001 §19 */
-    BSPI0_CSR1 = 0x0001;
+    /* Enable BSPI (BSPE=1) with RFE=9 -> ten-word RX FIFO (RM0002 §10.10.1) */
+    BSPI0_CSR1 = 0x9003;
 
     /* Flush any pending words in RX FIFO with defensive spin limit */
     uint32_t flush_spins = 1000;
-    while ((BSPI0_CSR2 & 0x10) && flush_spins--) {
+    while ((BSPI0_CSR2 & 0x08) && flush_spins--) {
         (void)BSPI0_RxR;
     }
 
@@ -658,9 +661,9 @@ static void test_fifos(void)
         BSPI0_TxR = (uint16_t)(0x5000 + i);
     }
 
-    /* Check RFF (bit 2) and RFNE (bit 4) */
-    bool full = (BSPI0_CSR2 & 0x04) != 0;
-    bool rfne = (BSPI0_CSR2 & 0x10) != 0;
+    /* RFF (bit 4) and RFNE (bit 3) */
+    bool full = (BSPI0_CSR2 & 0x10) != 0;
+    bool rfne = (BSPI0_CSR2 & 0x08) != 0;
 
     /* Pop and verify all 10 words */
     bool match = full && rfne;
@@ -672,7 +675,7 @@ static void test_fifos(void)
     }
 
     /* Verify FIFO is now empty (RFNE == 0) */
-    if (BSPI0_CSR2 & 0x10) {
+    if (BSPI0_CSR2 & 0x08) {
         match = false;
     }
 
@@ -683,17 +686,17 @@ static void test_fifos(void)
     }
 
     /* Negative Control NC-44: ST STR710 BSPI0 RX FIFO Overrun (ROFL) Latch & Clear */
-    /* Ensure BSPI is enabled (BSPE=1) per RM0001 §19 */
-    BSPI0_CSR1 = 0x0001;
+    /* Ensure BSPI is enabled with RFE=9 (ten-word FIFO) */
+    BSPI0_CSR1 = 0x9003;
 
     /* 1. Flush any residual data */
-    while (BSPI0_CSR2 & 0x10) (void)BSPI0_RxR;
+    while (BSPI0_CSR2 & 0x08) (void)BSPI0_RxR;
 
     /* 2. Fill FIFO to capacity (10 words) */
     for (uint16_t i = 0; i < 10; i++) {
         BSPI0_TxR = (uint16_t)(0x6000 + i);
     }
-    uint16_t csr2_full = BSPI0_CSR2; /* RFF (bit 2) set, ROFL (bit 5) = 0 */
+    uint16_t csr2_full = BSPI0_CSR2; /* RFF (bit 4) set, ROFL (bit 5) = 0 */
 
     /* 3. Ingest 11th word into full FIFO -> must trigger ROFL (bit 5 = 0x20) */
     BSPI0_TxR = 0x600A;
@@ -704,9 +707,9 @@ static void test_fifos(void)
     uint16_t csr2_cleared = BSPI0_CSR2; /* ROFL must be 0 */
 
     /* 5. Drain remaining 9 words */
-    while (BSPI0_CSR2 & 0x10) (void)BSPI0_RxR;
+    while (BSPI0_CSR2 & 0x08) (void)BSPI0_RxR;
 
-    if (!(csr2_full & 0x20) && (csr2_full & 0x04) &&
+    if (!(csr2_full & 0x20) && (csr2_full & 0x10) &&
         (csr2_rofl & 0x20) &&
         (popped_val == 0x6000) && !(csr2_cleared & 0x20)) {
         uart0_puts("[NC-STR710-BSPI-ROFL] BSPI0 RX FIFO Overrun Latched & Cleared: [PASS]\n");
@@ -1343,7 +1346,7 @@ static void print_menu(void)
     uart0_puts("   [7] Test STANDBY Mode & RTC Wake-up Vector (NC-22)\n");
     uart0_puts("   [8] Test RCCU Glitch-Free Clock Switch & Lock Protection (NC-36)\n");
     uart0_puts("   [9] Test Bosch C_CAN BTR & BRPE Gating (NC-50)\n");
-    uart0_puts("   [+] Run Round 6/7 RM0002 Edge-Case & Negative-Control Suite\n");
+    uart0_puts("   [+] Run Round 6/7/8 RM0002 Edge-Case & Negative-Control Suite\n");
     uart0_puts("   [s] Print Complete Status Telemetry\n");
     uart0_puts("   [h] Help Menu\n");
     uart0_puts("=======================================================\n");
@@ -1796,6 +1799,156 @@ static void test_str710_multi_instance_and_partial_mmio(void)
     }
 }
 
+static void test_str710_uart_timeout_rm0002(void)
+{
+    uart0_puts("\n[NC-112] Testing UART TimeoutIdle/TimeoutNotEmpty (RM0002 §11.3.3/§11.4.6)...\n");
+    bool ok = true;
+    uint16_t orig_br = UART_BR(UART1_BASE);
+    uint16_t orig_cr = UART_CR(UART1_BASE);
+    uint16_t orig_ier = UART_IER(UART1_BASE);
+    uint16_t orig_tor = UART_TOR(UART1_BASE);
+
+    /* Loopback, Run, RxEnable, FIFO, 8-bit with a fast baud tick (BR=1). */
+    UART_CR(UART1_BASE) = 0x0000;
+    UART_BR(UART1_BASE) = 0x0001;
+    UART_CR(UART1_BASE) = 0x05C1; /* LoopBack|Run|RxEnable|FifoEnable|8-bit */
+    UART_RxRSTR(UART1_BASE) = 1;
+    UART_TxRSTR(UART1_BASE) = 1;
+    UART_TOR(UART1_BASE) = 0x0008;
+    UART_TxBUFR(UART1_BASE) = 0x5A;
+
+    if (!wait_flag16(&UART_SR(UART1_BASE), 0x0001, true, NULL)) {
+        uart0_puts("  [NC-112 DBG] loopback character never arrived\n"); ok = false;
+    }
+    if (!wait_flag16(&UART_SR(UART1_BASE), 0x0040, true, NULL)) {
+        uart0_puts("  [NC-112 DBG] TimeoutNotEmpty never set with data in FIFO\n"); ok = false;
+    }
+    if (UART_SR(UART1_BASE) & 0x0080) {
+        uart0_puts("  [NC-112 DBG] TimeoutIdle asserted while FIFO not empty\n"); ok = false;
+    }
+
+    uint8_t ch = (uint8_t)UART_RxBUFR(UART1_BASE); /* read reloads the counter */
+    if (ch != 0x5A) {
+        uart0_puts("  [NC-112 DBG] loopback data mismatch\n"); ok = false;
+    }
+    if (UART_SR(UART1_BASE) & 0x0040) {
+        uart0_puts("  [NC-112 DBG] TimeoutNotEmpty survived the FIFO read\n"); ok = false;
+    }
+    if (!wait_flag16(&UART_SR(UART1_BASE), 0x0080, true, NULL)) {
+        uart0_puts("  [NC-112 DBG] TimeoutIdle never set on empty FIFO\n"); ok = false;
+    }
+    if (UART_SR(UART1_BASE) & 0x0040) {
+        uart0_puts("  [NC-112 DBG] TimeoutNotEmpty and TimeoutIdle both set\n"); ok = false;
+    }
+
+    UART_CR(UART1_BASE) = 0x0000;
+    UART_TOR(UART1_BASE) = orig_tor;
+    UART_IER(UART1_BASE) = orig_ier;
+    UART_BR(UART1_BASE) = orig_br;
+    UART_CR(UART1_BASE) = orig_cr;
+
+    if (ok) {
+        uart0_puts("[NC-112] UART TimeoutIdle (bit 7) / TimeoutNotEmpty (bit 6): [PASS]\n");
+    } else {
+        uart0_puts("[NC-112] UART Timeout Flags: [FAIL]\n");
+    }
+}
+
+static void test_str710_bspi_fifo_rm0002(void)
+{
+    uart0_puts("\n[NC-113] Testing BSPI RFE/TFE FIFO depth & CSR2 flags (RM0002 §10.10.1/§10.10.2)...\n");
+    bool ok = true;
+    uint16_t orig_csr1 = BSPI1_CSR1;
+    uint16_t orig_csr2 = BSPI1_CSR2;
+
+    BSPI1_CSR1 = 0x0000; /* BSPE=0: flush, RFE=0 -> one word */
+    if ((BSPI1_CSR2 & 0x0040) == 0) {
+        uart0_puts("  [NC-113 DBG] TFE not set after BSPE=0 flush\n"); ok = false;
+    }
+    BSPI1_TxR = 0x00AA; /* must be discarded while BSPE=0 */
+    if (BSPI1_CSR2 & 0x0008) {
+        uart0_puts("  [NC-113 DBG] RFNE set on BSPE=0 write\n"); ok = false;
+    }
+
+    BSPI1_CSR1 = 0x2003; /* MSTR=1, BSPE=1, RFE=2 -> 3-word RX FIFO */
+    BSPI1_TxR = 0x0011;
+    BSPI1_TxR = 0x0022;
+    BSPI1_TxR = 0x0033;
+    if ((BSPI1_CSR2 & 0x0018) != 0x0018) { /* RFNE(bit3) | RFF(bit4) */
+        uart0_puts("  [NC-113 DBG] RFNE/RFF not set at depth 3\n"); ok = false;
+    }
+    BSPI1_TxR = 0x0044; /* full FIFO -> ROFL, word dropped */
+    if (!(BSPI1_CSR2 & 0x0020)) {
+        uart0_puts("  [NC-113 DBG] ROFL not set on overflow\n"); ok = false;
+    }
+    (void)BSPI1_CSR2; /* latch ROFL for clear-on-read */
+    if ((BSPI1_RxR & 0xFFFF) != 0x0011) { uart0_puts("  [NC-113 DBG] word0 mismatch\n"); ok = false; }
+    if ((BSPI1_RxR & 0xFFFF) != 0x0022) { uart0_puts("  [NC-113 DBG] word1 mismatch\n"); ok = false; }
+    if ((BSPI1_RxR & 0xFFFF) != 0x0033) { uart0_puts("  [NC-113 DBG] word2 mismatch\n"); ok = false; }
+    if (BSPI1_CSR2 & 0x0018) {
+        uart0_puts("  [NC-113 DBG] RFNE/RFF survived FIFO drain\n"); ok = false;
+    }
+    if (BSPI1_CSR2 & 0x0020) {
+        uart0_puts("  [NC-113 DBG] ROFL survived CSR2+FIFO read\n"); ok = false;
+    }
+
+    BSPI1_CSR2 = 0x0001; /* DFIFO: flush, RFE=0, self-clears */
+    if ((BSPI1_CSR1 & 0xF000) != 0) {
+        uart0_puts("  [NC-113 DBG] DFIFO did not force RFE=0\n"); ok = false;
+    }
+    if (BSPI1_CSR2 & 0x0001) {
+        uart0_puts("  [NC-113 DBG] DFIFO did not self-clear\n"); ok = false;
+    }
+
+    BSPI1_CSR1 = 0x0000;
+    BSPI1_CSR1 = orig_csr1;
+    BSPI1_CSR2 = orig_csr2;
+
+    if (ok) {
+        uart0_puts("[NC-113] BSPI Programmable FIFO Depth & CSR2 Flags: [PASS]\n");
+    } else {
+        uart0_puts("[NC-113] BSPI FIFO Semantics: [FAIL]\n");
+    }
+}
+
+static void test_str710_pwrcr_wren_rm0002(void)
+{
+    uart0_puts("\n[NC-114] Testing PCU_PWRCR WREN set-only & 64-MCLK auto-clear (RM0002 §2.6.11)...\n");
+    bool ok = true;
+
+    /* WREN must be clear before the test; if not, wait for the hardware timeout. */
+    for (volatile int i = 0; i < 100000 && (PRCCU_PWRCR & 0x8000U); i++) { }
+    if (PRCCU_PWRCR & 0x8000U) {
+        uart0_puts("  [NC-114 DBG] WREN stuck set before test\n"); ok = false;
+    }
+
+    /* WREN=0: a protected write must be ignored, even when it also sets WREN in the
+     * same access (WREN takes effect for subsequent writes only). */
+    PRCCU_PWRCR = (1U << 15) | (1U << 6) | (1U << 4);
+    if (PRCCU_PWRCR & ((1U << 6) | (1U << 4))) {
+        uart0_puts("  [NC-114 DBG] protected bits latched with WREN=0\n"); ok = false;
+    }
+
+    /* Hardware must clear WREN after 64 MCLK cycles without software help. */
+    PRCCU_PWRCR = (1U << 15);
+    for (volatile int i = 0; i < 1000000 && (PRCCU_PWRCR & 0x8000U); i++) { }
+    if (PRCCU_PWRCR & 0x8000U) {
+        uart0_puts("  [NC-114 DBG] WREN did not auto-clear\n"); ok = false;
+    }
+
+    /* After expiry the register is protected again. */
+    PRCCU_PWRCR = (1U << 4);
+    if (PRCCU_PWRCR & (1U << 4)) {
+        uart0_puts("  [NC-114 DBG] protected write accepted after WREN timeout\n"); ok = false;
+    }
+
+    if (ok) {
+        uart0_puts("[NC-114] PCU_PWRCR WREN Set-Only & Timeout: [PASS]\n");
+    } else {
+        uart0_puts("[NC-114] PCU_PWRCR WREN: [FAIL]\n");
+    }
+}
+
 static void test_str710_bootcr_ro_adc_en(void)
 {
     uart0_puts("\n[NC-111] Testing BOOTCR RO Mask & ADC_EN Gating (RM0002 §2.6.10/§14.3.6)...\n");
@@ -1922,20 +2075,29 @@ static void test_str710_bspi_negative_controls(void)
 {
     uart0_puts(">>> [NC-62] Verifying STR710 BSPI0 BSPE Gating & Read-Only CSR2 Status...\n");
 
-    /* Step 1: Verify BSPI0_CSR2 status bits [15:1] are Read-Only (bit 0 is DFIFO) */
+    /* Step 1: status bits [9:1] are Read-Only; TIE[15:14] and TFE[13:10] are R/W
+     * (RM0002 §10.10.2). Disable BSPE first so no flag is moving during the check. */
+    BSPI0_CSR1 = 0x0000;
     uint16_t orig_csr2 = BSPI0_CSR2;
-    BSPI0_CSR2 = 0xFFFE; /* Direct write attempt to read-only status bits */
-    if ((BSPI0_CSR2 & 0xFFFEU) != (orig_csr2 & 0xFFFEU)) {
+    uint16_t status_mask = 0x03FE;
+    BSPI0_CSR2 = 0x03FE;
+    if ((BSPI0_CSR2 & status_mask) != (orig_csr2 & status_mask)) {
         uart0_puts("[NC-62] BSPI: FAIL - Read-only BSPI0_CSR2 status bits modified!\n");
         return;
     }
+    BSPI0_CSR2 = 0xFC00; /* TIE[15:14] + TFE[13:10] must latch */
+    if ((BSPI0_CSR2 & 0xFC00U) != 0xFC00U) {
+        uart0_puts("[NC-62] BSPI: FAIL - TIE/TFE writable bits did not latch!\n");
+        return;
+    }
+    BSPI0_CSR2 = orig_csr2;
 
     /* Step 2: Disable BSPI via BSPE bit (bit 0 in CSR1 = 0) */
     BSPI0_CSR1 = 0x0000;
 
     /* Step 3: Write to TxR while BSPE=0 - must be discarded by hardware */
     BSPI0_TxR = 0x55;
-    if (BSPI0_CSR2 & 0x0010) { /* RFNE bit should NOT be set */
+    if (BSPI0_CSR2 & 0x0008) { /* RFNE bit should NOT be set */
         uart0_puts("[NC-62] BSPI: FAIL - Transmission initiated or FIFO updated while BSPE=0!\n");
         return;
     }
@@ -1943,7 +2105,7 @@ static void test_str710_bspi_negative_controls(void)
     /* Step 4: Enable BSPI (BSPE=1 in CSR1) and verify valid transmission succeeds */
     BSPI0_CSR1 = 0x0001;
     BSPI0_TxR = 0x55;
-    if (!(BSPI0_CSR2 & 0x0010)) { /* RFNE must now be set */
+    if (!(BSPI0_CSR2 & 0x0008)) { /* RFNE must now be set */
         uart0_puts("[NC-62] BSPI: FAIL - Valid transmission did not assert RFNE in CSR2!\n");
         return;
     }
@@ -1955,43 +2117,44 @@ static void test_str710_bspi_negative_controls(void)
 
     /* Step 5: Disable BSPI (BSPE=0) and verify FIFO auto-clears */
     BSPI0_CSR1 = 0x0000;
-    if (BSPI0_CSR2 & 0x0010) {
+    if (BSPI0_CSR2 & 0x0008) {
         uart0_puts("[NC-62] BSPI: FAIL - Disabling BSPE did not clear RX FIFO / RFNE!\n");
         return;
     }
 
-    /* Step 6: DFIFO=1 (1-word) vs DFIFO=0 (10-word) ROFL boundary */
-    BSPI0_CSR1 = 0x0001;
-    BSPI0_CSR2 = 0x0001; /* DFIFO=1 */
-    while (BSPI0_CSR2 & 0x0010U) { (void)BSPI0_RxR; }
+    /* Step 6: DFIFO=1 (1-word) vs RFE=9 (10-word) ROFL boundary */
+    BSPI0_CSR1 = 0x0003; /* MSTR=1, BSPE=1, RFE=0 -> one word */
+    BSPI0_CSR2 = 0x0001; /* DFIFO=1 -> RFE forced 0 */
+    while (BSPI0_CSR2 & 0x0008U) { (void)BSPI0_RxR; }
     BSPI0_TxR = 0x11;
     if (BSPI0_CSR2 & 0x0020U) {
         uart0_puts("[NC-62] BSPI: FAIL - ROFL set on 1st word with DFIFO=1!\n");
         BSPI0_CSR2 = 0x0000;
         return;
     }
-    BSPI0_TxR = 0x22; /* 2nd word must trigger ROFL when DFIFO=1 */
+    BSPI0_TxR = 0x22; /* 2nd word must trigger ROFL when depth is 1 */
     if (!(BSPI0_CSR2 & 0x0020U)) {
         uart0_puts("[NC-62] BSPI: FAIL - ROFL did not trigger on 2nd word with DFIFO=1!\n");
         BSPI0_CSR2 = 0x0000;
         return;
     }
-    while (BSPI0_CSR2 & 0x0010U) { (void)BSPI0_RxR; }
+    while (BSPI0_CSR2 & 0x0008U) { (void)BSPI0_RxR; }
 
-    BSPI0_CSR2 = 0x0000; /* DFIFO=0 (10-word FIFO) */
+    BSPI0_CSR1 = 0x9003; /* MSTR=1, BSPE=1, RFE=9 -> ten words */
+    BSPI0_CSR2 = 0x0000; /* DFIFO=0 */
     for (uint16_t i = 0; i < 10; i++) {
         BSPI0_TxR = (uint16_t)(0x30 + i);
     }
     if (BSPI0_CSR2 & 0x0020U) {
-        uart0_puts("[NC-62] BSPI: FAIL - ROFL set within 10-word DFIFO=0 boundary!\n");
+        uart0_puts("[NC-62] BSPI: FAIL - ROFL set within 10-word RFE=9 boundary!\n");
         return;
     }
     BSPI0_TxR = 0x3A; /* 11th word triggers ROFL */
     if (!(BSPI0_CSR2 & 0x0020U)) {
-        uart0_puts("[NC-62] BSPI: FAIL - ROFL did not trigger on 11th word with DFIFO=0!\n");
+        uart0_puts("[NC-62] BSPI: FAIL - ROFL did not trigger on 11th word with RFE=9!\n");
         return;
     }
-    while (BSPI0_CSR2 & 0x0010U) { (void)BSPI0_RxR; }
+    while (BSPI0_CSR2 & 0x0008U) { (void)BSPI0_RxR; }
 
     /* Restore BSPI enabled */
     BSPI0_CSR1 = 0x0001;
@@ -2265,8 +2428,12 @@ int main(void)
                     test_str710_bspi_negative_controls();
                     test_str710_ccan_btr_gating();
                     test_str710_bootcr_ro_adc_en();
+                    test_str710_uart_timeout_rm0002();
+                    test_str710_bspi_fifo_rm0002();
+                    test_str710_pwrcr_wren_rm0002();
                     uart0_puts("[RM0002-R6] Round 6 Edge-Case & Negative-Control Suite: DONE\n");
                     uart0_puts("[RM0002-R7] Round 7 BOOTCR/ADC_EN Negative Controls: DONE\n");
+                    uart0_puts("[RM0002-R8] Round 8 UART Timeout, BSPI FIFO & WREN Negative Controls: DONE\n");
                     break;
                 case 's':
                     print_status();
