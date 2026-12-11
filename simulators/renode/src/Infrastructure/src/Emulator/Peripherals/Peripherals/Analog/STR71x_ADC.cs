@@ -58,6 +58,7 @@ namespace Antmicro.Renode.Peripherals.Analog
             base.Reset();
             csr = 0;
             cpr = 5;
+            roundRobinChannel = 0;
             Array.Clear(data, 0, data.Length);
             conversionTimer.Enabled = false;
             UpdateTimerPeriod();
@@ -93,8 +94,9 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         private static ushort EncodeSigned12Bit(double volts)
         {
-            // STR71x sigma-delta ADC: 12-bit two's complement centered at 1.25V = 0x000
-            // 0.0V = 0x800 (-2048), 2.5V = 0x7FF (+2047)
+            // STR71x sigma-delta ADC: 12-bit two's complement centered at 1.25V = 0x0000
+            // Left-aligned in bits [15:4] with bits [3:0] = 0 (RM0002 §14.3.2 / §14.4.1):
+            // 0.0V = 0x8000 (-2048 << 4), 1.25V = 0x0000, 2.5V = 0x7FF0 (+2047 << 4)
             var clamped = Math.Max(0.0, Math.Min(2.5, volts));
             var raw = (int)Math.Round(((clamped - 1.25) / 1.25) * 2048.0);
             if(raw < -2048)
@@ -105,15 +107,35 @@ namespace Antmicro.Renode.Peripherals.Analog
             {
                 raw = 2047;
             }
-            return (ushort)(raw & 0x0FFF);
+            return (ushort)((raw & 0x0FFF) << 4);
+        }
+
+        private ulong ComputePeriodTicks()
+        {
+            // RM0002 §14.4.2: fMod = PCLK2 / (2 * PRESC)
+            // Single-channel (AXT=1): 2048 modulator cycles per delivered sample
+            // Round-robin (AXT=0): 1 channel published every 512 modulator cycles (each of 4 channels every 2048 cycles)
+            var presc = Math.Max(2u, (uint)(cpr & 0x0FFF));
+            var modulatorCycles = (csr & BitAXT) != 0 ? 2048ul : 512ul;
+            return (ulong)presc * 2ul * modulatorCycles;
         }
 
         private void UpdateTimerPeriod()
         {
-            // RM0002 §14.4.2: fADC = fPCLK2 / (2 * PRESC), 512 oversampling cycles per channel
-            var presc = Math.Max(2u, (uint)(cpr & 0x0FFF));
-            var channelsPerCycle = (csr & BitAXT) != 0 ? 1u : (uint)ChannelCount;
-            conversionTimer.Limit = (ulong)presc * 2ul * 512ul * channelsPerCycle;
+            conversionTimer.Limit = ComputePeriodTicks();
+        }
+
+        // Restart the conversion with the new period. Disabling the timer BEFORE changing
+        // Limit is essential: with AutoUpdate=false a stale count above the new period
+        // would otherwise fire a spurious tick during the Limit exchange, re-latching DAx
+        // immediately after a write-0 clear.
+        private void RestartConversionTimer()
+        {
+            var wasEnabled = conversionTimer.Enabled;
+            conversionTimer.Enabled = false;
+            UpdateTimerPeriod();
+            conversionTimer.Value = 0;
+            conversionTimer.Enabled = wasEnabled || IsAdcPowerEnabled();
         }
 
         private void OnConversionTimerTick()
@@ -134,10 +156,8 @@ namespace Antmicro.Renode.Peripherals.Analog
             }
             else
             {
-                for(var ch = 0; ch < ChannelCount; ch++)
-                {
-                    SampleChannel(ch);
-                }
+                SampleChannel(roundRobinChannel);
+                roundRobinChannel = (roundRobinChannel + 1) % ChannelCount;
             }
             UpdateInterrupt();
         }
@@ -172,10 +192,17 @@ namespace Antmicro.Renode.Peripherals.Analog
                         var nextDa = (ushort)(csr & v & MaskDA);
                         var nextOr = (ushort)(csr & v & BitOR);
                         var writable = (ushort)(v & (MaskIE | BitAXT | MaskA));
+                        var oldConfig = (ushort)(csr & (MaskA | BitAXT));
                         csr = (ushort)(writable | nextDa | nextOr);
-                        UpdateTimerPeriod();
-                        if(IsAdcPowerEnabled())
+                        var newConfig = (ushort)(csr & (MaskA | BitAXT));
+                        if(oldConfig != newConfig)
                         {
+                            // AXT/channel changed: the conversion in progress is invalid, restart it
+                            RestartConversionTimer();
+                        }
+                        else if(IsAdcPowerEnabled())
+                        {
+                            // DAx-only clear (or IE change): conversion continues untouched
                             conversionTimer.Enabled = true;
                         }
                         UpdateInterrupt();
@@ -184,12 +211,15 @@ namespace Antmicro.Renode.Peripherals.Analog
 
             Registers.CPR.Define(this)
                 .WithValueField(0, 16,
-                    valueProviderCallback: _ => cpr,
+                    valueProviderCallback: _ => 0,
                     writeCallback: (_, val) =>
                     {
                         cpr = (ushort)(val & 0x0FFF);
-                        UpdateTimerPeriod();
-                        if(IsAdcPowerEnabled())
+                        if(conversionTimer.Limit != ComputePeriodTicks())
+                        {
+                            RestartConversionTimer();
+                        }
+                        else if(IsAdcPowerEnabled())
                         {
                             conversionTimer.Enabled = true;
                         }
@@ -202,13 +232,7 @@ namespace Antmicro.Renode.Peripherals.Analog
                 var ch = i;
                 RegistersCollection.DefineRegister(ch * 8)
                     .WithValueField(0, 16, FieldMode.Read,
-                        valueProviderCallback: _ =>
-                        {
-                            var val = data[ch];
-                            csr &= (ushort)~(1 << ch);
-                            UpdateInterrupt();
-                            return val;
-                        },
+                        valueProviderCallback: _ => data[ch],
                         name: $"ADC_DATA{ch}")
                     .WithReservedBits(16, 16);
             }
@@ -222,6 +246,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         private readonly LimitTimer conversionTimer;
         private ushort csr;
         private ushort cpr;
+        private int roundRobinChannel;
 
         private const int ChannelCount = 4;
         private const ulong DefaultApb2ClockHz = 48000000ul;

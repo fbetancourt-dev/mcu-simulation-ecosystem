@@ -107,12 +107,12 @@ namespace Antmicro.Renode.Peripherals.CAN
                 if((cmr & 0x0002) != 0) { obj[5] = regs[7]; obj[6] = regs[8]; } // DataA1/2
                 if((cmr & 0x0001) != 0) { obj[7] = regs[9]; obj[8] = regs[10]; }// DataB1/2
 
-                // Handle TxRqst (CMR bit 2 or MCTRL TxRqst bit 8) on valid TX object (allow Test+LBack even during INIT)
+                // Handle TxRqst (CMR bit 2 or MCTRL TxRqst bit 8) on valid TX object; never transmit while CR.Init=1
                 if((cmr & 0x0004) != 0)
                 {
                     obj[4] |= 0x0100;
                 }
-                var canTransmit = (cr & 0x0001) == 0 || ((cr & 0x0080) != 0 && (testr & 0x0010) != 0);
+                var canTransmit = (cr & 0x0001) == 0;
                 if(canTransmit && ((obj[4] & 0x0100) != 0) && ((obj[3] & 0xA000) == 0xA000))
                 {
                     TransmitMessageObject(msgNum - 1);

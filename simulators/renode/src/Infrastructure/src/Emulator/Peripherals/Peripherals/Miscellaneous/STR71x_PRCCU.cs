@@ -103,6 +103,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
 
+        public bool IsEmiAddressEnabled(uint address) => EmiController?.IsAddressEnabled(address) ?? true;
+
         public override void Reset()
         {
             base.Reset();
@@ -121,9 +123,24 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             pll2LockTimer.Enabled = false;
             IsInLowPowerMode = false;
             CurrentLowPowerMode = LowPowerMode.None;
-            if(currentBootMode != (bootPins & 0x3u))
+            if(!bootRemapInitialized)
             {
-                ApplyBootRemap(bootPins & 0x3u);
+                // First Reset runs from the constructor, before the .repl registration pass:
+                // registering memories here would collide with that pass. The platform
+                // descriptions already alias the boot memory at 0x00000000, so just adopt
+                // the boot-pin mode as active; later resets/BOOTCR writes go through
+                // ApplyBootRemap normally.
+                bootRemapInitialized = true;
+                currentBootMode = bootPins & 0x3u;
+            }
+            else if(currentBootMode != (bootPins & 0x3u) || !IsBootMemoryAliased(bootPins & 0x3u))
+            {
+                // Also remap when the mode matches but the alias at 0x00000000 is not
+                // actually installed (platforms whose .repl does not alias the boot memory)
+                if(!ApplyBootRemap(bootPins & 0x3u))
+                {
+                    bootcr = (bootcr & ~0x3u) | (currentBootMode & 0x3u);
+                }
             }
             RecalculateClocks();
             IRQ.Unset();
@@ -200,11 +217,22 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
 
-        private void ApplyBootRemap(uint bootMode)
+        private bool IsBootMemoryAliased(uint bootMode)
+        {
+            var target = bootMode == 0x2u ? sram : bootMode == 0x3u ? emi : flash;
+            if(target == null)
+            {
+                return true; // no boot memory to alias in this platform
+            }
+            var atZero = machine.GetSystemBus(this).WhatIsAt(0x00000000);
+            return atZero != null && ReferenceEquals(atZero.Peripheral, target);
+        }
+
+        private bool ApplyBootRemap(uint bootMode)
         {
             if(bootMode == currentBootMode)
             {
-                return;
+                return true;
             }
             var sysbus = machine.GetSystemBus(this);
             MappedMemory target = null;
@@ -216,13 +244,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 target = emi;
             }
-            else if(flash != null)
+            else if(bootMode <= 0x1u && flash != null)
             {
                 target = flash;
             }
             if(target == null)
             {
-                return;
+                this.Log(LogLevel.Warning, "BOOTCR boot mode 0x{0:X} ignored: target memory is absent; keeping active mode 0x{1:X}", bootMode, currentBootMode);
+                return false;
             }
 
             var bootWindowSize = Math.Min((ulong)target.Size, 0x00040000UL);
@@ -259,6 +288,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 this.Log(LogLevel.Debug, "Failed to invalidate CPU translation blocks on boot remap: {0}", ex.Message);
             }
+            return true;
         }
 
         private void DefineRegisters()
@@ -396,7 +426,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         if(nextBm != currentBootMode)
                         {
                             this.Log(LogLevel.Info, "BOOTCR boot mode changed to 0x{0:X}", nextBm);
-                            ApplyBootRemap(nextBm);
+                            if(!ApplyBootRemap(nextBm))
+                            {
+                                next = (next & ~0x3u) | (currentBootMode & 0x3u);
+                            }
                         }
                         bootcr = next;
                     }, name: "PCU_BOOTCR");
@@ -441,6 +474,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly LimitTimer wrenTimer;
         private readonly LimitTimer pll2LockTimer;
         private uint currentBootMode = 0x0u;
+        private bool bootRemapInitialized;
 
         private uint ccr;
         private uint cfr;

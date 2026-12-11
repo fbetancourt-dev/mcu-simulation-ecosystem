@@ -10,17 +10,24 @@ using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Memory;
 
 namespace Antmicro.Renode.Peripherals.MemoryControllers
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_EMI : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_EMI(IMachine machine) : base(machine)
+        public STR71x_EMI(IMachine machine, MappedMemory bank0 = null, MappedMemory bank1 = null, MappedMemory bank2 = null, MappedMemory bank3 = null) : base(machine)
         {
+            banks[0] = bank0;
+            banks[1] = bank1;
+            banks[2] = bank2;
+            banks[3] = bank3;
             DefineRegisters();
             Reset();
         }
+
+        public event Action<int, bool> BankEnableChanged;
 
         public override void Reset()
         {
@@ -29,11 +36,31 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
             bcon[1] = 0x003D;
             bcon[2] = 0x003E;
             bcon[3] = 0x003C;
+            for(var i = 0; i < BankCount; i++)
+            {
+                ApplyBankBusGating(i, IsBankEnabled(i), notify: false);
+            }
         }
 
         public long Size => 0x1000;
 
         public bool IsBankEnabled(int bank) => bank >= 0 && bank < BankCount && (bcon[bank] & BitBE) != 0;
+
+        public bool IsAddressEnabled(uint address)
+        {
+            var bank = GetBankForAddress(address);
+            return bank < 0 || IsBankEnabled(bank);
+        }
+
+        public void AttachBank(int bank, MappedMemory memory)
+        {
+            if(bank < 0 || bank >= BankCount)
+            {
+                return;
+            }
+            banks[bank] = memory;
+            ApplyBankBusGating(bank, IsBankEnabled(bank), notify: false);
+        }
 
         public int GetWaitStates(int bank) => (bank >= 0 && bank < BankCount) ? ((bcon[bank] >> 2) & 0x0F) : 0;
 
@@ -117,6 +144,7 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                         valueProviderCallback: _ => (bcon[idx] & BitBE) != 0,
                         writeCallback: (_, val) =>
                         {
+                            var wasEnabled = (bcon[idx] & BitBE) != 0;
                             if(val)
                             {
                                 bcon[idx] |= BitBE;
@@ -125,13 +153,45 @@ namespace Antmicro.Renode.Peripherals.MemoryControllers
                             {
                                 bcon[idx] &= unchecked((ushort)~BitBE);
                             }
+                            if(wasEnabled != val)
+                            {
+                                ApplyBankBusGating(idx, val, notify: true);
+                            }
                         },
                         name: $"EMI_BCON{idx}_BE")
                     .WithReservedBits(16, 16);
             }
         }
 
+        private void ApplyBankBusGating(int bank, bool enabled, bool notify)
+        {
+            var bankMem = banks[bank];
+            if(bankMem != null)
+            {
+                var sysbus = machine.GetSystemBus(this);
+                var bankBase = BankBaseAddress + ((uint)bank * BankStride);
+                var current = sysbus.WhatIsAt(bankBase);
+                if(enabled && current == null)
+                {
+                    sysbus.Register(bankMem, new BusPointRegistration(bankBase));
+                }
+                else if(!enabled && current != null && ReferenceEquals(current.Peripheral, bankMem))
+                {
+                    sysbus.UnregisterFromAddress(bankBase);
+                }
+            }
+            if(notify)
+            {
+                if(!enabled)
+                {
+                    this.Log(LogLevel.Info, "EMI bank {0} disabled (BCON{0}.BE=0)", bank);
+                }
+                BankEnableChanged?.Invoke(bank, enabled);
+            }
+        }
+
         private readonly ushort[] bcon = new ushort[BankCount];
+        private readonly MappedMemory[] banks = new MappedMemory[BankCount];
 
         private const int BankCount = 4;
         private const ushort BitBE = 0x8000;

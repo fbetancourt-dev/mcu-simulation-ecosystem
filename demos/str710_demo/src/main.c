@@ -505,6 +505,11 @@ static void test_usb(void)
     uart0_puts(">>> [USB-MODULAR] Auditing STR710 USB FS Device & PDWN/FRES Gating...\n");
     int pass = 1;
 
+    /* RM0002: USB registers are clock-gated until PCU_PLL2CR.USBEN (bit 8) | PLL2EN (bit 7) = 1 */
+    volatile uint32_t *pcu_pll2cr = (volatile uint32_t *)0xA000004CU;
+    uint32_t orig_pll2_usb = *pcu_pll2cr;
+    *pcu_pll2cr = orig_pll2_usb | 0x0180U;
+
     /* NC-102: USB_CNTR.PDWN (bit 1) / FRES (bit 0) hardware gating */
     USB_CNTR = 0x0003; /* PDWN=1, FRES=1 */
     USB_DADDR = 0x00AA;
@@ -526,6 +531,8 @@ static void test_usb(void)
     if (USB_DADDR != 0x0000 || USB_BTABLE != 0x0000) {
         pass = 0;
     }
+
+    *pcu_pll2cr = orig_pll2_usb; /* restore USB clock gating state */
 
     if (pass) {
         uart0_puts("[NC-STR710-USB-ENABLE] STR710 USB PDWN/FRES Gating & DADDR/BTABLE Reset: [PASS]\n");
@@ -760,10 +767,12 @@ static void test_interrupts(void)
 
     /* Trigger both peripheral interrupts simultaneously:
      * 1. XTI Software Interrupt (triggers Channel 5)
-     * 2. ADC Conversion Complete (triggers Channel 18)
+     * 2. ADC Conversion Complete (triggers Channel 18 via RM0002 IE0 | AXT)
      */
     XTI_SR = 0x01;        /* Sets EIC Channel 5 */
-    ADC_CSR = 0x00A0;     /* STR=1, EOCI=1 -> Sets EIC Channel 18 */
+    ADC_CPR = 1;
+    ADC_CSR = 0x0140;     /* IE0=1 (0x0100), AXT=1 (0x0040), ch0 -> Sets EIC Channel 18 on DA0 */
+    (void)wait_flag16(&ADC_CSR, 0x0001, true, NULL);
 
     uart0_puts(" BEFORE_IVR: IPR=");
     uart0_put_hex(EIC_IPR, 8);
@@ -777,9 +786,9 @@ static void test_interrupts(void)
     uint32_t prio1 = EIC_CIPR & 0x0F;
     bool arb1_ok = (ch1 == 18) && (prio1 == 8) && (vec1 == 0xE59F0120);
 
-    /* Acknowledge Channel 18 (W1C in IPR and clear ADC flag) */
-    EIC_IPR = (1U << 18);
+    /* Acknowledge Channel 18 (clear ADC DA0/IE0 first, then W1C in IPR) */
     ADC_CSR = 0x0000;
+    EIC_IPR = (1U << 18);
     /* Lower running priority back to 0 to service remaining lower priority IRQ */
     EIC_CIPR = 0;
 
@@ -850,28 +859,66 @@ static void test_mpu(void)
 
 static void test_str710_adc(void)
 {
-    uart0_puts(">>> [ADC-4CH] Testing STR710 12-bit 4-Channel Analog Converter...\n");
-    uart0_puts("    ADC Architecture: ST 12-bit Successive Approximation ADC @ 0xE0007000\n");
+    uart0_puts(">>> [ADC-4CH] Testing STR710 12-bit 4-Channel Sigma-Delta ADC (RM0002)...\n");
+    uart0_puts("    ADC Architecture: ST 12-bit Sigma-Delta ADC @ 0xE0007000\n");
 
-    /* Set Prescaler, Enable Channels 0..3, and Trigger Conversion (STR=1, EOCI=1) */
-    ADC_CPR = 0x08;
-    ADC_CSR = 0x000F | 0x0020 | 0x0080; /* Channels 0..3, STR=1, EOCI=1 */
+    /* 1. Configure ADC_CPR and verify write-only contract (reads back 0) */
+    ADC_CSR = 0x0000;
+    ADC_CPR = 5;
+    bool cpr_wo_ok = (ADC_CPR == 0);
 
+    /* 2. Enable Round-Robin (IE[3:0]=0xF, AXT=0 per RM0002 §14.4.1) and wait for DA[3:0] */
+    ADC_CSR = 0x0F00;
+    bool da_ready = false;
+    uint32_t spins = DEFENSIVE_POLL_TIMEOUT;
+    while (spins--) {
+        if ((ADC_CSR & 0x000FU) == 0x000FU) {
+            da_ready = true;
+            break;
+        }
+    }
+
+    /* 3. Read 12-bit signed DATA0..3 in bits [15:4] and verify DA[3:0] remain set */
     uint16_t d0 = ADC_DATA0;
     uint16_t d1 = ADC_DATA1;
     uint16_t d2 = ADC_DATA2;
     uint16_t d3 = ADC_DATA3;
-    bool eoc = (ADC_CSR & 0x0040) != 0;
+    bool da_preserved = ((ADC_CSR & 0x000FU) == 0x000FU);
+    bool data_aligned = ((d0 & 0x000FU) == 0) && ((d1 & 0x000FU) == 0) &&
+                        ((d2 & 0x000FU) == 0) && ((d3 & 0x000FU) == 0);
 
-    bool adc_ok = eoc && (d0 == 0x07F8) && (d1 == 0x0C00) && (d2 == 0x03FF) && (d3 == 0x0FFF);
+    /* 4. Explicitly clear DA[3:0] by writing 0 to ADC_CSR */
+    ADC_CSR = 0x0000;
+    bool da_cleared = ((ADC_CSR & 0x000FU) == 0x0000U);
+
+    bool adc_ok = cpr_wo_ok && da_ready && da_preserved && data_aligned && da_cleared;
 
     if (adc_ok) {
-        uart0_puts("    Channel Multiplexer: 4 Analog Channels (AIN0..AIN3) Round-Robin [PASS]\n");
-        uart0_puts("    Sampling Speed:   1 kHz Continuous Conversion Rate (Prescaler PPR=0x08) [PASS]\n");
-        uart0_puts("    EIC Delivery:     End-of-Conversion Interrupt Routed to EIC Channel 12 [PASS]\n");
-        uart0_puts("    Sample Readouts:  AIN0=0x07F8 (1.64V) | AIN1=0x0C00 (2.47V) | AIN2=0x03FF (0.82V) [PASS]\n");
+        uart0_puts("    Prescaler CPR:    Write-Only (CPR=5, Readback=0) [PASS]\n");
+        uart0_puts("    Channel Multiplexer: 4 Analog Channels (AIN0..AIN3) Round-Robin DA[3:0]=0xF [PASS]\n");
+        uart0_puts("    DAx Semantics:    DATAx Read Preserves DAx; Write-0 to CSR Clears DAx [PASS]\n");
+        uart0_puts("    Sample Readouts:  DATA0=0x");
+        uart0_put_hex(d0, 4);
+        uart0_puts(" | DATA1=0x");
+        uart0_put_hex(d1, 4);
+        uart0_puts(" | DATA2=0x");
+        uart0_put_hex(d2, 4);
+        uart0_puts(" | DATA3=0x");
+        uart0_put_hex(d3, 4);
+        uart0_puts(" [PASS]\n");
         uart0_puts("[ADC-4CH] STR710 12-bit EIC Delivery: PASS\n");
     } else {
+        uart0_puts("    ADC DEBUG: cpr_wo=");
+        uart0_putc(cpr_wo_ok ? '1' : '0');
+        uart0_puts(" da_ready=");
+        uart0_putc(da_ready ? '1' : '0');
+        uart0_puts(" da_pres=");
+        uart0_putc(da_preserved ? '1' : '0');
+        uart0_puts(" align=");
+        uart0_putc(data_aligned ? '1' : '0');
+        uart0_puts(" da_clr=");
+        uart0_putc(da_cleared ? '1' : '0');
+        uart0_puts("\n");
         uart0_puts("[ADC-4CH] STR710 12-bit EIC Delivery: FAIL\n");
     }
 }
@@ -1015,6 +1062,8 @@ static void test_multi_master_stress(void)
     for (int i = 0; i < 8; i++) {
         uint8_t pat = (uint8_t)(0x40 + i);
         UART0_TxBUFR = pat;
+        uint32_t spins = 100000U;
+        while (!(UART0_SR & 0x0001U) && spins--) {}
         uint8_t rx = (uint8_t)(UART0_RxBUFR & 0xFFU);
         if (rx != pat) {
             ok = false;
@@ -1282,6 +1331,7 @@ static void print_menu(void)
     uart0_puts("   [7] Test STANDBY Mode & RTC Wake-up Vector (NC-22)\n");
     uart0_puts("   [8] Test RCCU Glitch-Free Clock Switch & Lock Protection (NC-36)\n");
     uart0_puts("   [9] Test Bosch C_CAN BTR & BRPE Gating (NC-50)\n");
+    uart0_puts("   [+] Run Round 6 RM0002 Edge-Case & Negative-Control Suite\n");
     uart0_puts("   [s] Print Complete Status Telemetry\n");
     uart0_puts("   [h] Help Menu\n");
     uart0_puts("=======================================================\n");
@@ -1383,7 +1433,48 @@ static void test_str710_ccan_btr_gating(void)
         return;
     }
 
-    uart0_puts("[NC-STR710-CAN-BTR] Bosch C_CAN BTR Gating (Init+CCE Required): [PASS]\n");
+    /* Step 6: Init=1 TX block (loopback TX while Init=1 must NOT deliver to RX mailbox) */
+    CAN_CR = 0x0081;   /* Init=1, Test=1 */
+    CAN_TESTR = 0x0010; /* LBack=1 */
+    CAN_IF1_M1R = 0x0000;
+    CAN_IF1_M2R = 0x9FFC;
+    CAN_IF1_A1R = 0x0000;
+    CAN_IF1_A2R = 0x8400; /* MsgVal=1, Dir=RX, ID=0x100 */
+    CAN_IF1_MCR = 0x1408; /* UMask=1, RxIE=1, DLC=8 */
+    CAN_IF1_CMR = 0x00F0; /* WR + Mask + Arb + Ctrl */
+    CAN_IF1_CRR = 0x0002; /* Msg 2 */
+
+    CAN_IF1_A2R = 0xA400; /* MsgVal=1, Dir=TX, ID=0x100 */
+    CAN_IF1_MCR = 0x0108; /* TxRqst=1, DLC=8 */
+    CAN_IF1_CMR = 0x00B4; /* WR + Arb + Ctrl + TxRqst */
+    CAN_IF1_CRR = 0x0001; /* Msg 1 while Init=1 */
+
+    CAN_IF1_CMR = 0x0010; /* RD Ctrl */
+    CAN_IF1_CRR = 0x0002; /* Msg 2 */
+    if (CAN_IF1_MCR & 0x8000U) {
+        uart0_puts("[NC-50] C_CAN: FAIL - TX occurred while Init=1!\n");
+        CAN_TESTR = 0x0000;
+        CAN_CR = 0x0000;
+        return;
+    }
+
+    /* Step 7: CRR=0 -> Message Object 32 alias */
+    CAN_IF1_DA1R = 0x3232;
+    CAN_IF1_CMR = 0x0082; /* WR | DATA_A */
+    CAN_IF1_CRR = 32;
+    CAN_IF1_DA1R = 0x0000;
+    CAN_IF1_CMR = 0x0002; /* RD | DATA_A */
+    CAN_IF1_CRR = 0;      /* Must alias to Msg 32 */
+    if (CAN_IF1_DA1R != 0x3232) {
+        uart0_puts("[NC-50] C_CAN: FAIL - CRR=0 did not alias to Message Object 32!\n");
+        CAN_TESTR = 0x0000;
+        CAN_CR = 0x0000;
+        return;
+    }
+
+    CAN_TESTR = 0x0000;
+    CAN_CR = 0x0000;
+    uart0_puts("[NC-STR710-CAN-BTR] Bosch C_CAN BTR Gating, Init=1 TX Block & CRR=0->32: [PASS]\n");
 }
 
 __attribute__((noinline))
@@ -1396,10 +1487,12 @@ static void nc107_bootcr_remap_in_flash(uint32_t *out_remapped, uint32_t *out_re
     volatile uint32_t *boot_alias = (volatile uint32_t *)boot_addr;
 
     uint32_t orig_sram = *sram_test;
+    uint32_t orig_bootcr = *bootcr;
     *sram_test = 0xCAFEBABEU;
-    *bootcr = 0x00000002U; /* Remap SRAM to 0x00000000 while executing from 0x4000xxxx */
+    /* RMW only BOOT[1:0]: an absolute write would clear BOOTCR enable bits (e.g. ADC_EN) */
+    *bootcr = (orig_bootcr & ~0x3U) | 0x00000002U; /* Remap SRAM to 0x00000000 while executing from 0x4000xxxx */
     *out_remapped = *boot_alias;
-    *bootcr = 0x00000000U; /* Restore Flash to 0x00000000 */
+    *bootcr = orig_bootcr; /* Restore Flash to 0x00000000, preserving enable bits */
     *out_restored = *boot_alias;
     *sram_test = orig_sram;
 }
@@ -1419,6 +1512,8 @@ static void test_str710_multi_instance_and_partial_mmio(void)
         UART_CR(b) = 0x01C0; /* RxEnable=1 (bit 8), Run=1 (bit 7), LoopBack=1 (bit 6) */
         UART_IER(b) = 0x0001; /* RXNEIE=1 */
         UART_TxBUFR(b) = (uint16_t)(0x41 + i);
+        /* TX->RX loopback delivery is timed (char time): poll RXNE before reading */
+        for (volatile int t = 0; t < 100000 && !(UART_SR(b) & UART_SR_RXNE); t++);
         uint16_t rx = UART_RxBUFR(b);
         if (rx != (uint16_t)(0x41 + i)) ok = false;
         /* Verify clock gating discards writes */
@@ -1588,6 +1683,9 @@ static void test_str710_multi_instance_and_partial_mmio(void)
 
     /* NC-109: USB PMA (512B 4-byte strided) + EP0R Toggle/rc_w0 + ISTR.CTR auto-clear + USBLP IRQ (26) */
     bool nc109_ok = true;
+    volatile uint32_t *pcu_pll2cr109 = (volatile uint32_t *)0xA000004CU;
+    uint32_t orig_pll2_usb109 = *pcu_pll2cr109;
+    *pcu_pll2cr109 = orig_pll2_usb109 | 0x0180U; /* USBEN|PLL2EN: ungate USB PMA/registers (RM0002) */
     volatile uint16_t *usb_pma0 = (volatile uint16_t *)0xC0008000U;
     volatile uint16_t *usb_pma0_pad = (volatile uint16_t *)0xC0008002U;
     volatile uint16_t *usb_ep0r = (volatile uint16_t *)0xC0008800U;
@@ -1611,6 +1709,7 @@ static void test_str710_multi_instance_and_partial_mmio(void)
     USB_ISTR = 0x0000;
     USB_CNTR = 0x0003;
     EIC_IPR = (1U << 26);
+    *pcu_pll2cr109 = orig_pll2_usb109; /* restore USB clock gating state */
 
     if (nc109_ok) {
         uart0_puts("[NC-109] USB PMA (512B) & EP0R Toggle/rc_w0/USBLP: [PASS]\n");
@@ -1629,21 +1728,26 @@ static void test_str710_multi_instance_and_partial_mmio(void)
     __asm__ volatile ("msr cpsr_c, %0" :: "r" (cpsr110 | 0x80U));
     EIC_ICR = 0x0001;
     EIC_CIPR = 0;
+    ADC_CSR = 0x0000; /* quiesce ADC (IE=0, DA cleared) so its IRQ cannot re-pend during arbitration */
+    EIC_IPR = 0xFFFFFFFFU; /* EOI/clear stale pendings from prior tests, else IVR#1 arbitrates them first */
     EIC_SIR(5) = (0x0050U << 16) | 3U;
     EIC_SIR(18) = (0x0120U << 16) | 8U;
     EIC_IER = (1U << 5) | (1U << 18);
     XTI_SR = 0x01; /* ch 5 pending */
     (void)EIC_IVR; /* pushes 0, CIPR becomes 3 */
-    if ((EIC_CIPR & 0x0F) != 3U) { nc110_ok = false; }
-    ADC_CSR = 0x00A0; /* ch 18 pending */
+    if ((EIC_CIPR & 0x0F) != 3U) { uart0_puts("  [NC-110 DBG] CIPR!=3 after IVR#1\n"); nc110_ok = false; }
+    PRCCU_BOOTCR |= (1U << 8); /* ADC_EN=1 (a prior absolute BOOTCR write may have cleared it) */
+    ADC_CPR = 1;
+    ADC_CSR = 0x0140; /* IE0=1, AXT=1 -> ch 18 pending on DA0 */
+    if (!wait_flag16(&ADC_CSR, 0x0001, true, NULL)) { uart0_puts("  [NC-110 DBG] ADC DA0 never set\n"); }
     (void)EIC_IVR; /* pushes 3, CIPR becomes 8 */
-    if ((EIC_CIPR & 0x0F) != 8U) { nc110_ok = false; }
+    if ((EIC_CIPR & 0x0F) != 8U) { uart0_puts("  [NC-110 DBG] CIPR!=8 after IVR#2\n"); nc110_ok = false; }
     ADC_CSR = 0x0000;
     EIC_IPR = (1U << 18); /* EOI ch 18 -> must pop CIPR=3 and CICR=5 automatically */
-    if ((EIC_CIPR & 0x0F) != 3U || (EIC_CICR & 0x1F) != 5U) { nc110_ok = false; }
+    if ((EIC_CIPR & 0x0F) != 3U || (EIC_CICR & 0x1F) != 5U) { uart0_puts("  [NC-110 DBG] EOI ch18 pop failed\n"); nc110_ok = false; }
     XTI_SR = 0x00;
     EIC_IPR = (1U << 5); /* EOI ch 5 -> must pop CIPR back to 0 automatically */
-    if ((EIC_CIPR & 0x0F) != 0U) { nc110_ok = false; }
+    if ((EIC_CIPR & 0x0F) != 0U) { uart0_puts("  [NC-110 DBG] EOI ch5 pop failed\n"); nc110_ok = false; }
     EIC_SIR(5) = orig_sir5;
     EIC_SIR(18) = orig_sir18;
     EIC_IER = orig_ier110;
@@ -1652,18 +1756,19 @@ static void test_str710_multi_instance_and_partial_mmio(void)
 
     uint32_t orig_pdivr = PRCCU_PCU_PDIVR;
     PRCCU_PCU_PDIVR = 0x0303U;
-    if (PRCCU_PCU_PDIVR != 0x0303U) { nc110_ok = false; }
+    if (PRCCU_PCU_PDIVR != 0x0303U) { uart0_puts("  [NC-110 DBG] PDIVR readback failed\n"); nc110_ok = false; }
     PRCCU_PCU_PDIVR = orig_pdivr;
 
     volatile uint32_t *pll2cr = (volatile uint32_t *)0xA000004CU;
     uint32_t orig_pll2 = *pll2cr;
     *pll2cr = 0x0080U; /* PLLEN = bit 7 -> LOCK = bit 15 */
-    if ((*pll2cr & 0x8080U) != 0x8080U) { nc110_ok = false; }
+    if ((*pll2cr & 0x8080U) != 0x8080U) { uart0_puts("  [NC-110 DBG] PLL2CR LOCK failed\n"); nc110_ok = false; }
     *pll2cr = orig_pll2;
 
     *(volatile uint8_t *)0xE0001028U = 0x5AU; /* XTI_MRH */
     *(volatile uint8_t *)0xE000102CU = 0xA5U; /* XTI_MRL */
     if (*(volatile uint8_t *)0xE0001028U != 0x5AU || *(volatile uint8_t *)0xE000102CU != 0xA5U) {
+        uart0_puts("  [NC-110 DBG] XTI mask byte readback failed\n");
         nc110_ok = false;
     }
     *(volatile uint8_t *)0xE0001028U = 0x00U;
@@ -1711,18 +1816,53 @@ static void test_str710_uart_negative_controls(void)
 
     /* Step 5: Restore UART0_CR with Run=1, RxEnable=1, 8-bit mode */
     UART0_CR = 0x0181;
-    uart0_puts("[NC-STR710-UART] STR710 UART0 Inactive Gating & FIFO Reset Latched: [PASS]\n");
+
+    /* Step 6: UART1 FifoEnable=0 1-byte overrun & TimeOutIdle silent when RX empty */
+    UART_CR(UART1_BASE) = (1U << 6) | (1U << 7) | (1U << 8) | 0x0001U; /* LoopBack | Run | RxEn | 8N1, FifoEnable=0 */
+    UART_RxRSTR(UART1_BASE) = 0x0001;
+    UART_TxRSTR(UART1_BASE) = 0x0001;
+    for (volatile int i = 0; i < 1000; i++);
+    if (UART_SR(UART1_BASE) & 0x0080U) { /* TimeOutIdle must stay 0 when RX empty */
+        uart0_puts("[NC-58] UART: FAIL - TimeOutIdle asserted when RX empty!\n");
+        UART_CR(UART1_BASE) = 0x0000;
+        return;
+    }
+    UART_TxBUFR(UART1_BASE) = 0xA1; /* 1st byte fills 1-byte buffer */
+    /* TX->RX loopback delivery is timed (char time), so poll RXNE instead of assuming instant delivery */
+    for (volatile int t = 0; t < 100000 && !(UART_SR(UART1_BASE) & UART_SR_RXNE); t++);
+    if (!(UART_SR(UART1_BASE) & UART_SR_RXNE)) {
+        uart0_puts("[NC-58] UART: FAIL - 1st byte with FifoEnable=0 never delivered to RX!\n");
+        UART_CR(UART1_BASE) = 0x0000;
+        return;
+    }
+    if (UART_SR(UART1_BASE) & 0x0020U) {
+        uart0_puts("[NC-58] UART: FAIL - OE latched on 1st byte with FifoEnable=0!\n");
+        UART_CR(UART1_BASE) = 0x0000;
+        return;
+    }
+    UART_TxBUFR(UART1_BASE) = 0xA2; /* 2nd byte must overrun the still-unread 1-byte RX buffer */
+    for (volatile int t = 0; t < 100000 && !(UART_SR(UART1_BASE) & 0x0020U); t++);
+    if (!(UART_SR(UART1_BASE) & 0x0020U)) {
+        uart0_puts("[NC-58] UART: FAIL - FifoEnable=0 did not latch OE on 2nd byte!\n");
+        UART_CR(UART1_BASE) = 0x0000;
+        return;
+    }
+    while (UART_SR(UART1_BASE) & UART_SR_RXNE) { (void)UART_RxBUFR(UART1_BASE); }
+    UART_RxRSTR(UART1_BASE) = 0x0001;
+    UART_CR(UART1_BASE) = 0x0000;
+
+    uart0_puts("[NC-STR710-UART] STR710 UART0/1 Gating, FifoEnable=0 Overrun & TimeOutIdle: [PASS]\n");
 }
 
 static void test_str710_bspi_negative_controls(void)
 {
     uart0_puts(">>> [NC-62] Verifying STR710 BSPI0 BSPE Gating & Read-Only CSR2 Status...\n");
 
-    /* Step 1: Verify BSPI0_CSR2 is strictly Read-Only per RM0001 §19.6.2 */
+    /* Step 1: Verify BSPI0_CSR2 status bits [15:1] are Read-Only (bit 0 is DFIFO) */
     uint16_t orig_csr2 = BSPI0_CSR2;
-    BSPI0_CSR2 = 0xFFFF; /* Direct write attempt */
-    if (BSPI0_CSR2 != orig_csr2) {
-        uart0_puts("[NC-62] BSPI: FAIL - Read-only BSPI0_CSR2 modified by direct write!\n");
+    BSPI0_CSR2 = 0xFFFE; /* Direct write attempt to read-only status bits */
+    if ((BSPI0_CSR2 & 0xFFFEU) != (orig_csr2 & 0xFFFEU)) {
+        uart0_puts("[NC-62] BSPI: FAIL - Read-only BSPI0_CSR2 status bits modified!\n");
         return;
     }
 
@@ -1756,9 +1896,42 @@ static void test_str710_bspi_negative_controls(void)
         return;
     }
 
+    /* Step 6: DFIFO=1 (1-word) vs DFIFO=0 (10-word) ROFL boundary */
+    BSPI0_CSR1 = 0x0001;
+    BSPI0_CSR2 = 0x0001; /* DFIFO=1 */
+    while (BSPI0_CSR2 & 0x0010U) { (void)BSPI0_RxR; }
+    BSPI0_TxR = 0x11;
+    if (BSPI0_CSR2 & 0x0020U) {
+        uart0_puts("[NC-62] BSPI: FAIL - ROFL set on 1st word with DFIFO=1!\n");
+        BSPI0_CSR2 = 0x0000;
+        return;
+    }
+    BSPI0_TxR = 0x22; /* 2nd word must trigger ROFL when DFIFO=1 */
+    if (!(BSPI0_CSR2 & 0x0020U)) {
+        uart0_puts("[NC-62] BSPI: FAIL - ROFL did not trigger on 2nd word with DFIFO=1!\n");
+        BSPI0_CSR2 = 0x0000;
+        return;
+    }
+    while (BSPI0_CSR2 & 0x0010U) { (void)BSPI0_RxR; }
+
+    BSPI0_CSR2 = 0x0000; /* DFIFO=0 (10-word FIFO) */
+    for (uint16_t i = 0; i < 10; i++) {
+        BSPI0_TxR = (uint16_t)(0x30 + i);
+    }
+    if (BSPI0_CSR2 & 0x0020U) {
+        uart0_puts("[NC-62] BSPI: FAIL - ROFL set within 10-word DFIFO=0 boundary!\n");
+        return;
+    }
+    BSPI0_TxR = 0x3A; /* 11th word triggers ROFL */
+    if (!(BSPI0_CSR2 & 0x0020U)) {
+        uart0_puts("[NC-62] BSPI: FAIL - ROFL did not trigger on 11th word with DFIFO=0!\n");
+        return;
+    }
+    while (BSPI0_CSR2 & 0x0010U) { (void)BSPI0_RxR; }
+
     /* Restore BSPI enabled */
     BSPI0_CSR1 = 0x0001;
-    uart0_puts("[NC-STR710-BSPI-BSPE] STR710 BSPI0 BSPE Gating & Read-Only CSR2: [PASS]\n");
+    uart0_puts("[NC-STR710-BSPI-BSPE] STR710 BSPI0 BSPE Gating, DFIFO=1/0 & CSR2: [PASS]\n");
 }
 
 static void test_str710_tim0_negative_controls(void)
@@ -1802,7 +1975,22 @@ static void test_str710_tim0_negative_controls(void)
         return;
     }
 
-    uart0_puts("[NC-STR710-TIM0-RCW0] STR710 TIM0 rc_w0 Flag Clearing, CNTR 0xFFFC Reset: [PASS]\n");
+    /* Step 4: Verify CR2 8-bit prescaler CC[7:0] = 0x80 and 0xFF */
+    TIM0_CR1 = 0x0000;
+    TIM0_CR2 = 0x0080;
+    if ((TIM0_CR2 & 0x00FFU) != 0x0080U) {
+        uart0_puts("[NC-66] TIM0: FAIL - CR2 prescaler CC=0x80 truncated!\n");
+        return;
+    }
+    TIM0_CR2 = 0x00FF;
+    if ((TIM0_CR2 & 0x00FFU) != 0x00FFU) {
+        uart0_puts("[NC-66] TIM0: FAIL - CR2 prescaler CC=0xFF truncated!\n");
+        return;
+    }
+    TIM0_CR2 = 0x0000;
+    TIM0_CR1 = 0x8000;
+
+    uart0_puts("[NC-STR710-TIM0-RCW0] STR710 TIM0 rc_w0, CNTR 0xFFFC & CR2 CC[7:0]: [PASS]\n");
 }
 
 /* ========================================================================== */
@@ -2006,6 +2194,13 @@ int main(void)
                     break;
                 case '@':
                     test_str710_multi_instance_and_partial_mmio();
+                    break;
+                case '+':
+                    test_str710_tim0_negative_controls();
+                    test_str710_uart_negative_controls();
+                    test_str710_bspi_negative_controls();
+                    test_str710_ccan_btr_gating();
+                    uart0_puts("[RM0002-R6] Round 6 Edge-Case & Negative-Control Suite: DONE\n");
                     break;
                 case 's':
                     print_status();

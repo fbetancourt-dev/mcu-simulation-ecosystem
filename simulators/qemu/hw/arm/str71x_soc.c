@@ -80,6 +80,8 @@ static void str71x_rtc_check_alarm(STR71xSoCState *s);
 static uint32_t str71x_rtc_get_cnt(STR71xSoCState *s);
 static void str71x_tim_reschedule(STR71xTIMState *t);
 static uint16_t str71x_tim_get_cntr(STR71xTIMState *t);
+static void str71x_adc_update_irq(STR71xSoCState *s);
+static void str71x_adc_reschedule(STR71xSoCState *s);
 static void str71x_update_irq(STR71xSoCState *s);
 
 /* Helper for 8-bit / 16-bit / 32-bit partial MMIO reads on 16-bit registers */
@@ -217,7 +219,18 @@ static void str71x_uart_reset(STR71xUARTState *u)
     u->tor = 0;
     u->rx_head = 0;
     u->rx_tail = 0;
+    u->rx_count = 0;
+    u->tx_head = 0;
+    u->tx_tail = 0;
+    u->tx_count = 0;
     memset(u->rx_buf, 0, sizeof(u->rx_buf));
+    memset(u->tx_buf, 0, sizeof(u->tx_buf));
+    if (u->tx_timer) {
+        timer_del(u->tx_timer);
+    }
+    if (u->rx_timeout_timer) {
+        timer_del(u->rx_timeout_timer);
+    }
 }
 
 static void str71x_i2c_reset(STR71xI2CState *i2c, int idx)
@@ -652,6 +665,8 @@ static void str71x_prccu_write(void *opaque, hwaddr offset, uint64_t value, unsi
             uint32_t ro_bits = s->bootcr & 0x0070U;
             s->bootcr = (val & 0xFF8FU) | ro_bits;
             str71x_apply_bootcr(s);
+            str71x_adc_update_irq(s);
+            str71x_adc_reschedule(s);
         }
         break;
     case 0x54: /* PCU_PWRCR: bit 15 WREN, bit 6 PWRDWN (Standby) */
@@ -726,9 +741,10 @@ static void str71x_ccan_execute_if(STR71xSoCState *s, int if_idx)
 {
     CCanIF *cif = &s->can_if[if_idx];
     uint8_t msg_num = cif->crr & 0x3F;
-    if (msg_num < 1 || msg_num > 32) {
-        cif->crr &= ~0x8000;
-        return;
+    if (msg_num == 0) {
+        msg_num = 32;
+    } else if (msg_num > 32) {
+        msg_num -= 32; /* 33..63 -> 1..31 */
     }
     int obj_idx = msg_num - 1;
     CCanMsgObj *obj = &s->can_msg_ram[obj_idx];
@@ -764,7 +780,7 @@ static void str71x_ccan_execute_if(STR71xSoCState *s, int if_idx)
             obj->data[6] = cif->db2 & 0xFF;
             obj->data[7] = (cif->db2 >> 8) & 0xFF;
         }
-        if ((cmr & 0x0004) && obj->valid && obj->dir) { /* TxRqst (RM0002 bit 2) on valid TX object */
+        if (!(s->can_cr & 0x0001U) && (cmr & 0x0004) && obj->valid && obj->dir) { /* TxRqst (RM0002 bit 2) blocked while CR.Init=1 */
             obj->mcr |= 0x0100;
             s->can_sr |= 0x0008; /* TxOk */
             if ((s->can_cr & 0x0080) && (s->can_testr & 0x0010)) {
@@ -795,7 +811,12 @@ static void str71x_ccan_execute_if(STR71xSoCState *s, int if_idx)
                             }
                         }
                         if (id_match) {
-                            uint16_t msg_lst = (rx_obj->mcr & 0x8000) ? 0x4000 : 0x0000;
+                            bool occupied = (rx_obj->mcr & 0x8000) != 0; /* NewDat */
+                            bool eob = (rx_obj->mcr & 0x0080) != 0;      /* MCTRL.EoB (bit 7) */
+                            if (occupied && !eob) {
+                                continue; /* Advance through occupied non-terminal RX FIFO object */
+                            }
+                            uint16_t msg_lst = occupied ? 0x4000 : 0x0000;
                             memcpy(rx_obj->data, obj->data, 8);
                             rx_obj->mcr = (rx_obj->mcr & ~0x000F) | (obj->mcr & 0x000F) | 0x8000 | msg_lst;
                             s->can_sr |= 0x0010; /* RxOk */
@@ -860,6 +881,112 @@ static void str71x_ccan_execute_if(STR71xSoCState *s, int if_idx)
 /* Parameterized APB1 Peripheral Handlers                                     */
 /* ========================================================================== */
 
+static inline uint8_t str71x_uart_fifo_cap(const STR71xUARTState *u)
+{
+    return (u->cr & 0x0400U) ? 16 : 1; /* CR.FifoEnable (bit 10) */
+}
+
+static uint16_t str71x_uart_compute_sr(const STR71xUARTState *u)
+{
+    bool fifo_en = (u->cr & 0x0400U) != 0;
+    uint8_t cap = fifo_en ? 16 : 1;
+    uint16_t sr = u->sr & ~0x0307U;
+
+    if (u->rx_count > 0) {
+        sr |= 0x0001U; /* RxBufNotEmpty (bit 0) */
+    }
+    if (u->tx_count == 0) {
+        sr |= 0x0002U; /* TxEmpty (bit 1) */
+    }
+    if (fifo_en ? (u->tx_count <= 8) : (u->tx_count == 0)) {
+        sr |= 0x0004U; /* TxHalfEmpty (bit 2) */
+    }
+    if (fifo_en && u->rx_count >= 9) {
+        sr |= 0x0100U; /* RxHalfFull (bit 8) */
+    }
+    if (u->tx_count >= cap) {
+        sr |= 0x0200U; /* TxFull (bit 9) */
+    }
+    if (u->rx_count == 0) {
+        sr &= ~0x00C0U; /* TimeOutNotEmpty (bit 6) | TimeOutIdle (bit 7) only when RX FIFO has >= 1 unread byte */
+    }
+    return sr;
+}
+
+static void str71x_uart_update_irq(STR71xSoCState *s, int idx)
+{
+    STR71xUARTState *u = &s->uart[idx];
+    uint16_t sr = str71x_uart_compute_sr(u);
+    if (sr & u->ier & 0x03FFU) {
+        str71x_eic_raise(s, str71x_uart_irqs[idx]);
+    } else {
+        s->eic_ipr &= ~(1U << str71x_uart_irqs[idx]);
+        str71x_update_irq(s);
+    }
+}
+
+static void str71x_uart_schedule_rx_timeout(STR71xUARTState *u)
+{
+    if (!u->rx_timeout_timer) {
+        return;
+    }
+    if (u->rx_count == 0 || u->tor == 0) {
+        timer_del(u->rx_timeout_timer);
+        return;
+    }
+    uint64_t bit_ns = str71x_pclk2_step_ns(u->soc) * 16ULL * (u->br ? (uint64_t)u->br : 1ULL);
+    uint64_t tout_ns = bit_ns * (uint64_t)u->tor;
+    if (tout_ns < 1000ULL) {
+        tout_ns = 1000ULL;
+    }
+    timer_mod_ns(u->rx_timeout_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + (int64_t)tout_ns);
+}
+
+static void str71x_uart_rx_timeout_tick(void *opaque)
+{
+    STR71xUARTState *u = opaque;
+    if (u->rx_count > 0) {
+        u->sr |= 0x0080U; /* TimeOutIdle (bit 7) */
+        str71x_uart_update_irq(u->soc, u->index);
+    }
+}
+
+static void str71x_uart_push_rx(STR71xUARTState *u, uint8_t ch)
+{
+    uint8_t cap = str71x_uart_fifo_cap(u);
+    if (u->rx_count < cap) {
+        u->rx_buf[u->rx_head] = ch;
+        u->rx_head = (u->rx_head + 1U) % sizeof(u->rx_buf);
+        u->rx_count++;
+        str71x_uart_schedule_rx_timeout(u);
+    } else {
+        u->sr |= 0x0020U; /* OverrunError (bit 5), without overwriting queued data */
+    }
+}
+
+static void str71x_uart_tx_tick(void *opaque)
+{
+    STR71xUARTState *u = opaque;
+    STR71xSoCState *s = u->soc;
+    if ((s->apb1_ckdis & str71x_uart_ck_bits[u->index]) ||
+        !(u->cr & 0x0080U) || u->tx_count == 0) {
+        return;
+    }
+    uint8_t ch = u->tx_buf[u->tx_tail];
+    u->tx_tail = (u->tx_tail + 1U) % sizeof(u->tx_buf);
+    u->tx_count--;
+
+    if ((u->cr & 0x0040U) && (u->cr & 0x0100U)) { /* LoopBack=1 & RxEnable=1 */
+        str71x_uart_push_rx(u, ch);
+    } else if (qemu_chr_fe_backend_connected(&u->chr)) {
+        qemu_chr_fe_write_all(&u->chr, &ch, 1);
+    }
+    str71x_uart_update_irq(s, u->index);
+    if (u->tx_count > 0 && u->tx_timer) {
+        timer_mod_ns(u->tx_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 1000LL);
+    }
+}
+
 static uint64_t str71x_uart_read(STR71xSoCState *s, int idx, hwaddr uoff, unsigned size)
 {
     if (uoff & 2U) {
@@ -876,18 +1003,19 @@ static uint64_t str71x_uart_read(STR71xSoCState *s, int idx, hwaddr uoff, unsign
         if (size == 1 && (uoff & 1U)) {
             return 0;
         }
-        if (u->rx_head != u->rx_tail) {
+        if (u->rx_count > 0) {
             ch = u->rx_buf[u->rx_tail];
-            u->rx_tail = (u->rx_tail + 1) % sizeof(u->rx_buf);
+            u->rx_tail = (u->rx_tail + 1U) % sizeof(u->rx_buf);
+            u->rx_count--;
         }
-        u->sr &= ~0x0020; /* Clear Overrun Error (OE, bit 5) */
-        if (u->rx_head == u->rx_tail) {
-            u->sr &= ~0x0001; /* Clear RXNE */
-            if (!(u->ier & 0x0006)) {
-                s->eic_ipr &= ~(1U << str71x_uart_irqs[idx]);
-                str71x_update_irq(s);
+        u->sr &= ~0x0020U; /* Clear OverrunError (bit 5) */
+        if (u->rx_count == 0) {
+            u->sr &= ~0x00C0U; /* Clear TimeOutNotEmpty (bit 6) & TimeOutIdle (bit 7) */
+            if (u->rx_timeout_timer) {
+                timer_del(u->rx_timeout_timer);
             }
         }
+        str71x_uart_update_irq(s, idx);
         qemu_chr_fe_accept_input(&u->chr);
         return ch;
     }
@@ -898,11 +1026,7 @@ static uint64_t str71x_uart_read(STR71xSoCState *s, int idx, hwaddr uoff, unsign
         return str71x_reg16_read(u->ier, uoff, size);
     }
     if (reg == 0x14) {
-        uint16_t sr = u->sr | 0x0006; /* TxEmpty, TxHalfEmpty */
-        if (u->rx_head != u->rx_tail) {
-            sr |= 0x0001; /* RXNE */
-        }
-        return str71x_reg16_read(sr, uoff, size);
+        return str71x_reg16_read(str71x_uart_compute_sr(u), uoff, size);
     }
     if (reg == 0x18) { /* UART_GTR: Guard Time */
         return str71x_reg16_read(u->gtr, uoff, size);
@@ -940,28 +1064,21 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
             return;
         }
         uint8_t ch = (uint8_t)(val64 & 0xFF);
-        if ((u->cr & 0x0040) && (u->cr & 0x0100)) { /* LoopBack=1 & RxEnable=1 */
-            uint8_t next_head = (u->rx_head + 1) % sizeof(u->rx_buf);
-            if (next_head != u->rx_tail) {
-                u->rx_buf[u->rx_head] = ch;
-                u->rx_head = next_head;
-                u->sr |= 0x0001;
-            } else {
-                u->sr |= 0x0020; /* OE */
+        uint8_t cap = str71x_uart_fifo_cap(u);
+        if (u->tx_count < cap) {
+            u->tx_buf[u->tx_head] = ch;
+            u->tx_head = (u->tx_head + 1U) % sizeof(u->tx_buf);
+            u->tx_count++;
+            if (u->tx_count == 1 && u->tx_timer) {
+                timer_mod_ns(u->tx_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 1000LL);
             }
-            if ((u->ier & 0x0001) || ((u->sr & 0x0020) && (u->ier & 0x0020))) {
-                str71x_eic_raise(s, str71x_uart_irqs[idx]);
-            }
-        } else if (qemu_chr_fe_backend_connected(&u->chr)) {
-            qemu_chr_fe_write_all(&u->chr, &ch, 1);
         }
-        if (u->ier & 0x0006) { /* TxEmptyIE (bit 1) | TxHalfEmptyIE (bit 2) */
-            str71x_eic_raise(s, str71x_uart_irqs[idx]);
-        }
+        str71x_uart_update_irq(s, idx);
         return;
     }
     if (reg == 0x0C) {
         u->cr = str71x_reg16_merge(u->cr, val64, uoff, size);
+        str71x_uart_update_irq(s, idx);
         if ((u->cr & 0x0080) && (u->cr & 0x0100)) {
             qemu_chr_fe_accept_input(&u->chr);
         }
@@ -969,14 +1086,7 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
     }
     if (reg == 0x10) {
         u->ier = str71x_reg16_merge(u->ier, val64, uoff, size);
-        if (((u->ier & 0x0001) && (u->rx_head != u->rx_tail)) ||
-            ((u->ier & 0x0020) && (u->sr & 0x0020)) ||
-            (u->ier & 0x0006)) {
-            str71x_eic_raise(s, str71x_uart_irqs[idx]);
-        } else {
-            s->eic_ipr &= ~(1U << str71x_uart_irqs[idx]);
-            str71x_update_irq(s);
-        }
+        str71x_uart_update_irq(s, idx);
         return;
     }
     if (reg == 0x14) {
@@ -991,20 +1101,28 @@ static void str71x_uart_write(STR71xSoCState *s, int idx, hwaddr uoff, uint64_t 
     }
     if (reg == 0x1C) { /* UART_TOR: bits [7:0] Timeout, upper byte reserved (0) */
         u->tor = str71x_reg16_merge(u->tor, val64 & 0x00FFU, uoff, size) & 0x00FFU;
+        str71x_uart_schedule_rx_timeout(u);
         return;
     }
-    if (reg == 0x20) { /* TxRSTR */
-        u->sr |= 0x0006;
+    if (reg == 0x20) { /* TxRSTR: flush TX FIFO on any write */
+        u->tx_head = 0;
+        u->tx_tail = 0;
+        u->tx_count = 0;
+        if (u->tx_timer) {
+            timer_del(u->tx_timer);
+        }
+        str71x_uart_update_irq(s, idx);
         return;
     }
-    if (reg == 0x24) { /* RxRSTR */
+    if (reg == 0x24) { /* RxRSTR: flush RX FIFO on any write */
         u->rx_head = 0;
         u->rx_tail = 0;
-        u->sr &= ~0x0039;
-        if (!(u->ier & 0x0006)) {
-            s->eic_ipr &= ~(1U << str71x_uart_irqs[idx]);
-            str71x_update_irq(s);
+        u->rx_count = 0;
+        u->sr &= ~0x00F8U; /* Clear PE (3), FE (4), OE (5), TimeOutNotEmpty (6), TimeOutIdle (7) */
+        if (u->rx_timeout_timer) {
+            timer_del(u->rx_timeout_timer);
         }
+        str71x_uart_update_irq(s, idx);
         return;
     }
 }
@@ -1096,12 +1214,13 @@ static void str71x_bspi_write(STR71xSoCState *s, int idx, hwaddr boff, uint64_t 
                     rx_word = sd_rx;
                 }
             }
-            if (b->rx_count < 10) {
+            uint8_t cap = (b->csr2 & 0x0001U) ? 1 : 10; /* CSR2.DFIFO (bit 0) disables 10-word FIFO */
+            if (b->rx_count < cap) {
                 b->rx_fifo[b->rx_head] = rx_word;
                 b->rx_head = (b->rx_head + 1) % 10;
                 b->rx_count++;
                 b->csr2 |= 0x10; /* RFNE */
-                if (b->rx_count == 10) {
+                if (b->rx_count >= cap) {
                     b->csr2 |= 0x0C; /* RFF & TFF */
                 }
             } else {
@@ -1131,10 +1250,9 @@ static void str71x_bspi_write(STR71xSoCState *s, int idx, hwaddr boff, uint64_t 
         }
         return;
     }
-    if (reg == 0x0C) {
-        qemu_log_mask(LOG_GUEST_ERROR,
-                      "STR710 BSPI%d: Direct write to read-only CSR2 ignored (val=0x%04x)\n",
-                      idx, (uint16_t)val64);
+    if (reg == 0x0C) { /* BSPI_CSR2: bit 0 (DFIFO) is R/W, status flags are RO */
+        uint16_t next = str71x_reg16_merge(b->csr2, val64, boff, size);
+        b->csr2 = (b->csr2 & ~0x0001U) | (next & 0x0001U);
         return;
     }
     if (reg == 0x10) {
@@ -1636,7 +1754,7 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
         }
         if (coff == 0x0C) {
             /* BTR writable only when Init=1 and CCE=1 */
-            if ((s->can_cr & 0x0041) == 0x0041) s->can_btr = (uint16_t)val32;
+            if ((s->can_cr & 0x0041) == 0x0041) s->can_btr = (uint16_t)(val32 & 0x7FFFU);
             return;
         }
         if (coff == 0x14) {
@@ -1644,8 +1762,8 @@ static void str71x_apb1_write(void *opaque, hwaddr offset, uint64_t value, unsig
             return;
         }
         if (coff == 0x18) {
-            /* BRPR writable only when Init=1 and CCE=1 */
-            if ((s->can_cr & 0x0041) == 0x0041) s->can_brpe = (uint16_t)val32;
+            /* BRPE writable only when Init=1 and CCE=1 */
+            if ((s->can_cr & 0x0041) == 0x0041) s->can_brpe = (uint16_t)(val32 & 0x000FU);
             return;
         }
         if (coff == 0x20) { s->can_if[0].crr = (uint16_t)val32; str71x_ccan_execute_if(s, 0); return; }
@@ -1768,8 +1886,22 @@ static uint16_t str71x_tim_get_cntr(STR71xTIMState *t)
     if (elapsed_ns <= 0) {
         return t->epoch_val;
     }
-    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x007FU) + 1U);
+    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x00FFU) + 1U);
     uint64_t ticks = elapsed_ns / period_ns;
+    if ((t->cr1 & 0x0030U) != 0) { /* PWM (bit 4) or OPM (bit 5): OCBR match restarts CNTR to 0xFFFC */
+        uint64_t dist_b = (uint16_t)(t->ocbr - t->epoch_val);
+        if (dist_b == 0) {
+            dist_b = 0x10000ULL;
+        }
+        if (ticks >= dist_b) {
+            uint64_t period_ticks = (uint16_t)(t->ocbr - 0xFFFCU);
+            if (period_ticks == 0) {
+                period_ticks = 0x10000ULL;
+            }
+            uint64_t rem = (ticks - dist_b) % period_ticks;
+            return (uint16_t)((0xFFFCU + rem) & 0xFFFFU);
+        }
+    }
     return (uint16_t)((t->epoch_val + ticks) & 0xFFFF);
 }
 
@@ -1798,9 +1930,37 @@ static void str71x_tim_reschedule(STR71xTIMState *t)
     if (next_ticks == 0) {
         next_ticks = 0x10000U;
     }
-    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x007FU) + 1U);
+    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x00FFU) + 1U);
     int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     timer_mod_ns(t->timer, now_ns + (int64_t)(next_ticks * period_ns));
+}
+
+static void G_GNUC_UNUSED str71x_tim_capture_input(STR71xTIMState *t, int ch, uint16_t val)
+{
+    STR71xSoCState *s = t->soc;
+    if (!(t->cr1 & 0x8000U) || (s->apb2_ckdis & str71x_tim_ck_bits[t->index])) {
+        return;
+    }
+    bool pwmi_en = (t->cr1 & (1U << 14)) != 0;
+    if (ch == 0) {
+        if (!pwmi_en && !(t->cr2 & (1U << 15))) { /* IC1IE / capture A enable */
+            return;
+        }
+        t->icar = val;
+        t->sr |= (1U << 15); /* ICFA */
+        if (t->cr2 & (1U << 15)) {
+            str71x_eic_raise(s, str71x_tim_irqs[t->index]);
+        }
+    } else if (ch == 1) {
+        if (!pwmi_en && !(t->cr2 & (1U << 12))) { /* IC2IE / capture B enable */
+            return;
+        }
+        t->icbr = val;
+        t->sr |= (1U << 12); /* ICFB */
+        if (t->cr2 & (1U << 12)) {
+            str71x_eic_raise(s, str71x_tim_irqs[t->index]);
+        }
+    }
 }
 
 static void str71x_tim_tick(void *opaque)
@@ -1809,7 +1969,7 @@ static void str71x_tim_tick(void *opaque)
     STR71xSoCState *s = t->soc;
     int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     int64_t elapsed_ns = now_ns - t->epoch_ns;
-    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x007FU) + 1U);
+    uint64_t period_ns = str71x_pclk2_step_ns(s) * ((t->cr2 & 0x00FFU) + 1U);
     uint64_t ticks = (elapsed_ns > 0) ? ((uint64_t)elapsed_ns / period_ns) : 0;
     uint16_t prev = t->epoch_val;
     uint16_t cntr = (uint16_t)((prev + ticks) & 0xFFFFU);
@@ -1838,7 +1998,15 @@ static void str71x_tim_tick(void *opaque)
             }
         }
     }
-    if ((uint64_t)prev + ticks >= 0x10000ULL) {
+    if ((t->cr1 & 0x0030U) && ticks > 0 && dist_b <= ticks) {
+        /* PWM (bit 4) or OPM (bit 5): OCBR match restarts CNTR to 0xFFFC */
+        uint64_t period_ticks = (uint16_t)(t->ocbr - 0xFFFCU);
+        if (period_ticks == 0) {
+            period_ticks = 0x10000ULL;
+        }
+        uint64_t rem = (ticks - dist_b) % period_ticks;
+        cntr = (uint16_t)((0xFFFCU + rem) & 0xFFFFU);
+    } else if ((uint64_t)prev + ticks >= 0x10000ULL) {
         t->sr |= (1U << 13); /* TOF */
         if (t->cr2 & (1U << 13)) { /* TOIE */
             str71x_eic_raise(s, str71x_tim_irqs[t->index]);
@@ -1903,7 +2071,7 @@ static void str71x_tim_write(STR71xSoCState *s, int idx, hwaddr toff, uint64_t v
     case 0x18:
         t->epoch_val = str71x_tim_get_cntr(t);
         t->epoch_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-        t->cr2 = str71x_reg16_merge(t->cr2, val64, toff, size) & 0xF87FU;
+        t->cr2 = str71x_reg16_merge(t->cr2, val64, toff, size) & 0xF8FFU;
         str71x_tim_reschedule(t);
         if (t->sr & t->cr2 & ((1U << 14) | (1U << 11) | (1U << 13))) {
             str71x_eic_raise(s, str71x_tim_irqs[idx]);
@@ -1983,20 +2151,56 @@ static void str71x_ioport_write(STR71xSoCState *s, int idx, hwaddr poff, uint32_
 
 static uint16_t str71x_adc_mv_to_raw(int mv)
 {
-    /* STR710 ADC12: 0V = 0x800 (-2048), 1.25V = 0x000 (0), 2.5V = 0x7FF (+2047) */
+    /* STR710 ADC12: 12-bit signed two's-complement in bits [15:4]
+     * 0V = 0x8000 (-2048 << 4), 1.25V = 0x0000 (0), 2.5V = 0x7FF0 (+2047 << 4)
+     */
     int32_t raw = ((mv - 1250) * 2048) / 1250;
     if (raw < -2048) {
         raw = -2048;
     } else if (raw > 2047) {
         raw = 2047;
     }
-    return (uint16_t)(raw & 0x0FFF);
+    return (uint16_t)((raw & 0x0FFF) << 4);
 }
 
-static uint64_t str71x_adc_ch_ns(STR71xSoCState *s)
+static uint64_t str71x_adc_sample_ns(STR71xSoCState *s)
 {
-    uint64_t div = (s->adc_cpr & 0x03FFU) + 1ULL;
-    return str71x_pclk2_step_ns(s) * div * 16ULL;
+    /* fMod = PCLK2 / (2 * PRESC); guard PRESC == 0 */
+    uint64_t presc = s->adc_cpr & 0x0FFFU;
+    if (presc == 0) {
+        presc = 1;
+    }
+    /* RM0002 §14.3: AXT=1 single-channel (2048 cycles/sample); AXT=0 round-robin (512 cycles/channel) */
+    uint64_t mod_cycles = (s->adc_csr & 0x0040U) ? 2048ULL : 512ULL;
+    return str71x_pclk2_step_ns(s) * 2ULL * presc * mod_cycles;
+}
+
+static void str71x_adc_update_irq(STR71xSoCState *s)
+{
+    uint8_t da = s->adc_csr & 0x000FU;
+    uint8_t ie = (s->adc_csr >> 8) & 0x000FU;
+    bool enabled = (s->bootcr & (1U << 8)) && !(s->apb2_ckdis & STR71X_APB2_CK_ADC);
+
+    /* RM0002: per-channel IE[x] gates DA[x] interrupt; no IE-independent raise (Renode parity) */
+    if (enabled && ((da & ie) != 0)) {
+        str71x_eic_raise(s, STR71X_IRQ_ADC);
+    } else {
+        s->eic_ipr &= ~(1U << STR71X_IRQ_ADC);
+        str71x_update_irq(s);
+    }
+}
+
+static void str71x_adc_reschedule(STR71xSoCState *s)
+{
+    if (!s->adc_timer) {
+        return;
+    }
+    if (!(s->bootcr & (1U << 8)) || (s->apb2_ckdis & STR71X_APB2_CK_ADC)) {
+        timer_del(s->adc_timer);
+        return;
+    }
+    timer_mod_ns(s->adc_timer,
+                 qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + (int64_t)str71x_adc_sample_ns(s));
 }
 
 static void str71x_adc_tick(void *opaque)
@@ -2006,39 +2210,38 @@ static void str71x_adc_tick(void *opaque)
         return;
     }
 
-    switch (s->adc_rr_ch) {
+    uint8_t ch;
+    if (s->adc_csr & 0x0040U) { /* AXT=1: single-channel addressing (RM0002 §14.4.1) */
+        ch = (s->adc_csr >> 4) & 3U;
+    } else { /* AXT=0: round-robin addressing */
+        ch = s->adc_rr_ch & 3U;
+        s->adc_rr_ch = (ch + 1U) & 3U;
+    }
+
+    switch (ch) {
     case 0:
-        s->adc_data0 = str71x_adc_mv_to_raw(1250); /* 0x000 */
-        s->adc_csr |= 0x0001U; /* DA0 */
+        s->adc_data0 = str71x_adc_mv_to_raw(1250); /* 0x0000 */
         break;
     case 1:
-        s->adc_data1 = str71x_adc_mv_to_raw(1875); /* 0x400 */
-        s->adc_csr |= 0x0002U; /* DA1 */
+        s->adc_data1 = str71x_adc_mv_to_raw(1875); /* 0x4000 */
         break;
     case 2:
-        s->adc_data2 = str71x_adc_mv_to_raw(625);  /* 0xC00 */
-        s->adc_csr |= 0x0004U; /* DA2 */
+        s->adc_data2 = str71x_adc_mv_to_raw(625);  /* 0xC000 */
         break;
     case 3:
     default:
-        s->adc_data3 = str71x_adc_mv_to_raw(2500); /* 0x7FF */
-        s->adc_csr |= 0x0008U; /* DA3 */
+        s->adc_data3 = str71x_adc_mv_to_raw(2500); /* 0x7FF0 */
         break;
     }
 
-    s->adc_rr_ch++;
-    if (s->adc_rr_ch < 4) {
-        if (s->adc_timer) {
-            timer_mod_ns(s->adc_timer,
-                         qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + (int64_t)str71x_adc_ch_ns(s));
-        }
-    } else {
-        s->adc_rr_ch = 0;
-        s->adc_csr = (s->adc_csr & ~0x0020U) | 0x0040U; /* EOC=1, clear STR */
-        if (s->adc_csr & 0x0080U) { /* IE */
-            str71x_eic_raise(s, STR71X_IRQ_ADC);
-        }
+    uint16_t da_bit = (uint16_t)(1U << ch);
+    if (s->adc_csr & da_bit) {
+        s->adc_csr |= 0x2000U; /* OR (bit 13): overrun when previous DAx was not cleared */
     }
+    s->adc_csr |= da_bit;
+
+    str71x_adc_update_irq(s);
+    str71x_adc_reschedule(s);
 }
 
 /* ========================================================================== */
@@ -2080,27 +2283,19 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
         hwaddr aoff = offset - 0x7000;
         hwaddr reg = aoff & ~3U;
         if (reg == 0x00) {
-            uint64_t val = str71x_reg16_read(s->adc_data0, aoff, size);
-            s->adc_csr &= ~0x0001U; /* Clear DA0 on ADC_DATA0 read */
-            return val;
+            return str71x_reg16_read(s->adc_data0, aoff, size);
         }
         if (reg == 0x08) {
-            uint64_t val = str71x_reg16_read(s->adc_data1, aoff, size);
-            s->adc_csr &= ~0x0002U; /* Clear DA1 on ADC_DATA1 read */
-            return val;
+            return str71x_reg16_read(s->adc_data1, aoff, size);
         }
         if (reg == 0x10) {
-            uint64_t val = str71x_reg16_read(s->adc_data2, aoff, size);
-            s->adc_csr &= ~0x0004U; /* Clear DA2 on ADC_DATA2 read */
-            return val;
+            return str71x_reg16_read(s->adc_data2, aoff, size);
         }
         if (reg == 0x18) {
-            uint64_t val = str71x_reg16_read(s->adc_data3, aoff, size);
-            s->adc_csr &= ~0x0008U; /* Clear DA3 on ADC_DATA3 read */
-            return val;
+            return str71x_reg16_read(s->adc_data3, aoff, size);
         }
         if (reg == 0x20) return str71x_reg16_read(s->adc_csr, aoff, size);
-        if (reg == 0x30) return str71x_reg16_read(s->adc_cpr, aoff, size);
+        if (reg == 0x30) return 0; /* ADC_CPR is write-only */
         return 0;
     }
 
@@ -2209,6 +2404,10 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
             }
         }
         s->apb2_ckdis = val32;
+        if ((old_ckdis ^ val32) & STR71X_APB2_CK_ADC) {
+            str71x_adc_update_irq(s);
+            str71x_adc_reschedule(s);
+        }
         for (int i = 0; i < STR71X_NUM_TIM; i++) {
             uint32_t bit = str71x_tim_ck_bits[i];
             if ((old_ckdis ^ val32) & bit) {
@@ -2308,30 +2507,15 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         hwaddr reg = aoff & ~3U;
         if (reg == 0x20) {
             uint16_t next = str71x_reg16_merge(s->adc_csr, value, aoff, size);
-            /* EOC (bit 6) is rc_w0; STR (bit 5) completes 4-channel conversion */
-            if (!(next & 0x0040U)) {
-                s->eic_ipr &= ~(1U << STR71X_IRQ_ADC);
-                str71x_update_irq(s);
-            }
-            s->adc_csr = next & ~0x0020U;
-            if (next & 0x0020U) {
-                if (s->adc_timer) {
-                    timer_del(s->adc_timer);
-                }
-                s->adc_rr_ch = 0;
-                s->adc_data0 = 0x07F8;
-                s->adc_data1 = 0x0C00;
-                s->adc_data2 = 0x03FF;
-                s->adc_data3 = 0x0FFF;
-                s->adc_csr |= 0x004FU; /* EOC (bit 6) | DA3..DA0 (bits 3:0) */
-                if (s->adc_csr & 0x0080U) { /* IE */
-                    str71x_eic_raise(s, STR71X_IRQ_ADC);
-                }
-            } else {
-                str71x_update_irq(s);
-            }
+            /* DA[3:0] (bits 3:0) and OR (bit 13) are rc_w0; A[1:0], AXT, IE[3:0] are R/W */
+            uint16_t flags = s->adc_csr & next & 0x200FU;
+            uint16_t ctrl = next & 0x0F70U;
+            s->adc_csr = flags | ctrl;
+            str71x_adc_update_irq(s);
+            str71x_adc_reschedule(s);
         } else if (reg == 0x30) {
-            s->adc_cpr = str71x_reg16_merge(s->adc_cpr, value, aoff, size);
+            s->adc_cpr = str71x_reg16_merge(s->adc_cpr, value, aoff, size) & 0x0FFFU;
+            str71x_adc_reschedule(s);
         }
         return;
     }
@@ -2578,8 +2762,8 @@ static int str71x_uart_can_receive(void *opaque)
         !(u->cr & 0x0080) || !(u->cr & 0x0100)) {
         return 0;
     }
-    uint8_t next_head = (u->rx_head + 1) % sizeof(u->rx_buf);
-    return (next_head != u->rx_tail) ? 1 : 0;
+    uint8_t cap = str71x_uart_fifo_cap(u);
+    return (u->rx_count < cap) ? (int)(cap - u->rx_count) : 0;
 }
 
 static void str71x_uart_receive(void *opaque, const uint8_t *buf, int size)
@@ -2591,18 +2775,9 @@ static void str71x_uart_receive(void *opaque, const uint8_t *buf, int size)
         return;
     }
     for (int i = 0; i < size; i++) {
-        uint8_t next_head = (u->rx_head + 1) % sizeof(u->rx_buf);
-        if (next_head != u->rx_tail) {
-            u->rx_buf[u->rx_head] = buf[i];
-            u->rx_head = next_head;
-        } else {
-            u->sr |= 0x0020; /* OE */
-        }
+        str71x_uart_push_rx(u, buf[i]);
     }
-    u->sr |= 0x0001; /* RXNE */
-    if (u->ier & 0x0001) {
-        str71x_eic_raise(s, str71x_uart_irqs[u->index]);
-    }
+    str71x_uart_update_irq(s, u->index);
 }
 
 /* ========================================================================== */
@@ -2907,8 +3082,8 @@ static const MemoryRegionOps str71x_flash_regs_ops = {
 
 static const VMStateDescription vmstate_str71x_uart = {
     .name = "str71x-uart",
-    .version_id = 1,
-    .minimum_version_id = 1,
+    .version_id = 2,
+    .minimum_version_id = 2,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT16(br, STR71xUARTState),
         VMSTATE_UINT16(cr, STR71xUARTState),
@@ -2916,9 +3091,14 @@ static const VMStateDescription vmstate_str71x_uart = {
         VMSTATE_UINT16(sr, STR71xUARTState),
         VMSTATE_UINT16(gtr, STR71xUARTState),
         VMSTATE_UINT16(tor, STR71xUARTState),
-        VMSTATE_UINT8_ARRAY(rx_buf, STR71xUARTState, 64),
+        VMSTATE_UINT8_ARRAY(rx_buf, STR71xUARTState, 16),
         VMSTATE_UINT8(rx_head, STR71xUARTState),
         VMSTATE_UINT8(rx_tail, STR71xUARTState),
+        VMSTATE_UINT8(rx_count, STR71xUARTState),
+        VMSTATE_UINT8_ARRAY(tx_buf, STR71xUARTState, 16),
+        VMSTATE_UINT8(tx_head, STR71xUARTState),
+        VMSTATE_UINT8(tx_tail, STR71xUARTState),
+        VMSTATE_UINT8(tx_count, STR71xUARTState),
         VMSTATE_END_OF_LIST()
     }
 };
@@ -3306,6 +3486,8 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     for (int i = 0; i < STR71X_NUM_UART; i++) {
         s->uart[i].soc = s;
         s->uart[i].index = (uint8_t)i;
+        s->uart[i].tx_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, str71x_uart_tx_tick, &s->uart[i]);
+        s->uart[i].rx_timeout_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, str71x_uart_rx_timeout_tick, &s->uart[i]);
         str71x_uart_reset(&s->uart[i]);
         qemu_chr_fe_set_handlers(&s->uart[i].chr, str71x_uart_can_receive,
                                  str71x_uart_receive, NULL, NULL,

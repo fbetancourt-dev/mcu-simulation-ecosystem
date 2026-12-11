@@ -65,8 +65,8 @@ def test_qemu():
             break
         time.sleep(0.05)
 
-    # Send commands: o, 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, g, e, j, n, z, 4, 5, s
-    commands = ["o", "1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "g", "e", "j", "n", "z", "4", "5", "s"]
+    # Send commands: o, 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, g, e, j, n, z, 4, 5, +, s
+    commands = ["o", "1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "g", "e", "j", "n", "z", "4", "5", "+", "s"]
     for c in commands:
         prev_len = len(stdout_buf)
         p.stdin.write(c + "\n")
@@ -99,6 +99,7 @@ def test_qemu():
     assert "[LIN] Bus Timing & Frame Syntax: PASS" in stdout, "LIN test failed"
     assert "[RS-485] Half-Duplex Driver Handshake: PASS" in stdout, "RS-485 test failed"
     assert "[USB-COMPOSITE] STR710 USB Multi-Class CDC, HID & MSC BOT: PASS" in stdout, "USB-COMPOSITE test failed"
+    assert "[NC-STR710-USB-ENABLE]" in stdout and ": [PASS]" in stdout.split("[NC-STR710-USB-ENABLE]")[1].splitlines()[0], "USB PDWN/FRES gating negative control failed"
     assert "[FatFs] Volume Mount & Validation: PASS" in stdout, "FatFs test failed"
     assert "[QSPI] Silicon Validation Complete: N/A [SKIPPED]" in stdout, "QSPI test failed"
     assert "[DMA] Autonomous Peripheral Streaming: PASS" in stdout, "DMA test failed"
@@ -116,6 +117,11 @@ def test_qemu():
     assert "[MULTI-MASTER-STRESS] STR710 Multi-Peripheral Concurrent Bus Stress: PASS" in stdout, "Multi-Master stress test failed"
     assert "[PACKET-FUZZING] STR710 Malformed Packet Injection (CAN + BSPI + UART): PASS" in stdout, "Packet fuzzing test failed"
     assert "[POWER-LOSS-RESILIENCE] STR710 Non-Volatile Flash & BOOTCR Abort Resilience: PASS" in stdout, "Power-loss resilience test failed"
+    assert "[RM0002-R6] Round 6 Edge-Case & Negative-Control Suite: DONE" in stdout, "Round 6 RM0002 edge-case suite failed"
+    assert "[NC-STR710-TIM0-RCW0]" in stdout and ": [PASS]" in stdout.split("[NC-STR710-TIM0-RCW0]")[1].splitlines()[0], "TIM0 CC[7:0]/rc_w0 negative control failed"
+    assert "[NC-STR710-UART]" in stdout and ": [PASS]" in stdout.split("[NC-STR710-UART]")[1].splitlines()[0], "UART FifoEnable=0/TimeOutIdle negative control failed"
+    assert "[NC-STR710-BSPI-BSPE]" in stdout and ": [PASS]" in stdout.split("[NC-STR710-BSPI-BSPE]")[1].splitlines()[0], "BSPI DFIFO=1/0 negative control failed"
+    assert "[NC-STR710-CAN-BTR]" in stdout and ": [PASS]" in stdout.split("[NC-STR710-CAN-BTR]")[1].splitlines()[0], "CAN Init=1/CRR=0->32 negative control failed"
     assert "Total IRQs:" in stdout, "System telemetry failed"
 
     print("[PASS] QEMU 11.1.3 Simulation: Core, GPIO, PWM, UART, BSPI, I2C, CAN, LIN, RS485, USB, FatFs, QSPI, DMA, FIFOs, DAC, Motor, EIC/FIQ, MPU, ADC-4CH, PRCCU, INTEGRITY-TACHO, RTC-PRCCU, FLASH-REMAP, ETHERNET-MAC, MULTI-MASTER-STRESS, PACKET-FUZZING, POWER-LOSS-RESILIENCE 100% PASS!\n")
@@ -207,14 +213,30 @@ def test_renode():
         send_cmd("sysbus WriteWord 0xE0009014 0x0000", 1.5)
         send_cmd("sysbus WriteWord 0xE0009010 0x1234", 1.5)
         tim0_cntr = send_cmd("sysbus ReadWord 0xE0009010", 1.5)
+        # RM0002 Sigma-Delta ADC contract: CPR write-only (read=0), DATAx in [15:4], DATAx read preserves DAx, write-0 to CSR clears DAx
+        send_cmd("sysbus WriteWord 0xE0007030 0x0005", 1.5)  # ADC_CPR = 5
+        adc_cpr_read = send_cmd("sysbus ReadWord 0xE0007030", 1.5)
+        assert "0x0000" in adc_cpr_read, f"ADC_CPR did not read back 0 (write-only): {adc_cpr_read}"
         send_cmd("sysbus WriteWord 0xE0007020 0x0040", 1.5)  # AXT=1, ch0
-        send_cmd("emulation RunFor \"0.001\"", 1.5)
+        # RM0002 timing: APB2(reset)=8MHz, CPR=5 -> fMod=800kHz; 2048 modulator cycles = 2.56ms/sample
+        send_cmd("emulation RunFor \"0.01\"", 1.5)
         adc_csr = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
+        adc_csr_val = int(next(l.strip() for l in adc_csr.splitlines() if l.strip().startswith("0x")), 16)
+        assert (adc_csr_val & 0x0001) != 0, f"Unexpected Renode ADC_CSR DA0 after RunFor: {adc_csr}"
+        adc_data0 = send_cmd("sysbus ReadWord 0xE0007000", 1.5)
+        adc_data0_val = int(next(l.strip() for l in adc_data0.splitlines() if l.strip().startswith("0x")), 16)
+        assert (adc_data0_val & 0x000F) == 0, f"ADC_DATA0 not 12-bit aligned in [15:4]: {adc_data0}"
+        adc_csr_after_data = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
+        adc_csr_after_data_val = int(next(l.strip() for l in adc_csr_after_data.splitlines() if l.strip().startswith("0x")), 16)
+        assert (adc_csr_after_data_val & 0x0001) != 0, f"Reading ADC_DATA0 unexpectedly cleared DA0: {adc_csr_after_data}"
+        send_cmd("sysbus WriteWord 0xE0007020 0x0000", 1.5)  # Write 0 to clear DA0
+        adc_csr_cleared = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
+        adc_csr_cleared_val = int(next(l.strip() for l in adc_csr_cleared.splitlines() if l.strip().startswith("0x")), 16)
+        assert (adc_csr_cleared_val & 0x0001) == 0, f"Writing 0 to ADC_CSR did not clear DA0: {adc_csr_cleared}"
         print(f"[*] PRCCU BOOTCR: {prccu_bootcr.strip()}")
         assert "0x0001" in can_cr, f"Unexpected Renode CAN_CR reset: {can_cr}"
         assert "0x00C7" in i2c0_dr, f"Unexpected Renode I2C0_DR: {i2c0_dr}"
         assert "0xFFFC" in tim0_cntr, f"Unexpected Renode TIM0_CNTR reset on write: {tim0_cntr}"
-        assert "0x2041" in adc_csr or "0x0041" in adc_csr, f"Unexpected Renode ADC_CSR DA0 after RunFor: {adc_csr}"
 
         # Verify native C# EIC alias coherence + autonomous LimitTimer physical IRQ delivery
         send_cmd("sysbus WriteDoubleWord 0xE000F820 0x20000001", 0.3)
@@ -270,10 +292,10 @@ def test_renode():
         bootcr_after_reset = send_cmd("sysbus ReadDoubleWord 0xA0000050", 1.5)
         assert "0x000001C0" in bootcr_after_reset, f"BOOTCR not 0x000001C0 after Reset: {bootcr_after_reset}"
 
-        # APB2_SWRES: set ADC non-zero first, then reset ADC (bit 6 -> 0xE0007020) and verify CSR clears
-        send_cmd("sysbus WriteWord 0xE0007020 0x0020", 1.5)
+        # APB2_SWRES: set ADC non-zero first (IE0=0x0100), then reset ADC (bit 6 -> 0xE0007020) and verify CSR clears
+        send_cmd("sysbus WriteWord 0xE0007020 0x0100", 1.5)
         adc_csr_active = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
-        assert "0x0020" in adc_csr_active, f"ADC_CSR not 0x0020 before SWRES: {adc_csr_active}"
+        assert "0x0100" in adc_csr_active, f"ADC_CSR not 0x0100 before SWRES: {adc_csr_active}"
         send_cmd("sysbus WriteDoubleWord 0xE0000014 0x00000040", 1.5)
         adc_csr_reset = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
         assert "0x0000" in adc_csr_reset, f"APB2 SWRES did not reset ADC: {adc_csr_reset}"
@@ -310,6 +332,8 @@ def test_renode():
         send_cmd("sysbus WriteWord 0xC0009038 0x1408", 1.5)  # IF1_MCTRL (UMask=1, RxIE=1, DLC=8)
         send_cmd("sysbus WriteWord 0xC0009024 0x00F0", 1.5)  # IF1_CMR (WR + Mask + Arb + Ctrl)
         send_cmd("sysbus WriteWord 0xC0009020 0x0002", 1.5)  # Msg 2
+        # RM0002: CR.Init=1 blocks transmission (NC-50); clear Init, keep Test/LBack for loopback TX
+        send_cmd("sysbus WriteWord 0xC0009000 0x0080", 1.5)  # CR: Test only (Init=0)
         # Transmit extended frame (Xtd=1) on mailbox #1 -> must NOT match RX mailbox #2
         send_cmd("sysbus WriteWord 0xC0009034 0xE400", 1.5)  # MsgVal=1, Xtd=1, Dir=TX
         send_cmd("sysbus WriteWord 0xC0009038 0x0108", 1.5)  # TxRqst=1, DLC=8
@@ -461,9 +485,105 @@ def test_renode():
     finally:
         proc.kill()
 
+def test_renode_romless_str710rz():
+    print("=" * 70)
+    print(">>> 3. TESTING ROMLESS STR710RZ BOOT ON RENODE v1.17.0 (targets/st_arm/str710/str710rz.repl)")
+    print("=" * 70)
+
+    port = 12386
+    repo_root = os.path.dirname(os.path.dirname(DEMO_DIR))
+    repl_path = os.path.join(repo_root, "targets", "st_arm", "str710", "str710rz.repl")
+    proc = subprocess.Popen([
+        RENODE_BIN,
+        "--disable-gui", "--plain", "--port", str(port)
+    ], cwd=repo_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    try:
+        s = None
+        for _ in range(30):
+            time.sleep(0.3)
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                s.connect(("127.0.0.1", port))
+                break
+            except Exception:
+                s = None
+
+        assert s is not None, f"Could not connect to Renode on port {port}"
+        time.sleep(0.5)
+
+        def send_cmd(cmd_str, timeout_sec=5.0, expected_prompt="(str710rz)"):
+            s.sendall((cmd_str + "\n").encode("utf-8"))
+            out = ""
+            start_t = time.time()
+            s.settimeout(0.5)
+            while time.time() - start_t < timeout_sec:
+                try:
+                    data = s.recv(4096).decode("utf-8", errors="ignore")
+                    if data:
+                        out += data
+                        if expected_prompt and expected_prompt in out:
+                            break
+                except socket.timeout:
+                    pass
+                except Exception:
+                    break
+            return out
+
+        drain_start = time.time()
+        init_banner = ""
+        s.settimeout(0.5)
+        while time.time() - drain_start < 4.0:
+            try:
+                chunk = s.recv(4096).decode("utf-8", errors="ignore")
+                init_banner += chunk
+                if "(monitor)" in init_banner:
+                    break
+            except Exception:
+                time.sleep(0.1)
+
+        send_cmd('mach create "str710rz"', timeout_sec=5.0, expected_prompt="(str710rz)")
+        load_out = send_cmd(f"machine LoadPlatformDescription @{repl_path}", timeout_sec=10.0, expected_prompt="(str710rz)")
+        assert "error" not in load_out.lower(), f"Failed to load str710rz.repl: {load_out}"
+
+        # Minimal ARM7TDMI reset vector in EMI Bank 0 @ 0x60000000:
+        #   0x60000000: LDR r0, [pc, #8]   (0xE59F0008 -> 0x20000100)
+        #   0x60000004: LDR r1, [pc, #8]   (0xE59F1008 -> 0x524F4D30)
+        #   0x60000008: STR r1, [r0, #0]   (0xE5801000)
+        #   0x6000000C: B .                (0xEAFFFFFE)
+        #   0x60000010: 0x20000100         (SRAM target)
+        #   0x60000014: 0x524F4D30         ("ROM0" signature)
+        prog_words = [
+            (0x60000000, 0xE59F0008),
+            (0x60000004, 0xE59F1008),
+            (0x60000008, 0xE5801000),
+            (0x6000000C, 0xEAFFFFFE),
+            (0x60000010, 0x20000100),
+            (0x60000014, 0x524F4D30),
+        ]
+        for addr, word in prog_words:
+            send_cmd(f"sysbus WriteDoubleWord 0x{addr:08X} 0x{word:08X}", 1.5)
+
+        alias_vec = send_cmd("sysbus ReadDoubleWord 0x00000000", 1.5)
+        assert "0xE59F0008" in alias_vec, f"EMI Bank 0 not aliased at 0x00000000: {alias_vec}"
+
+        send_cmd("sysbus.cpu PC 0x00000000", 1.5)
+        send_cmd('emulation RunFor "0.001"', 2.0)
+
+        sram_sig = send_cmd("sysbus ReadDoubleWord 0x20000100", 1.5)
+        assert "0x524F4D30" in sram_sig, f"ROMless STR710RZ boot did not write SRAM signature: {sram_sig}"
+
+        pc_loop = send_cmd("sysbus.cpu PC", 1.5)
+        assert "0xc" in pc_loop.lower(), f"ROMless STR710RZ CPU did not reach loop at 0x0C: {pc_loop}"
+
+        print("[PASS] ROMless STR710RZ Boot: EMI Bank 0 (0x60000000 -> 0x00000000) reset vector executed & SRAM signature 0x524F4D30 verified!\n")
+    finally:
+        proc.kill()
+
 if __name__ == "__main__":
     test_qemu()
     test_renode()
+    test_renode_romless_str710rz()
     print("=" * 70)
     print("🎉 ALL ST STR710RZ CROSS-SIMULATION TESTS PASSED (QEMU 11.1.3 + RENODE v1.17.0)!")
     print("=" * 70)

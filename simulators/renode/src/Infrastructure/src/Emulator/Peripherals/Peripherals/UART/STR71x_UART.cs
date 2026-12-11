@@ -4,24 +4,63 @@
 // This file is licensed under the MIT License.
 // Full license text is available in 'licenses/MIT.txt'.
 //
+using System;
 using System.Collections.Generic;
 
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.Miscellaneous;
+using Antmicro.Renode.Peripherals.Timers;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.UART
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_UART : UARTBase, IDoubleWordPeripheral, IKnownSize, IProvidesRegisterCollection<DoubleWordRegisterCollection>
     {
-        public STR71x_UART(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
+        public STR71x_UART(IMachine machine, STR71x_APBBridge apb = null, int apbBit = -1, ulong frequency = 32000000, STR71x_PRCCU prccu = null) : base(machine)
         {
             this.apb = apb;
             this.apbBit = apbBit;
+            this.prccu = prccu;
+            this.defaultFrequency = frequency > 0 ? frequency : 32000000ul;
+            this.pclk1Frequency = this.defaultFrequency;
+
             IRQ = new GPIO();
             RegistersCollection = new DoubleWordRegisterCollection(this);
+
+            txTimer = new LimitTimer(
+                machine.ClockSource,
+                115200,
+                this,
+                "STR71x_UART_TX",
+                limit: 10,
+                direction: Direction.Ascending,
+                workMode: WorkMode.Periodic,
+                enabled: false,
+                eventEnabled: true,
+                autoUpdate: true);
+            txTimer.LimitReached += OnTxTimerLimitReached;
+
+            rxTimeoutTimer = new LimitTimer(
+                machine.ClockSource,
+                115200,
+                this,
+                "STR71x_UART_RXTO",
+                limit: 1,
+                direction: Direction.Ascending,
+                workMode: WorkMode.OneShot,
+                enabled: false,
+                eventEnabled: true,
+                autoUpdate: false);
+            rxTimeoutTimer.LimitReached += OnRxTimeoutLimitReached;
+
+            if(prccu != null)
+            {
+                prccu.PeripheralClockChanged += UpdateFrequency;
+            }
+
             DefineRegisters();
             Reset();
         }
@@ -42,18 +81,33 @@ namespace Antmicro.Renode.Peripherals.UART
 
         private readonly STR71x_APBBridge apb;
         private readonly int apbBit;
+        private readonly STR71x_PRCCU prccu;
+        private readonly ulong defaultFrequency;
+        private ulong pclk1Frequency;
 
         public override void Reset()
         {
             base.Reset();
             RegistersCollection.Reset();
+            if(prccu != null && prccu.CurrentApb2ClockHz > 0)
+            {
+                pclk1Frequency = prccu.CurrentApb2ClockHz;
+            }
+            else
+            {
+                pclk1Frequency = defaultFrequency;
+            }
             br = 0x0024;
             cr = 0x0003;
             ier = 0x0000;
-            sr = (ushort)(BitTxEmpty | BitTxHalfEmpty);
+            sr = 0x0000;
             gtr = 0x0000;
             tor = 0x0000;
-            loopbackQueue.Clear();
+            rxFifo.Clear();
+            txFifo.Clear();
+            txTimer.Reset();
+            rxTimeoutTimer.Reset();
+            UpdateTimerRates();
             UpdateInterrupt();
         }
 
@@ -67,7 +121,11 @@ namespace Antmicro.Renode.Peripherals.UART
 
         public override Parity ParityBit => Parity.None;
 
-        public override uint BaudRate => br > 0 ? (uint)(32000000u / (16u * br)) : 115200u;
+        public override uint BaudRate => br > 0 ? (uint)Math.Max(1ul, pclk1Frequency / (16ul * br)) : 115200u;
+
+        private bool IsFifoEnabled => (cr & BitFifoEnable) != 0;
+
+        private int MaxFifoDepth => IsFifoEnabled ? 16 : 1;
 
         protected override void CharWritten()
         {
@@ -76,49 +134,127 @@ namespace Antmicro.Renode.Peripherals.UART
                 ClearBuffer();
                 return;
             }
-            var maxDepth = (cr & BitFifoEnable) != 0 ? 16 : 1;
-            if(Count > maxDepth)
+            while(TryGetCharacter(out var ch))
             {
-                sr |= BitOverrun;
+                EnqueueRx(ch);
             }
-            sr |= BitRxBufNotEmpty;
             UpdateInterrupt();
         }
 
         protected override void QueueEmptied()
         {
-            if(loopbackQueue.Count == 0)
+            UpdateInterrupt();
+        }
+
+        private void UpdateFrequency(ulong newFrequency)
+        {
+            if(newFrequency > 0)
             {
-                sr &= unchecked((ushort)~BitRxBufNotEmpty);
+                pclk1Frequency = newFrequency;
+                UpdateTimerRates();
+            }
+        }
+
+        private void UpdateTimerRates()
+        {
+            var baud = Math.Max(1u, BaudRate);
+            txTimer.Frequency = baud;
+            rxTimeoutTimer.Frequency = baud;
+        }
+
+        private void EnqueueRx(byte ch)
+        {
+            if(rxFifo.Count < MaxFifoDepth)
+            {
+                rxFifo.Enqueue(ch);
+            }
+            else
+            {
+                sr |= BitOverrun;
+            }
+            RestartRxTimeoutTimer();
+        }
+
+        private void RestartRxTimeoutTimer()
+        {
+            rxTimeoutTimer.Enabled = false;
+            rxTimeoutTimer.Value = 0;
+            if((cr & BitRun) != 0 && (cr & BitRxEnable) != 0 && tor > 0 && rxFifo.Count > 0)
+            {
+                rxTimeoutTimer.Limit = tor;
+                rxTimeoutTimer.Enabled = true;
+            }
+        }
+
+        private void OnTxTimerLimitReached()
+        {
+            if((cr & BitRun) == 0 || txFifo.Count == 0)
+            {
+                txTimer.Enabled = false;
+                return;
+            }
+            var ch = txFifo.Dequeue();
+            if((cr & BitLoopBack) != 0)
+            {
+                if((cr & BitRxEnable) != 0)
+                {
+                    EnqueueRx(ch);
+                }
+            }
+            else
+            {
+                TransmitCharacter(ch);
+            }
+            if(txFifo.Count == 0)
+            {
+                txTimer.Enabled = false;
             }
             UpdateInterrupt();
         }
 
+        private void OnRxTimeoutLimitReached()
+        {
+            if(rxFifo.Count > 0 && (cr & BitRun) != 0 && (cr & BitRxEnable) != 0 && tor > 0)
+            {
+                sr |= (ushort)(BitTimeOutIdle | BitTimeOutNotEmpty);
+                UpdateInterrupt();
+            }
+        }
+
+        private ushort ComputeEffectiveSr()
+        {
+            var effective = (ushort)(sr & (BitOverrun | BitTimeOutIdle | BitTimeOutNotEmpty));
+            if(rxFifo.Count > 0)
+            {
+                effective |= BitRxBufNotEmpty;
+            }
+            if(txFifo.Count == 0)
+            {
+                effective |= BitTxEmpty;
+            }
+            if(txFifo.Count <= 8)
+            {
+                effective |= BitTxHalfEmpty;
+            }
+            if(rxFifo.Count >= MaxFifoDepth)
+            {
+                effective |= BitRxBufFull;
+            }
+            if(IsFifoEnabled && rxFifo.Count >= 9)
+            {
+                effective |= BitRxHalfFull;
+            }
+            if(txFifo.Count >= MaxFifoDepth)
+            {
+                effective |= BitTxFull;
+            }
+            return effective;
+        }
+
         private void UpdateInterrupt()
         {
-            var hasRx = Count > 0 || loopbackQueue.Count > 0;
-            var irqPending = false;
-            if(hasRx && (ier & 0x0001) != 0) // RxBufNotEmpty (IER bit 0)
-            {
-                irqPending = true;
-            }
-            if((sr & BitTxEmpty) != 0 && (ier & 0x0002) != 0) // TxEmpty (IER bit 1)
-            {
-                irqPending = true;
-            }
-            if((sr & BitTxHalfEmpty) != 0 && (ier & 0x0004) != 0) // TxHalfEmpty (IER bit 2 -> SR bit 2)
-            {
-                irqPending = true;
-            }
-            if((sr & BitOverrun) != 0 && (ier & 0x0020) != 0) // Overrun (IER bit 5)
-            {
-                irqPending = true;
-            }
-            if((cr & BitFifoEnable) != 0 && (Count >= 9 || loopbackQueue.Count >= 9) && (ier & 0x0100) != 0) // RxHalfFull (IER bit 8)
-            {
-                irqPending = true;
-            }
-            IRQ.Set(irqPending);
+            var effective = ComputeEffectiveSr();
+            IRQ.Set((effective & ier & 0x01FF) != 0);
         }
 
         private void DefineRegisters()
@@ -126,7 +262,11 @@ namespace Antmicro.Renode.Peripherals.UART
             Registers.BR.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => br,
-                    writeCallback: (_, val) => br = (ushort)val,
+                    writeCallback: (_, val) =>
+                    {
+                        br = (ushort)val;
+                        UpdateTimerRates();
+                    },
                     name: "UART_BR")
                 .WithReservedBits(16, 16);
 
@@ -134,28 +274,13 @@ namespace Antmicro.Renode.Peripherals.UART
                 .WithValueField(0, 16, FieldMode.Write,
                     writeCallback: (_, val) =>
                     {
-                        if((cr & BitRun) != 0)
+                        if((cr & BitRun) != 0 && txFifo.Count < MaxFifoDepth)
                         {
-                            var ch = (byte)(val & 0xFF);
-                            if((cr & BitLoopBack) != 0)
+                            txFifo.Enqueue((byte)(val & 0xFF));
+                            if(!txTimer.Enabled)
                             {
-                                if((cr & BitRxEnable) != 0)
-                                {
-                                    var maxDepth = (cr & BitFifoEnable) != 0 ? 16 : 1;
-                                    if(loopbackQueue.Count < maxDepth)
-                                    {
-                                        loopbackQueue.Enqueue(ch);
-                                        sr |= BitRxBufNotEmpty;
-                                    }
-                                    else
-                                    {
-                                        sr |= BitOverrun;
-                                    }
-                                }
-                            }
-                            else
-                            {
-                                TransmitCharacter(ch);
+                                txTimer.Value = 0;
+                                txTimer.Enabled = true;
                             }
                             UpdateInterrupt();
                         }
@@ -166,20 +291,9 @@ namespace Antmicro.Renode.Peripherals.UART
                 .WithValueField(0, 16, FieldMode.Read,
                     valueProviderCallback: _ =>
                     {
-                        ushort val = 0;
-                        if(loopbackQueue.Count > 0)
-                        {
-                            val = loopbackQueue.Dequeue();
-                        }
-                        else if(TryGetCharacter(out var b))
-                        {
-                            val = b;
-                        }
-                        sr &= unchecked((ushort)~BitOverrun);
-                        if(loopbackQueue.Count == 0 && Count == 0)
-                        {
-                            sr &= unchecked((ushort)~BitRxBufNotEmpty);
-                        }
+                        ushort val = rxFifo.Count > 0 ? rxFifo.Dequeue() : (ushort)0;
+                        sr &= unchecked((ushort)~(BitOverrun | BitTimeOutIdle | BitTimeOutNotEmpty));
+                        RestartRxTimeoutTimer();
                         UpdateInterrupt();
                         return val;
                     }, name: "UART_RxBUFR")
@@ -191,6 +305,20 @@ namespace Antmicro.Renode.Peripherals.UART
                     writeCallback: (_, val) =>
                     {
                         cr = (ushort)(val & 0x07FF);
+                        if((cr & BitRun) == 0)
+                        {
+                            txTimer.Enabled = false;
+                            rxTimeoutTimer.Enabled = false;
+                        }
+                        else
+                        {
+                            if(txFifo.Count > 0 && !txTimer.Enabled)
+                            {
+                                txTimer.Value = 0;
+                                txTimer.Enabled = true;
+                            }
+                            RestartRxTimeoutTimer();
+                        }
                         UpdateInterrupt();
                     },
                     name: "UART_CR")
@@ -208,19 +336,8 @@ namespace Antmicro.Renode.Peripherals.UART
 
             Registers.SR.Define(this)
                 .WithValueField(0, 16, FieldMode.Read,
-                    valueProviderCallback: _ =>
-                    {
-                        var effective = (ushort)(sr | BitTxEmpty | BitTxHalfEmpty);
-                        if(Count > 0 || loopbackQueue.Count > 0)
-                        {
-                            effective |= BitRxBufNotEmpty;
-                        }
-                        if((cr & BitFifoEnable) != 0 && (Count >= 9 || loopbackQueue.Count >= 9))
-                        {
-                            effective |= BitRxHalfFull;
-                        }
-                        return effective;
-                    }, name: "UART_SR")
+                    valueProviderCallback: _ => ComputeEffectiveSr(),
+                    name: "UART_SR")
                 .WithReservedBits(16, 16);
 
             Registers.GTR.Define(this)
@@ -233,7 +350,11 @@ namespace Antmicro.Renode.Peripherals.UART
             Registers.TOR.Define(this)
                 .WithValueField(0, 16,
                     valueProviderCallback: _ => tor,
-                    writeCallback: (_, val) => tor = (ushort)(val & 0xFF),
+                    writeCallback: (_, val) =>
+                    {
+                        tor = (ushort)(val & 0xFF);
+                        RestartRxTimeoutTimer();
+                    },
                     name: "UART_TOR")
                 .WithReservedBits(16, 16);
 
@@ -241,7 +362,9 @@ namespace Antmicro.Renode.Peripherals.UART
                 .WithValueField(0, 16, FieldMode.Write,
                     writeCallback: (_, __) =>
                     {
-                        sr |= (ushort)(BitTxEmpty | BitTxHalfEmpty);
+                        txFifo.Clear();
+                        txTimer.Enabled = false;
+                        txTimer.Value = 0;
                         UpdateInterrupt();
                     }, name: "UART_TxRSTR")
                 .WithReservedBits(16, 16);
@@ -250,15 +373,20 @@ namespace Antmicro.Renode.Peripherals.UART
                 .WithValueField(0, 16, FieldMode.Write,
                     writeCallback: (_, __) =>
                     {
-                        loopbackQueue.Clear();
+                        rxFifo.Clear();
                         ClearBuffer();
-                        sr &= unchecked((ushort)~(BitOverrun | BitRxBufNotEmpty));
+                        sr &= unchecked((ushort)~(BitOverrun | BitTimeOutIdle | BitTimeOutNotEmpty));
+                        rxTimeoutTimer.Enabled = false;
+                        rxTimeoutTimer.Value = 0;
                         UpdateInterrupt();
                     }, name: "UART_RxRSTR")
                 .WithReservedBits(16, 16);
         }
 
-        private readonly Queue<byte> loopbackQueue = new Queue<byte>();
+        private readonly Queue<byte> rxFifo = new Queue<byte>();
+        private readonly Queue<byte> txFifo = new Queue<byte>();
+        private readonly LimitTimer txTimer;
+        private readonly LimitTimer rxTimeoutTimer;
         private ushort br;
         private ushort cr;
         private ushort ier;
@@ -266,16 +394,19 @@ namespace Antmicro.Renode.Peripherals.UART
         private ushort gtr;
         private ushort tor;
 
-        private const ushort BitRxBufNotEmpty = 0x0001;
-        private const ushort BitTxEmpty       = 0x0002;
-        private const ushort BitTxHalfEmpty   = 0x0004;
-        private const ushort BitOverrun       = 0x0020;
-        private const ushort BitRxHalfFull    = 0x0100;
-        private const ushort BitTxFull        = 0x0200;
-        private const ushort BitRun           = 0x0080;
-        private const ushort BitRxEnable      = 0x0100;
-        private const ushort BitLoopBack      = 0x0040;
-        private const ushort BitFifoEnable    = 0x0400;
+        private const ushort BitRxBufNotEmpty   = 1 << 0;
+        private const ushort BitTxEmpty         = 1 << 1;
+        private const ushort BitTxHalfEmpty     = 1 << 2;
+        private const ushort BitOverrun         = 1 << 3;
+        private const ushort BitRxBufFull       = 1 << 4;
+        private const ushort BitTimeOutIdle     = 1 << 6;
+        private const ushort BitTimeOutNotEmpty = 1 << 7;
+        private const ushort BitRxHalfFull      = 1 << 8;
+        private const ushort BitTxFull          = 1 << 9;
+        private const ushort BitLoopBack        = 1 << 6;
+        private const ushort BitRun             = 1 << 7;
+        private const ushort BitRxEnable        = 1 << 8;
+        private const ushort BitFifoEnable      = 1 << 10;
 
         private enum Registers : long
         {

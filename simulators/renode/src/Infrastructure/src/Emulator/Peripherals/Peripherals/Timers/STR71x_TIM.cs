@@ -62,6 +62,10 @@ namespace Antmicro.Renode.Peripherals.Timers
                 {
                     PwmA.Set((cr1 & BitOLVLA) != 0);
                 }
+                if((cr1 & BitOPM) != 0)
+                {
+                    opmActive = false;
+                }
                 UpdateInterrupts();
             };
 
@@ -85,6 +89,15 @@ namespace Antmicro.Renode.Peripherals.Timers
                 if((cr1 & BitOCBE) != 0)
                 {
                     PwmB.Set((cr1 & BitOLVLB) != 0);
+                }
+                if((cr1 & (BitPWM | BitOPM)) != 0)
+                {
+                    timer.Value = 0xFFFC;
+                    if((cr1 & BitPWM) != 0 && (cr1 & BitOCAE) != 0)
+                    {
+                        PwmA.Set((cr1 & BitOLVLA) == 0);
+                    }
+                    ScheduleCompareTimers();
                 }
                 UpdateInterrupts();
             };
@@ -126,6 +139,16 @@ namespace Antmicro.Renode.Peripherals.Timers
                 {
                     icar = (ushort)timer.Value;
                     sr |= BitICFA;
+                    if((cr1 & BitOPM) != 0 && !opmActive)
+                    {
+                        opmActive = true;
+                        timer.Value = 0xFFFC;
+                        if((cr1 & BitOCAE) != 0)
+                        {
+                            PwmA.Set((cr1 & BitOLVLB) != 0);
+                        }
+                        ScheduleCompareTimers();
+                    }
                     UpdateInterrupts();
                 }
             }
@@ -165,6 +188,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             sr = 0;
             lastCaptureState[0] = false;
             lastCaptureState[1] = false;
+            opmActive = false;
             PwmA.Unset();
             PwmB.Unset();
             UpdateInterrupts();
@@ -208,7 +232,7 @@ namespace Antmicro.Renode.Peripherals.Timers
         {
             var running = !clockGated && (cr1 & BitEN) != 0;
             var cur = (ushort)timer.Value;
-            var divider = (ulong)((cr2 & 0x7F) + 1);
+            var divider = (ulong)((cr2 & 0xFF) + 1);
 
             compareTimerA.Enabled = false;
             if(running)
@@ -299,6 +323,10 @@ namespace Antmicro.Renode.Peripherals.Timers
                     writeCallback: (_, val) =>
                     {
                         cr1 = (ushort)(val & 0xCFFF);
+                        if((cr1 & BitEN) == 0 || (cr1 & BitOPM) == 0)
+                        {
+                            opmActive = false;
+                        }
                         timer.Enabled = !clockGated && (cr1 & BitEN) != 0;
                         ScheduleCompareTimers();
                     }, name: "CR1")
@@ -309,8 +337,8 @@ namespace Antmicro.Renode.Peripherals.Timers
                     valueProviderCallback: _ => cr2,
                     writeCallback: (_, val) =>
                     {
-                        cr2 = (ushort)(val & 0xF87F);
-                        timer.Divider = (ulong)((cr2 & 0x7F) + 1);
+                        cr2 = (ushort)(val & 0xF8FF);
+                        timer.Divider = (ulong)((cr2 & 0xFF) + 1);
                         ScheduleCompareTimers();
                         UpdateInterrupts();
                     }, name: "CR2")
@@ -343,14 +371,21 @@ namespace Antmicro.Renode.Peripherals.Timers
         private readonly STR71x_APBBridge apb2;
         private readonly int apbBit;
         private readonly bool[] lastCaptureState = new bool[2];
+        private bool opmActive;
 
-        private const ushort BitOLVLA = 1 << 0;
-        private const ushort BitIEDGA = 1 << 1;
-        private const ushort BitOLVLB = 1 << 2;
+        private const ushort BitECKEN = 1 << 0;
+        private const ushort BitEXEDG = 1 << 1;
+        private const ushort BitIEDGA = 1 << 2;
         private const ushort BitIEDGB = 1 << 3;
         private const ushort BitPWM   = 1 << 4;
+        private const ushort BitOPM   = 1 << 5;
         private const ushort BitOCAE  = 1 << 6;
         private const ushort BitOCBE  = 1 << 7;
+        private const ushort BitOLVLA = 1 << 8;
+        private const ushort BitOLVLB = 1 << 9;
+        private const ushort BitFOLVA = 1 << 10;
+        private const ushort BitFOLVB = 1 << 11;
+        private const ushort BitPWMI  = 1 << 14;
         private const ushort BitEN    = 1 << 15;
         private const ushort BitOC2IE = 1 << 11;
         private const ushort BitIC2IE = 1 << 12;

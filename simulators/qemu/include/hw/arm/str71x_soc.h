@@ -139,9 +139,16 @@ typedef struct STR71xUARTState {
     uint16_t sr;
     uint16_t gtr;
     uint16_t tor;
-    uint8_t  rx_buf[64];
+    uint8_t  rx_buf[16];
     uint8_t  rx_head;
     uint8_t  rx_tail;
+    uint8_t  rx_count;
+    uint8_t  tx_buf[16];
+    uint8_t  tx_head;
+    uint8_t  tx_tail;
+    uint8_t  tx_count;
+    QEMUTimer *tx_timer;
+    QEMUTimer *rx_timeout_timer;
 } STR71xUARTState;
 
 /* Parameterized TIM instance (TIM0..3) */
