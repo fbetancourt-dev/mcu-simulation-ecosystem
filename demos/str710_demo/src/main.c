@@ -770,6 +770,9 @@ static void test_interrupts(void)
      * 2. ADC Conversion Complete (triggers Channel 18 via RM0002 IE0 | AXT)
      */
     XTI_SR = 0x01;        /* Sets EIC Channel 5 */
+    uint32_t orig_bootcr_eic = PRCCU_BOOTCR;
+    PRCCU_BOOTCR = orig_bootcr_eic | (1U << 5); /* ADC_EN=1, PCU_BOOTCR bit 5 (RM0002 §2.6.10) */
+    for (volatile int adc_su = 0; adc_su < 20000; adc_su++) { __asm__ volatile ("nop"); } /* §14.3.6 1 ms startup */
     ADC_CPR = 1;
     ADC_CSR = 0x0140;     /* IE0=1 (0x0100), AXT=1 (0x0040), ch0 -> Sets EIC Channel 18 on DA0 */
     (void)wait_flag16(&ADC_CSR, 0x0001, true, NULL);
@@ -804,6 +807,7 @@ static void test_interrupts(void)
     EIC_CIPR = 0;
 
     /* Restore initial registers */
+    PRCCU_BOOTCR = orig_bootcr_eic; /* ADC analog power back to its prior state */
     EIC_SIR(5) = orig_sir5;
     EIC_SIR(18) = orig_sir18;
     EIC_IER = orig_ier;
@@ -862,6 +866,12 @@ static void test_str710_adc(void)
     uart0_puts(">>> [ADC-4CH] Testing STR710 12-bit 4-Channel Sigma-Delta ADC (RM0002)...\n");
     uart0_puts("    ADC Architecture: ST 12-bit Sigma-Delta ADC @ 0xE0007000\n");
 
+    /* 0. Power up the analog section: ADC_EN is PCU_BOOTCR bit 5 (RM0002 §2.6.10),
+     *    cleared at reset; §14.3.6 requires a 1 ms startup before valid conversions. */
+    uint32_t orig_bootcr = PRCCU_BOOTCR;
+    PRCCU_BOOTCR = orig_bootcr | (1U << 5);
+    for (volatile int adc_su = 0; adc_su < 20000; adc_su++) { __asm__ volatile ("nop"); }
+
     /* 1. Configure ADC_CPR and verify write-only contract (reads back 0) */
     ADC_CSR = 0x0000;
     ADC_CPR = 5;
@@ -887,9 +897,11 @@ static void test_str710_adc(void)
     bool data_aligned = ((d0 & 0x000FU) == 0) && ((d1 & 0x000FU) == 0) &&
                         ((d2 & 0x000FU) == 0) && ((d3 & 0x000FU) == 0);
 
-    /* 4. Explicitly clear DA[3:0] by writing 0 to ADC_CSR */
+    /* 4. Explicitly clear DA[3:0] by writing 0 to ADC_CSR, then power the analog section off
+     *    (stop conversions first, then clear ADC_EN; RM0002 §14.3.6 low-power guidance) */
     ADC_CSR = 0x0000;
     bool da_cleared = ((ADC_CSR & 0x000FU) == 0x0000U);
+    PRCCU_BOOTCR = orig_bootcr;
 
     bool adc_ok = cpr_wo_ok && da_ready && da_preserved && data_aligned && da_cleared;
 
@@ -1331,7 +1343,7 @@ static void print_menu(void)
     uart0_puts("   [7] Test STANDBY Mode & RTC Wake-up Vector (NC-22)\n");
     uart0_puts("   [8] Test RCCU Glitch-Free Clock Switch & Lock Protection (NC-36)\n");
     uart0_puts("   [9] Test Bosch C_CAN BTR & BRPE Gating (NC-50)\n");
-    uart0_puts("   [+] Run Round 6 RM0002 Edge-Case & Negative-Control Suite\n");
+    uart0_puts("   [+] Run Round 6/7 RM0002 Edge-Case & Negative-Control Suite\n");
     uart0_puts("   [s] Print Complete Status Telemetry\n");
     uart0_puts("   [h] Help Menu\n");
     uart0_puts("=======================================================\n");
@@ -1736,13 +1748,16 @@ static void test_str710_multi_instance_and_partial_mmio(void)
     XTI_SR = 0x01; /* ch 5 pending */
     (void)EIC_IVR; /* pushes 0, CIPR becomes 3 */
     if ((EIC_CIPR & 0x0F) != 3U) { uart0_puts("  [NC-110 DBG] CIPR!=3 after IVR#1\n"); nc110_ok = false; }
-    PRCCU_BOOTCR |= (1U << 8); /* ADC_EN=1 (a prior absolute BOOTCR write may have cleared it) */
+    uint32_t orig_bootcr110 = PRCCU_BOOTCR;
+    PRCCU_BOOTCR = orig_bootcr110 | (1U << 5); /* ADC_EN=1, PCU_BOOTCR bit 5 (RM0002 §2.6.10) */
+    for (volatile int adc_su = 0; adc_su < 20000; adc_su++) { __asm__ volatile ("nop"); }
     ADC_CPR = 1;
     ADC_CSR = 0x0140; /* IE0=1, AXT=1 -> ch 18 pending on DA0 */
     if (!wait_flag16(&ADC_CSR, 0x0001, true, NULL)) { uart0_puts("  [NC-110 DBG] ADC DA0 never set\n"); }
     (void)EIC_IVR; /* pushes 3, CIPR becomes 8 */
     if ((EIC_CIPR & 0x0F) != 8U) { uart0_puts("  [NC-110 DBG] CIPR!=8 after IVR#2\n"); nc110_ok = false; }
-    ADC_CSR = 0x0000;
+    ADC_CSR = 0x0000; /* quiesce conversions (IE=0, DA cleared) before powering the analog block off */
+    PRCCU_BOOTCR = orig_bootcr110;
     EIC_IPR = (1U << 18); /* EOI ch 18 -> must pop CIPR=3 and CICR=5 automatically */
     if ((EIC_CIPR & 0x0F) != 3U || (EIC_CICR & 0x1F) != 5U) { uart0_puts("  [NC-110 DBG] EOI ch18 pop failed\n"); nc110_ok = false; }
     XTI_SR = 0x00;
@@ -1778,6 +1793,55 @@ static void test_str710_multi_instance_and_partial_mmio(void)
         uart0_puts("[NC-110] EIC Prio Stack, PCU PDIVR/PLL2CR & XTI Map: [PASS]\n");
     } else {
         uart0_puts("[NC-110] EIC/PCU/XTI: [FAIL]\n");
+    }
+}
+
+static void test_str710_bootcr_ro_adc_en(void)
+{
+    uart0_puts("\n[NC-111] Testing BOOTCR RO Mask & ADC_EN Gating (RM0002 §2.6.10/§14.3.6)...\n");
+    bool ok = true;
+    uint32_t orig = PRCCU_BOOTCR; /* 144-pin, BOOT=00: 0x01C0 */
+    uint32_t boot = orig & 0x3U;  /* never touch BOOT[1:0]: avoids a live memory remap */
+
+    /* 1. Bits [15:10] are RAZ/WI and bits 9/8/7/6 are read-only (bit 8 fixed 1). */
+    PRCCU_BOOTCR = boot | 0xFFC0U;
+    uint32_t rb1 = PRCCU_BOOTCR;
+    bool raz_ok = (rb1 == (0x01C0U | boot));
+    if (!raz_ok) { uart0_puts("  [NC-111 DBG] RAZ/RO1="); uart0_put_hex(rb1, 8); uart0_puts("\n"); ok = false; }
+
+    /* 2. Bits [5:2] (ADC_EN, LPOWDBGEN, USBFILT_EN, BSPI0_EN) are writable. */
+    PRCCU_BOOTCR = boot | 0x003CU;
+    uint32_t rb2 = PRCCU_BOOTCR;
+    bool rw_ok = ((rb2 & 0x003CU) == 0x003CU) && ((rb2 & 0x03C0U) == 0x01C0U);
+    if (!rw_ok) { uart0_puts("  [NC-111 DBG] RW="); uart0_put_hex(rb2, 8); uart0_puts("\n"); ok = false; }
+
+    /* 3. Writing 0 cannot clear the RO configuration bits. */
+    PRCCU_BOOTCR = boot;
+    uint32_t rb3 = PRCCU_BOOTCR;
+    bool ro_ok = ((rb3 & 0x03C0U) == 0x01C0U);
+    if (!ro_ok) { uart0_puts("  [NC-111 DBG] RO2="); uart0_put_hex(rb3, 8); uart0_puts("\n"); ok = false; }
+
+    /* 4. ADC_EN gates conversions only, not digital register access. */
+    PRCCU_BOOTCR = boot; /* ADC_EN=0 */
+    ADC_CSR = 0x0000;
+    ADC_CPR = 5;
+    ADC_CSR = 0x0140;    /* IE0=1, AXT=1, ch0 */
+    for (volatile int d = 0; d < 100000; d++) { __asm__ volatile ("nop"); }
+    bool off_ok = ((ADC_CSR & 0x0001U) == 0U);
+    if (!off_ok) { uart0_puts("  [NC-111 DBG] ADC converted while ADC_EN=0\n"); ok = false; }
+
+    PRCCU_BOOTCR = boot | (1U << 5); /* rising ADC_EN edge starts conversions */
+    bool on_ok = wait_flag16(&ADC_CSR, 0x0001, true, NULL);
+    if (!on_ok) { uart0_puts("  [NC-111 DBG] ADC DA0 never set after ADC_EN=1\n"); ok = false; }
+
+    /* Teardown: stop conversions, then power the analog section down and restore. */
+    ADC_CSR = 0x0000;
+    PRCCU_BOOTCR = orig;
+
+    if (ok) {
+        uart0_puts("[NC-111] BOOTCR RO Mask (0x01C0) & ADC_EN (bit 5) Gating: [PASS]\n");
+    } else {
+        uart0_puts("[NC-111] BOOTCR/ADC_EN: [FAIL]\n");
     }
 }
 
@@ -2200,7 +2264,9 @@ int main(void)
                     test_str710_uart_negative_controls();
                     test_str710_bspi_negative_controls();
                     test_str710_ccan_btr_gating();
+                    test_str710_bootcr_ro_adc_en();
                     uart0_puts("[RM0002-R6] Round 6 Edge-Case & Negative-Control Suite: DONE\n");
+                    uart0_puts("[RM0002-R7] Round 7 BOOTCR/ADC_EN Negative Controls: DONE\n");
                     break;
                 case 's':
                     print_status();

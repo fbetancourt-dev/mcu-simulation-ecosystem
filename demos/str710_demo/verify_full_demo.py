@@ -66,7 +66,7 @@ def test_qemu():
         time.sleep(0.05)
 
     # Send commands: o, 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, g, e, j, n, z, 4, 5, +, s
-    commands = ["o", "1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "g", "e", "j", "n", "z", "4", "5", "+", "s"]
+    commands = ["o", "1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "g", "e", "j", "n", "z", "4", "5", "@", "+", "s"]
     for c in commands:
         prev_len = len(stdout_buf)
         p.stdin.write(c + "\n")
@@ -117,7 +117,14 @@ def test_qemu():
     assert "[MULTI-MASTER-STRESS] STR710 Multi-Peripheral Concurrent Bus Stress: PASS" in stdout, "Multi-Master stress test failed"
     assert "[PACKET-FUZZING] STR710 Malformed Packet Injection (CAN + BSPI + UART): PASS" in stdout, "Packet fuzzing test failed"
     assert "[POWER-LOSS-RESILIENCE] STR710 Non-Volatile Flash & BOOTCR Abort Resilience: PASS" in stdout, "Power-loss resilience test failed"
+    assert "[NC-106] Multi-Instance (UART1-3, I2C1, BSPI1, TIM1-3, IOPORT1-2, HDLC) & Partial MMIO: [PASS]" in stdout, "NC-106 multi-instance test failed"
+    assert "[NC-107] Dynamic BOOTCR SRAM/Flash Remap @ 0x00000000: [PASS]" in stdout, "NC-107 BOOTCR remap test failed"
+    assert "[NC-108] EMI, TIM OCFA, UART TX IRQ & WDG Key Sequence: [PASS]" in stdout, "NC-108 EMI/TIM/UART/WDG test failed"
+    assert "[NC-109] USB PMA (512B) & EP0R Toggle/rc_w0/USBLP: [PASS]" in stdout, "NC-109 USB PMA test failed"
+    assert "[NC-110] EIC Prio Stack, PCU PDIVR/PLL2CR & XTI Map: [PASS]" in stdout, "NC-110 EIC/PCU/XTI test failed"
+    assert "[NC-111] BOOTCR RO Mask (0x01C0) & ADC_EN (bit 5) Gating: [PASS]" in stdout, "NC-111 BOOTCR/ADC_EN test failed"
     assert "[RM0002-R6] Round 6 Edge-Case & Negative-Control Suite: DONE" in stdout, "Round 6 RM0002 edge-case suite failed"
+    assert "[RM0002-R7] Round 7 BOOTCR/ADC_EN Negative Controls: DONE" in stdout, "Round 7 RM0002 edge-case suite failed"
     assert "[NC-STR710-TIM0-RCW0]" in stdout and ": [PASS]" in stdout.split("[NC-STR710-TIM0-RCW0]")[1].splitlines()[0], "TIM0 CC[7:0]/rc_w0 negative control failed"
     assert "[NC-STR710-UART]" in stdout and ": [PASS]" in stdout.split("[NC-STR710-UART]")[1].splitlines()[0], "UART FifoEnable=0/TimeOutIdle negative control failed"
     assert "[NC-STR710-BSPI-BSPE]" in stdout and ": [PASS]" in stdout.split("[NC-STR710-BSPI-BSPE]")[1].splitlines()[0], "BSPI DFIFO=1/0 negative control failed"
@@ -214,6 +221,8 @@ def test_renode():
         send_cmd("sysbus WriteWord 0xE0009010 0x1234", 1.5)
         tim0_cntr = send_cmd("sysbus ReadWord 0xE0009010", 1.5)
         # RM0002 Sigma-Delta ADC contract: CPR write-only (read=0), DATAx in [15:4], DATAx read preserves DAx, write-0 to CSR clears DAx
+        bootcr_val = int(next(l.strip() for l in prccu_bootcr.splitlines() if l.strip().startswith("0x")), 16)
+        send_cmd(f"sysbus WriteDoubleWord 0xA0000050 0x{bootcr_val | 0x20:08X}", 1.5)  # ADC_EN=1 (BOOTCR bit 5)
         send_cmd("sysbus WriteWord 0xE0007030 0x0005", 1.5)  # ADC_CPR = 5
         adc_cpr_read = send_cmd("sysbus ReadWord 0xE0007030", 1.5)
         assert "0x0000" in adc_cpr_read, f"ADC_CPR did not read back 0 (write-only): {adc_cpr_read}"
@@ -233,6 +242,7 @@ def test_renode():
         adc_csr_cleared = send_cmd("sysbus ReadWord 0xE0007020", 1.5)
         adc_csr_cleared_val = int(next(l.strip() for l in adc_csr_cleared.splitlines() if l.strip().startswith("0x")), 16)
         assert (adc_csr_cleared_val & 0x0001) == 0, f"Writing 0 to ADC_CSR did not clear DA0: {adc_csr_cleared}"
+        send_cmd(f"sysbus WriteDoubleWord 0xA0000050 0x{bootcr_val:08X}", 1.5)  # restore analog power-down
         print(f"[*] PRCCU BOOTCR: {prccu_bootcr.strip()}")
         assert "0x0001" in can_cr, f"Unexpected Renode CAN_CR reset: {can_cr}"
         assert "0x00C7" in i2c0_dr, f"Unexpected Renode I2C0_DR: {i2c0_dr}"

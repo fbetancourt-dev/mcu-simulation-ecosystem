@@ -105,6 +105,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public bool IsEmiAddressEnabled(uint address) => EmiController?.IsAddressEnabled(address) ?? true;
 
+        // RM0002 §2.6.10: BOOTCR.ADC_EN (bit 5) gates only the ADC analog front end.
+        public bool IsAdcEnabled => (bootcr & AdcEnableBit) != 0;
+        public event Action<bool> AdcPowerChanged;
+
         public override void Reset()
         {
             base.Reset();
@@ -117,7 +121,13 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             pdivr = 0x00000000;
             rstr = 0x00000000;
             pll2cr = 0x00000000;
+            var adcWas = (bootcr & AdcEnableBit) != 0;
             bootcr = 0x01C0u | (pkg64 ? 0x0200u : 0u) | (bootPins & 0x3u);
+            if(adcWas && (bootcr & AdcEnableBit) == 0)
+            {
+                // Keep the ADC model in sync even if its own Reset ran before ours.
+                AdcPowerChanged?.Invoke(false);
+            }
             pwrcr = 0x00000000;
             wrenTimer.Enabled = false;
             pll2LockTimer.Enabled = false;
@@ -419,10 +429,13 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     valueProviderCallback: _ => bootcr,
                     writeCallback: (_, val) =>
                     {
-                        const uint roMask = 0x0270u; // RO bits [9, 6, 5, 4]
+                        // RM0002 §2.6.10: [15:10] reserved RAZ/WI, bit 9 PKG64 RO,
+                        // bit 8 reserved RO fixed 1, bits 7:6 HDLC/CAN RO, bits 5:0 R/W.
+                        const uint roMask = 0x02C0u; // PKG64 + HDLC + CAN
                         var roBits = bootcr & roMask;
-                        var next = ((uint)val & ~roMask & 0xFFFFu) | roBits;
+                        var next = roBits | 0x0100u | ((uint)val & 0x003Fu);
                         var nextBm = next & 0x3u;
+                        var adcWas = (bootcr & AdcEnableBit) != 0;
                         if(nextBm != currentBootMode)
                         {
                             this.Log(LogLevel.Info, "BOOTCR boot mode changed to 0x{0:X}", nextBm);
@@ -432,6 +445,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             }
                         }
                         bootcr = next;
+                        var adcNow = (bootcr & AdcEnableBit) != 0;
+                        if(adcNow != adcWas)
+                        {
+                            AdcPowerChanged?.Invoke(adcNow);
+                        }
                     }, name: "PCU_BOOTCR");
 
             Registers.PCU_PWRCR.Define(this)
@@ -473,6 +491,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly bool pkg64;
         private readonly LimitTimer wrenTimer;
         private readonly LimitTimer pll2LockTimer;
+        private const uint AdcEnableBit = 1u << 5; // RM0002 §2.6.10 PCU_BOOTCR.ADC_EN
         private uint currentBootMode = 0x0u;
         private bool bootRemapInitialized;
 

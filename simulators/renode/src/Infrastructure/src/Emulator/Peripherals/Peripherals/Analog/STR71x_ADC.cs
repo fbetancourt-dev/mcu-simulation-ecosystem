@@ -38,6 +38,12 @@ namespace Antmicro.Renode.Peripherals.Analog
                         conversionTimer.Frequency = newHz;
                     }
                 };
+                prccu.AdcPowerChanged += OnAdcPowerChanged;
+            }
+            if(apb != null && apbBit >= 0)
+            {
+                adcClockEnabled = apb.IsPeripheralClockEnabled(apbBit);
+                apb.ClockGatingChanged += OnClockGatingChanged;
             }
 
             DefineRegisters();
@@ -61,6 +67,10 @@ namespace Antmicro.Renode.Peripherals.Analog
             roundRobinChannel = 0;
             Array.Clear(data, 0, data.Length);
             conversionTimer.Enabled = false;
+            if(apb != null && apbBit >= 0)
+            {
+                adcClockEnabled = apb.IsPeripheralClockEnabled(apbBit);
+            }
             UpdateTimerPeriod();
             IRQ.Unset();
         }
@@ -85,11 +95,42 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         private bool IsAdcPowerEnabled()
         {
-            if(prccu == null)
+            // Read the PRCCU property (not ReadDoubleWord) so BOOTCR write callbacks cannot re-enter.
+            return prccu == null || prccu.IsAdcEnabled;
+        }
+
+        private bool IsConversionAllowed()
+        {
+            return IsAdcPowerEnabled() && (apb == null || apbBit < 0 || apb.IsPeripheralClockEnabled(apbBit));
+        }
+
+        private void OnAdcPowerChanged(bool enabled)
+        {
+            if(enabled)
             {
-                return true;
+                RestartConversionTimer();
             }
-            return (prccu.ReadDoubleWord(BootcrOffset) & BootcrAdcEnBit) != 0;
+            else
+            {
+                conversionTimer.Enabled = false;
+            }
+            // RM0002 §14.3.6: powering the analog section off does not clear DA/OR latches.
+            UpdateInterrupt();
+        }
+
+        private void OnClockGatingChanged(uint ckdis)
+        {
+            if(apb == null || apbBit < 0)
+            {
+                return;
+            }
+            var enabled = (ckdis & (1u << apbBit)) == 0;
+            if(enabled == adcClockEnabled)
+            {
+                return;
+            }
+            adcClockEnabled = enabled;
+            RestartConversionTimer();
         }
 
         private static ushort EncodeSigned12Bit(double volts)
@@ -131,20 +172,15 @@ namespace Antmicro.Renode.Peripherals.Analog
         // immediately after a write-0 clear.
         private void RestartConversionTimer()
         {
-            var wasEnabled = conversionTimer.Enabled;
             conversionTimer.Enabled = false;
             UpdateTimerPeriod();
             conversionTimer.Value = 0;
-            conversionTimer.Enabled = wasEnabled || IsAdcPowerEnabled();
+            conversionTimer.Enabled = IsConversionAllowed();
         }
 
         private void OnConversionTimerTick()
         {
-            if(!IsAdcPowerEnabled())
-            {
-                return;
-            }
-            if(apb != null && apbBit >= 0 && !apb.IsPeripheralClockEnabled(apbBit))
+            if(!IsConversionAllowed())
             {
                 return;
             }
@@ -247,11 +283,10 @@ namespace Antmicro.Renode.Peripherals.Analog
         private ushort csr;
         private ushort cpr;
         private int roundRobinChannel;
+        private bool adcClockEnabled = true;
 
         private const int ChannelCount = 4;
         private const ulong DefaultApb2ClockHz = 48000000ul;
-        private const long BootcrOffset = 0x50;
-        private const uint BootcrAdcEnBit = 1u << 8;
 
         private const ushort MaskDA = 0x000F;
         private const ushort MaskA  = 0x0030;

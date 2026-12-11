@@ -660,13 +660,21 @@ static void str71x_prccu_write(void *opaque, hwaddr offset, uint64_t value, unsi
             }
         }
         break;
-    case 0x50: /* PCU_BOOTCR: PKG64 (4), CAN (5), HDLC (6) are RO; BOOT[1:0] and peripheral enables R/W */
+    case 0x50: /* PCU_BOOTCR (RM0002 §2.6.10): [15:10] reserved RAZ/WI, bit 9 PKG64 RO,
+                * bit 8 reserved RO fixed 1, bits 7:6 HDLC/CAN RO, bits 5:0 R/W */
         {
-            uint32_t ro_bits = s->bootcr & 0x0070U;
-            s->bootcr = (val & 0xFF8FU) | ro_bits;
+            uint32_t old = s->bootcr;
+            uint32_t next = (old & 0x02C0U) | 0x0100U | (val & 0x003FU);
+            bool adc_was = (old & 0x0020U) != 0;
+            bool adc_now = (next & 0x0020U) != 0;
+            s->bootcr = next;
             str71x_apply_bootcr(s);
             str71x_adc_update_irq(s);
-            str71x_adc_reschedule(s);
+            /* Only an ADC_EN (bit 5) transition may start/stop the converter; unrelated
+             * BOOTCR writes (e.g. NC-107 remap) must not postpone conversions. */
+            if (adc_was != adc_now) {
+                str71x_adc_reschedule(s);
+            }
         }
         break;
     case 0x54: /* PCU_PWRCR: bit 15 WREN, bit 6 PWRDWN (Standby) */
@@ -2179,10 +2187,10 @@ static void str71x_adc_update_irq(STR71xSoCState *s)
 {
     uint8_t da = s->adc_csr & 0x000FU;
     uint8_t ie = (s->adc_csr >> 8) & 0x000FU;
-    bool enabled = (s->bootcr & (1U << 8)) && !(s->apb2_ckdis & STR71X_APB2_CK_ADC);
 
-    /* RM0002: per-channel IE[x] gates DA[x] interrupt; no IE-independent raise (Renode parity) */
-    if (enabled && ((da & ie) != 0)) {
+    /* RM0002 §14.3.6: ADC_EN powers only the analog front end; the digital interrupt
+     * stays governed by DA&IE (Renode parity). No IE-independent raise. */
+    if ((da & ie) != 0) {
         str71x_eic_raise(s, STR71X_IRQ_ADC);
     } else {
         s->eic_ipr &= ~(1U << STR71X_IRQ_ADC);
@@ -2195,7 +2203,7 @@ static void str71x_adc_reschedule(STR71xSoCState *s)
     if (!s->adc_timer) {
         return;
     }
-    if (!(s->bootcr & (1U << 8)) || (s->apb2_ckdis & STR71X_APB2_CK_ADC)) {
+    if (!(s->bootcr & (1U << 5)) || (s->apb2_ckdis & STR71X_APB2_CK_ADC)) {
         timer_del(s->adc_timer);
         return;
     }
@@ -2206,7 +2214,7 @@ static void str71x_adc_reschedule(STR71xSoCState *s)
 static void str71x_adc_tick(void *opaque)
 {
     STR71xSoCState *s = STR71X_SOC(opaque);
-    if (!(s->bootcr & (1U << 8)) || (s->apb2_ckdis & STR71X_APB2_CK_ADC)) {
+    if (!(s->bootcr & (1U << 5)) || (s->apb2_ckdis & STR71X_APB2_CK_ADC)) {
         return;
     }
 
@@ -2275,11 +2283,9 @@ static uint64_t str71x_apb2_read(void *opaque, hwaddr offset, unsigned size)
         return str71x_ioport_read(s, idx, offset & 0xFFFU);
     }
 
-    /* ADC12 @ 0x7000 */
+    /* ADC12 @ 0x7000. ADC_EN (BOOTCR bit 5) powers only the analog front end
+     * (RM0002 §14.3.6), so the digital registers stay readable while it is off. */
     if (offset >= 0x7000 && offset < 0x8000) {
-        if (!(s->bootcr & (1U << 8))) { /* PCU_BOOTCR.ADC_EN gating */
-            return 0;
-        }
         hwaddr aoff = offset - 0x7000;
         hwaddr reg = aoff & ~3U;
         if (reg == 0x00) {
@@ -2498,9 +2504,9 @@ static void str71x_apb2_write(void *opaque, hwaddr offset, uint64_t value, unsig
         return;
     }
 
-    /* ADC12 @ 0x7000 */
+    /* ADC12 @ 0x7000: only APB2 clock gating discards MMIO writes; ADC_EN gates conversions */
     if (offset >= 0x7000 && offset < 0x8000) {
-        if ((s->apb2_ckdis & STR71X_APB2_CK_ADC) || !(s->bootcr & (1U << 8))) {
+        if (s->apb2_ckdis & STR71X_APB2_CK_ADC) {
             return;
         }
         hwaddr aoff = offset - 0x7000;
