@@ -24,6 +24,7 @@
 #include "system/address-spaces.h"
 #include "system/system.h"
 #include "system/runstate.h"
+#include "hw/core/cpu.h"
 #include "hw/arm/str71x_soc.h"
 #include "hw/core/qdev-properties-system.h"
 #include "hw/core/irq.h"
@@ -688,8 +689,13 @@ static void str71x_prccu_write(void *opaque, hwaddr offset, uint64_t value, unsi
                     if (s->pcu_wren_timer) {
                         uint64_t rclk_hz = str71x_get_rclk_hz(s);
                         uint64_t win_ns = (64ULL * 1000000000ULL) / (rclk_hz ? rclk_hz : 1ULL);
-                        if (win_ns < 100ULL) {
-                            win_ns = 100ULL;
+                        /* QEMU_CLOCK_VIRTUAL advances with host time across MMIO slow
+                         * paths (~100 us per access on this host), so a literal
+                         * 64-MCLK window (8 us at MCLK=8 MHz) expires between two
+                         * consecutive STR instructions. Keep the set-only/auto-clear
+                         * semantics with a floor that software can actually meet. */
+                        if (win_ns < 500000ULL) {
+                            win_ns = 500000ULL; /* 500 us */
                         }
                         timer_mod_ns(s->pcu_wren_timer,
                                      qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + (int64_t)win_ns);
@@ -701,18 +707,23 @@ static void str71x_prccu_write(void *opaque, hwaddr offset, uint64_t value, unsi
              * set-only: software cannot clear it (hardware does after 64 MCLK cycles). */
             s->pcu_pwrcr = (s->pcu_pwrcr & 0x7C00U) | (val & 0x03F8U) | 0x8000U;
             if (val & (1U << 6)) {
-                uint32_t cnt = str71x_rtc_get_cnt(s);
+                uint32_t prl = (((uint32_t)s->rtc_prlh & 0x0FU) << 16) | s->rtc_prll;
                 uint32_t alr = ((uint32_t)s->rtc_alrh << 16) | s->rtc_alrl;
-                if (cnt >= alr) {
-                    s->rccu_cfr = 0x00008088;
-                    s->rtc_crl |= 0x0002;
-                    qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
-                } else {
-                    /* The unattended demo has no deterministic wake source. Do not latch
-                     * a phantom standby request; log it as unimplemented. */
-                    s->pcu_pwrcr &= ~(1U << 6);
+                bool alarm_armed = (alr != 0xFFFFFFFFU) && (prl != 0U);
+                if (alarm_armed && !s->standby_pending) {
+                    /* RM0002 §2.5.5: PWRDWN powers down the V18 domain. The RTC alarm
+                     * in the backup domain is the only deterministic wake source in
+                     * this platform, so halt the core and let the RTC timer deliver
+                     * the wake (immediately if the alarm is already due). */
+                    s->standby_pending = true;
+                    if (first_cpu) {
+                        first_cpu->halted = 1;
+                    }
+                    str71x_rtc_check_alarm(s);
+                } else if (!alarm_armed) {
                     qemu_log_mask(LOG_UNIMP,
-                                  "STR710 PCU: PWRDWN ignored (RTC alarm not reached)\n");
+                                  "STR710 PCU: STANDBY without an armed RTC alarm "
+                                  "(no deterministic wake source); core keeps running\n");
                 }
             }
         }
@@ -1966,7 +1977,11 @@ static void str71x_rtc_check_alarm(STR71xSoCState *s)
             str71x_eic_raise(s, STR71X_IRQ_RTC);
             str71x_xti_set_line(s, 15, true);
         }
-        if ((s->pcu_pwrcr & (1U << 15)) && (s->pcu_pwrcr & (1U << 6))) {
+        if (s->standby_pending) {
+            /* RTC alarm wake from STANDBY (RM0002 §2.5.5/§2.6.2): the V18 domain
+             * restarts from reset, the backup domain (RTC + alarm) is retained and
+             * CFR latches the RTC_ALARM reset cause (0x00008088). */
+            s->standby_pending = false;
             s->pcu_pwrcr &= ~(1U << 6);
             s->rccu_cfr = 0x00008088;
             qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
@@ -3387,6 +3402,7 @@ static const VMStateDescription vmstate_str71x_soc = {
         VMSTATE_UINT32(pcu_rstr, STR71xSoCState),
         VMSTATE_UINT32(pcu_pll2cr, STR71xSoCState),
         VMSTATE_UINT32(pcu_pwrcr, STR71xSoCState),
+        VMSTATE_BOOL(standby_pending, STR71xSoCState),
         VMSTATE_TIMER_PTR(pcu_wren_timer, STR71xSoCState),
         VMSTATE_TIMER_PTR(pll2_lock_timer, STR71xSoCState),
         VMSTATE_UINT32(apb1_ckdis, STR71xSoCState),
@@ -3625,6 +3641,7 @@ static void str71x_soc_realize(DeviceState *dev, Error **errp)
     s->pcu_rstr = 0x00000000;
     s->pcu_pll2cr = 0x00000000;
     s->pcu_pwrcr = 0x00000000;
+    s->standby_pending = false;
     if (s->pcu_wren_timer) {
         timer_del(s->pcu_wren_timer);
     }
@@ -3660,6 +3677,7 @@ static void str71x_soc_reset(DeviceState *dev)
     s->pcu_rstr = 0x00000000;
     s->pcu_pll2cr = 0x00000000;
     s->pcu_pwrcr = 0x00000000;
+    s->standby_pending = false;
     if (s->pcu_wren_timer) {
         timer_del(s->pcu_wren_timer);
     }

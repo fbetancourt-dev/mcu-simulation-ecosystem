@@ -249,6 +249,7 @@ struct STR71xSoCState {
     uint32_t pcu_rstr;
     uint32_t pcu_pll2cr;
     uint32_t pcu_pwrcr;
+    bool standby_pending;
     QEMUTimer *pcu_wren_timer;
     QEMUTimer *pll2_lock_timer;
 

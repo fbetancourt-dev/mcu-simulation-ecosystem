@@ -9,16 +9,18 @@ using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.Miscellaneous;
 using Antmicro.Renode.Time;
+using System;
 
 namespace Antmicro.Renode.Peripherals.Timers
 {
     [AllowedTranslations(AllowedTranslation.ByteToDoubleWord | AllowedTranslation.WordToDoubleWord)]
     public class STR71x_RTC : BasicDoubleWordPeripheral, IKnownSize
     {
-        public STR71x_RTC(IMachine machine, ulong frequency = 32768, STR71x_APBBridge apb = null, int apbBit = -1) : base(machine)
+        public STR71x_RTC(IMachine machine, ulong frequency = 32768, STR71x_APBBridge apb = null, int apbBit = -1, STR71x_PRCCU prccu = null) : base(machine)
         {
             this.apb = apb;
             this.apbBit = apbBit;
+            prccu?.AttachRtc(this);
             IRQ = new GPIO();
             timer = new LimitTimer(
                 machine.ClockSource,
@@ -53,6 +55,23 @@ namespace Antmicro.Renode.Peripherals.Timers
         public override void Reset()
         {
             base.Reset();
+            if(standbyWakePreserve)
+            {
+                // RM0002 §2.5.5: the backup domain keeps the RTC counter, prescaler,
+                // alarm and flags across STANDBY; only the V18 domain is reset.
+                standbyWakePreserve = false;
+                timer.Limit = prl + 1;
+                timer.Enabled = prl != 0;
+                crl = (ushort)(0x0028 | (crl & 0x0007)); // RTOFF | RSF + SECF/ALRF/OWF
+                pendingCounter = counter;
+                pendingPrl = prl;
+                pendingAlr = alr;
+                counterDirty = false;
+                prlDirty = false;
+                alrDirty = false;
+                UpdateInterrupt();
+                return;
+            }
             timer.Reset();
             timer.Limit = 0x8000;
             timer.Divider = 1;
@@ -73,6 +92,21 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         public GPIO IRQ { get; }
 
+        public event Action Alarm;
+
+        public bool IsAlarmArmed => alr != 0xFFFFFFFF;
+
+        public uint Counter => counter;
+
+        public uint AlarmValue => alr;
+
+        public void PrepareStandbyWake()
+        {
+            standbyWakePreserve = true;
+            crl |= 0x0002; // ALRF: the alarm caused the STANDBY wake
+            UpdateInterrupt();
+        }
+
         public long Size => 0x1000;
 
         private void OnSecondTick()
@@ -83,7 +117,8 @@ namespace Antmicro.Renode.Peripherals.Timers
             }
             counter++;
             crl |= 0x0001; // SECF
-            if(counter == alr)
+            var alarmMatch = counter == alr;
+            if(alarmMatch)
             {
                 crl |= 0x0002; // ALRF
             }
@@ -92,6 +127,10 @@ namespace Antmicro.Renode.Peripherals.Timers
                 crl |= 0x0004; // OWF
             }
             UpdateInterrupt();
+            if(alarmMatch)
+            {
+                Alarm?.Invoke();
+            }
         }
 
         private void UpdateInterrupt()
@@ -288,6 +327,7 @@ namespace Antmicro.Renode.Peripherals.Timers
         private bool prlDirty;
         private bool counterDirty;
         private bool alrDirty;
+        private bool standbyWakePreserve;
 
         private enum Registers : long
         {

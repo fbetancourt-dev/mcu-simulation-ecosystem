@@ -189,6 +189,7 @@ rtc: Timers.STR71x_RTC @ sysbus 0xE000D000
     frequency: 32768
     apb: apb2_ctrl
     apbBit: 12
+    prccu: prccu
     IRQ -> eic@3
 
 wdg: Timers.STR71x_WDG @ sysbus 0xE000E000

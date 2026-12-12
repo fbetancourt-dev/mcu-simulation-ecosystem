@@ -65,8 +65,8 @@ def test_qemu():
             break
         time.sleep(0.05)
 
-    # Send commands: o, 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, g, e, j, n, z, 4, 5, +, s
-    commands = ["o", "1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "g", "e", "j", "n", "z", "4", "5", "@", "+", "s"]
+    # Send commands: o, 1, 2, 3, b, p, x, i, c, l, r, u, f, q, d, w, a, m, v, k, y, g, e, j, n, z, 4, 5, +, 7, s
+    commands = ["o", "1", "2", "3", "b", "p", "x", "i", "c", "l", "r", "u", "f", "q", "d", "w", "a", "m", "v", "k", "y", "g", "e", "j", "n", "z", "4", "5", "@", "+", "7", "s"]
     for c in commands:
         prev_len = len(stdout_buf)
         p.stdin.write(c + "\n")
@@ -126,6 +126,8 @@ def test_qemu():
     assert "[NC-112] UART TimeoutIdle (bit 7) / TimeoutNotEmpty (bit 6): [PASS]" in stdout, "NC-112 UART timeout test failed"
     assert "[NC-113] BSPI Programmable FIFO Depth & CSR2 Flags: [PASS]" in stdout, "NC-113 BSPI FIFO test failed"
     assert "[NC-114] PCU_PWRCR WREN Set-Only & Timeout: [PASS]" in stdout, "NC-114 WREN test failed"
+    assert "[RTC-WAKEUP] STR710 Resumed from STANDBY via RTC Alarm Vector [PASS]" in stdout, "STANDBY RTC alarm wake failed"
+    assert "NC-22 RTC Standby Wake-up: Reset Vector Latched with Backup Retention [PASS]" in stdout, "NC-22 STANDBY backup retention failed"
     assert "[RM0002-R6] Round 6 Edge-Case & Negative-Control Suite: DONE" in stdout, "Round 6 RM0002 edge-case suite failed"
     assert "[RM0002-R7] Round 7 BOOTCR/ADC_EN Negative Controls: DONE" in stdout, "Round 7 RM0002 edge-case suite failed"
     assert "[RM0002-R8] Round 8 UART Timeout, BSPI FIFO & WREN Negative Controls: DONE" in stdout, "Round 8 RM0002 edge-case suite failed"
@@ -427,6 +429,36 @@ def test_renode():
         rtc_crl = send_cmd("sysbus ReadWord 0xE000D004", 1.5)
         rtc_crl_val = int(next(l.strip() for l in rtc_crl.splitlines() if l.strip().startswith("0x")), 16)
         assert (rtc_crl_val & 0x0003) == 0x0003, f"RTC SECF|ALRF not set: {rtc_crl}"
+
+        # STANDBY: a pre-armed RTC alarm is the deterministic wake source. Enter
+        # STANDBY with WREN then PWRDWN; the V18 domain resets (PWRCR/CFR restored)
+        # while the backup domain keeps counter/alarm/ALRF (RM0002 §2.5.5).
+        send_cmd("sysbus WriteWord 0xE000D004 0x0010", 1.5)  # CRL: CNF=1
+        send_cmd("sysbus WriteWord 0xE000D00C 0x001F", 1.5)  # PRLL = 31 -> 32/32768 s tick
+        send_cmd("sysbus WriteWord 0xE000D018 0x0000", 1.5)  # CNTH = 0
+        send_cmd("sysbus WriteWord 0xE000D01C 0x0000", 1.5)  # CNTL = 0
+        send_cmd("sysbus WriteWord 0xE000D020 0x0000", 1.5)  # ALRH = 0
+        send_cmd("sysbus WriteWord 0xE000D024 0x0001", 1.5)  # ALRL = 1
+        send_cmd("sysbus WriteWord 0xE000D004 0x0000", 1.5)  # CRL: CNF=0 (commit)
+        send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00008000", 1.5)  # WREN
+        send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00008040", 1.5)  # WREN | PWRDWN
+        send_cmd("emulation RunFor \"0.05\"", 1.5)  # ~51 RTC ticks -> alarm at CNT=1
+        rtc_crl_wake = send_cmd("sysbus ReadWord 0xE000D004", 1.5)
+        rtc_crl_wake_val = int(next(l.strip() for l in rtc_crl_wake.splitlines() if l.strip().startswith("0x")), 16)
+        assert (rtc_crl_wake_val & 0x0002) != 0, f"RTC ALRF lost across STANDBY wake: {rtc_crl_wake}"
+        cnt_h = int(next(l.strip() for l in send_cmd("sysbus ReadWord 0xE000D018", 1.5).splitlines() if l.strip().startswith("0x")), 16)
+        cnt_l = int(next(l.strip() for l in send_cmd("sysbus ReadWord 0xE000D01C", 1.5).splitlines() if l.strip().startswith("0x")), 16)
+        assert (cnt_h << 16 | cnt_l) >= 1, f"RTC counter not preserved across STANDBY: {cnt_h:04X}{cnt_l:04X}"
+        pwrcr_wake = send_cmd("sysbus ReadDoubleWord 0xA0000054", 1.5)
+        assert "0x00000000" in pwrcr_wake, f"PWRCR not reset after STANDBY wake: {pwrcr_wake}"
+        cfr_wake = send_cmd("sysbus ReadDoubleWord 0xA0000008", 1.5)
+        assert "0x00008088" in cfr_wake, f"CFR did not latch RTC_ALARM after STANDBY: {cfr_wake}"
+        # Disarm the alarm so the later P2 PWRCR test exercises STANDBY without a
+        # deterministic wake source (which must not freeze the core).
+        send_cmd("sysbus WriteWord 0xE000D004 0x0010", 1.5)  # CRL: CNF=1
+        send_cmd("sysbus WriteWord 0xE000D020 0xFFFF", 1.5)  # ALRH = 0xFFFF
+        send_cmd("sysbus WriteWord 0xE000D024 0xFFFF", 1.5)  # ALRL = 0xFFFF
+        send_cmd("sysbus WriteWord 0xE000D004 0x0000", 1.5)  # CRL: CNF=0 (commit)
 
         # P2: PRCCU PWRCR WREN gating + IsInLowPowerMode + Wakeup/Reset, EMI BCON0 decode, attachable I2C slave, and BSPI0 FIFO/JEDEC
         send_cmd("sysbus WriteDoubleWord 0xA0000054 0x00000040", 1.5)  # PWRDWN without WREN -> ignored

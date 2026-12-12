@@ -1044,7 +1044,11 @@ static void test_str710_rtc_standby_wakeup(void)
     RTC_CRL &= ~0x0010U;
     while (!(RTC_CRL & 0x0020U)) {}
     uart0_puts("    Entering STANDBY Mode (PCU_PWRCR WREN + PWRDWN)...\n");
-    PRCCU_PCU_PWRCR |= (1U << 15) | (1U << 6);
+    /* RM0002 §2.6.11: WREN is set by one write and PWRDWN only latches on a
+     * subsequent write while WREN is still set. A single read-modify-write of
+     * (WREN | PWRDWN) would leave PWRDWN protected and never enter STANDBY. */
+    PRCCU_PCU_PWRCR |= (1U << 15);
+    PRCCU_PCU_PWRCR |= (1U << 6);
 }
 
 static void test_str710_flash_remap(void)

@@ -71,6 +71,27 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public LowPowerMode CurrentLowPowerMode { get; private set; }
 
+        // RM0002 §2.5.5: the RTC alarm in the backup domain is the only
+        // deterministic STANDBY wake source. The .repl wires the RTC here.
+        public STR71x_RTC Rtc
+        {
+            get => rtc;
+            set
+            {
+                if(rtc != null)
+                {
+                    rtc.Alarm -= OnRtcAlarm;
+                }
+                rtc = value;
+                if(rtc != null)
+                {
+                    rtc.Alarm += OnRtcAlarm;
+                }
+            }
+        }
+
+        public void AttachRtc(STR71x_RTC value) => Rtc = value;
+
         public bool IsUsbClockEnabled => (pll2cr & (1u << 8)) != 0;
 
         public bool IsPll2Locked => (pll2cr & (1u << 15)) != 0;
@@ -96,11 +117,63 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 ccr &= ~0x0006u;
                 smr |= 0x0001u;
                 pwrcr &= ~(1u << 6);
+                standbyPending = false;
+                SetCpusClocked(true);
                 if(wasStandby)
                 {
                     RecordResetCause(0x0001u);
                 }
             }
+        }
+
+        private void SetCpusClocked(bool clocked)
+        {
+            foreach(var cpu in machine.GetSystemBus(this).GetCPUs())
+            {
+                cpu.Clocked = clocked;
+            }
+        }
+
+        private void OnRtcAlarm()
+        {
+            if(standbyPending)
+            {
+                CompleteStandbyWake();
+            }
+        }
+
+        private void EnterStandbyIfDeterministic()
+        {
+            if(standbyPending)
+            {
+                return;
+            }
+            if(Rtc == null || !Rtc.IsAlarmArmed)
+            {
+                this.Log(LogLevel.Warning,
+                    "STANDBY requested without an armed RTC alarm (no deterministic wake source); core keeps running");
+                return;
+            }
+            standbyPending = true;
+            if(Rtc.Counter >= Rtc.AlarmValue)
+            {
+                // The alarm condition is already met, so the wake is immediate.
+                CompleteStandbyWake();
+                return;
+            }
+            // Freeze the core; Renode fast-forwards virtual time to the RTC alarm.
+            SetCpusClocked(false);
+        }
+
+        private void CompleteStandbyWake()
+        {
+            // RM0002 §2.5.5: leaving STANDBY restarts the V18 domain from reset
+            // while the backup domain (RTC counter/alarm) retains its value.
+            standbyPending = false;
+            standbyWakePending = true;
+            SetCpusClocked(true);
+            Rtc?.PrepareStandbyWake();
+            machine.RequestReset();
         }
 
         public bool IsEmiAddressEnabled(uint address) => EmiController?.IsAddressEnabled(address) ?? true;
@@ -112,8 +185,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public override void Reset()
         {
             base.Reset();
+            var standbyWake = standbyWakePending;
+            standbyWakePending = false;
             ccr = 0x00000000;
-            cfr = 0x00008008;
+            cfr = standbyWake ? 0x00008088u : 0x00008008u;
             pll1cr = 0x00000007;
             per = 0x0000001F;
             smr = 0x00000001;
@@ -131,6 +206,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             pwrcr = 0x00000000;
             wrenTimer.Enabled = false;
             pll2LockTimer.Enabled = false;
+            standbyPending = false;
             IsInLowPowerMode = false;
             CurrentLowPowerMode = LowPowerMode.None;
             if(!bootRemapInitialized)
@@ -473,6 +549,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         // WREN itself is set-only (hardware clears it after 64 MCLK cycles).
                         pwrcr = (pwrcr & 0x7C00u) | (v & 0x03F8u) | (1u << 15);
                         UpdateLowPowerState();
+                        if((pwrcr & (1u << 6)) != 0)
+                        {
+                            EnterStandbyIfDeterministic();
+                        }
                     }, name: "PCU_PWRCR");
         }
 
@@ -499,6 +579,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private uint pll2cr;
         private uint bootcr;
         private uint pwrcr;
+        private STR71x_RTC rtc;
+        private bool standbyPending;
+        private bool standbyWakePending;
 
         private enum Registers : long
         {
