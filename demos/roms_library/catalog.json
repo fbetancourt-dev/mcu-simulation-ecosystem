@@ -1,0 +1,59 @@
+{
+  "roms": [
+    {
+      "platform": "megadrive",
+      "filename": "crazydriver.bin",
+      "title": "CRAZY DRIVER",
+      "size": 51200,
+      "sha256": "29d52482c2da1e47d7da34cd8fdcea02b164f82551df35e790ea5ebb945a3b5c",
+      "path": "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_m68k_demo/roms/crazydriver.bin",
+      "url": "https://raw.githubusercontent.com/retrobrews/md-games/master/crazydriver.bin",
+      "validation": "Valid Mega Drive SEGA header ($0100)",
+      "added_at": "2026-12-28T02:23:43.469485+00:00"
+    },
+    {
+      "platform": "megadrive",
+      "filename": "bareknuckleprincesss.bin",
+      "title": "BARE KNUCKLED PRINCESS",
+      "size": 393216,
+      "sha256": "fe2fde7912315127472b66caa7ef126557a555d68b544f370f065392d0421c03",
+      "path": "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_m68k_demo/roms/bareknuckleprincesss.bin",
+      "url": "https://raw.githubusercontent.com/retrobrews/md-games/master/bareknuckleprincesss.bin",
+      "validation": "Valid Mega Drive SEGA header ($0100)",
+      "added_at": "2026-12-28T05:17:54.344125+00:00"
+    },
+    {
+      "platform": "megadrive",
+      "filename": "dragonscastle.bin",
+      "title": "DRAGON'S CASTLE (PROTOTYPE)",
+      "size": 175708,
+      "sha256": "c44c1d349ac7835b9a410ef3f58e9800897726c72be646208cf62dc9c8e0b975",
+      "path": "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_m68k_demo/roms/dragonscastle.bin",
+      "url": "https://raw.githubusercontent.com/retrobrews/md-games/master/dragonscastle.bin",
+      "validation": "Valid Mega Drive SEGA header ($0100)",
+      "added_at": "2026-12-28T05:17:55.403073+00:00"
+    },
+    {
+      "platform": "megadrive",
+      "filename": "cavestory.bin",
+      "title": "Doukutsu Monogatari MD",
+      "size": 3997696,
+      "sha256": "c382ea2df75108e4ba6bc20c9bf4cdf0fba6a3308707a44a94903c114905ea5a",
+      "path": "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_m68k_demo/roms/cavestory.bin",
+      "url": "https://raw.githubusercontent.com/retrobrews/md-games/master/cavestory.bin",
+      "validation": "Valid Mega Drive SEGA header ($0100)",
+      "added_at": "2026-12-28T05:17:56.931659+00:00"
+    },
+    {
+      "platform": "megadrive",
+      "filename": "grielsquest.bin",
+      "title": "Griel's Quest for the Holy Porron",
+      "size": 2359296,
+      "sha256": "9e36ab1cbece7ba2a7df7337af9bc25e90097ef560a0dc750b10cd01d375f2ae",
+      "path": "/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_m68k_demo/roms/grielsquest.bin",
+      "url": "https://raw.githubusercontent.com/retrobrews/md-games/master/grielsquest.bin",
+      "validation": "Valid Mega Drive SEGA header ($0100)",
+      "added_at": "2026-12-28T05:29:26.926310+00:00"
+    }
+  ]
+}
