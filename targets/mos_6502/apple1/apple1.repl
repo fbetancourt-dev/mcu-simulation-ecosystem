@@ -1,0 +1,10 @@
+cpu: CPU.Mos6502 @ sysbus
+    cpuType: "mos6502"
+
+ram: Memory.MappedMemory @ sysbus 0x0000
+    size: 0x8000
+
+pia: Miscellaneous.Mc6821Pia @ sysbus 0xD000
+
+rom: Memory.MappedMemory @ sysbus 0xFF00
+    size: 0x0100

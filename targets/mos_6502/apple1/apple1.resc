@@ -1,0 +1,10 @@
+using sysbus
+
+mach create "Apple-I-MOS6502"
+
+include @targets/mos_6502/core/Mos6502.cs
+include @targets/mos_6502/apple1/Mc6821Pia.cs
+
+machine LoadPlatformDescription @targets/mos_6502/apple1/apple1.repl
+
+showAnalyzer pia

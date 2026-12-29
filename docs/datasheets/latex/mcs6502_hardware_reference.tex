@@ -1,0 +1,60 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.75in]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\title{\textbf{MOS Technology MCS6502 --- Verified Hardware Reference}\\
+\large Visually Audited Transcription from \texttt{mcs6500\_family\_hardware\_manual.pdf}}
+\author{MCU Simulation Ecosystem (\texttt{targets/mos\_6502/})}
+\date{Reference Sources: MCS6500 Hardware Manual (pp.\,36--44) \& WDC W65C02S Datasheet}
+
+\begin{document}
+\maketitle
+
+\section{MCS6502 40-Pin DIP Pinout (\texttt{FIGURE 1.15}, p.\,42)}
+
+\begin{center}
+\begin{tikzpicture}[font=\ttfamily\scriptsize, pinbox/.style={draw, minimum width=3.0cm, minimum height=9.2cm, fill=gray!5}]
+  \node[pinbox] (chip) at (0,0) {\textbf{MCS6502}};
+  \foreach \i/\lname/\rname in {
+    1/V\_SS/{$\overline{\text{RES}}$}, 2/RDY/{$\phi_2$ (OUT)}, 3/{$\phi_1$ (OUT)}/S.O., 4/{$\overline{\text{IRQ}}$}/{$\phi_0$ (IN)},
+    5/N.C./N.C., 6/{$\overline{\text{NMI}}$}/N.C., 7/SYNC/{R/$\overline{\text{W}}$}, 8/V\_CC/DB0,
+    9/AB0/DB1, 10/AB1/DB2, 11/AB2/DB3, 12/AB3/DB4,
+    13/AB4/DB5, 14/AB5/DB6, 15/AB6/DB7, 16/AB7/AB15,
+    17/AB8/AB14, 18/AB9/AB13, 19/AB10/AB12, 20/AB11/V\_SS
+  } {
+    \pgfmathsetmacro{\y}{4.3 - (\i-1)*0.44}
+    \pgfmathtruncatemacro{\rpin}{41-\i}
+    \node[anchor=east] at (-1.6,\y) {\lname\ [\i]};
+    \node[anchor=west] at (1.6,\y) {[\rpin]\ \rname};
+  }
+\end{tikzpicture}
+\end{center}
+
+\section{Control \& Interrupt Signal Rules (pp.\,37--41)}
+
+\begin{table}[h!]
+\centering
+\caption{Audited Control Signal Behavior (MCS6502 NMOS vs.\ W65C02S CMOS)}
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+\textbf{Signal} & \textbf{MCS6502 (NMOS, Hardware Manual)} & \textbf{W65C02S (CMOS, WDC Datasheet)} \\
+\midrule
+\texttt{RDY} & Delays execution on \textbf{READ} cycles only; does \textbf{not} halt during a \texttt{WRITE} cycle (p.\,37). & Bidirectional (\texttt{WAI} pulls low); stalls both \textbf{READ} and \textbf{WRITE} cycles; ignored during $\overline{\text{RESB}}$. \\
+$\overline{\text{NMI}}$ & Negative-edge triggered ($>2.4\text{V} \to <0.4\text{V}$, low $\ge 2$ cycles). Vector \texttt{\$FFFA/\$FFFB}; abandons pending $\overline{\text{IRQ}}$ on completion of current instruction (pp.\,38--40). & Same edge sensitivity; clears \texttt{D} flag on entry; \texttt{BRK} is not hijacked by $\overline{\text{NMI}}$. \\
+$\overline{\text{IRQ}}$ & Level-sensitive active-low when \texttt{I=0}. \texttt{I} is set automatically during vector fetch (\texttt{\$FFFE/\$FFFF}). Clear source before \texttt{CLI}/\texttt{RTI} (pp.\,38--40). & Same level sensitivity; clears \texttt{D} flag on entry; wakes from \texttt{WAI} even when \texttt{I=1}. \\
+$\overline{\text{RES}}$ & Inhibits writes while low; after rising edge, delays 6 cycles then fetches \texttt{\$FFFC/\$FFFD} (p.\,40). & Same reset vector; clears \texttt{D} flag, exits \texttt{WAI}/\texttt{STP}; \texttt{RDY} ignored while $\overline{\text{RESB}}$ is low. \\
+\texttt{S.O.} & Negative transition sets Overflow flag (\texttt{V}) in \texttt{P} (p.\,44). & Same (\texttt{SOB} active-low edge sets \texttt{V}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}

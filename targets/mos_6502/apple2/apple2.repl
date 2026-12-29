@@ -1,0 +1,21 @@
+cpu: CPU.Mos6502 @ sysbus
+    cpuType: "mos6502"
+
+ram: Memory.MappedMemory @ sysbus 0x0000
+    size: 0xC000
+
+io: Miscellaneous.Apple2Io @ sysbus 0xC000
+
+langCardCtrl: Memory.Apple2LanguageCardControl @ sysbus 0xC080
+    card: langCard
+
+parallel: Miscellaneous.Apple2ParallelCard @ sysbus 0xC090
+
+serial: UART.Apple2SuperSerial @ sysbus 0xC0A8
+
+disk2: Storage.Apple2DiskII @ sysbus 0xC0E0
+
+disk2Rom: Memory.MappedMemory @ sysbus 0xC600
+    size: 0x0100
+
+langCard: Memory.Apple2LanguageCard @ sysbus 0xD000

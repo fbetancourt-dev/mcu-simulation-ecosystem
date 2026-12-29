@@ -1,0 +1,66 @@
+\documentclass[9.5pt,letterpaper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.6in]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{tikz}
+
+\title{\textbf{Commodore 64 (MOS 6510 / 6526 / 6567 / 6581) --- Hardware Reference}\\
+\large Visually Audited from Official Commodore Semiconductor Group Datasheets}
+\author{MCU Simulation Ecosystem (\texttt{targets/mos\_6502/c64/})}
+\date{Sources: \texttt{6510}, \texttt{6526 CIA}, \texttt{6567 VIC-II}, \texttt{6581 SID}}
+
+\begin{document}
+\maketitle
+
+\section{MOS 6510 CPU \& PLA Memory Banking (\texttt{\$0000 / \$0001})}
+\begin{itemize}
+  \item \textbf{ISA:} 100\% binary compatible with NMOS MOS 6502 (all 256 opcodes, 1.023 MHz NTSC / 0.985 MHz PAL).
+  \item \textbf{On-Chip I/O Port:} \texttt{\$0000} = Data Direction Register (\texttt{DDR}, 6 bits active); \texttt{\$0001} = Port Data Register (bits 0--2 control PLA memory banking; bits 3--5 control Datasette).
+\end{itemize}
+
+\begin{table}[h!]
+\centering
+\caption{C64 PLA Memory Map Modes (\texttt{\$0001} bits 2:0 = \texttt{CHAREN:HIRAM:LORAM})}
+\begin{tabular}{@{}c l l l l@{}}
+\toprule
+\textbf{Bits 2:0} & \texttt{\$A000--\$BFFF} & \texttt{\$D000--\$DFFF} & \texttt{\$E000--\$FFFF} & \textbf{Mode} \\
+\midrule
+\texttt{111} (default) & BASIC ROM & I/O (VIC, SID, Color, CIA) & KERNAL ROM & Standard C64 \\
+\texttt{110} & RAM & I/O & KERNAL ROM & 52KB RAM + KERNAL \\
+\texttt{101} & RAM & I/O & RAM & 60KB RAM + I/O \\
+\texttt{100} & RAM & RAM & RAM & Full 64KB RAM \\
+\texttt{011} & BASIC ROM & Character ROM & KERNAL ROM & CharROM visible \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{MOS 6526 CIA (\texttt{\$DC00--\$DCFF} CIA1, \texttt{\$DD00--\$DDFF} CIA2)}
+\begin{table}[h!]
+\centering
+\caption{MOS 6526 Register Map (\texttt{RS3..RS0} = \texttt{\$00..\$0F})}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+\textbf{Offset} & \textbf{Name} & \textbf{Function} \\
+\midrule
+\texttt{\$00 / \$01} & \texttt{PRA / PRB} & Port A / Port B data (CIA1: Keyboard 8$\times$8 matrix + Joystick 1/2; CIA2: VIC bank + IEC + User Port) \\
+\texttt{\$02 / \$03} & \texttt{DDRA / DDRB} & Data Direction Registers (1 = Output, 0 = Input) \\
+\texttt{\$04--\$07} & \texttt{TA/TB LO/HI} & 16-bit down-counting Timers A and B (latch on write, counter on read) \\
+\texttt{\$08--\$0B} & \texttt{TOD 10THS..HR} & Real-time BCD Time-of-Day clock (10ths, Sec, Min, Hr) \\
+\texttt{\$0C} & \texttt{SDR} & Serial Shift Register \\
+\texttt{\$0D} & \texttt{ICR} & Interrupt Control Register (Read clears flags; Write bit 7 = Set/Clear mask for bits 0--4) \\
+\texttt{\$0E / \$0F} & \texttt{CRA / CRB} & Control Registers A and B (start, PB out, toggle/pulse, oneshot, input mode, load latch) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{MOS 6567 VIC-II (\texttt{\$D000--\$D3FF}) \& MOS 6581 SID (\texttt{\$D400--\$D7FF})}
+\begin{itemize}
+  \item \textbf{VIC-II:} \texttt{\$D000--\$D010} Sprite 0--7 X/Y; \texttt{\$D011} Control 1 (ECM/BMM/DEN/RSEL/YSCROLL + Raster bit 8); \texttt{\$D012} Raster counter; \texttt{\$D015} Sprite Enable; \texttt{\$D016} Control 2 (MCM/CSEL/XSCROLL); \texttt{\$D018} Memory pointers; \texttt{\$D019/\$D01A} Interrupt status/enable; \texttt{\$D020/\$D021} Border/Background color.
+  \item \textbf{SID 6581:} 3 Voices at \texttt{\$D400--\$D406}, \texttt{\$D407--\$D40D}, \texttt{\$D40E--\$D414} (\texttt{FREQ LO/HI}, \texttt{PW LO/HI}, \texttt{CTRL} [Noise/Pulse/Saw/Tri/Test/Ring/Sync/Gate], \texttt{AD}, \texttt{SR}); \texttt{\$D415--\$D418} Filter \& Volume; \texttt{\$D419--\$D41C} POTX/POTY/OSC3/ENV3.
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,15 @@
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/bin/Release/net8.0/VgmSiliconEngine
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/bin/Release/net8.0/VgmSiliconEngine.deps.json
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/bin/Release/net8.0/VgmSiliconEngine.runtimeconfig.json
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/bin/Release/net8.0/VgmSiliconEngine.dll
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/bin/Release/net8.0/VgmSiliconEngine.pdb
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/obj/Release/net8.0/VgmSiliconEngine.GeneratedMSBuildEditorConfig.editorconfig
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/obj/Release/net8.0/VgmSiliconEngine.AssemblyInfoInputs.cache
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/obj/Release/net8.0/VgmSiliconEngine.AssemblyInfo.cs
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/obj/Release/net8.0/VgmSiliconEngine.csproj.CoreCompileInputs.cache
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/obj/Release/net8.0/VgmSiliconEngine.sourcelink.json
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/obj/Release/net8.0/VgmSiliconEngine.dll
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/obj/Release/net8.0/refint/VgmSiliconEngine.dll
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/obj/Release/net8.0/VgmSiliconEngine.pdb
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/obj/Release/net8.0/VgmSiliconEngine.genruntimeconfig.cache
+/home/fbetancourt/Gemini/mcu-simulation-ecosystem/demos/megadrive_vgm_player/engine/obj/Release/net8.0/ref/VgmSiliconEngine.dll

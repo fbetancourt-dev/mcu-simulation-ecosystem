@@ -11,3 +11,7 @@ __pycache__/
 *.log
 scratch/
 tools/sigrok/install/
+demos/roms_library/
+demos/*/roms/
+demos/*/games/
+demos/*/disks/

@@ -1,0 +1,32 @@
+cpu: CPU.Mos6510 @ sysbus
+    cpuType: "mos6510"
+
+vic: Video.VicIi6567 @ sysbus 0xFFFF0000
+    IRQ -> irqOr@0
+
+sid: Sound.Sid6581 @ sysbus 0xFFFF1000
+
+cia1: Miscellaneous.Cia6526 @ sysbus 0xFFFF2000
+    IRQ -> irqOr@1
+
+irqOr: Miscellaneous.CombinedInput @ sysbus
+    numberOfInputs: 2
+    -> cpu@0
+
+cia2: Miscellaneous.Cia6526 @ sysbus 0xFFFF3000
+    IRQ -> cpu@1
+
+reu: Memory.C64Reu1750 @ sysbus 0xFFFF4000
+
+drive1541: Storage.C64Drive1541 @ sysbus 0xFFFF5000
+
+datasette: Storage.C64Datasette1530 @ sysbus 0xFFFF6000
+
+cartridge: Memory.C64CartridgePort @ sysbus 0xFFFF7000
+
+mem: Memory.C64MemoryMap @ sysbus 0x0000
+    vic: vic
+    sid: sid
+    cia1: cia1
+    cia2: cia2
+    reu: reu

@@ -1,0 +1,174 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.75in]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+
+\definecolor{accent}{HTML}{1F4E79}
+\definecolor{errataBg}{HTML}{FFF8E7}
+\definecolor{errataBorder}{HTML}{C97A00}
+
+\newtcolorbox{errata}[1][Hardware Erratum / Note]{
+  colback=errataBg,
+  colframe=errataBorder,
+  fonttitle=\bfseries,
+  title=#1,
+  boxrule=0.8pt,
+  arc=2pt
+}
+
+\title{\textbf{Apple I \& Motorola MC6821 PIA --- Verified Hardware Reference}\\
+\large Visually Audited Transcription from Original Scanned Datasheets}
+\author{MCU Simulation Ecosystem (\texttt{targets/mos\_6502/})}
+\date{Reference Sources: \texttt{a1man.pdf} (1976) \& \texttt{MC6821} DS9435-R3 (Motorola, 1983)}
+
+\begin{document}
+\maketitle
+
+\section{Apple I System Specifications (\texttt{a1man.pdf}, p.\,Spec / pp.\,1--8)}
+
+\begin{table}[h!]
+\centering
+\caption{Apple I Hardware Specifications (Audited from \texttt{a1man.pdf}, Specifications page)}
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{Subsystem} & \textbf{Verified Specification} \\
+\midrule
+Microprocessor & MOS Technology 6502 \\
+Microprocessor Clock Frequency & \textbf{1.023 MHz} \\
+Effective Cycle Frequency & \textbf{0.960 MHz} (4 of every 65 cycles used for DRAM refresh) \\
+Video Output & Composite positive video, 75\,$\Omega$, adjustable 0 to +5\,Vpp \\
+Line / Frame Rate & 15,734\,Hz line rate; 60.05\,Hz frame rate \\
+Display Format & 40 chars/line, 24 lines, automatic scrolling; $5\times 7$ matrix \\
+Display Memory & Dynamic shift registers ($1\text{K} \times 7$) \\
+Main RAM & 16-pin 4K Dynamic, type 4096 (2104); 8\,KB on-board capacity (4\,KB supplied) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Apple I Memory \& Woz Monitor Entry Points (\texttt{a1man.pdf}, pp.\,3--4, 8)}
+
+\begin{table}[h!]
+\centering
+\caption{Apple I Address Map and Woz Monitor Routines}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+\textbf{Address / Range} & \textbf{Symbol} & \textbf{Function} \\
+\midrule
+\texttt{\$0024--\$002B} & Zero Page & Monitor index pointers (reserved while using monitor) \\
+\texttt{\$0200--\$027F} & Input Buffer & Monitor 128-byte line buffer (reserved while using monitor) \\
+\texttt{\$D000--\$D0FF} & PIA Page & MC6821 PIA decoded across page (\texttt{\$D010--\$D013}; mirrors e.g.\ \texttt{\$D0F2}) \\
+\texttt{\$FF00--\$FFFF} & Monitor ROM & Resident 256-byte Woz Monitor PROM \\
+\texttt{\$FF1F} & \texttt{GETLINE} & Monitor entry point (echoes CR, enters command loop) \\
+\texttt{\$FFDC} & \texttt{PRBYTE} & Print byte in \texttt{A} as 2 hex digits (modifies \texttt{A}) \\
+\texttt{\$FFE5} & \texttt{PRHEX} & Print low nibble of \texttt{A} as 1 hex digit (modifies \texttt{A}) \\
+\texttt{\$FFEF} & \texttt{ECHO} & Print ASCII character in \texttt{A} (preserves \texttt{A}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{errata}[Apple I Manual p.\,8 Display Ready Polarity Erratum]
+Page 8 of \texttt{a1man.pdf} states in prose: \emph{``\texttt{D012}: Lower seven bits are data output, high order bit is `display ready' input (1 equals ready, 0 equals busy).''}
+However, the assembly listing on the very same page uses:
+\begin{center}
+\texttt{BIT DSP (\$D012)} / \texttt{BPL} / \texttt{STA DSP (\$D012)}
+\end{center}
+Because \texttt{BPL} branches when bit 7 (\texttt{N}) is \textbf{0}, hardware convention is \textbf{0 = ready, 1 = busy} (PB7 driven by inverted $\overline{\text{CB2}}$ / DA).
+\end{errata}
+
+\newpage
+\section{Motorola MC6821 PIA (\texttt{MC6821} DS9435-R3, pp.\,1, 3, 7--10)}
+
+\subsection{Internal Addressing (Table 1, p.\,8)}
+
+\begin{table}[h!]
+\centering
+\caption{MC6821 Internal Register Selection (\texttt{MC6821} Table 1, p.\,8)}
+\begin{tabular}{@{}c c c c l@{}}
+\toprule
+\textbf{RS1} & \textbf{RS0} & \textbf{CRA-2} & \textbf{CRB-2} & \textbf{Location Selected} \\
+\midrule
+0 & 0 & 1 & X & Peripheral Register A (\texttt{ORA} / \texttt{PA0--PA7}) \\
+0 & 0 & 0 & X & Data Direction Register A (\texttt{DDRA}) \\
+0 & 1 & X & X & Control Register A (\texttt{CRA}) \\
+1 & 0 & X & 1 & Peripheral Register B (\texttt{ORB} / \texttt{PB0--PB7}) \\
+1 & 0 & X & 0 & Data Direction Register B (\texttt{DDRB}) \\
+1 & 1 & X & X & Control Register B (\texttt{CRB}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Control Register Format (\texttt{MC6821} Figure 18, p.\,10)}
+
+\begin{table}[h!]
+\centering
+\caption{Control Word Format (\texttt{CRA} / \texttt{CRB})}
+\begin{tabularx}{\textwidth}{@{}c c c c c c c c@{}}
+\toprule
+\textbf{b7 (RO)} & \textbf{b6 (RO)} & \textbf{b5} & \textbf{b4} & \textbf{b3} & \textbf{b2} & \textbf{b1} & \textbf{b0} \\
+\midrule
+IRQA(B)1 & IRQA(B)2 & \multicolumn{3}{c}{CA2 (CB2) Control} & DDR & \multicolumn{2}{c}{CA1 (CB1) Control} \\
+Flag & Flag & \multicolumn{3}{c}{(Input if b5=0, Output if b5=1)} & Access & Transition & IRQ Enable \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent\textbf{Verified Control Bit Semantics:}
+\begin{itemize}
+  \item \textbf{b7 (\texttt{IRQA(B)1 Flag}):} Read-only. Set on active transition of \texttt{CA1} (\texttt{CB1}); cleared automatically by an MPU Read of Output Register \texttt{A(B)} or hardware $\overline{\text{RESET}}$.
+  \item \textbf{b6 (\texttt{IRQA(B)2 Flag}):} Read-only. When \texttt{b5=0} (input), set on active transition of \texttt{CA2} (\texttt{CB2}); cleared automatically by an MPU Read of Output Register \texttt{A(B)} or $\overline{\text{RESET}}$. Fixed at \texttt{0} when \texttt{b5=1} (output).
+  \item \textbf{b2 (\texttt{DDR Access}):} \texttt{0} selects Data Direction Register (\texttt{DDRA/DDRB}); \texttt{1} selects Peripheral Output Register (\texttt{ORA/ORB}).
+  \item \textbf{Port A vs.\ Port B Read Difference (p.\,8):} Reading Port A returns the actual pin level for both inputs and outputs. Reading Port B returns the output latch (ahead of the pin) for bits configured as outputs, and the pin level for inputs.
+\end{itemize}
+
+\subsection{Bus Timing Characteristics (\texttt{MC6821} Figure 1, p.\,3)}
+
+\begin{table}[h!]
+\centering
+\caption{MC6821 / MC68A21 / MC68B21 Bus Timing (Min/Max)}
+\begin{tabular}{@{}c l l c c c c c c c@{}}
+\toprule
+\textbf{ID} & \textbf{Characteristic} & \textbf{Sym} & \multicolumn{2}{c}{\textbf{MC6821}} & \multicolumn{2}{c}{\textbf{MC68A21}} & \multicolumn{2}{c}{\textbf{MC68B21}} & \textbf{Unit} \\
+ & & & Min & Max & Min & Max & Min & Max & \\
+\midrule
+1 & Cycle Time & $t_{\text{cyc}}$ & 1.0 & 10 & 0.67 & 10 & 0.5 & 10 & $\mu$s \\
+2 & Pulse Width, E Low & $\text{PW}_{\text{EL}}$ & 430 & --- & 280 & --- & 210 & --- & ns \\
+3 & Pulse Width, E High & $\text{PW}_{\text{EH}}$ & 450 & --- & 280 & --- & 220 & --- & ns \\
+9 & Address Hold Time & $t_{\text{AH}}$ & 10 & --- & 10 & --- & 10 & --- & ns \\
+13 & Address Setup Before E & $t_{\text{AS}}$ & 80 & --- & 60 & --- & 40 & --- & ns \\
+14 & Chip Select Setup Before E & $t_{\text{CS}}$ & 80 & --- & 60 & --- & 40 & --- & ns \\
+18 & Read Data Hold Time & $t_{\text{DHR}}$ & 20 & 50* & 20 & 50* & 20 & 50* & ns \\
+30 & Output Data Delay Time & $t_{\text{DDR}}$ & --- & 290 & --- & 180 & --- & 150 & ns \\
+31 & Input Data Setup Time & $t_{\text{DSW}}$ & 165 & --- & 80 & --- & 60 & --- & ns \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{40-Pin DIP Pinout Diagram (\texttt{MC6821} p.\,1)}
+
+\begin{center}
+\begin{tikzpicture}[font=\ttfamily\scriptsize, pinbox/.style={draw, minimum width=2.8cm, minimum height=9.2cm, fill=gray!5}]
+  \node[pinbox] (chip) at (0,0) {\textbf{MC6821 PIA}};
+  \foreach \i/\lname/\rname in {
+    1/V\_SS/CA1, 2/PA0/CA2, 3/PA1/$\overline{\text{IRQA}}$, 4/PA2/$\overline{\text{IRQB}}$,
+    5/PA3/RS0, 6/PA4/RS1, 7/PA5/$\overline{\text{RESET}}$, 8/PA6/D0,
+    9/PA7/D1, 10/PB0/D2, 11/PB1/D3, 12/PB2/D4,
+    13/PB3/D5, 14/PB4/D6, 15/PB5/D7, 16/PB6/E,
+    17/PB7/CS1, 18/CB1/$\overline{\text{CS2}}$, 19/CB2/CS0, 20/V\_CC/{R/$\overline{\text{W}}$}
+  } {
+    \pgfmathsetmacro{\y}{4.3 - (\i-1)*0.44}
+    \pgfmathtruncatemacro{\rpin}{41-\i}
+    \node[anchor=east] at (-1.5,\y) {\lname\ [\i]};
+    \node[anchor=west] at (1.5,\y) {[\rpin]\ \rname};
+  }
+\end{tikzpicture}
+\end{center}
+
+\end{document}

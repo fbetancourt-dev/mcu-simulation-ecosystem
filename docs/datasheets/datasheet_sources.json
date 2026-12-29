@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-28T02:12:02.692310+00:00",
+  "records": [
+    {
+      "part": "rx66n",
+      "category": "mcus",
+      "rel_path": "mcus/rx66n/rx66n-group-datasheet.pdf",
+      "sha256": "f4628da9e2cc70e642f083d5bb4202ccf9b524d7c71e09f78fc4a19f7552dabc",
+      "source_url": "https://www.renesas.com/ja/document/dst/rx66n-group-datasheet?language=ja",
+      "provider": "grab:html_sniffer_direct",
+      "language": "ja",
+      "pages": 174,
+      "query": "rx66n",
+      "harvested_at": "2026-12-06T18:48:26.599090+00:00"
+    },
+    {
+      "part": "mos6502",
+      "category": "mcus",
+      "rel_path": "mcus/mos6502/mcs6500_family_hardware_manual.pdf",
+      "sha256": "2b923f75f19d555c85dd174d2253088ae60ad8ea3e8d3dee7b2a0a9d30f8e772",
+      "source_url": "http://archive.6502.org/books/mcs6500_family_hardware_manual.pdf",
+      "provider": "direct_url",
+      "language": "en",
+      "pages": 181,
+      "query": "",
+      "harvested_at": "2026-12-27T08:08:49.436792+00:00"
+    },
+    {
+      "part": "mos6502",
+      "category": "mcus",
+      "rel_path": "mcus/mos6502/mcs6500_family_programming_manual.pdf",
+      "sha256": "91d04beaf83f7955f853d9fa430cff936d7f7b174bda216ca4d50ceaab68047b",
+      "source_url": "http://archive.6502.org/books/mcs6500_family_programming_manual.pdf",
+      "provider": "direct_url",
+      "language": "en",
+      "pages": 265,
+      "query": "",
+      "harvested_at": "2026-12-27T08:08:57.974883+00:00"
+    },
+    {
+      "part": "w65c02s",
+      "category": "mcus",
+      "rel_path": "mcus/w65c02s/w65c02s.pdf",
+      "sha256": "a6af3ca9da45c8a03504c94c7399cb6b08f15ce14185dd3e1e880433cdaa8cf5",
+      "source_url": "https://www.westerndesigncenter.com/wdc/documentation/w65c02s.pdf",
+      "provider": "direct_url",
+      "language": "en",
+      "pages": 32,
+      "query": "",
+      "harvested_at": "2026-12-27T08:09:16.616981+00:00"
+    },
+    {
+      "part": "w65c22",
+      "category": "otros",
+      "rel_path": "otros/w65c22/w65c22.pdf",
+      "sha256": "d1b530827837e8212237786b40a4c74f585fc9c1f6569eb022f2ecde7394e8a6",
+      "source_url": "https://www.westerndesigncenter.com/wdc/documentation/w65c22.pdf",
+      "provider": "direct_url",
+      "language": "en",
+      "pages": 52,
+      "query": "",
+      "harvested_at": "2026-12-27T08:09:25.476978+00:00"
+    },
+    {
+      "part": "w65c51n",
+      "category": "otros",
+      "rel_path": "otros/w65c51n/w65c51n.pdf",
+      "sha256": "248096fb285a9050d356bf20aab22c2ba1d7132bac66a0cd14a40c925220e3a8",
+      "source_url": "https://www.westerndesigncenter.com/wdc/documentation/w65c51n.pdf",
+      "provider": "direct_url",
+      "language": "en",
+      "pages": 26,
+      "query": "",
+      "harvested_at": "2026-12-27T08:09:32.571725+00:00"
+    },
+    {
+      "part": "apple1",
+      "category": "otros",
+      "rel_path": "otros/apple1/a1man.pdf",
+      "sha256": "d788dcc6a489f8b8220996bc9064c918abfbdb794fd5847df9de28981fd76bae",
+      "source_url": "https://www.applefritter.com/files/a1man.pdf",
+      "provider": "direct_url",
+      "language": "en",
+      "pages": 15,
+      "query": "",
+      "harvested_at": "2026-12-27T08:09:42.248243+00:00"
+    },
+    {
+      "part": "mc6821",
+      "category": "otros",
+      "rel_path": "otros/mc6821/MC6821%20Peripheral%20Interface%20Adapter%20(Motorola).pdf",
+      "sha256": "78c85c87087100150a993f46de4c07d030d636228011fad5458240896cdf5744",
+      "source_url": "https://www.colorcomputerarchive.com/repo/Documents/Datasheets/MC6821%20Peripheral%20Interface%20Adapter%20(Motorola).pdf",
+      "provider": "direct_url",
+      "language": "en",
+      "pages": 12,
+      "query": "",
+      "harvested_at": "2026-12-27T08:10:13.458404+00:00"
+    },
+    {
+      "part": "mos6567",
+      "category": "otros",
+      "rel_path": "otros/mos6567/6567_vicII_preliminary.pdf",
+      "sha256": "6fbad4b037e4c4880e28bd9c34caa940a8ceb82041a41a0c22f8e6b12014567b",
+      "source_url": "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6567_vicII_preliminary.pdf",
+      "provider": "direct_url",
+      "language": "en",
+      "pages": 19,
+      "query": "",
+      "harvested_at": "2026-12-27T09:41:40.766432+00:00"
+    },
+    {
+      "part": "mos6510",
+      "category": "mcus",
+      "rel_path": "mcus/mos6510/mos6510_datasheet.pdf",
+      "sha256": "bf21360339e9f62d237db6984e05ded77a54fc901798d773e3158cd416cfa4d9",
+      "source_url": "/tmp/c64_chips/mos6510_datasheet.pdf",
+      "provider": "local_file",
+      "language": "en",
+      "pages": 10,
+      "query": "",
+      "harvested_at": "2026-12-27T09:42:38.731220+00:00"
+    },
+    {
+      "part": "mos6526",
+      "category": "otros",
+      "rel_path": "otros/mos6526/mos6526_cia_datasheet.pdf",
+      "sha256": "dcd23d7b1ec86253f28ce000827a045f2f7b4f0d89e7476014e5de95b4032d8e",
+      "source_url": "/tmp/c64_chips/mos6526_cia_datasheet.pdf",
+      "provider": "local_file",
+      "language": "en",
+      "pages": 8,
+      "query": "",
+      "harvested_at": "2026-12-27T09:43:45.826779+00:00"
+    },
+    {
+      "part": "mos6581",
+      "category": "otros",
+      "rel_path": "otros/mos6581/mos6581_sid_datasheet.pdf",
+      "sha256": "dc356c197662076d1f84465fdd9c016d965a7e490ee8b694e7b790c4a60a266b",
+      "source_url": "/tmp/c64_chips/mos6581_sid_datasheet.pdf",
+      "provider": "local_file",
+      "language": "en",
+      "pages": 12,
+      "query": "",
+      "harvested_at": "2026-12-27T09:45:31.557895+00:00"
+    },
+    {
+      "part": "segagenesisvdp",
+      "category": "displays",
+      "rel_path": "displays/segagenesisvdp/Genesis_Software_Manual.pdf",
+      "sha256": "92e0b832b1f54ba17c6f0fc2d04f90285e1c2d4f50ab3e0acd4d9e4999285355",
+      "source_url": "https://segaretro.org/images/a/a2/Genesis_Software_Manual.pdf",
+      "provider": "grab:html_sniffer_direct",
+      "language": "en",
+      "pages": 183,
+      "query": "SegaGenesisVDP",
+      "harvested_at": "2026-12-28T02:12:02.692291+00:00"
+    }
+  ]
+}

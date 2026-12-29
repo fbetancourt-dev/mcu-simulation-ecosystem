@@ -1,0 +1,1043 @@
+\documentclass[8.5pt,letterpaper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.45in,top=0.55in,bottom=0.6in]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multicol}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\columnsep}{14pt}
+\renewcommand{\familydefault}{\sfdefault}
+
+% Custom Motorola Logo in TikZ (circle + twin-peak M)
+\newcommand{\motorolalogo}[2][1.0]{%
+  \begin{tikzpicture}[scale=#1, baseline=-0.5ex]
+    \draw[line width=1.1pt, color=#2] (0,0) circle (0.38cm);
+    \fill[color=#2]
+      (-0.22,-0.22) -- (-0.11,0.22) -- (0.0,-0.02) -- (0.11,0.22) -- (0.22,-0.22)
+      -- (0.16,-0.22) -- (0.10,0.04) -- (0.0,-0.16) -- (-0.10,0.04) -- (-0.16,-0.22) -- cycle;
+  \end{tikzpicture}%
+}
+
+% Standard Motorola datasheet page header/footer for pages 2..12
+\newcommand{\motorolapagestyle}[1]{%
+  \clearpage
+  \thispagestyle{empty}
+  \noindent\colorbox{black}{\makebox[\dimexpr\textwidth-2\fboxsep\relax][l]{\color{white}\bfseries\small\hspace{6pt}MC6821}}\par\vspace{4pt}%
+  \begin{tikzpicture}[remember picture, overlay]
+    \draw[line width=0.6pt]
+      ([xshift=0.4in, yshift=-0.82in]current page.north west)
+      rectangle
+      ([xshift=-0.4in, yshift=0.58in]current page.south east);
+    \node[fill=white, inner sep=4pt, anchor=south] at ([yshift=0.38in]current page.south) {%
+      \motorolalogo[0.75]{black}\hspace{4pt}{\bfseries\large\itshape MOTOROLA}\hspace{4pt}{\bfseries\small\itshape Semiconductor Products Inc.}%
+    };
+    \node[anchor=south] at ([yshift=0.18in]current page.south) {\scriptsize #1};
+  \end{tikzpicture}%
+}
+
+\newcommand{\ol}[1]{$\overline{\text{#1}}$}
+
+\begin{document}
+\thispagestyle{empty}
+
+% ============================================================================
+% PAGE 1: COVER / FEATURES / ORDERING INFORMATION / PIN ASSIGNMENT
+% ============================================================================
+\noindent
+\begin{minipage}[t]{0.61\textwidth}
+  \fcolorbox{black}{black}{%
+    \begin{minipage}[c][1.15cm][c]{\dimexpr\linewidth-2\fboxsep\relax}
+      \color{white}
+      \hspace{6pt}\motorolalogo[0.95]{white}\hspace{6pt}%
+      \begin{minipage}[c]{0.82\linewidth}
+        {\bfseries\large\itshape MOTOROLA}\\[-1pt]
+        {\bfseries\Large SEMICONDUCTORS}\\[1pt]
+        {\tiny 3501 ED BLUESTEIN BLVD., AUSTIN, TEXAS 78721}
+      \end{minipage}
+    \end{minipage}%
+  }
+\end{minipage}\hfill
+\begin{minipage}[t]{0.36\textwidth}
+  \fbox{%
+    \begin{minipage}[c][1.15cm][c]{\dimexpr\linewidth-2\fboxsep\relax}
+      \centering{\bfseries\LARGE MC6821}
+    \end{minipage}%
+  }
+\end{minipage}
+
+\vspace{6pt}
+
+\noindent
+\begin{minipage}[t]{0.61\textwidth}
+  \fbox{%
+    \begin{minipage}[t][14.3cm][t]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+      \vspace{4pt}
+      \centering{\bfseries\small PERIPHERAL INTERFACE ADAPTER (PIA)}\\[5pt]
+      \raggedright\scriptsize
+      \hspace{6pt}The MC6821 Peripheral Interface Adapter provides the universal means of interfacing peripheral equipment to the M6800 family of microprocessors. This device is capable of interfacing the MPU to peripherals through two 8-bit bidirectional peripheral data buses and four control lines. No external logic is required for interfacing to most peripheral devices.\\[4pt]
+      \hspace{6pt}The functional configuration of the PIA is programmed by the MPU during system initialization. Each of the peripheral data lines can be programmed to act as an input or output, and each of the four control/interrupt lines may be programmed for one of several control modes. This allows a high degree of flexibility in the overall operation of the interface.
+      \begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\leftskip=-8pt
+        \item 8-Bit Bidirectional Data Bus for Communication with the MPU
+        \item Two Bidirectional 8-Bit Buses for Interface to Peripherals
+        \item Two Programmable Control Registers
+        \item Two Programmable Data Direction Registers
+        \item Four Individually-Controlled Interrupt Input Lines; Two Usable as Peripheral Control Outputs
+        \item Handshake Control Logic for Input and Output Peripheral Operation
+        \item High-Impedance Three-State and Direct Transistor Drive Peripheral Lines
+        \item Program Controlled Interrupt and Interrupt Disable Capability
+        \item CMOS Drive Capability on Side A Peripheral Lines
+        \item Two TTL Drive Capability on All A and B Side Buffers
+        \item TTL-Compatible
+        \item Static Operation
+      \end{itemize}
+    \end{minipage}%
+  }\\[6pt]
+  \fbox{%
+    \begin{minipage}[t][6.3cm][t]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+      \vspace{4pt}
+      \centering{\bfseries\scriptsize ORDERING INFORMATION}\\[4pt]
+      \scriptsize
+      \begin{tabular}{|l|c|c|l|}
+        \hline
+        \textbf{Package Type} & \textbf{Frequency (MHz)} & \textbf{Temperature} & \textbf{Order Number} \\
+        \hline
+        Ceramic & 1.0 & $0^\circ\text{C to }70^\circ\text{C}$ & MC6821L \\
+        \ L Suffix & 1.0 & $-40^\circ\text{C to }85^\circ\text{C}$ & MC6821CL \\
+         & 1.5 & $0^\circ\text{C to }70^\circ\text{C}$ & MC68A21L \\
+         & 1.5 & $-40^\circ\text{C to }85^\circ\text{C}$ & MC68A21CL \\
+         & 2.0 & $0^\circ\text{C to }70^\circ\text{C}$ & MC68B21L \\
+        \hline
+        Cerdip & 1.0 & $0^\circ\text{C to }70^\circ\text{C}$ & MC6821S \\
+        \ S Suffix & 1.0 & $-40^\circ\text{C to }85^\circ\text{C}$ & MC6821CS \\
+         & 1.5 & $0^\circ\text{C to }70^\circ\text{C}$ & MC68A21S \\
+         & 1.5 & $-40^\circ\text{C to }85^\circ\text{C}$ & MC68A21CS \\
+         & 2.0 & $0^\circ\text{C to }70^\circ\text{C}$ & MC68B21S \\
+        \hline
+        Plastic & 1.0 & $0^\circ\text{C to }70^\circ\text{C}$ & MC6821P \\
+        \ P Suffix & 1.0 & $-40^\circ\text{C to }85^\circ\text{C}$ & MC6821CP \\
+         & 1.5 & $0^\circ\text{C to }70^\circ\text{C}$ & MC68A21P \\
+         & 1.5 & $-40^\circ\text{C to }85^\circ\text{C}$ & MC68A21CP \\
+         & 2.0 & $0^\circ\text{C to }70^\circ\text{C}$ & MC68B21P \\
+        \hline
+      \end{tabular}
+    \end{minipage}%
+  }
+\end{minipage}\hfill
+\begin{minipage}[t]{0.36\textwidth}
+  \fbox{%
+    \begin{minipage}[t][3.2cm][c]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+      \centering
+      {\bfseries\small MOS}\\[2pt]
+      {\scriptsize (N-CHANNEL, SILICON-GATE,\\DEPLETION LOAD)}\\[4pt]
+      {\bfseries\small PERIPHERAL INTERFACE\\ADAPTER}
+    \end{minipage}%
+  }\\[6pt]
+  \fbox{%
+    \begin{minipage}[t][6.8cm][t]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+      \vspace{4pt}\centering\scriptsize
+      \begin{tikzpicture}[scale=0.65]
+        \draw[fill=gray!15] (0,0) -- (3.2,0.7) -- (3.8,0.4) -- (0.6,-0.3) -- cycle;
+        \foreach \x in {0.2,0.5,...,2.9} { \draw (\x, \x*0.22-0.35) -- (\x, \x*0.22-0.05); }
+      \end{tikzpicture}\\[-2pt]
+      \textbf{L SUFFIX}\\CERAMIC PACKAGE\\CASE 715\\[6pt]
+      \begin{tikzpicture}[scale=0.65]
+        \draw[fill=gray!15] (0,0) -- (3.2,0.7) -- (3.8,0.4) -- (0.6,-0.3) -- cycle;
+        \foreach \x in {0.2,0.5,...,2.9} { \draw (\x, \x*0.22-0.35) -- (\x, \x*0.22-0.05); }
+      \end{tikzpicture}\\[-2pt]
+      \textbf{S SUFFIX}\\CERDIP PACKAGE\\CASE 734\\[6pt]
+      \begin{tikzpicture}[scale=0.65]
+        \draw[fill=gray!25] (0,0) -- (3.2,0.7) -- (3.8,0.4) -- (0.6,-0.3) -- cycle;
+        \foreach \x in {0.2,0.5,...,2.9} { \draw (\x, \x*0.22-0.35) -- (\x, \x*0.22-0.05); }
+      \end{tikzpicture}\\[-2pt]
+      \textbf{P SUFFIX}\\PLASTIC PACKAGE\\CASE 711
+    \end{minipage}%
+  }\\[6pt]
+  \fbox{%
+    \begin{minipage}[t][10.45cm][t]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+      \vspace{4pt}\centering{\bfseries\scriptsize PIN ASSIGNMENT}\\[4pt]
+      \begin{tikzpicture}[font=\scriptsize, scale=0.82]
+        \draw[thick] (-0.85, 4.35) rectangle (0.85, -4.35);
+        \draw[thick] (-0.25, 4.35) arc (180:360:0.25);
+        \fill (-0.55, 4.0) circle (2.2pt);
+        \foreach \i/\lname/\rname in {
+          1/{$\text{V}_{\text{SS}}$}/CA1, 2/PA0/CA2, 3/PA1/{\ol{IRQA}}, 4/PA2/{\ol{IRQB}},
+          5/PA3/RS0, 6/PA4/RS1, 7/PA5/{\ol{RESET}}, 8/PA6/D0,
+          9/PA7/D1, 10/PB0/D2, 11/PB1/D3, 12/PB2/D4,
+          13/PB3/D5, 14/PB4/D6, 15/PB5/D7, 16/PB6/E,
+          17/PB7/CS1, 18/CB1/{\ol{CS2}}, 19/CB2/CS0, 20/{$\text{V}_{\text{CC}}$}/{R/\ol{W}}
+        } {
+          \pgfmathsetmacro{\y}{4.1 - (\i-1)*0.43}
+          \pgfmathtruncatemacro{\rpin}{41-\i}
+          \draw (-0.98, \y-0.09) rectangle (-0.85, \y+0.09);
+          \draw (0.85, \y-0.09) rectangle (0.98, \y+0.09);
+          \node[anchor=west] at (-0.83,\y) {\tiny\i};
+          \node[anchor=east] at (0.83,\y) {\tiny\rpin};
+          \node[anchor=east] at (-1.03,\y) {\lname};
+          \node[anchor=west] at (1.03,\y) {\rname};
+        }
+      \end{tikzpicture}
+    \end{minipage}%
+  }
+\end{minipage}
+
+\vspace{4pt}
+\noindent{\tiny \copyright\ MOTOROLA INC., 1983 \hfill DS9435-R3}
+
+% ============================================================================
+% PAGE 2: MAXIMUM RATINGS, THERMAL, POWER CONSIDERATIONS, DC CHARACTERISTICS
+% ============================================================================
+\motorolapagestyle{2}
+
+\noindent
+\begin{minipage}[t]{0.55\textwidth}
+  \textbf{\scriptsize MAXIMUM RATINGS}\\[2pt]
+  \scriptsize
+  \begin{tabular}{|l|c|c|c|}
+    \hline
+    \textbf{Characteristics} & \textbf{Symbol} & \textbf{Value} & \textbf{Unit} \\
+    \hline
+    Supply Voltage & $\text{V}_{\text{CC}}$ & $-0.3\text{ to }+7.0$ & V \\
+    \hline
+    Input Voltage & $\text{V}_{\text{in}}$ & $-0.3\text{ to }+7.0$ & V \\
+    \hline
+    Operating Temperature Range & & $\text{T}_{\text{L}}\text{ to }\text{T}_{\text{H}}$ & \\
+    \ \ MC6821, MC68A21, MC68B21 & $\text{T}_{\text{A}}$ & $0\text{ to }70$ & $^\circ$C \\
+    \ \ MC6821C, MC68A21C & & $-40\text{ to }+85$ & \\
+    \hline
+    Storage Temperature Range & $\text{T}_{\text{stg}}$ & $-55\text{ to }+150$ & $^\circ$C \\
+    \hline
+  \end{tabular}
+
+  \vspace{8pt}
+  \textbf{\scriptsize THERMAL CHARACTERISTICS}\\[2pt]
+  \begin{tabular}{|l|c|c|c|}
+    \hline
+    \textbf{Characteristic} & \textbf{Symbol} & \textbf{Value} & \textbf{Unit} \\
+    \hline
+    Thermal Resistance & & & \\
+    \ \ Ceramic & $\theta_{\text{JA}}$ & 50 & $^\circ$C/W \\
+    \ \ Plastic & & 100 & \\
+    \ \ Cerdip & & 60 & \\
+    \hline
+  \end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.42\textwidth}
+  \fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}\scriptsize
+    This device contains circuitry to protect the inputs against damage due to high static voltages or electric fields; however, it is advised that normal precautions be taken to avoid applications of any voltage higher than maximum rated voltages to this high-impedance circuit. For proper operation it is recommended that $\text{V}_{\text{in}}$ and $\text{V}_{\text{out}}$ be constrained to the range $\text{GND} \le (\text{V}_{\text{in}}\text{ or }\text{V}_{\text{out}}) \le \text{V}_{\text{CC}}$.\\
+    \hspace*{8pt}Unused inputs must always be tied to an appropriate logic voltage level (e.g., either GND or $\text{V}_{\text{CC}}$).
+  \end{minipage}}
+\end{minipage}
+
+\vspace{10pt}
+\centering{\textbf{\scriptsize POWER CONSIDERATIONS}}\\[4pt]
+\raggedright\scriptsize
+The average chip-junction temperature, $\text{T}_{\text{J}}$, in $^\circ$C can be obtained from:
+\begin{equation}
+  \text{T}_{\text{J}} = \text{T}_{\text{A}} + (\text{P}_{\text{D}} \cdot \theta_{\text{JA}})
+\end{equation}
+Where:
+\begin{quote}\vspace{-4pt}
+  $\text{T}_{\text{A}} \equiv$ Ambient Temperature, $^\circ$C\\
+  $\theta_{\text{JA}} \equiv$ Package Thermal Resistance, Junction-to-Ambient, $^\circ$C/W\\
+  $\text{P}_{\text{D}} \equiv \text{P}_{\text{INT}} + \text{P}_{\text{PORT}}$\\
+  $\text{P}_{\text{INT}} \equiv \text{I}_{\text{CC}} \times \text{V}_{\text{CC}}$, Watts --- Chip Internal Power\\
+  $\text{P}_{\text{PORT}} \equiv$ Port Power Dissipation, Watts --- User Determined
+\end{quote}
+For most applications $\text{P}_{\text{PORT}} \ll \text{P}_{\text{INT}}$ and can be neglected. $\text{P}_{\text{PORT}}$ may become significant if the device is configured to drive Darlington bases or sink LED loads.\\
+An approximate relationship between $\text{P}_{\text{D}}$ and $\text{T}_{\text{J}}$ (if $\text{P}_{\text{PORT}}$ is neglected) is:
+\begin{equation}
+  \text{P}_{\text{D}} = \text{K} \div (\text{T}_{\text{J}} + 273^\circ\text{C})
+\end{equation}
+Solving equations 1 and 2 for K gives:
+\begin{equation}
+  \text{K} = \text{P}_{\text{D}} \cdot (\text{T}_{\text{A}} + 273^\circ\text{C}) + \theta_{\text{JA}} \cdot \text{P}_{\text{D}}^2
+\end{equation}
+Where K is a constant pertaining to the particular part. K can be determined from equation 3 by measuring $\text{P}_{\text{D}}$ (at equilibrium) for a known $\text{T}_{\text{A}}$. Using this value of K the values of $\text{P}_{\text{D}}$ and $\text{T}_{\text{J}}$ can be obtained by solving equations (1) and (2) iteratively for any value of $\text{T}_{\text{A}}$.
+
+\vspace{8pt}
+\textbf{\scriptsize DC ELECTRICAL CHARACTERISTICS} ($\text{V}_{\text{CC}} = 5.0\text{ Vdc} \pm 5\%$, $\text{V}_{\text{SS}} = 0$, $\text{T}_{\text{A}} = \text{T}_{\text{L}}\text{ to }\text{T}_{\text{H}}$ unless otherwise noted).\\[3pt]
+\begin{tabularx}{\textwidth}{|X|c|c|c|c|c|}
+  \hline
+  \multicolumn{1}{|c|}{\textbf{Characteristic}} & \textbf{Symbol} & \textbf{Min} & \textbf{Typ} & \textbf{Max} & \textbf{Unit} \\
+  \hline
+  \multicolumn{6}{|l|}{\textbf{BUS CONTROL INPUTS} (R/\ol{W}, Enable, \ol{RESET}, RS0, RS1, CS0, CS1, \ol{CS2})} \\
+  \hline
+  Input High Voltage & $\text{V}_{\text{IH}}$ & $\text{V}_{\text{SS}}+2.0$ & --- & $\text{V}_{\text{CC}}$ & V \\
+  \hline
+  Input Low Voltage & $\text{V}_{\text{IL}}$ & $\text{V}_{\text{SS}}-0.3$ & --- & $\text{V}_{\text{SS}}+0.8$ & V \\
+  \hline
+  Input Leakage Current ($\text{V}_{\text{in}} = 0\text{ to }5.25\text{ V}$) & $\text{I}_{\text{in}}$ & --- & 1.0 & 2.5 & $\mu$A \\
+  \hline
+  Capacitance ($\text{V}_{\text{in}} = 0$, $\text{T}_{\text{A}} = 25^\circ\text{C}$, $f = 1.0\text{ MHz}$) & $\text{C}_{\text{in}}$ & --- & --- & 7.5 & pF \\
+  \hline
+  \multicolumn{6}{|l|}{\textbf{INTERRUPT OUTPUTS} (\ol{IRQA}, \ol{IRQB})} \\
+  \hline
+  Output Low Voltage ($\text{I}_{\text{Load}} = 1.6\text{ mA}$) & $\text{V}_{\text{OL}}$ & --- & --- & $\text{V}_{\text{SS}}+0.4$ & V \\
+  \hline
+  Hi-Z Output Leakage Current & $\text{I}_{\text{OZ}}$ & --- & 1.0 & 10 & $\mu$A \\
+  \hline
+  Capacitance ($\text{V}_{\text{in}} = 0$, $\text{T}_{\text{A}} = 25^\circ\text{C}$, $f = 1.0\text{ MHz}$) & $\text{C}_{\text{out}}$ & --- & --- & 5.0 & pF \\
+  \hline
+  \multicolumn{6}{|l|}{\textbf{DATA BUS} (D0--D7)} \\
+  \hline
+  Input High Voltage & $\text{V}_{\text{IH}}$ & $\text{V}_{\text{SS}}+2.0$ & --- & $\text{V}_{\text{CC}}$ & V \\
+  \hline
+  Input Low Voltage & $\text{V}_{\text{IL}}$ & $\text{V}_{\text{SS}}-0.3$ & --- & $\text{V}_{\text{SS}}+0.8$ & V \\
+  \hline
+  Hi-Z Input Leakage Current ($\text{V}_{\text{in}} = 0.4\text{ to }2.4\text{ V}$) & $\text{I}_{\text{IZ}}$ & --- & 2.0 & 10 & $\mu$A \\
+  \hline
+  Output High Voltage ($\text{I}_{\text{Load}} = -205\ \mu\text{A}$) & $\text{V}_{\text{OH}}$ & $\text{V}_{\text{SS}}+2.4$ & --- & --- & V \\
+  \hline
+  Output Low Voltage ($\text{I}_{\text{Load}} = 1.6\text{ mA}$) & $\text{V}_{\text{OL}}$ & --- & --- & $\text{V}_{\text{SS}}+0.4$ & V \\
+  \hline
+  Capacitance ($\text{V}_{\text{in}} = 0$, $\text{T}_{\text{A}} = 25^\circ\text{C}$, $f = 1.0\text{ MHz}$) & $\text{C}_{\text{in}}$ & --- & --- & 12.5 & pF \\
+  \hline
+\end{tabularx}
+
+% ============================================================================
+% PAGE 3: DC ELECTRICAL (CONT), BUS TIMING CHARACTERISTICS, FIGURE 1
+% ============================================================================
+\motorolapagestyle{3}
+
+\scriptsize
+\textbf{DC ELECTRICAL CHARACTERISTICS} (Continued)\\[3pt]
+\begin{tabularx}{\textwidth}{|X|c|c|c|c|c|}
+  \hline
+  \multicolumn{1}{|c|}{\textbf{Characteristic}} & \textbf{Symbol} & \textbf{Min} & \textbf{Typ} & \textbf{Max} & \textbf{Unit} \\
+  \hline
+  \multicolumn{6}{|l|}{\textbf{PERIPHERAL BUS} (PA0--PA7, PB0--PB7, CA1, CA2, CB1, CB2)} \\
+  \hline
+  Input Leakage Current ($\text{V}_{\text{in}} = 0\text{ to }5.25\text{ V}$) \hfill R/\ol{W}, \ol{RESET}, RS0, RS1, CS0, CS1, \ol{CS2}, CA1, CB1, Enable & $\text{I}_{\text{in}}$ & --- & 1.0 & 2.5 & $\mu$A \\
+  \hline
+  Hi-Z Input Leakage Current ($\text{V}_{\text{in}} = 0.4\text{ to }2.4\text{ V}$) \hfill PB0--PB7, CB2 & $\text{I}_{\text{IZ}}$ & --- & 2.0 & 10 & $\mu$A \\
+  \hline
+  Input High Current ($\text{V}_{\text{IH}} = 2.4\text{ V}$) \hfill PA0--PA7, CA2 & $\text{I}_{\text{IH}}$ & $-200$ & $-400$ & --- & $\mu$A \\
+  \hline
+  Darlington Drive Current ($\text{V}_{\text{O}} = 1.5\text{ V}$) \hfill PB0--PB7, CB2 & $\text{I}_{\text{OH}}$ & $-1.0$ & --- & $-10$ & mA \\
+  \hline
+  Input Low Current ($\text{V}_{\text{IL}} = 0.4\text{ V}$) \hfill PA0--PA7, CA2 & $\text{I}_{\text{IL}}$ & --- & $-1.3$ & $-2.4$ & mA \\
+  \hline
+  Output High Voltage ($\text{I}_{\text{Load}} = -200\ \mu\text{A}$ / $-10\ \mu\text{A}$) \hfill PA0--PA7, PB0--PB7, CA2, CB2 & $\text{V}_{\text{OH}}$ & $\text{V}_{\text{SS}}+2.4$ / $\text{V}_{\text{CC}}-1.0$ & --- & --- & V \\
+  \hline
+  Output Low Voltage ($\text{I}_{\text{Load}} = 3.2\text{ mA}$) & $\text{V}_{\text{OL}}$ & --- & --- & $\text{V}_{\text{SS}}+0.4$ & V \\
+  \hline
+  Capacitance ($\text{V}_{\text{in}} = 0$, $\text{T}_{\text{A}} = 25^\circ\text{C}$, $f = 1.0\text{ MHz}$) & $\text{C}_{\text{in}}$ & --- & --- & 10 & pF \\
+  \hline
+  \multicolumn{6}{|l|}{\textbf{POWER REQUIREMENTS}} \\
+  \hline
+  Internal Power Dissipation (Measured at $\text{T}_{\text{L}} = 0^\circ\text{C}$) & $\text{P}_{\text{INT}}$ & --- & --- & 550 & mW \\
+  \hline
+\end{tabularx}
+
+\vspace{8pt}
+\textbf{BUS TIMING CHARACTERISTICS} (See Notes 1 and 2)\\[3pt]
+\begin{tabular}{|c|l|c|c|c|c|c|c|c|c|}
+  \hline
+  \textbf{Ident.} & \multicolumn{1}{c|}{\textbf{Characteristic}} & \textbf{Symbol} & \multicolumn{2}{c|}{\textbf{MC6821}} & \multicolumn{2}{c|}{\textbf{MC68A21}} & \multicolumn{2}{c|}{\textbf{MC68B21}} & \textbf{Unit} \\
+  \cline{4-9}
+  \textbf{Number} & & & \textbf{Min} & \textbf{Max} & \textbf{Min} & \textbf{Max} & \textbf{Min} & \textbf{Max} & \\
+  \hline
+  1 & Cycle Time & $t_{\text{cyc}}$ & 1.0 & 10 & 0.67 & 10 & 0.5 & 10 & $\mu$s \\ \hline
+  2 & Pulse Width, E Low & $\text{PW}_{\text{EL}}$ & 430 & --- & 280 & --- & 210 & --- & ns \\ \hline
+  3 & Pulse Width, E High & $\text{PW}_{\text{EH}}$ & 450 & --- & 280 & --- & 220 & --- & ns \\ \hline
+  4 & Clock Rise and Fall Time & $t_{\text{r}}, t_{\text{f}}$ & --- & 25 & --- & 25 & --- & 20 & ns \\ \hline
+  9 & Address Hold Time & $t_{\text{AH}}$ & 10 & --- & 10 & --- & 10 & --- & ns \\ \hline
+  13 & Address Setup Time Before E & $t_{\text{AS}}$ & 80 & --- & 60 & --- & 40 & --- & ns \\ \hline
+  14 & Chip Select Setup Time Before E & $t_{\text{CS}}$ & 80 & --- & 60 & --- & 40 & --- & ns \\ \hline
+  15 & Chip Select Hold Time & $t_{\text{CH}}$ & 10 & --- & 10 & --- & 10 & --- & ns \\ \hline
+  18 & Read Data Hold Time & $t_{\text{DHR}}$ & 20 & 50* & 20 & 50* & 20 & 50* & ns \\ \hline
+  21 & Write Data Hold Time & $t_{\text{DHW}}$ & 10 & --- & 10 & --- & 10 & --- & ns \\ \hline
+  30 & Output Data Delay Time & $t_{\text{DDR}}$ & --- & 290 & --- & 180 & --- & 150 & ns \\ \hline
+  31 & Input Data Setup Time & $t_{\text{DSW}}$ & 165 & --- & 80 & --- & 60 & --- & ns \\ \hline
+\end{tabular}
+\\[2pt]
+{\tiny *The data bus output buffers are no longer sourcing or sinking current by $t_{\text{DHR}}\text{max}$ (High Impedance).}
+
+\vspace{8pt}
+\centering{\textbf{FIGURE 1 --- BUS TIMING}}\\[4pt]
+\begin{tikzpicture}[scale=0.88, font=\tiny, marker/.style={circle, draw, fill=white, inner sep=1pt, font=\tiny}]
+  % E clock
+  \node[anchor=east] at (-0.2, 4.4) {E};
+  \draw[thick] (0,4.7) -- (0.7,4.7) -- (0.9,4.1) -- (4.8,4.1) -- (5.0,4.7) -- (10.2,4.7) -- (10.4,4.1) -- (11.2,4.1);
+  \draw[<->] (0.8,5.0) -- (10.3,5.0) node[midway, marker] {1};
+  \draw[<->] (0.9,4.4) -- (4.8,4.4) node[midway, marker] {2};
+  \draw[<->] (5.0,4.4) -- (10.2,4.4) node[midway, marker] {3};
+  \node[marker] at (1.3, 3.85) {4};
+  \node[marker] at (5.3, 3.85) {4};
+  \node[marker] at (10.7, 3.85) {4};
+
+  % R/W, Address
+  \node[anchor=east, align=right] at (-0.2, 3.0) {R/\ol{W}, Address\\(Non-Muxed)};
+  \draw[thick] (0,3.25) -- (1.1,3.25) -- (1.3,2.75) -- (3.8,2.75) -- (4.0,3.25) -- (10.5,3.25) -- (10.7,2.75) -- (11.2,2.75);
+  \draw[thick] (0,2.75) -- (1.1,2.75) -- (1.3,3.25) -- (3.8,3.25) -- (4.0,2.75) -- (10.5,2.75) -- (10.7,3.25) -- (11.2,3.25);
+  \draw[<->] (0.9,3.5) -- (1.2,3.5) node[midway, marker] {9};
+  \draw[<->] (4.0,2.5) -- (4.9,2.5) node[midway, marker] {13};
+
+  % CS*
+  \node[anchor=east] at (-0.2, 1.9) {\ol{CS}};
+  \draw[thick] (0,2.15) -- (4.3,2.15) -- (4.5,1.65) -- (10.5,1.65) -- (10.7,2.15) -- (11.2,2.15);
+  \draw[<->] (4.4,2.2) -- (4.9,2.2) node[midway, marker] {14};
+  \draw[<->] (10.3,2.2) -- (10.6,2.2) node[midway, marker] {15};
+
+  % Read Data
+  \node[anchor=east, align=right] at (-0.2, 1.0) {Read Data\\Non-Muxed};
+  \draw[thick] (0,1.0) -- (1.2,1.0) -- (1.4,1.25) -- (10.4,1.25) -- (10.6,1.0) -- (11.2,1.0);
+  \draw[thick] (1.2,1.0) -- (1.4,0.75) -- (10.4,0.75) -- (10.6,1.0);
+  \node at (5.9, 1.0) {MPU Read Data Non-Muxed};
+  \draw[<->] (5.0,1.4) -- (7.5,1.4) node[midway, marker] {30};
+  \node[marker] at (1.5, 1.4) {18};
+  \node[marker] at (10.8, 1.4) {18};
+
+  % Write Data
+  \node[anchor=east, align=right] at (-0.2, 0.1) {Write Data\\Non-Muxed};
+  \draw[thick] (0,0.1) -- (1.2,0.1) -- (1.4,0.35) -- (8.8,0.35) -- (9.0,0.1) -- (11.2,0.1);
+  \draw[thick] (1.2,0.1) -- (1.4,-0.15) -- (8.8,-0.15) -- (9.0,0.1);
+  \node at (5.1, 0.1) {MPU Write Data Non-Muxed};
+  \draw[<->] (8.9,0.5) -- (10.3,0.5) node[midway, marker] {31};
+  \node[marker] at (1.5, -0.3) {21};
+  \node[marker] at (10.5, -0.3) {21};
+\end{tikzpicture}
+\\[4pt]
+\raggedright\tiny
+Notes: 1. Voltage levels shown are $\text{V}_{\text{L}} \le 0.4\text{ V}$, $\text{V}_{\text{H}} \ge 2.4\text{ V}$, unless otherwise specified. \quad 2. Measurement points shown are 0.8 V and 2.0 V, unless otherwise noted.
+
+% ============================================================================
+% PAGE 4: PERIPHERAL TIMING CHARACTERISTICS & FIGURES 2-5 TEST LOADS
+% ============================================================================
+\motorolapagestyle{4}
+
+\scriptsize
+\textbf{PERIPHERAL TIMING CHARACTERISTICS} ($\text{V}_{\text{CC}} = 5.0\text{ V} \pm 5\%$, $\text{V}_{\text{SS}} = 0\text{ V}$, $\text{T}_{\text{A}} = \text{T}_{\text{L}}\text{ to }\text{T}_{\text{H}}$ unless otherwise specified)\\[3pt]
+\begin{tabular}{|l|c|c|c|c|c|c|c|c|c|}
+  \hline
+  \multicolumn{1}{|c|}{\textbf{Characteristic}} & \textbf{Symbol} & \multicolumn{2}{c|}{\textbf{MC6821}} & \multicolumn{2}{c|}{\textbf{MC68A21}} & \multicolumn{2}{c|}{\textbf{MC68B21}} & \textbf{Unit} & \textbf{Reference} \\
+  \cline{3-8}
+   & & \textbf{Min} & \textbf{Max} & \textbf{Min} & \textbf{Max} & \textbf{Min} & \textbf{Max} & & \textbf{Fig. No.} \\
+  \hline
+  Data Setup Time & $t_{\text{PDS}}$ & 200 & --- & 135 & --- & 100 & --- & ns & 6 \\ \hline
+  Data Hold Time & $t_{\text{PDH}}$ & 0 & --- & 0 & --- & 0 & --- & ns & 6 \\ \hline
+  Delay Time, Enable Negative Transition to CA2 Negative Transition & $t_{\text{CA2}}$ & --- & 1.0 & --- & 0.670 & --- & 0.500 & $\mu$s & 3, 7, 8 \\ \hline
+  Delay Time, Enable Negative Transition to CA2 Positive Transition & $\text{T}_{\text{RS1}}$ & --- & 1.0 & --- & 0.670 & --- & 0.500 & $\mu$s & 3, 7 \\ \hline
+  Rise and Fall Times for CA1 and CA2 Input Signals & $t_{\text{r}}, t_{\text{f}}$ & --- & 1.0 & --- & 1.0 & --- & 1.0 & $\mu$s & 8 \\ \hline
+  Delay Time from CA1 Active Transition to CA2 Positive Transition & $t_{\text{RS2}}$ & --- & 2.0 & --- & 1.35 & --- & 1.0 & $\mu$s & 3, 8 \\ \hline
+  Delay Time, Enable Negative Transition to Data Valid & $t_{\text{PDW}}$ & --- & 1.0 & --- & 0.670 & --- & 0.5 & $\mu$s & 3, 9, 10 \\ \hline
+  Delay Time, Enable Negative Transition to CMOS Data Valid (PA0--PA7, CA2) & $t_{\text{CMOS}}$ & --- & 2.0 & --- & 1.35 & --- & 1.0 & $\mu$s & 4, 9 \\ \hline
+  Delay Time, Enable Positive Transition to CB2 Negative Transition & $t_{\text{CB2}}$ & --- & 1.0 & --- & 0.670 & --- & 0.5 & $\mu$s & 3, 11, 12 \\ \hline
+  Delay Time, Data Valid to CB2 Negative Transition & $t_{\text{DC}}$ & 20 & --- & 20 & --- & 20 & --- & ns & 3, 10 \\ \hline
+  Delay Time, Enable Positive Transition to CB2 Positive Transition & $t_{\text{RS1}}$ & --- & 1.0 & --- & 0.670 & --- & 0.5 & $\mu$s & 3, 11 \\ \hline
+  Control Output Pulse Width, CA2/CB2 & $\text{PW}_{\text{CT}}$ & 500 & --- & 375 & --- & 250 & --- & ns & 3, 11 \\ \hline
+  Rise and Fall Time for CB1 and CB2 Input Signals & $t_{\text{r}}, t_{\text{f}}$ & --- & 1.0 & --- & 1.0 & --- & 1.0 & $\mu$s & 12 \\ \hline
+  Delay Time, CB1 Active Transition to CB2 Positive Transition & $t_{\text{RS2}}$ & --- & 2.0 & --- & 1.35 & --- & 1.0 & $\mu$s & 3, 12 \\ \hline
+  Interrupt Release Time, \ol{IRQA} and \ol{IRQB} & $t_{\text{IR}}$ & --- & 1.60 & --- & 1.10 & --- & 0.85 & $\mu$s & 5, 14 \\ \hline
+  Interrupt Response Time & $t_{\text{RS3}}$ & --- & 1.0 & --- & 1.0 & --- & 1.0 & $\mu$s & 5, 13 \\ \hline
+  Interrupt Input Pulse Time & $\text{PW}_{\text{I}}$ & 500 & --- & 500 & --- & 500 & --- & ns & 13 \\ \hline
+  \ol{RESET} Low Time* & $t_{\text{RL}}$ & 1.0 & --- & 0.66 & --- & 0.5 & --- & $\mu$s & 15 \\ \hline
+\end{tabular}
+\\[2pt]
+{\tiny *The \ol{RESET} line must be high a minimum of 1.0 $\mu$s before addressing the PIA.}
+
+\vspace{16pt}
+\noindent
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 2 --- BUS TIMING TEST LOADS}\\[4pt]
+  \begin{tikzpicture}[scale=0.85, font=\tiny]
+    \node at (0,2.5) {(D0--D7)};
+    \draw (1.5,2.4) circle (1.5pt) node[right] {5.0 V};
+    \draw (1.5,2.35) -- (1.5,2.0) -- (1.4,1.9) -- (1.6,1.8) -- (1.4,1.7) -- (1.6,1.6) -- (1.5,1.5) -- (1.5,1.2);
+    \node[right] at (1.6,1.8) {$\text{R}_{\text{L}} = 2.4\text{ k}\Omega$};
+    \draw (-1.0,1.2) circle (1.5pt) node[left] {Test Point};
+    \draw (-0.95,1.2) -- (1.5,1.2);
+    \draw (-0.3,1.2) -- (-0.3,0.7); \draw (-0.45,0.7) -- (-0.15,0.7); \draw (-0.45,0.58) -- (-0.15,0.58); \draw (-0.3,0.58) -- (-0.3,0.1);
+    \draw (0.4,1.2) -- (0.4,0.8) -- (0.3,0.7) -- (0.5,0.6) -- (0.3,0.5) -- (0.5,0.4) -- (0.4,0.3) -- (0.4,0.1);
+    \node[below] at (0.05,0.0) {$\text{C} = 130\text{ pF}, \text{R} = 11.7\text{ k}\Omega$};
+    \draw (-0.5,0.1) -- (0.6,0.1); \draw (-0.3,0.1) -- (-0.3,0); \draw (-0.45,0) -- (-0.15,0);
+    \draw (1.5,1.2) -- (1.5,0.1); \node[right] at (1.6,0.8) {MMD6150 or Equiv.}; \node[right] at (1.6,0.3) {MMD7000 or Equiv.};
+  \end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 3 --- TTL EQUIVALENT TEST LOAD}\\[2pt]
+  \textbf{(PA0--PA7, PB0--PB7, CA2, CB2)}\\[4pt]
+  \begin{tikzpicture}[scale=0.85, font=\tiny]
+    \draw (1.5,2.4) circle (1.5pt) node[right] {5.0 V};
+    \draw (1.5,2.35) -- (1.5,2.0) -- (1.4,1.9) -- (1.6,1.8) -- (1.4,1.7) -- (1.6,1.6) -- (1.5,1.5) -- (1.5,1.2);
+    \node[right] at (1.6,1.8) {$\text{R}_{\text{L}} = 1.25\text{ k}\Omega$};
+    \draw (-1.0,1.2) circle (1.5pt) node[left] {Test Point};
+    \draw (-0.95,1.2) -- (1.5,1.2);
+    \draw (-0.3,1.2) -- (-0.3,0.7); \draw (-0.45,0.7) -- (-0.15,0.7); \draw (-0.45,0.58) -- (-0.15,0.58); \draw (-0.3,0.58) -- (-0.3,0.1);
+    \draw (0.4,1.2) -- (0.4,0.8) -- (0.3,0.7) -- (0.5,0.6) -- (0.3,0.5) -- (0.5,0.4) -- (0.4,0.3) -- (0.4,0.1);
+    \node[below] at (0.1,0.0) {$\text{C} = 30\text{ pF}, \text{R} = 12\text{ k}$};
+    \node[right] at (1.6,0.8) {MMD6150 or Equiv.}; \node[right] at (1.6,0.3) {MMD7000 or Equiv.};
+  \end{tikzpicture}
+\end{minipage}
+
+\vspace{16pt}
+\noindent
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 4 --- CMOS EQUIVALENT TEST LOAD}\\[2pt]
+  \textbf{(PA0--PA7, CA2)}\\[4pt]
+  \begin{tikzpicture}[scale=0.85, font=\tiny]
+    \draw (-0.8,1.2) circle (1.5pt) node[left] {Test Point};
+    \draw (-0.75,1.2) -- (0.4,1.2) -- (0.4,0.7);
+    \draw (0.25,0.7) -- (0.55,0.7); \draw (0.25,0.58) -- (0.55,0.58); \draw (0.4,0.58) -- (0.4,0.1);
+    \draw (0.2,0.1) -- (0.6,0.1);
+    \node[right] at (0.55,0.64) {30 pF};
+  \end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 5 --- NMOS EQUIVALENT TEST LOAD}\\[2pt]
+  \textbf{(\ol{IRQ} Only)}\\[4pt]
+  \begin{tikzpicture}[scale=0.85, font=\tiny]
+    \draw (0.4,2.2) circle (1.5pt) node[above] {5.0 V};
+    \draw (0.4,2.15) -- (0.4,1.8) -- (0.3,1.7) -- (0.5,1.6) -- (0.3,1.5) -- (0.5,1.4) -- (0.4,1.3) -- (0.4,1.0);
+    \node[right] at (0.5,1.6) {1.5 k$\Omega$};
+    \draw (-0.8,1.0) circle (1.5pt) node[left] {Test Point};
+    \draw (-0.75,1.0) -- (0.4,1.0) -- (0.4,0.6);
+    \draw (0.25,0.6) -- (0.55,0.6); \draw (0.25,0.48) -- (0.55,0.48); \draw (0.4,0.48) -- (0.4,0.1);
+    \draw (0.2,0.1) -- (0.6,0.1);
+    \node[left] at (0.25,0.54) {100 pF};
+  \end{tikzpicture}
+\end{minipage}
+
+% ============================================================================
+% PAGE 5: TIMING WAVEFORMS (FIGURES 6 - 13)
+% ============================================================================
+\motorolapagestyle{5}
+
+\scriptsize
+\noindent
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 6 --- PERIPHERAL DATA SETUP AND HOLD TIMES (Read Mode)}\\[4pt]
+  \begin{tikzpicture}[scale=0.82, font=\tiny]
+    \node[anchor=east, align=right] at (0,1.2) {PA0--PA7\\PB0--PB7};
+    \draw[thick] (0,1.4) -- (1.8,1.4) -- (2.0,1.0) -- (5.0,1.0) -- (5.2,1.4) -- (5.8,1.4);
+    \draw[thick] (0,1.0) -- (1.8,1.0) -- (2.0,1.4) -- (5.0,1.4) -- (5.2,1.0) -- (5.8,1.0);
+    \node[anchor=east] at (0,0.2) {Enable};
+    \draw[thick] (0,0.0) -- (2.7,0.0) -- (2.9,0.5) -- (4.6,0.5) -- (4.8,0.0) -- (5.8,0.0);
+    \draw[<->] (1.9,0.75) -- (2.8,0.75) node[midway, fill=white, inner sep=1pt] {$t_{\text{PDS}}$};
+    \draw[<->] (4.7,0.75) -- (5.1,0.75) node[midway, fill=white, inner sep=1pt] {$t_{\text{PDH}}$};
+  \end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 7 --- CA2 DELAY TIME}\\
+  \textbf{(Read Mode; CRA-5 = CRA-3 = 1, CRA-4 = 0)}\\[4pt]
+  \begin{tikzpicture}[scale=0.82, font=\tiny]
+    \node[anchor=east] at (0,1.3) {Enable};
+    \draw[thick] (0,1.1) -- (1.0,1.1) -- (1.2,1.6) -- (2.2,1.6) -- (2.4,1.1) -- (3.8,1.1) -- (4.0,1.6) -- (5.2,1.6) -- (5.4,1.1) -- (5.8,1.1);
+    \node[anchor=east] at (0,0.3) {CA2};
+    \draw[thick] (0,0.5) -- (2.8,0.5) -- (3.0,0.0) -- (4.6,0.0) -- (4.8,0.5) -- (5.8,0.5);
+    \draw[<->] (2.3,0.75) -- (2.9,0.75) node[midway, fill=white, inner sep=1pt] {$t_{\text{CA2}}$};
+    \draw[<->] (2.9,0.25) -- (4.7,0.25) node[midway, fill=white, inner sep=1pt] {$\text{PW}_{\text{CT}}$};
+    \draw[<->] (4.7,0.75) -- (5.3,0.75) node[midway, fill=white, inner sep=1pt] {$t_{\text{RS1}}^*$};
+  \end{tikzpicture}\\
+  {\tiny *Assumes part was deselected during the previous E pulse.}
+\end{minipage}
+
+\vspace{10pt}
+\noindent
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 8 --- CA2 DELAY TIME}\\
+  \textbf{(Read Mode; CRA-5 = 1, CRA-3 = CRA-4 = 0)}\\[4pt]
+  \begin{tikzpicture}[scale=0.82, font=\tiny]
+    \node[anchor=east] at (0,1.8) {Enable};
+    \draw[thick] (0,2.0) -- (1.2,2.0) -- (1.4,1.6) -- (5.6,1.6);
+    \node[anchor=east] at (0,1.0) {CA1};
+    \draw[thick] (0,1.2) -- (3.5,1.2) -- (3.8,0.8) -- (5.6,0.8);
+    \draw[thick] (0,0.8) -- (3.5,0.8) -- (3.8,1.2) -- (5.6,1.2);
+    \node[anchor=east] at (0,0.2) {CA2};
+    \draw[thick] (0,0.4) -- (2.3,0.4) -- (2.5,0.0) -- (4.7,0.0) -- (4.9,0.4) -- (5.6,0.4);
+    \draw[<->] (1.3,0.6) -- (2.4,0.6) node[midway, fill=white, inner sep=1pt] {$t_{\text{CA2}}$};
+    \draw[<->] (3.65,0.6) -- (4.8,0.6) node[midway, fill=white, inner sep=1pt] {$t_{\text{RS2}}$};
+  \end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 9 --- PERIPHERAL CMOS DATA DELAY TIMES}\\
+  \textbf{(Write Mode; CRA-5 = CRA-3 = 1, CRA-4 = 0)}\\[4pt]
+  \begin{tikzpicture}[scale=0.82, font=\tiny]
+    \node[anchor=east] at (0,1.3) {Enable};
+    \draw[thick] (0,1.5) -- (1.4,1.5) -- (1.6,1.1) -- (5.4,1.1);
+    \node[anchor=east, align=right] at (0,0.3) {PA0--PA7,\\CA2};
+    \draw[thick] (0,0.5) -- (2.4,0.5) -- (2.8,0.0) -- (5.4,0.0);
+    \draw[thick] (0,0.0) -- (2.4,0.0) -- (2.8,0.5) -- (5.4,0.5);
+    \draw[<->] (1.5,1.0) -- (2.9,1.0) node[midway, fill=white, inner sep=1pt] {$t_{\text{CMOS}}$};
+    \draw[<->] (1.5,0.72) -- (2.6,0.72) node[midway, fill=white, inner sep=1pt] {$t_{\text{PDW}}$};
+    \draw[dashed] (2.6,0.4) -- (4.0,0.4) node[right] {$\text{V}_{\text{CC}}-30\%\text{ V}_{\text{CC}}$};
+  \end{tikzpicture}
+\end{minipage}
+
+\vspace{10pt}
+\noindent
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 10 --- PERIPHERAL DATA AND CB2 DELAY TIMES}\\
+  \textbf{(Write Mode; CRB-5 = CRB-3 = 1, CRB-4 = 0)}\\[4pt]
+  \begin{tikzpicture}[scale=0.82, font=\tiny]
+    \node[anchor=east] at (0,1.8) {Enable};
+    \draw[thick] (0,1.6) -- (1.6,1.6) -- (1.8,2.0) -- (5.4,2.0);
+    \node[anchor=east] at (0,1.0) {PB0--PB7};
+    \draw[thick] (0,1.2) -- (2.5,1.2) -- (2.7,0.8) -- (5.4,0.8);
+    \draw[thick] (0,0.8) -- (2.5,0.8) -- (2.7,1.2) -- (5.4,1.2);
+    \node[anchor=east] at (0,0.2) {CB2*};
+    \draw[thick] (0,0.4) -- (3.6,0.4) -- (3.8,0.0) -- (5.4,0.0);
+    \draw[<->] (1.7,1.4) -- (2.6,1.4) node[midway, fill=white, inner sep=1pt] {$t_{\text{PDW}}$};
+    \draw[<->] (2.6,0.6) -- (3.7,0.6) node[midway, fill=white, inner sep=1pt] {$t_{\text{DC}}$};
+  \end{tikzpicture}\\
+  {\tiny *CB2 goes low as a result of the positive transition of Enable.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 11 --- CB2 DELAY TIME}\\
+  \textbf{(Write Mode; CRB-5 = CRB-3 = 1, CRB-4 = 0)}\\[4pt]
+  \begin{tikzpicture}[scale=0.82, font=\tiny]
+    \node[anchor=east] at (0,1.3) {Enable};
+    \draw[thick] (0,1.1) -- (1.0,1.1) -- (1.2,1.6) -- (2.2,1.6) -- (2.4,1.1) -- (3.8,1.1) -- (4.0,1.6) -- (5.2,1.6) -- (5.4,1.1) -- (5.8,1.1);
+    \node[anchor=east] at (0,0.3) {CB2};
+    \draw[thick] (0,0.5) -- (1.9,0.5) -- (2.1,0.0) -- (4.4,0.0) -- (4.6,0.5) -- (5.8,0.5);
+    \draw[<->] (1.1,0.75) -- (2.0,0.75) node[midway, fill=white, inner sep=1pt] {$t_{\text{CB2}}$};
+    \draw[<->] (2.0,0.25) -- (4.5,0.25) node[midway, fill=white, inner sep=1pt] {$\text{PW}_{\text{CT}}$};
+    \draw[<->] (3.9,0.75) -- (4.5,0.75) node[midway, fill=white, inner sep=1pt] {$t_{\text{RS1}}^*$};
+  \end{tikzpicture}\\
+  {\tiny *Assumes part was deselected during the previous E pulse.}
+\end{minipage}
+
+\vspace{10pt}
+\noindent
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 12 --- CB2 DELAY TIME}\\
+  \textbf{(Write Mode; CRB-5 = 1, CRB-3 = CRB-4 = 0)}\\[4pt]
+  \begin{tikzpicture}[scale=0.82, font=\tiny]
+    \node[anchor=east] at (0,1.8) {Enable};
+    \draw[thick] (0,1.6) -- (1.2,1.6) -- (1.4,2.0) -- (2.2,2.0) -- (2.4,1.6) -- (5.6,1.6);
+    \node[anchor=east] at (0,1.0) {CB1};
+    \draw[thick] (0,1.2) -- (3.5,1.2) -- (3.8,0.8) -- (5.6,0.8);
+    \draw[thick] (0,0.8) -- (3.5,0.8) -- (3.8,1.2) -- (5.6,1.2);
+    \node[anchor=east] at (0,0.2) {CB2};
+    \draw[thick] (0,0.4) -- (2.1,0.4) -- (2.3,0.0) -- (4.7,0.0) -- (4.9,0.4) -- (5.6,0.4);
+    \draw[<->] (1.3,0.6) -- (2.2,0.6) node[midway, fill=white, inner sep=1pt] {$t_{\text{CB2}}$};
+    \draw[<->] (3.65,0.6) -- (4.8,0.6) node[midway, fill=white, inner sep=1pt] {$t_{\text{RS2}}^*$};
+  \end{tikzpicture}\\
+  {\tiny *Assumes part was deselected during any previous E pulse.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 13 --- INTERRUPT PULSE WIDTH AND \ol{IRQ} RESPONSE}\\[4pt]
+  \begin{tikzpicture}[scale=0.82, font=\tiny]
+    \node[anchor=east, align=right] at (0,1.2) {CA1, 2\\CB1, 2};
+    \draw[thick] (0,1.4) -- (1.6,1.4) -- (1.8,1.0) -- (4.6,1.0) -- (4.8,1.4) -- (5.6,1.4);
+    \draw[thick] (0,1.0) -- (1.6,1.0) -- (1.8,1.4) -- (4.6,1.4) -- (4.8,1.0) -- (5.6,1.0);
+    \draw[<->] (1.7,1.6) -- (4.7,1.6) node[midway, fill=white, inner sep=1pt] {$\text{PW}_{\text{I}}$};
+    \node[anchor=east] at (0,0.2) {\ol{IRQA}/B};
+    \draw[thick] (0,0.4) -- (4.2,0.4) -- (4.4,0.0) -- (5.6,0.0);
+    \draw[<->] (1.7,0.6) -- (4.3,0.6) node[midway, fill=white, inner sep=1pt] {$t_{\text{RS3}}^*$};
+  \end{tikzpicture}\\
+  {\tiny *Assumes Interrupt Enable Bits are set.}
+\end{minipage}
+
+\vspace{8pt}
+{\tiny Note: Timing measurements are referenced to and from a low voltage of 0.8 volts and a high voltage of 2.0 volts, unless otherwise noted.}
+
+% ============================================================================
+% PAGE 6: FIGURES 14-15 & FIGURE 16 EXPANDED BLOCK DIAGRAM
+% ============================================================================
+\motorolapagestyle{6}
+
+\scriptsize
+\noindent
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 14 --- \ol{IRQ} RELEASE TIME}\\[4pt]
+  \begin{tikzpicture}[scale=0.85, font=\tiny]
+    \node[anchor=east] at (0,1.2) {Enable};
+    \draw[thick] (0,1.0) -- (1.4,1.0) -- (1.6,1.4) -- (4.6,1.4);
+    \node[anchor=east] at (0,0.2) {\ol{IRQ}};
+    \draw[thick] (0,0.0) -- (3.0,0.0) -- (3.2,0.4) -- (4.6,0.4);
+    \draw[<->] (1.5,0.65) -- (3.1,0.65) node[midway, fill=white, inner sep=1pt] {$t_{\text{IR}}$};
+  \end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+  \textbf{FIGURE 15 --- \ol{RESET} LOW TIME}\\[4pt]
+  \begin{tikzpicture}[scale=0.85, font=\tiny]
+    \node[anchor=east] at (0,0.6) {\ol{RESET}};
+    \draw[thick] (0,0.8) -- (1.0,0.8) -- (1.2,0.3) -- (3.8,0.3) -- (4.0,0.8) -- (4.8,0.8);
+    \draw[<->] (1.1,1.0) -- (3.9,1.0) node[midway, fill=white, inner sep=1pt] {$t_{\text{RL}}$};
+  \end{tikzpicture}\\
+  {\tiny *The \ol{RESET} line must be a $\text{V}_{\text{IH}}$ for a minimum of 1.0 $\mu$s before addressing the PIA.}
+\end{minipage}
+
+\vspace{10pt}
+\centering{\textbf{FIGURE 16 --- EXPANDED BLOCK DIAGRAM}}\\[6pt]
+\begin{tikzpicture}[scale=0.86, font=\tiny, blk/.style={draw, rectangle, align=center, minimum width=2.2cm, minimum height=0.85cm, fill=white}]
+  % Top & Bottom Interrupt Status Control
+  \node[blk] (isca) at (3.2, 7.6) {Interrupt Status\\Control A};
+  \node[blk] (cra)  at (0.0, 7.0) {Control\\Register A (CRA)};
+  \node[blk] (ddra) at (3.2, 6.2) {Data Direction\\Register A (DDRA)};
+  \node[blk] (ora)  at (0.0, 4.7) {Output\\Register A (ORA)};
+  \node[blk, minimum height=1.8cm] (piaa) at (3.2, 4.5) {Peripheral\\Interface\\A};
+
+  \node[blk, minimum height=1.8cm] (piab) at (3.2, 2.1) {Peripheral\\Interface\\B};
+  \node[blk] (orb)  at (0.0, 1.9) {Output\\Register B (ORB)};
+  \node[blk] (ddrb) at (3.2, 0.4) {Data Direction\\Register B (DDRB)};
+  \node[blk] (crb)  at (0.0, -0.4) {Control\\Register B (CRB)};
+  \node[blk] (iscb) at (3.2, -1.0) {Interrupt Status\\Control B};
+
+  % Left side Bus Blocks
+  \node[blk, minimum width=1.6cm, minimum height=1.6cm] (dbb) at (-3.2, 5.2) {Data Bus\\Buffers\\(DBB)};
+  \node[blk, minimum width=1.6cm, minimum height=1.0cm] (bir) at (-3.2, 3.2) {Bus Input\\Register\\(BIR)};
+  \node[blk, minimum width=1.6cm, minimum height=1.6cm] (cs)  at (-3.2, 1.0) {Chip\\Select\\and R/\ol{W}\\Control};
+
+  % Internal connections
+  \draw[<->, thick] (dbb.east) -- (-1.6, 5.2) -- (-1.6, 7.0) -- (cra.west);
+  \draw[<->, thick] (-1.6, 5.2) -- (-1.6, -0.4) -- (crb.west);
+  \draw[<->, thick] (-1.6, 4.7) -- (ora.west);
+  \draw[<->, thick] (-1.6, 1.9) -- (orb.west);
+  \draw[<->, thick] (dbb.south) -- (bir.north);
+  \draw[->, thick] (cra.north) |- (isca.west);
+  \draw[->, thick] (crb.south) |- (iscb.west);
+  \draw[->, thick] (ora.east) -- (piaa.west |- ora.east);
+  \draw[->, thick] (ddra.south) -- (piaa.north);
+  \draw[->, thick] (orb.east) -- (piab.west |- orb.east);
+  \draw[->, thick] (ddrb.north) -- (piab.south);
+
+  % External Left Pins
+  \draw[<-, thick] (-5.5, 7.6) node[left] {\ol{IRQA} 38} -- (isca.west);
+  \draw[<-, thick] (-5.5, -1.0) node[left] {\ol{IRQB} 37} -- (iscb.west);
+  \foreach \p/\lbl/\y in {33/D0/5.8, 32/D1/5.6, 31/D2/5.4, 30/D3/5.2, 29/D4/5.0, 28/D5/4.8, 27/D6/4.6, 26/D7/4.4} {
+    \draw[<->] (-5.2, \y) node[left] {\lbl\ \p} -- (dbb.west |- 0,\y);
+  }
+  \node[anchor=east, align=right] at (-4.3, 2.4) {$\text{V}_{\text{CC}} = \text{Pin 20}$\\$\text{V}_{\text{SS}} = \text{Pin 1}$};
+  \foreach \p/\lbl/\y in {22/CS0/1.7, 24/CS1/1.5, 23/\ol{CS2}/1.3, 36/RS0/1.1, 35/RS1/0.9, 21/{R/\ol{W}}/0.7, 25/Enable/0.5, 34/\ol{RESET}/0.3} {
+    \draw[->] (-5.2, \y) node[left] {\lbl\ \p} -- (cs.west |- 0,\y);
+  }
+
+  % External Right Pins
+  \draw[<-, thick] (isca.east) -- (5.5, 7.7) node[right] {40 CA1};
+  \draw[<->, thick] (isca.east |- 0,7.4) -- (5.5, 7.4) node[right] {39 CA2};
+  \foreach \p/\lbl/\y in {2/PA0/5.2, 3/PA1/5.0, 4/PA2/4.8, 5/PA3/4.6, 6/PA4/4.4, 7/PA5/4.2, 8/PA6/4.0, 9/PA7/3.8} {
+    \draw[<->] (piaa.east |- 0,\y) -- (5.5, \y) node[right] {\p\ \lbl};
+  }
+  \foreach \p/\lbl/\y in {10/PB0/2.8, 11/PB1/2.6, 12/PB2/2.4, 13/PB3/2.2, 14/PB4/2.0, 15/PB5/1.8, 16/PB6/1.6, 17/PB7/1.4} {
+    \draw[<->] (piab.east |- 0,\y) -- (5.5, \y) node[right] {\p\ \lbl};
+  }
+  \draw[<-, thick] (iscb.east |- 0,-0.8) -- (5.5, -0.8) node[right] {18 CB1};
+  \draw[<->, thick] (iscb.east |- 0,-1.1) -- (5.5, -1.1) node[right] {19 CB2};
+\end{tikzpicture}
+
+% ============================================================================
+% PAGE 7 & 8: SIGNAL DESCRIPTIONS & INTERNAL CONTROLS (TABLE 1)
+% ============================================================================
+\motorolapagestyle{7}
+
+\scriptsize
+\begin{center}\textbf{\small PIA INTERFACE SIGNALS FOR MPU}\end{center}
+\begin{multicols}{2}
+\begin{itemize}\setlength{\itemsep}{3pt}\leftskip=-10pt
+  \item \textbf{Bus Compatibility:} Interfaces to M6800/M6802/M6808 (and 6502) via 8-bit bidirectional data bus, three chip selects, two register selects, two interrupt lines, \texttt{R/\ol{W}}, \texttt{Enable}, and \ol{RESET}.
+  \item \textbf{Bidirectional Data (\texttt{D0--D7}):} Three-state bus drivers remain Hi-Z except during an MPU read (\texttt{R/\ol{W}} high while selected and \texttt{E} active).
+  \item \textbf{Enable (\texttt{E}):} Sole timing pulse input; all bus transfers and edge-sense conditioning reference leading and trailing edges of \texttt{E}.
+  \item \textbf{Read/Write (\texttt{R/\ol{W}}):} Low = MPU write to PIA; High = MPU read from PIA during \texttt{E}.
+  \item \textbf{\ol{RESET}:} Active-low master reset; clears all PIA internal registers (\texttt{ORA}, \texttt{ORB}, \texttt{DDRA}, \texttt{DDRB}, \texttt{CRA}, \texttt{CRB}) to zero.
+  \item \textbf{Chip Selects (\texttt{CS0}, \texttt{CS1}, \ol{CS2}):} Active when \texttt{CS0=1}, \texttt{CS1=1}, and \ol{CS2}=0, stable throughout \texttt{E}.
+  \item \textbf{Register Selects (\texttt{RS0}, \texttt{RS1}):} Combined with \texttt{CRA-2} / \texttt{CRB-2} to select one of the six addressable locations.
+  \item \textbf{Interrupt Request (\ol{IRQA}, \ol{IRQB}):} Active-low open-drain outputs (wire-OR capable). Each combines two interrupt flags (\texttt{b7}, \texttt{b6}) gated by interrupt enable bits (\texttt{b0}, \texttt{b3}). Flags clear on MPU Read of the matching Output Register (\texttt{ORA}/\texttt{ORB}).
+\end{itemize}
+\end{multicols}
+
+\begin{center}\textbf{\small PIA PERIPHERAL INTERFACE LINES}\end{center}
+\begin{multicols}{2}
+\begin{itemize}\setlength{\itemsep}{3pt}\leftskip=-10pt
+  \item \textbf{Section A (\texttt{PA0--PA7}):} Bitwise direction via \texttt{DDRA} (\texttt{1}=output, \texttt{0}=input). Inputs have internal pullup (~1.5 TTL loads). Reads always reflect the \emph{actual pin voltage}.
+  \item \textbf{Section B (\texttt{PB0--PB7}):} Bitwise direction via \texttt{DDRB} (\texttt{1}=output, \texttt{0}=input). Three-state NMOS outputs (source $\ge 1\text{ mA}$ at $1.5\text{ V}$ for Darlington drive). Reads of output bits return the \emph{output latch} rather than the pin.
+  \item \textbf{\texttt{CA1}, \texttt{CB1}:} Interrupt-only input lines; active transition polarity selected by \texttt{CRA-1} / \texttt{CRB-1}.
+  \item \textbf{\texttt{CA2}, \texttt{CB2}:} Programmable as interrupt input (\texttt{b5=0}) or TTL-compatible peripheral control output (\texttt{b5=1}); \texttt{CB2} also supports $1\text{ mA}$ Darlington drive.
+\end{itemize}
+\end{multicols}
+
+\motorolapagestyle{8}
+
+\scriptsize
+\begin{center}\textbf{\small INTERNAL CONTROLS}\end{center}
+\begin{multicols}{2}
+\textbf{INITIALIZATION:} Hardware \ol{RESET} zeroes all six registers, configuring \texttt{PA0--PA7}, \texttt{PB0--PB7}, \texttt{CA2}, and \texttt{CB2} as inputs with all interrupts disabled.
+
+\vspace{6pt}
+\centering{\textbf{TABLE 1 --- INTERNAL ADDRESSING}}\\[3pt]
+\begin{tabular}{|c|c|c|c|l|}
+  \hline
+  \textbf{RS1} & \textbf{RS0} & \textbf{CRA-2} & \textbf{CRB-2} & \textbf{Location Selected} \\
+  \hline
+  0 & 0 & 1 & X & Peripheral Register A \\ \hline
+  0 & 0 & 0 & X & Data Direction Register A \\ \hline
+  0 & 1 & X & X & Control Register A \\ \hline
+  1 & 0 & X & 1 & Peripheral Register B \\ \hline
+  1 & 0 & X & 0 & Data Direction Register B \\ \hline
+  1 & 1 & X & X & Control Register B \\ \hline
+\end{tabular}
+\\[2pt]
+\raggedright{\tiny X = Don't Care}
+
+\vspace{8pt}
+\textbf{PORT A--B HARDWARE CHARACTERISTICS:} Port A drives CMOS (30\%--70\%) with permanent internal pullup resistors; Port B uses three-state NMOS buffers without internal pullups and can drive Darlington transistors directly.
+
+\columnbreak
+\textbf{CONTROL REGISTERS (\texttt{CRA} and \texttt{CRB}):}
+\begin{itemize}\setlength{\itemsep}{2pt}\leftskip=-10pt
+  \item \textbf{Bits 0--5:} Read/Write by MPU.
+  \item \textbf{Bits 6--7 (\texttt{IRQA(B)2}, \texttt{IRQA(B)1}):} Read-only interrupt status flags; cannot be written directly from the data bus and are cleared by reading \texttt{ORA}/\texttt{ORB} or by \ol{RESET}.
+  \item \textbf{Bit 2 (\texttt{DDR Access}):} \texttt{0} addresses \texttt{DDR}; \texttt{1} addresses \texttt{ORA}/\texttt{ORB}.
+  \item \textbf{Bits 3--5 (\texttt{CA2/CB2 Control}):} \texttt{b5=0} selects interrupt input mode; \texttt{b5=1} selects peripheral control output mode.
+  \item \textbf{Bits 0--1 (\texttt{CA1/CB1 Control}):} \texttt{b0} enables \ol{IRQA}/\ol{IRQB}; \texttt{b1} selects active transition edge.
+\end{itemize}
+\end{multicols}
+
+% ============================================================================
+% PAGE 9: EQUIVALENT CIRCUITS (FIG 17) & PART NUMBER BREAKDOWN
+% ============================================================================
+\motorolapagestyle{9}
+
+\scriptsize
+\centering{\textbf{FIGURE 17 --- PORT A AND PORT B EQUIVALENT CIRCUITS}}\\[8pt]
+\begin{tikzpicture}[scale=0.85, font=\tiny]
+  % Port A
+  \node[font=\scriptsize\bfseries] at (-3.5, 3.0) {Port A};
+  \node[left] at (-4.2, 2.0) {Data Direction};
+  \node[left] at (-4.2, 1.7) {(1=Output, 0=Input)};
+  \draw (-4.1, 2.0) -- (-2.6, 2.0) -- (-2.6, 1.4);
+  \draw (-2.3, 1.4) -- (-2.3, 1.9); \draw (-2.3, 1.65) -- (-1.6, 1.65); % pull-down FET
+  \draw (-1.6, 1.65) -- (-1.6, 2.3) -- (-1.7, 2.4) -- (-1.5, 2.5) -- (-1.7, 2.6) -- (-1.5, 2.7) -- (-1.6, 2.8) -- (-1.6, 3.1);
+  \node[above] at (-1.6, 3.1) {$\text{V}_{\text{CC}}$};
+  \draw (-1.6, 1.65) -- (-1.0, 1.65);
+  \draw (-1.0, 1.45) rectangle (-0.7, 1.85);
+  \node[right] at (-0.65, 1.65) {Port Pin};
+  \draw (-1.4, 1.65) -- (-1.4, 0.5) -- (-3.6, 0.5) -- (-3.6, -0.2);
+  \node[below, align=center] at (-2.4, 0.3) {Read A Data in Input\\or Output Mode};
+
+  % Port B
+  \node[font=\scriptsize\bfseries] at (2.8, 3.0) {Port B};
+  \draw (1.2, 2.1) -- (3.8, 2.1);
+  \draw (3.8, 2.1) -- (3.8, 2.6); \node[above] at (3.8, 2.9) {$\text{V}_{\text{CC}}$};
+  \draw (3.8, 2.1) -- (3.8, 1.5);
+  \draw (3.8, 1.8) -- (4.5, 1.8);
+  \draw (4.5, 1.6) rectangle (4.8, 2.0);
+  \node[right] at (4.85, 1.8) {Port Pin};
+  \draw (2.2, 2.1) -- (2.2, 0.5);
+  \node[below, align=center] at (2.2, 0.3) {Read B Data\\in Output Mode};
+  \draw (4.1, 1.8) -- (4.1, 0.5);
+  \node[below, align=center] at (4.1, 0.3) {Read B Data\\in Input Mode};
+
+  \draw[thick] (-4.4, -0.5) -- (4.8, -0.5) node[midway, below] {Internal PIA Bus};
+\end{tikzpicture}
+
+\vspace{16pt}
+\centering{\textbf{ORDERING INFORMATION}}\\[6pt]
+\fbox{\begin{minipage}{0.68\textwidth}\scriptsize
+  \centering
+  \textbf{\large MC68A21CP}\\[8pt]
+  \begin{tabular}{@{}l l@{}}
+    \textbf{MC68} & Motorola M6800 Family Integrated Circuit \\
+    \textbf{Speed} & Blank = 1.0 MHz, \textbf{A} = 1.5 MHz, \textbf{B} = 2.0 MHz \\
+    \textbf{21} & Device Designation (PIA) \\
+    \textbf{Temp} & Blank = $0^\circ\text{C to }+70^\circ\text{C}$, \textbf{C} = $-40^\circ\text{C to }+85^\circ\text{C}$ \\
+    \textbf{Package} & \textbf{P} = Plastic, \textbf{S} = Cerdip, \textbf{L} = Ceramic \\
+  \end{tabular}\par\vspace{8pt}
+  \raggedright
+  \textbf{BETTER PROGRAM:} Suffixes \texttt{S} (Level 1: 10 Temp Cycles $-25^\circ\text{C}$ to $150^\circ\text{C}$), \texttt{D} (Level 2: 168-Hour Burn-in at $125^\circ\text{C}$), or \texttt{DS} (Level 1 + Level 2).
+\end{minipage}}
+
+% ============================================================================
+% PAGE 10: FIGURE 18 - CONTROL WORD FORMAT
+% ============================================================================
+\motorolapagestyle{10}
+
+\scriptsize
+\centering{\textbf{FIGURE 18 --- CONTROL WORD FORMAT}}\\[6pt]
+\begin{tikzpicture}[font=\tiny, box/.style={draw, rectangle, align=left, inner sep=4pt, fill=white}]
+  % Top boxes
+  \node[box, text width=5.4cm] (b1) at (-3.2, 4.8) {
+    \textbf{Determine Active CA1 (CB1) Transition (bit 1)}\\
+    \texttt{b1=0}: IRQA(B)1 set by high-to-low transition on CA1 (CB1).\\
+    \texttt{b1=1}: IRQA(B)1 set by low-to-high transition on CA1 (CB1).
+  };
+  \node[box, text width=5.4cm] (b0) at (3.6, 4.0) {
+    \textbf{CA1 (CB1) Interrupt Request Enable/Disable}\\
+    \texttt{b0=0}: Disables IRQA(B) MPU Interrupt by CA1 (CB1).\\
+    \texttt{b0=1}: Enables IRQA(B) MPU Interrupt by CA1 (CB1).
+  };
+  \node[box, text width=5.4cm] (b7) at (-3.2, 3.0) {
+    \textbf{IRQA(B)1 Interrupt Flag (bit 7)}\\
+    Set on active transition of CA1 (CB1); automatically cleared by MPU Read of Output Register A(B) or Hardware \ol{RESET}.
+  };
+
+  % Register Bit Strip
+  \node[anchor=east] at (-4.3, 1.4) {\textbf{Control Register}};
+  \draw[thick] (-4.0, 1.1) rectangle (4.8, 1.7);
+  \foreach \x/\lbl/\sub in {
+    -4.0/b7/{IRQA(B)1\\Flag}, -2.9/b6/{IRQA(B)2\\Flag}, -1.8/b5/{CA2 (CB2)\\Control},
+    -0.7/b4/{}, 0.4/b3/{}, 1.5/b2/{DDR\\Access}, 2.6/b1/{CA1 (CB1)\\Control}, 3.7/b0/{}
+  } {
+    \node[above] at (\x+0.55, 1.7) {\textbf{\lbl}};
+  }
+  \draw (-2.9,1.1)--(-2.9,1.7); \draw (-1.8,1.1)--(-1.8,1.7); \draw (1.5,1.1)--(1.5,1.7); \draw (2.6,1.1)--(2.6,1.7);
+  \node[align=center] at (-3.45, 1.4) {IRQA(B)1\\Flag};
+  \node[align=center] at (-2.35, 1.4) {IRQA(B)2\\Flag};
+  \node[align=center] at (-0.15, 1.4) {CA2 (CB2) Control};
+  \node[align=center] at (2.05, 1.4) {DDR\\Access};
+  \node[align=center] at (3.7, 1.4) {CA1 (CB1) Control};
+
+  % Middle boxes
+  \node[box, text width=5.4cm] (b6) at (-3.2, -0.3) {
+    \textbf{IRQA(B)2 Interrupt Flag (bit 6)}\\
+    When CA2 (CB2) is input (\texttt{b5=0}), set on active transition of CA2 (CB2); cleared by MPU Read of Output Register A(B) or \ol{RESET}.\\
+    When output (\texttt{b5=1}): \texttt{IRQA(B)2 = 0}.
+  };
+  \node[box, text width=5.4cm] (b2) at (3.6, -0.2) {
+    \textbf{Data Direction / Output Register Select}\\
+    \texttt{b2=0}: Data Direction Register selected.\\
+    \texttt{b2=1}: Output Register selected.
+  };
+
+  % Bottom boxes (b5=1 and b5=0)
+  \node[box, text width=5.6cm] (b5_1) at (-3.1, -4.2) {
+    \textbf{CA2 (CB2) Established as Output by \texttt{b5 = 1}}\\
+    \texttt{b5 b4 b3 = 1 0 0}: CA2 Read Strobe w/ CA1 Restore; CB2 Write Strobe w/ CB1 Restore.\\
+    \texttt{b5 b4 b3 = 1 0 1}: CA2 Read Strobe w/ E Restore; CB2 Write Strobe w/ E Restore.\\
+    \texttt{b5 b4 b3 = 1 1 0}: Set/Reset mode --- CA2 (CB2) goes low (\texttt{b3=0}).\\
+    \texttt{b5 b4 b3 = 1 1 1}: Set/Reset mode --- CA2 (CB2) goes high (\texttt{b3=1}).
+  };
+  \node[box, text width=5.4cm] (b5_0) at (3.6, -3.8) {
+    \textbf{CA2 (CB2) Established as Input by \texttt{b5 = 0}}\\
+    \texttt{b3=0}: Disables IRQA(B) MPU Interrupt by CA2 (CB2).\\
+    \texttt{b3=1}: Enables IRQA(B) MPU Interrupt by CA2 (CB2).\\[3pt]
+    \texttt{b4=0}: IRQA(B)2 set by high-to-low transition on CA2 (CB2).\\
+    \texttt{b4=1}: IRQA(B)2 set by low-to-high transition on CA2 (CB2).
+  };
+
+  % Pointer lines (routed cleanly without crossing box text)
+  \draw[->] (3.15, 1.95) -- (3.15, 2.35) -- (0.2, 2.35) |- (b1.east);
+  \draw[->] (4.25, 1.95) -- (4.25, 3.25);
+  \draw[->] (-3.45, 1.95) -- (-3.45, 2.42);
+  \draw[->] (-2.35, 1.1) -- (-2.35, 0.45);
+  \draw[->] (2.05, 1.1) -- (2.05, 0.45);
+  \draw[->] (-0.15, 1.1) |- (-0.15, -1.5) -| (b5_1.north);
+  \draw[->] (-0.15, -1.5) -| (b5_0.north);
+\end{tikzpicture}
+
+% ============================================================================
+% PAGE 11: PACKAGE DIMENSIONS
+% ============================================================================
+\motorolapagestyle{11}
+
+\scriptsize
+\centering{\textbf{\small PACKAGE DIMENSIONS}}\\[8pt]
+\raggedright
+\noindent
+\begin{minipage}[c]{0.42\textwidth}\centering
+  \textbf{L SUFFIX --- CERAMIC PACKAGE (CASE 715-04)}\\[4pt]
+  \begin{tikzpicture}[scale=0.65, font=\tiny]
+    \draw (0,0) rectangle (4.5, 1.2);
+    \node[above] at (0.2,1.2) {40}; \node[above] at (4.3,1.2) {21};
+    \node[below] at (0.2,0) {1}; \node[below] at (4.3,0) {20};
+    \draw[<->] (0,-0.45) -- (4.5,-0.45) node[midway, fill=white] {A};
+    \draw[<->] (4.8,0) -- (4.8,1.2) node[midway, right] {B};
+  \end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.55\textwidth}\tiny
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \textbf{DIM} & \textbf{MM Min} & \textbf{MM Max} & \textbf{IN Min} & \textbf{IN Max} \\ \hline
+    A & 50.29 & 51.31 & 1.980 & 2.020 \\
+    B & 14.94 & 15.34 & 0.588 & 0.604 \\
+    C & 3.05 & 4.06 & 0.120 & 0.160 \\
+    D & 0.38 & 0.53 & 0.015 & 0.021 \\
+    F & 0.76 & 1.40 & 0.030 & 0.055 \\
+    G & \multicolumn{2}{c|}{2.54 BSC} & \multicolumn{2}{c|}{0.100 BSC} \\
+    H & 0.76 & 1.78 & 0.030 & 0.070 \\
+    J & 0.20 & 0.33 & 0.008 & 0.013 \\
+    K & 2.54 & 4.19 & 0.100 & 0.165 \\
+    L & 14.99 & 15.49 & 0.590 & 0.610 \\
+    M & --- & $10^\circ$ & --- & $10^\circ$ \\
+    N & 1.02 & 1.52 & 0.040 & 0.060 \\ \hline
+  \end{tabular}
+\end{minipage}
+
+\vspace{12pt}\hrule\vspace{12pt}
+
+\noindent
+\begin{minipage}[c]{0.42\textwidth}\centering
+  \textbf{P SUFFIX --- PLASTIC PACKAGE (CASE 711-03)}\\[4pt]
+  \begin{tikzpicture}[scale=0.65, font=\tiny]
+    \draw (0,0) rectangle (4.5, 1.2);
+    \node[above] at (0.2,1.2) {40}; \node[above] at (4.3,1.2) {21};
+    \node[below] at (0.2,0) {1}; \node[below] at (4.3,0) {20};
+    \draw[<->] (0,-0.45) -- (4.5,-0.45) node[midway, fill=white] {A};
+    \draw[<->] (4.8,0) -- (4.8,1.2) node[midway, right] {B};
+  \end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.55\textwidth}\tiny
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \textbf{DIM} & \textbf{MM Min} & \textbf{MM Max} & \textbf{IN Min} & \textbf{IN Max} \\ \hline
+    A & 51.69 & 52.45 & 2.035 & 2.065 \\
+    B & 13.72 & 14.22 & 0.540 & 0.560 \\
+    C & 3.94 & 5.08 & 0.155 & 0.200 \\
+    D & 0.36 & 0.56 & 0.014 & 0.022 \\
+    F & 1.02 & 1.52 & 0.040 & 0.060 \\
+    G & \multicolumn{2}{c|}{2.54 BSC} & \multicolumn{2}{c|}{0.100 BSC} \\
+    H & 1.65 & 2.16 & 0.065 & 0.085 \\
+    J & 0.20 & 0.38 & 0.008 & 0.015 \\
+    K & 2.92 & 3.43 & 0.115 & 0.135 \\
+    L & \multicolumn{2}{c|}{15.24 BSC} & \multicolumn{2}{c|}{0.600 BSC} \\
+    M & $0^\circ$ & $15^\circ$ & $0^\circ$ & $15^\circ$ \\
+    N & 0.51 & 1.02 & 0.020 & 0.040 \\ \hline
+  \end{tabular}
+\end{minipage}
+
+\vspace{12pt}\hrule\vspace{12pt}
+
+\noindent
+\begin{minipage}[c]{0.42\textwidth}\centering
+  \textbf{S SUFFIX --- CERDIP PACKAGE (CASE 734-03)}\\[4pt]
+  \begin{tikzpicture}[scale=0.65, font=\tiny]
+    \draw (0,0) rectangle (4.5, 1.2);
+    \node[above] at (0.2,1.2) {40}; \node[above] at (4.3,1.2) {21};
+    \node[below] at (0.2,0) {1}; \node[below] at (4.3,0) {20};
+    \draw[<->] (0,-0.45) -- (4.5,-0.45) node[midway, fill=white] {A};
+    \draw[<->] (4.8,0) -- (4.8,1.2) node[midway, right] {B};
+  \end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.55\textwidth}\tiny
+  \begin{tabular}{|c|c|c|c|c|}
+    \hline
+    \textbf{DIM} & \textbf{MM Min} & \textbf{MM Max} & \textbf{IN Min} & \textbf{IN Max} \\ \hline
+    A & 51.31 & 53.24 & 2.020 & 2.096 \\
+    B & 12.70 & 15.49 & 0.500 & 0.610 \\
+    C & 4.06 & 5.84 & 0.160 & 0.230 \\
+    D & 0.38 & 0.56 & 0.015 & 0.022 \\
+    F & 1.27 & 1.65 & 0.050 & 0.065 \\
+    G & \multicolumn{2}{c|}{2.54 BSC} & \multicolumn{2}{c|}{0.100 BSC} \\
+    J & 0.20 & 0.30 & 0.008 & 0.012 \\
+    K & 3.18 & 4.06 & 0.125 & 0.160 \\
+    L & \multicolumn{2}{c|}{15.24 BSC} & \multicolumn{2}{c|}{0.600 BSC} \\
+    M & $5^\circ$ & $15^\circ$ & $5^\circ$ & $15^\circ$ \\
+    N & 0.51 & 1.27 & 0.020 & 0.050 \\ \hline
+  \end{tabular}
+\end{minipage}
+
+% ============================================================================
+% PAGE 12: BACK COVER
+% ============================================================================
+\motorolapagestyle{3501 ED BLUESTEIN BLVD., AUSTIN, TEXAS 78721 \quad|\quad DS9435-R3}
+
+\vspace*{\fill}
+\begin{center}
+  \fbox{\begin{minipage}{0.88\textwidth}\scriptsize
+    Motorola reserves the right to make changes to any products herein to improve reliability, function or design. Motorola does not assume any liability arising out of the application or use of any product or circuit described herein; neither does it convey any license under its patent rights nor the rights of others.
+  \end{minipage}}
+\end{center}
+\vspace{12pt}
+
+\end{document}
